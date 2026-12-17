@@ -34,6 +34,24 @@
       "critical": false,
       "fallback": "procedural-sedan",
       "licenseId": "khronos-car-concept-cc-by-4"
+    },
+    {
+      "id": "traffic-truck",
+      "path": "./assets/models/traffic-truck-draco.glb",
+      "type": "gltf",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "procedural-truck",
+      "licenseId": "vinish-flatbed-truck-cc-by-4"
+    },
+    {
+      "id": "traffic-truck-mobile",
+      "path": "./assets/models/traffic-truck-mobile.glb",
+      "type": "gltf",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "procedural-truck",
+      "licenseId": "vinish-flatbed-truck-cc-by-4"
     }
   ]
 }
