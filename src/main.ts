@@ -7,8 +7,8 @@ import './ui/styles/screens.css';
 import * as THREE from 'three';
 import { Orientation, PerformanceMonitor, Viewer } from '@xviewer.js/core';
 import { UIStore, type AppCommands } from './app/UIStore';
-import { RapierAdapter } from './core/physics/RapierAdapter';
-import { Simulation } from './core/Simulation';
+import { randomSeed } from './core/rng/SeededRandom';
+import { Simulation, type ScenarioType } from './core/Simulation';
 import { AssetPipeline } from './platform/assets/AssetPipeline';
 import { I18n } from './platform/i18n/I18n';
 import { InputSystem } from './platform/input/InputSystem';
@@ -26,12 +26,31 @@ import { QualityManager } from './render/quality/QualityManager';
 import { CarView } from './render/views/CarView';
 import { HighwayView, HIGHWAY_FOG_END } from './render/views/HighwayView';
 import { GameHud } from './ui/GameHud';
+import { PerfOverlay } from './ui/PerfOverlay';
+
+function parseSeedParam(raw: string | null): number | null {
+  if (!raw) return null;
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) ? (n >>> 0) : null;
+}
+
+function parseScenarioParam(raw: string | null): ScenarioType | null {
+  if (!raw) return null;
+  const key = raw.trim().toLowerCase();
+  if (key === 'a' || key === 'suddenbrake' || key === 'sudden_brake') return 'suddenBrake';
+  if (key === 'b' || key === 'cutin' || key === 'cut_in') return 'cutIn';
+  if (key === 'c' || key === 'fallingcargo' || key === 'falling_cargo') return 'fallingCargo';
+  return null;
+}
 
 declare global {
   interface Window {
     __M0_DEBUG__?: {
       getSnapshot: () => UIStore['snapshot'];
       getSimulation: () => ReturnType<Simulation['getReadonlyState']>;
+      getSeed: () => number;
+      setSeed: (seed: number) => void;
+      setForcedScenario: (scenario: ScenarioType | null) => void;
       getOrderLog: () => string[];
       captureSnapshot: (id: string) => void;
       restoreSnapshot: (id?: string) => boolean;
@@ -45,17 +64,26 @@ declare global {
 }
 
 async function bootstrap(): Promise<void> {
+  const bootStart = performance.now();
+  const params = new URLSearchParams(window.location.search);
+  const fixedSeed = parseSeedParam(params.get('seed'));
+  const forcedScenario = parseScenarioParam(params.get('scenario'));
+  const perfEnabled = params.get('perf') === '1';
+  const nextSeed = () => fixedSeed ?? randomSeed();
+  const initialSeed = nextSeed();
+
   const uiStore = new UIStore();
   const i18n = new I18n();
   const assets = new AssetPipeline();
   const input = new InputSystem();
   const quality = new QualityManager();
-  const sim = new Simulation(new RapierAdapter());
   const cameraRig = new CameraRig();
   const carView = new CarView();
   const roadView = new HighwayView();
   const trafficView = new TrafficView();
+  const perfOverlay = perfEnabled ? new PerfOverlay(uiStore, initialSeed) : null;
 
+  let sim: Simulation | null = null;
   let viewer: Viewer | null = null;
   let mirrors: MirrorSystem | null = null;
   let replayTime = 0;
@@ -66,7 +94,6 @@ async function bootstrap(): Promise<void> {
       laneAssist: saved.laneAssist === true,
       slowMode: ['auto', 'manual', 'off'].includes(saved.slowMode) ? saved.slowMode : 'auto' });
   } catch { /* storage is optional */ }
-  sim.slowMode = uiStore.snapshot.slowMode;
   const saveAssists = () => {
     try {
       const { warning, distanceHint, laneAssist, slowMode } = uiStore.snapshot;
@@ -74,8 +101,8 @@ async function bootstrap(): Promise<void> {
     } catch { /* storage is optional */ }
   };
   const seekReplay = (progress: number) => {
-    const range = sim.getReplayRange();
-    if (!range) return;
+    const range = sim?.getReplayRange();
+    if (!sim || !range) return;
     replayTime = range.start + Math.max(0, Math.min(1, progress)) * (range.end - range.start);
     sim.seekReplay(replayTime);
     uiStore.patch({ replayProgress: (replayTime - range.start) / (range.end - range.start || 1), replaySeconds: replayTime - range.start });
@@ -83,15 +110,16 @@ async function bootstrap(): Promise<void> {
   const commands: AppCommands = {
     retryBoot: () => window.location.reload(),
     startDrive: () => {
-      if (!uiStore.snapshot.home || uiStore.snapshot.loading) return;
+      if (!sim || !uiStore.snapshot.home || uiStore.snapshot.loading) return;
       input.clear();
       sim.takeOver();
       uiStore.patch({ home: false, paused: false, result: null, incident: null, replay: false, speedKmh: 80, distanceKm: 0, damagePct: 0 });
     },
     backHome: () => {
+      if (!sim) return;
       input.clear();
       replayPlaying = false;
-      sim.startDemo();
+      sim.startDemo(nextSeed());
       cameraRig.setMode('chase');
       if (viewer?.camera instanceof THREE.PerspectiveCamera) {
         const state = sim.getReadonlyState();
@@ -102,37 +130,38 @@ async function bootstrap(): Promise<void> {
       uiStore.patch({ home: true, paused: false, result: null, incident: null, replay: false, cameraMode: 'chase', distanceKm: 0, speedKmh: 80, damagePct: 0 });
     },
     endDrive: () => {
-      if (uiStore.snapshot.home || uiStore.snapshot.result) return;
+      if (!sim || uiStore.snapshot.home || uiStore.snapshot.result) return;
       input.clear();
       const result = sim.endDrive();
       uiStore.patch({ paused: false, result });
     },
     restart: () => {
+      if (!sim) return;
       input.clear(); replayPlaying = false;
-      sim.resetDrive();
+      sim.resetDrive(80, nextSeed());
       cameraRig.setMode('chase');
       uiStore.patch({ home: false, paused: false, result: null, incident: null, replay: false,
         cameraMode: 'chase', speedKmh: 80, distanceKm: 0, damagePct: 0 });
     },
     startReplay: () => {
-      if (!sim.getReplayRange()) return;
+      if (!sim?.getReplayRange()) return;
       replayPlaying = true;
       seekReplay(0);
       uiStore.patch({ replay: true, replayPlaying: true });
     },
-    exitReplay: () => { replayPlaying = false; sim.exitReplay(); uiStore.patch({ replay: false, replayPlaying: false }); },
+    exitReplay: () => { replayPlaying = false; sim?.exitReplay(); uiStore.patch({ replay: false, replayPlaying: false }); },
     toggleReplay: () => { replayPlaying = !replayPlaying; uiStore.patch({ replayPlaying }); },
     seekReplay,
     setAssist: (key, value) => { uiStore.patch({ [key]: value }); saveAssists(); },
-    setSlowMode: value => { sim.setSlowMode(value); uiStore.patch({ slowMode: value }); saveAssists(); },
-    slowmo: () => { if (!uiStore.snapshot.paused && !uiStore.snapshot.result && uiStore.snapshot.slowMode === 'manual') sim.activateSlowmo(); },
+    setSlowMode: value => { sim?.setSlowMode(value); uiStore.patch({ slowMode: value }); saveAssists(); },
+    slowmo: () => { if (sim && !uiStore.snapshot.paused && !uiStore.snapshot.result && uiStore.snapshot.slowMode === 'manual') sim.activateSlowmo(); },
     toggleView: () => {
       if (uiStore.snapshot.home || uiStore.snapshot.paused || (uiStore.snapshot.result && !uiStore.snapshot.replay)) return;
       const next = cameraRig.toggleMode();
       uiStore.patch({ cameraMode: next });
     },
     togglePause: () => {
-      if (uiStore.snapshot.home || uiStore.snapshot.result) return;
+      if (!sim || uiStore.snapshot.home || uiStore.snapshot.result) return;
       input.clear();
       const paused = !uiStore.snapshot.paused;
       if (paused) sim.clock.timeScale = 0; else sim.resume();
@@ -154,10 +183,17 @@ async function bootstrap(): Promise<void> {
     uiStore.patch({ loadingStatus: 'manifest' });
     await assets.loadManifest('./assets/manifest.json');
 
-    // 2. 初始化 Rapier 物理世界并以 80 km/h 生成玩家小轿车
+    // 2. 动态加载并初始化 Rapier 物理世界，避免首帧加载进度条被 4 MB WASM 阻塞
     uiStore.patch({ loadingProgress: 0.4, loadingStatus: 'loadStep3' });
-    await sim.init(80);
-    sim.startDemo();
+    const { RapierAdapter } = await import('./core/physics/RapierAdapter');
+    const activeSim = new Simulation(new RapierAdapter(), undefined, {
+      seed: initialSeed,
+      forcedScenario,
+    });
+    activeSim.slowMode = uiStore.snapshot.slowMode;
+    sim = activeSim;
+    await activeSim.init(80);
+    activeSim.startDemo(initialSeed);
 
     // 3. 初始化 xviewer.js（显式锁定站内 Draco / Basis 解码器路径，Orientation.AUTO 不强制旋转）
     uiStore.patch({ loadingProgress: 0.62, loadingStatus: 'loadStep2' });
@@ -251,11 +287,11 @@ async function bootstrap(): Promise<void> {
     });
 
     // 7. 对齐首帧姿态并按 architecture.md §3.2 的固定顺序挂载 xviewer 组件
-    const initialState = sim.getReadonlyState();
+    const initialState = activeSim.getReadonlyState();
     carView.syncPose(initialState.prevPose, initialState.pose, 1);
     roadView.update(carView.root.position.z, 0);
     if (viewer.camera instanceof THREE.PerspectiveCamera) {
-      cameraRig.snap(carView.root, viewer.camera, sim.spec);
+      cameraRig.snap(carView.root, viewer.camera, activeSim.spec);
     }
 
     input.attach(window);
@@ -265,7 +301,7 @@ async function bootstrap(): Promise<void> {
 
     const ctx: PipelineContext = {
       input,
-      sim,
+      sim: activeSim,
       carView,
       roadView,
       trafficView,
@@ -285,10 +321,10 @@ async function bootstrap(): Promise<void> {
       onSlowmo: commands.slowmo,
       updateReplay: dt => {
         if (!uiStore.snapshot.replay || !replayPlaying) return;
-        const range = sim.getReplayRange();
+        const range = activeSim.getReplayRange();
         if (!range) return;
         replayTime = Math.min(range.end, replayTime + dt);
-        sim.seekReplay(replayTime);
+        activeSim.seekReplay(replayTime);
         if (replayTime >= range.end) replayPlaying = false;
         uiStore.patch({ replayPlaying, replayProgress: (replayTime - range.start) / (range.end - range.start || 1), replaySeconds: replayTime - range.start });
       },
@@ -309,18 +345,22 @@ async function bootstrap(): Promise<void> {
     );
 
     viewer.start();
+    perfOverlay?.setBootMs(performance.now() - bootStart);
     uiStore.patch({ loading: false, loadingProgress: 1, loadingStatus: 'loadReady' });
 
     // 暴露轻量调试句柄供自动化验收检查组件执行顺序、快照与画质指标
     if (import.meta.env.DEV) window.__M0_DEBUG__ = {
-      getSimulation: () => sim.getReadonlyState(),
+      getSimulation: () => activeSim.getReadonlyState(),
+      getSeed: () => activeSim.seed,
+      setSeed: (seed: number) => activeSim.setSeed(seed),
+      setForcedScenario: (scenario: ScenarioType | null) => activeSim.setForcedScenario(scenario),
       getSnapshot: () => uiStore.snapshot,
       getOrderLog: () => [...ctx.executionOrderLog],
-      captureSnapshot: (id: string) => sim.captureIncidentSnapshot(id),
+      captureSnapshot: (id: string) => activeSim.captureIncidentSnapshot(id),
       restoreSnapshot: (id?: string) => {
-        if (uiStore.snapshot.home || !sim.restoreIncidentSnapshot(id)) return false;
+        if (uiStore.snapshot.home || !activeSim.restoreIncidentSnapshot(id)) return false;
         input.clear();
-        sim.clock.timeScale = uiStore.snapshot.paused ? 0 : 1;
+        activeSim.clock.timeScale = uiStore.snapshot.paused ? 0 : 1;
         return true;
       },
       toggleView: commands.toggleView,
@@ -331,10 +371,10 @@ async function bootstrap(): Promise<void> {
         uiStore.patch({ modelMode: carView.currentMode });
       },
       advanceForTest: (seconds, controls, untilIncident = false) => {
-        sim.setInput(controls);
+        activeSim.setInput(controls);
         for (let i = 0; i < seconds * 60; i++) {
-          sim.update(1 / 60);
-          if (sim.getReadonlyState().result || (untilIncident && sim.getReadonlyState().incident)) break;
+          activeSim.update(1 / 60);
+          if (activeSim.getReadonlyState().result || (untilIncident && activeSim.getReadonlyState().incident)) break;
         }
       },
       reset80: () => {

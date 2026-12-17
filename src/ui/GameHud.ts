@@ -150,10 +150,10 @@ export class GameHud {
     element('result-damage').textContent = Math.round(result.damagePct) + '%';
     element('result-scored').hidden = !scored;
     element('result-unscored').hidden = scored;
-    element('btn-replay').hidden = !result.incident;
+    element('btn-replay').hidden = !result.replayAvailable;
     if (!scored) return;
     const score = result.score!;
-    const grade = score >= 95 ? 'S' : score >= 85 ? 'A' : score >= 70 ? 'B' : score >= 55 ? 'C' : 'D';
+    const grade = result.grade ?? 'D';
     element('result-score').textContent = String(score);
     element('result-grade').textContent = grade + ' · ' + this.i18n.t('grade' + grade);
     const keys = ['scoreCar', 'scoreOccupant', 'scoreOthers', 'scoreReaction', 'scoreManeuver'];
@@ -166,7 +166,7 @@ export class GameHud {
     }));
     const event = result.incident;
     element('result-incident').textContent = event ? this.i18n.t('incA') + ' · ' + this.i18n.t(event.outcome === 'avoided' ? 'outcomeAvoided' : event.outcome === 'collision' ? (result.reason === 'normal' ? 'outcomeMinor' : 'outcomeSevere') : 'outcomeInterrupted') +
-      (event.firstInput === null ? '' : ' · ' + (event.firstInput - event.start).toFixed(1) + ' s') : '';
+      (event.firstInput === null ? '' : ' · ' + (event.firstInput - (event.firstVisible ?? event.start)).toFixed(1) + ' s') : '';
   }
 
   private resetPointers(): void {

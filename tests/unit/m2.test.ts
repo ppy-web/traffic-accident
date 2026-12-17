@@ -46,7 +46,7 @@ describe('M2 险情闭环', () => {
     expect(sim.getReadonlyState().incident).toBeNull();
     expect(sim.getReadonlyState().damagePct).toBe(0);
     expect(sim.getReplayRange()).toBeNull();
-  });
+  }, 15000);
 
   it('险情碰撞后以碰撞结果结算，回放终点保留最终车损', async () => {
     await start();

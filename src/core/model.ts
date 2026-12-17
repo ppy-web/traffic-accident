@@ -1,0 +1,55 @@
+/**
+ * 会话级共享数据结构（纯数据，便于记录、回放、评分与界面读取）。
+ */
+export type DamageRegion = 'front' | 'rear' | 'left' | 'right';
+export type Damage = Record<DamageRegion, number>;
+export type SlowMode = 'auto' | 'manual' | 'off';
+export type ScenarioType = 'suddenBrake' | 'cutIn' | 'fallingCargo';
+export type IncidentOutcome = 'active' | 'avoided' | 'collision' | 'interrupted';
+export type EndReason = 'normal' | 'severe' | 'scrap';
+export type Grade = 'S' | 'A' | 'B' | 'C' | 'D';
+
+export const emptyDamage = (): Damage => ({ front: 0, rear: 0, left: 0, right: 0 });
+export const damageTotal = (damage: Damage): number =>
+  Math.min(100, damage.front + damage.rear + damage.left + damage.right);
+
+export interface Incident {
+  id: string;
+  type: ScenarioType;
+  targetId: number;
+  /** 险情开始（模拟时间 s） */
+  start: number;
+  /** 玩家首次可感知时刻；反应时间从这里起算 */
+  firstVisible: number | null;
+  /** 首次有效制动或转向 */
+  firstInput: number | null;
+  /** 险情期间首次接触 */
+  contact: number | null;
+  end: number | null;
+  outcome: IncidentOutcome;
+  damageAtStart: number;
+  damageDelta: number;
+}
+
+export interface ScoreDeduction {
+  /** 词条键，界面按当前语言显示 */
+  key: string;
+  value: number;
+}
+
+export interface Result {
+  distanceMeters: number;
+  damage: Damage;
+  damagePct: number;
+  /** 最后一次险情（兼容 M2 结算页） */
+  incident: Incident | null;
+  incidents: Incident[];
+  score: number | null;
+  grade: Grade | null;
+  /** 自车完好 40 / 乘员 25 / 他车 15 / 反应 10 / 操作 10 */
+  components: number[];
+  deductions: ScoreDeduction[];
+  reason: EndReason;
+  avoidedCount: number;
+  replayAvailable: boolean;
+}

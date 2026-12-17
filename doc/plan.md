@@ -55,6 +55,8 @@
 
 ### 2.2 实施建议
 
+> 实际工程选型已升级为 Three.js 0.187、Rapier 0.21 与 TypeScript + Vite（产物仍为静态多文件），详见 [architecture.md §12](architecture.md#12-与-planmd-的差异汇总)。
+
 | 模块 | 开发基线 | 职责 |
 |---|---|---|
 | 网页入口 | HTML、CSS 与原生 JavaScript ES Modules | 以相对路径加载站内依赖。采用静态多文件结构 |

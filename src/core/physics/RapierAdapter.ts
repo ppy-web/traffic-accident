@@ -2,7 +2,9 @@ import { TRAFFIC_LENGTH, TRAFFIC_WIDTH, type TrafficCar } from '../traffic/Traff
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../world/HighwayConfig';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { ControlInput, VehiclePose, VehicleSpec, Vec3, WheelPose } from '../types';
-import type { Impact, PhysicsAdapter, PhysicsSnapshot } from './PhysicsAdapter';
+import type { Impact, ImpactTargetKind, PhysicsAdapter, PhysicsSnapshot } from './PhysicsAdapter';
+
+let rapierInitPromise: Promise<void> | null = null;
 
 /**
  * Rapier 0.21 射线车辆物理适配器（对应 doc/architecture.md §1.3 & §5.1）
@@ -14,7 +16,6 @@ import type { Impact, PhysicsAdapter, PhysicsSnapshot } from './PhysicsAdapter';
 export class RapierAdapter implements PhysicsAdapter {
   readonly engineName = 'Rapier 0.21 (WASM)';
 
-  private rapierInitialized = false;
   private world: RAPIER.World | null = null;
   private groundBody: RAPIER.RigidBody | null = null;
   private chassisBody: RAPIER.RigidBody | null = null;
@@ -24,15 +25,14 @@ export class RapierAdapter implements PhysicsAdapter {
   private currentSteerAngle = 0;
   private currentBraking = false;
   private readonly traffic = new Map<number, RAPIER.RigidBody>();
-  private readonly activeContacts = new Set<number>();
+  private readonly colliderToTrafficId = new Map<number, number>();
+  private readonly guardrailHandles = new Set<number>();
   private groundHalfWidth = 30;
   private groundHalfLength = 2500;
 
   async init(): Promise<void> {
-    if (!this.rapierInitialized) {
-      await RAPIER.init();
-      this.rapierInitialized = true;
-    }
+    rapierInitPromise ??= RAPIER.init();
+    await rapierInitPromise;
     this.dispose();
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   }
@@ -54,9 +54,11 @@ export class RapierAdapter implements PhysicsAdapter {
       .setRestitution(0.0);
     world.createCollider(colliderDesc, this.groundBody);
     // 固定路面覆盖整个浮动原点窗口，护栏与路面共用一个静态刚体。
+    this.guardrailHandles.clear();
     for (const x of [HIGHWAY_SPEC.medianWidth / 2 - 0.1, TOTAL_ROAD_WIDTH / 2 + 0.1]) {
-      world.createCollider(RAPIER.ColliderDesc.cuboid(0.1, 0.8, this.groundHalfLength)
+      const rail = world.createCollider(RAPIER.ColliderDesc.cuboid(0.1, 0.8, this.groundHalfLength)
         .setTranslation(x, 1.3, 0).setFriction(0.05), this.groundBody);
+      this.guardrailHandles.add(rail.handle);
     }
   }
 
@@ -65,7 +67,7 @@ export class RapierAdapter implements PhysicsAdapter {
     this.spec = spec;
     for (const body of this.traffic.values()) world.removeRigidBody(body);
     this.traffic.clear();
-    this.activeContacts.clear();
+    this.colliderToTrafficId.clear();
     this.currentSteerAngle = 0;
     this.currentBraking = false;
 
@@ -234,6 +236,9 @@ export class RapierAdapter implements PhysicsAdapter {
       let body = this.traffic.get(car.id);
       if (Math.abs(car.s - playerS) > 150) {
         if (body) {
+          for (let i = 0; i < body.numColliders(); i++) {
+            this.colliderToTrafficId.delete(body.collider(i).handle);
+          }
           world.removeRigidBody(body);
           this.traffic.delete(car.id);
         }
@@ -242,7 +247,8 @@ export class RapierAdapter implements PhysicsAdapter {
       if (!body) {
         body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()
           .setTranslation(car.prevX, 0.72, origin - car.prevS));
-        world.createCollider(RAPIER.ColliderDesc.cuboid(TRAFFIC_WIDTH / 2, 0.52, TRAFFIC_LENGTH / 2), body);
+        const col = world.createCollider(RAPIER.ColliderDesc.cuboid(TRAFFIC_WIDTH / 2, 0.52, TRAFFIC_LENGTH / 2), body);
+        this.colliderToTrafficId.set(col.handle, car.id);
         this.traffic.set(car.id, body);
       }
       body.setNextKinematicTranslation({ x: car.x, y: 0.72, z: origin - car.s });
@@ -255,33 +261,34 @@ export class RapierAdapter implements PhysicsAdapter {
     const chassis = this.chassisBody;
     if (!chassis) return [];
     const collider = chassis.collider(0);
-    const contacts = new Set<number>();
     const impacts: Impact[] = [];
     world.contactPairsWith(collider, other => {
       if (this.groundBody && other.handle === this.groundBody.collider(0).handle) return;
       let impulse = 0;
-      let point: { x: number; z: number } | null = null;
+      let maxPointImpulse = -1;
+      let point: { x: number; y: number; z: number } | null = null;
       world.contactPair(collider, other, (manifold, flipped) => {
         for (let i = 0; i < manifold.numContacts(); i++) {
-          impulse += manifold.contactImpulse(i);
-          if (!point) point = flipped ? manifold.localContactPoint2(i) : manifold.localContactPoint1(i);
+          const ci = manifold.contactImpulse(i);
+          impulse += ci;
+          if (ci > maxPointImpulse) {
+            maxPointImpulse = ci;
+            point = flipped ? manifold.localContactPoint2(i) : manifold.localContactPoint1(i);
+          }
         }
       });
       if (impulse <= 100) return;
-      contacts.add(other.handle);
-      if (this.activeContacts.has(other.handle)) return;
-      const p = point as { x: number; z: number } | null;
+      const p = point as { x: number; y: number; z: number } | null;
       const region = !p || Math.abs(p.z) / 2.2 >= Math.abs(p.x) / 0.9
         ? (p && p.z > 0 ? 'rear' : 'front') : (p.x < 0 ? 'left' : 'right');
-      impacts.push({ id: other.handle, impulse, region });
+      const actorId = this.colliderToTrafficId.get(other.handle);
+      const kind: ImpactTargetKind = actorId !== undefined
+        ? 'traffic'
+        : this.guardrailHandles.has(other.handle)
+          ? 'guardrail'
+          : 'unknown';
+      impacts.push({ id: other.handle, kind, actorId, impulse, region, localY: p?.y, localZ: p?.z });
     });
-    for (const id of this.activeContacts) {
-      let touching = false;
-      world.contactPairsWith(collider, other => { if (other.handle === id) touching = true; });
-      if (touching) contacts.add(id);
-    }
-    this.activeContacts.clear();
-    contacts.forEach(id => this.activeContacts.add(id));
     return impacts;
   }
 
@@ -366,7 +373,7 @@ export class RapierAdapter implements PhysicsAdapter {
   }
 
   restoreSnapshot(snapshot: PhysicsSnapshot, spec: VehicleSpec): void {
-    if (!this.rapierInitialized) {
+    if (!rapierInitPromise) {
       throw new Error('Rapier 尚未初始化，无法恢复快照。');
     }
     this.dispose();
@@ -377,7 +384,12 @@ export class RapierAdapter implements PhysicsAdapter {
     this.currentSteerAngle = snapshot.steerAngle;
     this.currentBraking = snapshot.braking;
     for (const [id, handle] of snapshot.trafficHandles) {
-      this.traffic.set(id, restored.getRigidBody(handle));
+      const body = restored.getRigidBody(handle);
+      if (!body) continue;
+      this.traffic.set(id, body);
+      for (let i = 0; i < body.numColliders(); i++) {
+        this.colliderToTrafficId.set(body.collider(i).handle, id);
+      }
     }
 
     const chassis = restored.getRigidBody(snapshot.chassisHandle);
@@ -386,11 +398,15 @@ export class RapierAdapter implements PhysicsAdapter {
     }
     this.chassisBody = chassis;
 
-    // 恢复固定地面引用
+    // 恢复固定地面与护栏引用（collider 0 为路面，1/2 为两侧护栏）
     this.groundBody = null;
+    this.guardrailHandles.clear();
     restored.forEachRigidBody((body) => {
       if (body.isFixed()) {
         this.groundBody = body;
+        for (let i = 1; i < body.numColliders(); i++) {
+          this.guardrailHandles.add(body.collider(i).handle);
+        }
       }
     });
 
@@ -406,7 +422,8 @@ export class RapierAdapter implements PhysicsAdapter {
       this.world.free();
     }
     this.traffic.clear();
-    this.activeContacts.clear();
+    this.colliderToTrafficId.clear();
+    this.guardrailHandles.clear();
     this.world = null;
     this.vehicle = null;
     this.chassisBody = null;

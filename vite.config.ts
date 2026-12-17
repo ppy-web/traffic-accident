@@ -32,9 +32,47 @@ function xviewerCompatPlugin(): Plugin {
   };
 }
 
+/**
+ * 去重 three@0.187.0 内置解码器资源：
+ * DRACOLoader / KTX2Loader 源码使用 `new URL('../libs/...', import.meta.url)`，
+ * 会让 Vite 把 7 份约 1.9 MB 的 Draco/Basis 文件重复打进 dist/assets/；
+ * 本项目已在 public/vendor/ 下统一托管并在 Viewer 中显式指定 dracoPath / basisPath，
+ * 因此改写为指向 './vendor/...'，避免重复打包同时保留合法默认值。
+ */
+function dedupeThreeDecodersPlugin(): Plugin {
+  const replacements: Array<[string, string]> = [
+    ["new URL( '../libs/draco/draco_decoder.wasm', import.meta.url ).toString()", "'./vendor/draco/draco_decoder.wasm'"],
+    ["new URL( '../libs/draco/draco_wasm_wrapper.js', import.meta.url ).toString()", "'./vendor/draco/draco_wasm_wrapper.js'"],
+    ["new URL( '../libs/draco/draco_decoder.js', import.meta.url ).toString()", "'./vendor/draco/draco_decoder.js'"],
+    ["new URL( '../libs/draco/gltf/draco_wasm_wrapper.js', import.meta.url ).toString()", "'./vendor/draco/draco_wasm_wrapper.js'"],
+    ["new URL( '../libs/draco/gltf/draco_decoder.wasm', import.meta.url ).toString()", "'./vendor/draco/draco_decoder.wasm'"],
+    ["new URL( '../libs/basis/basis_transcoder.wasm', import.meta.url ).toString()", "'./vendor/basis/basis_transcoder.wasm'"],
+    ["new URL( '../libs/basis/basis_transcoder.js', import.meta.url ).toString()", "'./vendor/basis/basis_transcoder.js'"],
+  ];
+
+  return {
+    name: 'dedupe-three-decoders',
+    enforce: 'pre',
+    transform(code, id) {
+      const normalized = id.replace(/\\/g, '/');
+      if (
+        !normalized.endsWith('three/examples/jsm/loaders/DRACOLoader.js') &&
+        !normalized.endsWith('three/examples/jsm/loaders/KTX2Loader.js')
+      ) {
+        return null;
+      }
+      let patched = code;
+      for (const [from, to] of replacements) {
+        patched = patched.replaceAll(from, to);
+      }
+      return patched === code ? null : { code: patched, map: null };
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [xviewerCompatPlugin()],
+  plugins: [xviewerCompatPlugin(), dedupeThreeDecodersPlugin()],
   build: {
     target: 'es2022',
     sourcemap: false,

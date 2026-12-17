@@ -1,9 +1,12 @@
-import type { TrafficCar } from '../traffic/TrafficSystem';
+import type { Damage } from '../model';
 import type { PhysicsSnapshot } from '../physics/PhysicsAdapter';
+import type { TrafficCar } from '../traffic/TrafficSystem';
+import type { Quat, VehiclePose, VehicleSpec, WheelPose } from '../types';
 
 /**
- * 30 Hz 回放环形缓存与险情快照仓库（对应 doc/architecture.md §5.7 & §10 M0 内存验证）
- * 用紧凑 TypedArray 存储最多 40 个对象 × 30 s 的运动状态，避免产生大量短期 JS 对象引发 GC 卡顿。
+ * 30 Hz 回放环形缓存与险情快照仓库（对应 doc/architecture.md §5.7 & §10）
+ * 用紧凑 TypedArray 存储最多 40 个对象 × N 秒的运动状态、车损、原点偏移与里程，
+ * 避免每秒 30 次 structuredClone / 数组拷贝引发 GC 卡顿；回放时直接二分查找并插值读取。
  */
 export interface ReplayActorSample {
   id: number;
@@ -15,10 +18,86 @@ export interface ReplayActorSample {
   qz: number;
   qw: number;
   speedMs: number;
-  flags: number; // bit0: braking, bit1..3: damageLevel
+  flags: number; // bit0: braking, bit1: oncoming, bit2..3: lane
+}
+
+export interface ReplaySample {
+  time: number;
+  originOffsetZ: number;
+  distanceMeters: number;
+  damage: Damage;
+  pose: VehiclePose;
+  traffic: TrafficCar[];
 }
 
 const FLOATS_PER_ACTOR = 10; // id, x, y, z, qx, qy, qz, qw, speedMs, flags
+const DAMAGE_FLOATS = 4; // front, rear, left, right
+const PLAYER_EXTRA_FLOATS = 3; // steerAngle, speedKmh, wheelRot
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function lerpAngle(a: number, b: number, t: number): number {
+  const diff = ((b - a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+  return a + diff * t;
+}
+
+function slerpQuat(
+  ax: number,
+  ay: number,
+  az: number,
+  aw: number,
+  bx: number,
+  by: number,
+  bz: number,
+  bw: number,
+  t: number,
+): Quat {
+  let dot = ax * bx + ay * by + az * bz + aw * bw;
+  if (dot < 0) {
+    dot = -dot;
+    bx = -bx;
+    by = -by;
+    bz = -bz;
+    bw = -bw;
+  }
+  let x: number;
+  let y: number;
+  let z: number;
+  let w: number;
+  if (dot > 0.9995) {
+    x = lerp(ax, bx, t);
+    y = lerp(ay, by, t);
+    z = lerp(az, bz, t);
+    w = lerp(aw, bw, t);
+  } else {
+    const theta0 = Math.acos(Math.min(1, dot));
+    const theta = theta0 * t;
+    const sinTheta0 = Math.sin(theta0);
+    const sinTheta = Math.sin(theta);
+    const s0 = Math.cos(theta) - (dot * sinTheta) / sinTheta0;
+    const s1 = sinTheta / sinTheta0;
+    x = s0 * ax + s1 * bx;
+    y = s0 * ay + s1 * by;
+    z = s0 * az + s1 * bz;
+    w = s0 * aw + s1 * bw;
+  }
+  const len = Math.hypot(x, y, z, w) || 1;
+  return { x: x / len, y: y / len, z: z / len, w: w / len };
+}
+
+function buildReplayWheels(spec: VehicleSpec, steerAngle: number, wheelRot: number): WheelPose[] {
+  const wheelY = -spec.chassisSize.height * 0.22 - spec.suspensionRestLength;
+  const x = spec.wheelTrackHalf;
+  const z = spec.wheelBaseHalf;
+  return [
+    { localPosition: { x: -x, y: wheelY, z: -z }, steering: steerAngle, rotation: wheelRot, suspensionLength: spec.suspensionRestLength, inContact: true },
+    { localPosition: { x: x, y: wheelY, z: -z }, steering: steerAngle, rotation: wheelRot, suspensionLength: spec.suspensionRestLength, inContact: true },
+    { localPosition: { x: -x, y: wheelY, z: z }, steering: 0, rotation: wheelRot, suspensionLength: spec.suspensionRestLength, inContact: true },
+    { localPosition: { x: x, y: wheelY, z: z }, steering: 0, rotation: wheelRot, suspensionLength: spec.suspensionRestLength, inContact: true },
+  ];
+}
 
 export class FrameRing {
   readonly sampleRateHz: number;
@@ -27,7 +106,11 @@ export class FrameRing {
   readonly capacity: number;
 
   private readonly timestamps: Float64Array;
+  private readonly originOffsets: Float64Array;
+  private readonly distances: Float64Array;
   private readonly actorCounts: Uint16Array;
+  private readonly damages: Float32Array;
+  private readonly playerExtra: Float32Array;
   private readonly data: Float32Array;
   private writeIndex = 0;
   private count = 0;
@@ -39,36 +122,313 @@ export class FrameRing {
     this.capacity = Math.ceil(this.sampleRateHz * this.durationSec);
 
     this.timestamps = new Float64Array(this.capacity);
+    this.originOffsets = new Float64Array(this.capacity);
+    this.distances = new Float64Array(this.capacity);
     this.actorCounts = new Uint16Array(this.capacity);
+    this.damages = new Float32Array(this.capacity * DAMAGE_FLOATS);
+    this.playerExtra = new Float32Array(this.capacity * PLAYER_EXTRA_FLOATS);
     this.data = new Float32Array(this.capacity * this.maxActors * FLOATS_PER_ACTOR);
   }
 
-  push(simTime: number, actors: readonly ReplayActorSample[]): void {
-    const slot = this.writeIndex;
-    const n = Math.min(actors.length, this.maxActors);
-    this.timestamps[slot] = simTime;
-    this.actorCounts[slot] = n;
+  private slotAt(logicalIndex: number): number {
+    return (this.writeIndex - this.count + logicalIndex + this.capacity) % this.capacity;
+  }
 
-    const base = slot * this.maxActors * FLOATS_PER_ACTOR;
-    for (let i = 0; i < n; i++) {
-      const a = actors[i]!;
-      const o = base + i * FLOATS_PER_ACTOR;
-      this.data[o] = a.id;
-      this.data[o + 1] = a.x;
-      this.data[o + 2] = a.y;
-      this.data[o + 3] = a.z;
-      this.data[o + 4] = a.qx;
-      this.data[o + 5] = a.qy;
-      this.data[o + 6] = a.qz;
-      this.data[o + 7] = a.qw;
-      this.data[o + 8] = a.speedMs;
-      this.data[o + 9] = a.flags;
+  private nextWriteSlot(simTime: number): { slot: number; overwrite: boolean } {
+    if (this.count > 0) {
+      const lastSlot = this.slotAt(this.count - 1);
+      if (Math.abs(this.timestamps[lastSlot]! - simTime) < 1e-6) {
+        return { slot: lastSlot, overwrite: true };
+      }
     }
+    return { slot: this.writeIndex, overwrite: false };
+  }
 
+  private commitWrite(overwrite: boolean): void {
+    if (overwrite) return;
     this.writeIndex = (this.writeIndex + 1) % this.capacity;
     if (this.count < this.capacity) {
       this.count++;
     }
+  }
+
+  /** 零临时对象写入当前帧完整模拟状态（位置统一存相对当前 originOffsetZ 的局部 z，防长距离精度丢失） */
+  pushState(
+    simTime: number,
+    originOffsetZ: number,
+    distanceMeters: number,
+    damage: Damage,
+    pose: VehiclePose,
+    traffic: readonly TrafficCar[],
+  ): void {
+    const { slot, overwrite } = this.nextWriteSlot(simTime);
+    const n = Math.min(1 + traffic.length, this.maxActors);
+
+    this.timestamps[slot] = simTime;
+    this.originOffsets[slot] = originOffsetZ;
+    this.distances[slot] = distanceMeters;
+    this.actorCounts[slot] = n;
+
+    const dBase = slot * DAMAGE_FLOATS;
+    this.damages[dBase] = damage.front;
+    this.damages[dBase + 1] = damage.rear;
+    this.damages[dBase + 2] = damage.left;
+    this.damages[dBase + 3] = damage.right;
+
+    const pBase = slot * PLAYER_EXTRA_FLOATS;
+    this.playerExtra[pBase] = pose.steerAngle;
+    this.playerExtra[pBase + 1] = pose.speedKmh;
+    this.playerExtra[pBase + 2] = pose.wheels[0]?.rotation ?? 0;
+
+    // 槽位 0：玩家自车（id = 0）
+    const base = slot * this.maxActors * FLOATS_PER_ACTOR;
+    this.data[base] = 0;
+    this.data[base + 1] = pose.position.x;
+    this.data[base + 2] = pose.position.y;
+    this.data[base + 3] = pose.position.z;
+    this.data[base + 4] = pose.rotation.x;
+    this.data[base + 5] = pose.rotation.y;
+    this.data[base + 6] = pose.rotation.z;
+    this.data[base + 7] = pose.rotation.w;
+    this.data[base + 8] = pose.forwardSpeedMs;
+    this.data[base + 9] = pose.braking ? 1 : 0;
+
+    // 槽位 1..n-1：交通车
+    for (let i = 1; i < n; i++) {
+      const car = traffic[i - 1]!;
+      const o = base + i * FLOATS_PER_ACTOR;
+      const flags =
+        (car.braking ? 1 : 0) |
+        (car.direction < 0 ? 2 : 0) |
+        ((car.lane & 0x3) << 2);
+      this.data[o] = car.id;
+      this.data[o + 1] = car.x;
+      this.data[o + 2] = 0;
+      this.data[o + 3] = originOffsetZ - car.s;
+      this.data[o + 4] = 0;
+      this.data[o + 5] = Math.sin(car.yaw * 0.5);
+      this.data[o + 6] = 0;
+      this.data[o + 7] = Math.cos(car.yaw * 0.5);
+      this.data[o + 8] = car.speed;
+      this.data[o + 9] = flags;
+    }
+
+    this.commitWrite(overwrite);
+  }
+
+  /** 将另一份环形缓存中 simTime >= minTime 的帧按时间顺序复制到当前缓存（用于钉住险情前 5 秒） */
+  copyFrom(source: FrameRing, minTime: number): void {
+    this.clear();
+    if (source.count === 0 || source.maxActors !== this.maxActors) return;
+    const stride = this.maxActors * FLOATS_PER_ACTOR;
+    const startIdx = source.lowerBound(minTime);
+    for (let i = startIdx; i < source.count; i++) {
+      const srcSlot = source.slotAt(i);
+      const dstSlot = this.writeIndex;
+      this.timestamps[dstSlot] = source.timestamps[srcSlot]!;
+      this.originOffsets[dstSlot] = source.originOffsets[srcSlot]!;
+      this.distances[dstSlot] = source.distances[srcSlot]!;
+      this.actorCounts[dstSlot] = source.actorCounts[srcSlot]!;
+
+      const sd = srcSlot * DAMAGE_FLOATS;
+      const dd = dstSlot * DAMAGE_FLOATS;
+      this.damages.set(source.damages.subarray(sd, sd + DAMAGE_FLOATS), dd);
+
+      const sp = srcSlot * PLAYER_EXTRA_FLOATS;
+      const dp = dstSlot * PLAYER_EXTRA_FLOATS;
+      this.playerExtra.set(source.playerExtra.subarray(sp, sp + PLAYER_EXTRA_FLOATS), dp);
+
+      const sa = srcSlot * stride;
+      const da = dstSlot * stride;
+      this.data.set(source.data.subarray(sa, sa + stride), da);
+
+      this.commitWrite(false);
+    }
+  }
+
+  getRange(): { start: number; end: number } | null {
+    if (this.count === 0) return null;
+    return {
+      start: this.timestamps[this.slotAt(0)]!,
+      end: this.timestamps[this.slotAt(this.count - 1)]!,
+    };
+  }
+
+  /** 二分查找首个时间戳 >= time 的逻辑下标 */
+  private lowerBound(time: number): number {
+    let lo = 0;
+    let hi = this.count;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.timestamps[this.slotAt(mid)]! < time) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  /** 二分定位并在相邻两帧间线性/球面插值，返回可直接喂给渲染层的状态 */
+  sampleAt(time: number, spec: VehicleSpec): ReplaySample | null {
+    if (this.count === 0) return null;
+
+    let idxA: number;
+    let idxB: number;
+    let t: number;
+
+    const firstTime = this.timestamps[this.slotAt(0)]!;
+    const lastTime = this.timestamps[this.slotAt(this.count - 1)]!;
+    if (time <= firstTime || this.count === 1) {
+      idxA = idxB = 0;
+      t = 0;
+    } else if (time >= lastTime) {
+      idxA = idxB = this.count - 1;
+      t = 0;
+    } else {
+      const hi = this.lowerBound(time);
+      idxA = hi - 1;
+      idxB = hi;
+      const tA = this.timestamps[this.slotAt(idxA)]!;
+      const tB = this.timestamps[this.slotAt(idxB)]!;
+      t = tB > tA ? (time - tA) / (tB - tA) : 0;
+    }
+
+    const slotA = this.slotAt(idxA);
+    const slotB = this.slotAt(idxB);
+    const originA = this.originOffsets[slotA]!;
+    const originB = this.originOffsets[slotB]!;
+    const originOffsetZ = t < 0.5 ? originA : originB;
+    const distanceMeters = lerp(this.distances[slotA]!, this.distances[slotB]!, t);
+
+    const dA = slotA * DAMAGE_FLOATS;
+    const dB = slotB * DAMAGE_FLOATS;
+    const damage: Damage = {
+      front: lerp(this.damages[dA]!, this.damages[dB]!, t),
+      rear: lerp(this.damages[dA + 1]!, this.damages[dB + 1]!, t),
+      left: lerp(this.damages[dA + 2]!, this.damages[dB + 2]!, t),
+      right: lerp(this.damages[dA + 3]!, this.damages[dB + 3]!, t),
+    };
+
+    const pA = slotA * PLAYER_EXTRA_FLOATS;
+    const pB = slotB * PLAYER_EXTRA_FLOATS;
+    const steerAngle = lerp(this.playerExtra[pA]!, this.playerExtra[pB]!, t);
+    const speedKmh = lerp(this.playerExtra[pA + 1]!, this.playerExtra[pB + 1]!, t);
+    const wheelRot = lerp(this.playerExtra[pA + 2]!, this.playerExtra[pB + 2]!, t);
+
+    const stride = this.maxActors * FLOATS_PER_ACTOR;
+    const baseA = slotA * stride;
+    const baseB = slotB * stride;
+    const countA = this.actorCounts[slotA]!;
+    const countB = this.actorCounts[slotB]!;
+
+    // 在 Float64 全局沿路坐标 s 下插值，跨浮动原点平移也不会跳帧
+    const playerSA = originA - this.data[baseA + 3]!;
+    const playerSB = originB - this.data[baseB + 3]!;
+    const playerS = lerp(playerSA, playerSB, t);
+    const forwardSpeedMs = lerp(this.data[baseA + 8]!, this.data[baseB + 8]!, t);
+    const playerFlags = this.data[t < 0.5 ? baseA + 9 : baseB + 9]!;
+    const rotation = slerpQuat(
+      this.data[baseA + 4]!,
+      this.data[baseA + 5]!,
+      this.data[baseA + 6]!,
+      this.data[baseA + 7]!,
+      this.data[baseB + 4]!,
+      this.data[baseB + 5]!,
+      this.data[baseB + 6]!,
+      this.data[baseB + 7]!,
+      t,
+    );
+
+    const pose: VehiclePose = {
+      position: {
+        x: lerp(this.data[baseA + 1]!, this.data[baseB + 1]!, t),
+        y: lerp(this.data[baseA + 2]!, this.data[baseB + 2]!, t),
+        z: originOffsetZ - playerS,
+      },
+      rotation,
+      linearVelocity: { x: 0, y: 0, z: -forwardSpeedMs },
+      angularVelocity: { x: 0, y: 0, z: 0 },
+      forwardSpeedMs,
+      speedKmh,
+      steerAngle,
+      braking: (playerFlags & 1) !== 0,
+      wheels: buildReplayWheels(spec, steerAngle, wheelRot),
+    };
+
+    const traffic: TrafficCar[] = [];
+    for (let i = 1; i < countA; i++) {
+      const oA = baseA + i * FLOATS_PER_ACTOR;
+      const id = this.data[oA]!;
+      let oB = -1;
+      if (i < countB && this.data[baseB + i * FLOATS_PER_ACTOR] === id) {
+        oB = baseB + i * FLOATS_PER_ACTOR;
+      } else {
+        for (let j = 1; j < countB; j++) {
+          const cand = baseB + j * FLOATS_PER_ACTOR;
+          if (this.data[cand] === id) {
+            oB = cand;
+            break;
+          }
+        }
+      }
+
+      const sA = originA - this.data[oA + 3]!;
+      const xA = this.data[oA + 1]!;
+      const yawA = 2 * Math.atan2(this.data[oA + 5]!, this.data[oA + 7]!);
+      const speedA = this.data[oA + 8]!;
+      const flagsA = this.data[oA + 9]!;
+
+      let s = sA;
+      let x = xA;
+      let yaw = yawA;
+      let speed = speedA;
+      let flags = flagsA;
+
+      if (oB !== -1) {
+        const sB = originB - this.data[oB + 3]!;
+        // 车流在雾外回收时会瞬间跨越数百米，此时直接切换而不横穿画面插值
+        if (Math.abs(sB - sA) > 100) {
+          if (t >= 0.5) {
+            s = sB;
+            x = this.data[oB + 1]!;
+            yaw = 2 * Math.atan2(this.data[oB + 5]!, this.data[oB + 7]!);
+            speed = this.data[oB + 8]!;
+            flags = this.data[oB + 9]!;
+          }
+        } else {
+          const yawB = 2 * Math.atan2(this.data[oB + 5]!, this.data[oB + 7]!);
+          s = lerp(sA, sB, t);
+          x = lerp(xA, this.data[oB + 1]!, t);
+          yaw = lerpAngle(yawA, yawB, t);
+          speed = lerp(speedA, this.data[oB + 8]!, t);
+          flags = t < 0.5 ? flagsA : this.data[oB + 9]!;
+        }
+      }
+
+      const direction: 1 | -1 = (flags & 2) !== 0 ? -1 : 1;
+      const lane = ((flags >> 2) & 0x3) as 0 | 1 | 2;
+      traffic.push({
+        id,
+        lane: lane > 2 ? 1 : lane,
+        direction,
+        s,
+        prevS: s,
+        x,
+        prevX: x,
+        speed,
+        cruise: speed,
+        yaw,
+        braking: (flags & 1) !== 0,
+        cooldown: 0,
+      });
+    }
+
+    return {
+      time: lerp(this.timestamps[slotA]!, this.timestamps[slotB]!, t),
+      originOffsetZ,
+      distanceMeters,
+      damage,
+      pose,
+      traffic,
+    };
   }
 
   get frameCount(): number {
@@ -77,7 +437,15 @@ export class FrameRing {
 
   /** 精确估算 TypedArray 占用字节数 */
   get byteLength(): number {
-    return this.timestamps.byteLength + this.actorCounts.byteLength + this.data.byteLength;
+    return (
+      this.timestamps.byteLength +
+      this.originOffsets.byteLength +
+      this.distances.byteLength +
+      this.actorCounts.byteLength +
+      this.damages.byteLength +
+      this.playerExtra.byteLength +
+      this.data.byteLength
+    );
   }
 
   clear(): void {
@@ -91,6 +459,8 @@ export interface IncidentSnapshotEntry {
   physics: PhysicsSnapshot;
   originOffsetZ: number;
   traffic: TrafficCar[];
+  damage?: Damage;
+  rngState?: number;
 }
 
 export class IncidentSnapshotStore {

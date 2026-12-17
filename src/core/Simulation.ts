@@ -1,27 +1,48 @@
-import { TrafficSystem, type TrafficCar } from './traffic/TrafficSystem';
+import { DamageModel } from './damage/DamageModel';
+import { EndConditionResolver } from './damage/EndConditionResolver';
+import { ImpactAggregator, type MergedImpact } from './damage/ImpactAggregator';
+import {
+  damageTotal,
+  type Damage,
+  type DamageRegion,
+  type EndReason,
+  type Grade,
+  type Incident,
+  type Result,
+  type ScenarioType,
+  type SlowMode,
+} from './model';
+import type { PhysicsAdapter, PhysicsSnapshot } from './physics/PhysicsAdapter';
+import type { FrameRing, IncidentSnapshotStore, ReplaySample } from './record/FrameRing';
+import { Recorder } from './record/Recorder';
+import { SeededRandom } from './rng/SeededRandom';
+import { ScenarioScheduler } from './scenarios/ScenarioScheduler';
+import { suddenBrakeScenario } from './scenarios/suddenBrake';
+import type { WorldQuery } from './scenarios/types';
+import { scoreSession } from './scoring/ScoringEngine';
 import { SimClock } from './SimClock';
-import type { Impact, PhysicsAdapter, PhysicsSnapshot } from './physics/PhysicsAdapter';
-import { FrameRing, IncidentSnapshotStore } from './record/FrameRing';
+import { TrafficSystem, type TrafficCar } from './traffic/TrafficSystem';
 import { DEFAULT_SEDAN_SPEC, type ControlInput, type VehiclePose, type VehicleSpec } from './types';
 import { getForwardLaneCenterX, HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from './world/HighwayConfig';
 
+export type {
+  Damage,
+  DamageRegion,
+  EndReason,
+  Grade,
+  Incident,
+  MergedImpact,
+  Result,
+  ScenarioType,
+  SlowMode,
+};
 
-export type DamageRegion = 'front' | 'rear' | 'left' | 'right';
-export type Damage = Record<DamageRegion, number>;
-export type SlowMode = 'auto' | 'manual' | 'off';
-export interface Incident {
-  id: string; targetId: number; start: number; end: number | null;
-  firstInput: number | null; outcome: 'active' | 'avoided' | 'collision' | 'interrupted';
+export interface SimulationOptions {
+  /** 随机种子（默认 1，保证测试默认可复现；正式游玩由应用层传入随机或 URL 种子） */
+  seed?: number;
+  /** 调试用：强制只触发指定类型的险情 */
+  forcedScenario?: ScenarioType | null;
 }
-export interface ReplayFrame {
-  time: number; pose: VehiclePose; traffic: TrafficCar[]; originOffsetZ: number;
-  damage: Damage; distanceMeters: number;
-}
-export interface Result {
-  distanceMeters: number; damage: Damage; damagePct: number; incident: Incident | null;
-  score: number | null; components: number[]; reason: 'normal' | 'severe' | 'scrap';
-}
-const emptyDamage = (): Damage => ({ front: 0, rear: 0, left: 0, right: 0 });
 
 export interface SimReadonlyState {
   demo: boolean;
@@ -39,51 +60,95 @@ export interface SimReadonlyState {
   ringBytes: number;
   damage: Damage;
   damagePct: number;
+  /** 当前活跃或最近一次险情 */
   incident: Incident | null;
+  incidents: readonly Incident[];
+  impacts: readonly MergedImpact[];
   result: Result | null;
   replay: boolean;
 }
 
 /**
  * 纯 TypeScript 模拟内核（不引用 three.js 或 xviewer.js）
- * 负责固定步长推进、80 km/h 一键接管、浮动原点平移、回放帧采样与快照管理。
+ * 仅负责编排固定步长主循环、浮动原点平移与子模块协作；
+ * 车流、险情调度、碰撞合并、车损、评分与回放录制分别由各自子模块承担。
  */
 export class Simulation {
   readonly clock = new SimClock();
-  readonly frameRing = new FrameRing({ sampleRateHz: 30, durationSec: 30, maxActors: 40 });
-  readonly snapshots = new IncidentSnapshotStore(60);
   readonly spec: VehicleSpec;
 
-  private demo = false;
-  private readonly traffic = new TrafficSystem();
   private readonly physics: PhysicsAdapter;
+  private readonly traffic = new TrafficSystem();
+  private readonly rng: SeededRandom;
+  private readonly impacts = new ImpactAggregator(0.3);
+  private readonly damageModel = new DamageModel();
+  private readonly endResolver = new EndConditionResolver();
+  private readonly scheduler: ScenarioScheduler;
+  private readonly recorder = new Recorder({
+    sampleRateHz: 30,
+    ringDurationSec: 30,
+    clipMaxDurationSec: 45,
+    maxActors: 40,
+    maxSnapshots: 60,
+    preRollSec: 5,
+    postRollSec: 3,
+  });
+
+  private currentSeed: number;
+  private demo = false;
   private input: ControlInput = { throttle: 0, brake: 0, steer: 0 };
   private distanceMeters = 0;
   private originOffsetZ = 0;
   private prevPose: VehiclePose;
   private currentPose: VehiclePose;
   private alpha = 1;
-  private lastSampleSimTime = -1;
   private lastSnapshotId: string | null = null;
-  private damage: Damage = emptyDamage();
-  private incident: Incident | null = null;
   private result: Result | null = null;
-  private recentFrames: ReplayFrame[] = [];
-  private replayFrames: ReplayFrame[] = [];
-  private replayFrame: ReplayFrame | null = null;
+  private replaySample: ReplaySample | null = null;
   private slowRemaining = 0;
   slowMode: SlowMode = 'auto';
-  private staged = false;
-  private firstInputReady = false;
-  private incidentHadCollision = false;
-  private resolutionTime = 0;
 
-  constructor(physics: PhysicsAdapter, spec: VehicleSpec = DEFAULT_SEDAN_SPEC) {
+  constructor(
+    physics: PhysicsAdapter,
+    spec: VehicleSpec = DEFAULT_SEDAN_SPEC,
+    options?: SimulationOptions,
+  ) {
     this.physics = physics;
     this.spec = spec;
+    this.currentSeed = (options?.seed ?? 1) >>> 0;
+    this.rng = new SeededRandom(this.currentSeed);
+    this.scheduler = new ScenarioScheduler([suddenBrakeScenario], {
+      firstDelaySec: 8,
+      minGapSec: 10,
+      forcedScenario: options?.forcedScenario ?? null,
+    });
     const emptyPose = this.physics.getVehiclePose();
     this.prevPose = emptyPose;
     this.currentPose = emptyPose;
+  }
+
+  get seed(): number {
+    return this.currentSeed;
+  }
+
+  get frameRing(): FrameRing {
+    return this.recorder.frameRing;
+  }
+
+  get snapshots(): IncidentSnapshotStore {
+    return this.recorder.snapshots;
+  }
+
+  get damagePct(): number {
+    return this.damageModel.total;
+  }
+
+  setForcedScenario(scenario: ScenarioType | null): void {
+    this.scheduler.forcedScenario = scenario;
+  }
+
+  setSeed(seed: number): void {
+    this.currentSeed = seed >>> 0;
   }
 
   async init(initialSpeedKmh = 80): Promise<void> {
@@ -93,29 +158,24 @@ export class Simulation {
   }
 
   /** 按指定初速重置玩家小轿车到中车道（默认 80 km/h 一键接管，也支持 0 km/h 静止起步验证） */
-  resetDrive(initialSpeedKmh = 80): void {
+  resetDrive(initialSpeedKmh = 80, seed?: number): void {
+    if (seed !== undefined) this.currentSeed = seed >>> 0;
+    this.rng.setState(this.currentSeed);
     this.demo = false;
-    this.damage = emptyDamage();
-    this.pendingSevere = false;
-    this.incident = null;
+    this.damageModel.reset();
+    this.impacts.reset();
+    this.endResolver.reset();
+    this.scheduler.reset();
+    this.recorder.reset();
     this.result = null;
-    this.recentFrames = [];
-    this.replayFrames = [];
-    this.replayFrame = null;
+    this.replaySample = null;
     this.slowRemaining = 0;
-    this.staged = false;
-    this.firstInputReady = false;
-    this.incidentHadCollision = false;
-    this.resolutionTime = 0;
     this.input = { throttle: 0, brake: 0, steer: 0 };
-    this.traffic.reset();
-    this.snapshots.clear();
+    this.traffic.reset(this.rng);
     this.lastSnapshotId = null;
     this.clock.reset();
     this.distanceMeters = 0;
     this.originOffsetZ = 0;
-    this.lastSampleSimTime = -1;
-    this.frameRing.clear();
 
     const startX = getForwardLaneCenterX(1);
     this.physics.spawnPlayerVehicle(this.spec, { x: startX, y: 0, z: 0 }, initialSpeedKmh);
@@ -124,8 +184,8 @@ export class Simulation {
     this.alpha = 1;
   }
 
-  startDemo(): void {
-    this.resetDrive();
+  startDemo(seed?: number): void {
+    this.resetDrive(80, seed);
     this.demo = true;
   }
 
@@ -133,6 +193,13 @@ export class Simulation {
     if (!this.demo) return;
     this.demo = false;
     this.clock.reset();
+    this.damageModel.reset();
+    this.impacts.reset();
+    this.endResolver.reset();
+    this.scheduler.reset();
+    this.recorder.reset();
+    this.distanceMeters = 0;
+    this.lastSnapshotId = null;
     this.input = { throttle: 0, brake: 0, steer: 0 };
     this.prevPose = this.currentPose;
     this.alpha = 1;
@@ -144,7 +211,7 @@ export class Simulation {
 
   /** 推进一帧真实时间，返回只读状态供渲染层插值 */
   update(realDt: number): SimReadonlyState {
-    if (this.result || this.replayFrame) return this.getReadonlyState();
+    if (this.result || this.replaySample) return this.getReadonlyState();
     if (this.clock.timeScale > 0 && this.slowRemaining > 0) {
       this.slowRemaining = Math.max(0, this.slowRemaining - realDt);
       this.clock.timeScale = this.slowRemaining > 0 ? 0.35 : 1;
@@ -153,20 +220,60 @@ export class Simulation {
     return this.getReadonlyState();
   }
 
+  private buildWorldQuery(pose: VehiclePose): WorldQuery {
+    return {
+      simTime: this.clock.simTime,
+      playerS: this.originOffsetZ - pose.position.z,
+      playerPose: pose,
+      input: this.input,
+      traffic: this.traffic.cars,
+      damagePct: this.damageModel.total,
+      rng: this.rng,
+    };
+  }
+
   private fixedStep(h: number): void {
     if (this.result) return;
     this.prevPose = this.currentPose;
     const playerS = this.originOffsetZ - this.prevPose.position.z;
-    this.updateIncidentBeforeStep(playerS);
-    const brakingId = this.incident?.outcome === 'active' && this.clock.simTime - this.incident.start < 4
-      ? this.incident.targetId : undefined;
-    this.traffic.step(h, {
-      s: playerS, x: this.prevPose.position.x, speed: -this.prevPose.linearVelocity.z,
-    }, brakingId);
+
+    const overrides = this.demo
+      ? undefined
+      : this.scheduler.beforeStep(
+          this.buildWorldQuery(this.prevPose),
+          (incidentId) => {
+            this.captureIncidentSnapshot(incidentId);
+            this.recorder.onIncidentStart(this.clock.simTime);
+          },
+          () => {
+            if (this.slowMode === 'auto') this.activateSlowmo();
+          },
+        );
+
+    this.traffic.step(
+      h,
+      {
+        s: playerS,
+        x: this.prevPose.position.x,
+        speed: -this.prevPose.linearVelocity.z,
+      },
+      overrides,
+    );
     this.physics.syncTraffic(this.traffic.cars, this.originOffsetZ, playerS);
     this.physics.setVehicleControls(this.input, h);
     this.physics.step(h);
-    if (!this.demo) for (const impact of this.physics.getImpacts()) this.applyImpact(impact);
+
+    if (!this.demo) {
+      const updates = this.impacts.ingest(this.clock.simTime, this.physics.getImpacts());
+      for (const upd of updates) {
+        const applied = this.damageModel.applyUpdate(upd, this.spec.massKg);
+        if (upd.isNew || applied.delta > 0) {
+          this.scheduler.onImpact(this.clock.simTime, applied.delta);
+        }
+        if (applied.severe) this.endResolver.markSevere();
+        if (applied.totaled) this.endResolver.markTotaled();
+      }
+    }
     if (this.demo) this.physics.cruise(80 / 3.6);
 
     let nextPose = this.physics.getVehiclePose();
@@ -193,94 +300,26 @@ export class Simulation {
 
     this.currentPose = nextPose;
     if (this.demo) return;
-    this.updateIncidentAfterStep(h);
 
-    // 30 Hz 回放环形缓存采样
-    if (this.clock.simTime - this.lastSampleSimTime >= 1 / this.frameRing.sampleRateHz - 1e-4) {
-      this.lastSampleSimTime = this.clock.simTime;
-      const frame: ReplayFrame = {
-        time: this.clock.simTime, pose: structuredClone(nextPose),
-        traffic: this.traffic.cars.map(car => ({ ...car })), originOffsetZ: this.originOffsetZ,
-        damage: { ...this.damage }, distanceMeters: this.distanceMeters,
-      };
-      this.recentFrames.push(frame);
-      while (this.recentFrames.length > 900) this.recentFrames.shift();
-      if (this.incident?.outcome === 'active') this.replayFrames.push(frame);
-      this.frameRing.push(this.clock.simTime, [
-        {
-          id: 0,
-          x: nextPose.position.x,
-          y: nextPose.position.y,
-          z: nextPose.position.z - this.originOffsetZ,
-          qx: nextPose.rotation.x,
-          qy: nextPose.rotation.y,
-          qz: nextPose.rotation.z,
-          qw: nextPose.rotation.w,
-          speedMs: nextPose.forwardSpeedMs,
-          flags: nextPose.braking ? 1 : 0,
-        },
-        ...this.traffic.cars.map(car => ({
-          id: car.id, x: car.x, y: 0, z: -car.s, qx: 0, qy: Math.sin(car.yaw / 2),
-          qz: 0, qw: Math.cos(car.yaw / 2), speedMs: car.speed, flags: car.braking ? 1 : 0,
-        })),
-      ]);
+    const endedIncident = this.scheduler.afterStep(h, this.buildWorldQuery(nextPose));
+    if (endedIncident) {
+      this.recorder.onIncidentEnd(this.clock.simTime);
     }
-    if (this.damagePct >= 100 && !this.result) this.endDrive('scrap');
-    else if (this.pendingSevere && !this.result) this.endDrive('severe');
-  }
 
-  private pendingSevere = false;
-  get damagePct(): number { return Math.min(100, Object.values(this.damage).reduce((a, b) => a + b, 0)); }
+    // 30 Hz 单份 TypedArray 环形缓存采样
+    this.recorder.maybeSample(
+      this.clock.simTime,
+      this.originOffsetZ,
+      this.distanceMeters,
+      this.damageModel.damage,
+      nextPose,
+      this.traffic.cars,
+    );
 
-  private updateIncidentBeforeStep(playerS: number): void {
-    if (this.demo || this.incident || this.clock.simTime < 8) return;
-    const pose = this.prevPose;
-    if (pose.speedKmh < 40) return;
-    const candidates = this.traffic.cars.filter(car => car.direction === 1 &&
-      Math.abs(car.x - pose.position.x) < 1.5 && car.s - playerS >= 28 && car.s - playerS <= 70);
-    const target = candidates.sort((a, b) => a.s - b.s)[0];
-    if (target) {
-      this.captureIncidentSnapshot('brake-1');
-      this.incident = { id: 'brake-1', targetId: target.id, start: this.clock.simTime,
-        end: null, firstInput: null, outcome: 'active' };
-      this.firstInputReady = this.input.brake < 0.05 && Math.abs(this.input.steer) < 0.05;
-      this.replayFrames = this.recentFrames.filter(frame => frame.time >= this.clock.simTime - 2);
-      if (this.slowMode === 'auto') this.activateSlowmo();
-    } else if (!this.staged) {
-      // Bring a lead vehicle in from beyond the fog, preserving traffic already in view.
-      const candidate = this.traffic.cars.find(car => car.direction === 1 &&
-        Math.abs(car.x - pose.position.x) < 1.5 && Math.abs(car.s - playerS) > 200);
-      if (candidate && !this.traffic.cars.some(car => car !== candidate && Math.abs(car.x - pose.position.x) < 2 && Math.abs(car.s - playerS - 200) < 55)) {
-        candidate.s = candidate.prevS = playerS + 200;
-        candidate.speed = candidate.cruise = Math.max(12, pose.forwardSpeedMs - 5);
-        this.staged = true;
-      }
+    const endReason = this.endResolver.resolve(this.damageModel.total);
+    if (endReason) {
+      this.endDrive(endReason);
     }
-  }
-
-  private updateIncidentAfterStep(h: number): void {
-    const incident = this.incident;
-    if (!incident || incident.outcome !== 'active') return;
-    if (this.input.brake < 0.05 && Math.abs(this.input.steer) < 0.05) this.firstInputReady = true;
-    if (incident.firstInput === null && this.firstInputReady && (this.input.brake > 0.05 || Math.abs(this.input.steer) > 0.05)) incident.firstInput = this.clock.simTime;
-    const target = this.traffic.cars.find(car => car.id === incident.targetId);
-    const playerS = this.originOffsetZ - this.currentPose.position.z;
-    const gap = target ? target.s - playerS : -100;
-    const separated = !target || Math.abs(target.x - this.currentPose.position.x) > 3.5 || gap < -6;
-    const stable = target && this.clock.simTime - incident.start > 4 &&
-      (this.currentPose.forwardSpeedMs <= target.speed + 0.3 || this.currentPose.forwardSpeedMs < 0.5);
-    this.resolutionTime = (separated || stable) && this.clock.simTime - incident.start > 1 ? this.resolutionTime + h : 0;
-    if (this.resolutionTime >= 0.6) {
-      incident.end = this.clock.simTime;
-      incident.outcome = this.incidentHadCollision ? 'collision' : 'avoided';
-    }
-  }
-
-  private applyImpact(impact: Impact): void {
-    if (this.incident?.outcome === 'active') this.incidentHadCollision = true;
-    const amount = Math.min(100, Math.max(1, (impact.impulse / 1200 - 0.1) * 6));
-    this.damage[impact.region] = Math.min(100, this.damage[impact.region] + amount);
-    if (impact.impulse / 1200 >= 12) this.pendingSevere = true;
   }
 
   setSlowMode(mode: SlowMode): void {
@@ -296,48 +335,63 @@ export class Simulation {
     this.slowRemaining = 3;
     this.clock.timeScale = 0.35;
   }
-  resume(): void { this.clock.timeScale = this.slowRemaining > 0 ? 0.35 : 1; }
 
-  endDrive(reason: Result['reason'] = 'normal'): Result {
+  resume(): void {
+    this.clock.timeScale = this.slowRemaining > 0 ? 0.35 : 1;
+  }
+
+  endDrive(reason: EndReason = 'normal'): Result {
     if (this.result) return this.result;
-    if (this.incident?.outcome === 'active') {
-      // Always retain the terminal state, including impacts between 30 Hz samples.
-      this.replayFrames.push({ time: this.clock.simTime, pose: structuredClone(this.currentPose),
-        traffic: this.traffic.cars.map(car => ({ ...car })), originOffsetZ: this.originOffsetZ,
-        damage: { ...this.damage }, distanceMeters: this.distanceMeters });
-      this.incident.outcome = this.incidentHadCollision ? 'collision' : 'interrupted';
-      this.incident.end = this.clock.simTime;
-    }
-    const damagePct = this.damagePct;
-    const scored = !!this.incident || reason !== 'normal';
-    const reaction = this.incident?.firstInput == null ? 0 : Math.max(0, 10 - Math.max(0, this.incident.firstInput - this.incident.start - 0.5) * 2);
-    const components = [40 * (1 - damagePct / 100), Math.max(0, 25 - damagePct * 0.25),
-      Math.max(0, 15 - damagePct * 0.15), reaction,
-      this.incident?.outcome === 'avoided' ? 10 : Math.max(0, 6 - damagePct * 0.1)];
-    this.result = { distanceMeters: this.distanceMeters, damage: { ...this.damage }, damagePct,
-      incident: this.incident ? { ...this.incident } : null, score: scored ? Math.round(components.reduce((a, b) => a + b, 0)) : null,
-      components, reason };
+    const lockedReason = this.endResolver.lock(reason);
+    this.scheduler.interruptActive(this.clock.simTime);
+
+    this.recorder.onSessionEnd(
+      this.clock.simTime,
+      this.originOffsetZ,
+      this.distanceMeters,
+      this.damageModel.damage,
+      this.currentPose,
+      this.traffic.cars,
+      lockedReason !== 'normal',
+    );
+
+    this.result = scoreSession({
+      distanceMeters: this.distanceMeters,
+      damage: this.damageModel.clone(),
+      damagePct: this.damageModel.total,
+      incidents: this.scheduler.history,
+      impacts: this.impacts.records,
+      reason: lockedReason,
+      massKg: this.spec.massKg,
+      replayAvailable: this.recorder.hasReplay,
+    });
     this.clock.timeScale = 0;
     return this.result;
   }
 
   getReplayRange(): { start: number; end: number } | null {
-    return this.replayFrames.length ? { start: this.replayFrames[0]!.time, end: this.replayFrames[this.replayFrames.length - 1]!.time } : null;
+    return this.recorder.getReplayRange();
   }
+
   seekReplay(time: number): boolean {
-    if (!this.result || !this.replayFrames.length) return false;
-    this.replayFrame = this.replayFrames.reduce((best, frame) => Math.abs(frame.time - time) < Math.abs(best.time - time) ? frame : best);
-    return true;
+    if (!this.result || !this.recorder.hasReplay) return false;
+    this.replaySample = this.recorder.sampleReplay(time, this.spec);
+    return this.replaySample !== null;
   }
-  exitReplay(): void { this.replayFrame = null; }
+
+  exitReplay(): void {
+    this.replaySample = null;
+  }
 
   captureIncidentSnapshot(incidentId: string): PhysicsSnapshot {
     const snap = this.physics.takeSnapshot(this.distanceMeters, this.clock.simTime);
-    this.snapshots.save({
+    this.recorder.snapshots.save({
       incidentId,
       physics: snap,
       originOffsetZ: this.originOffsetZ,
-      traffic: this.traffic.cars.map(car => ({ ...car })),
+      traffic: this.traffic.cars.map((car) => ({ ...car })),
+      damage: this.damageModel.clone(),
+      rngState: this.rng.getState(),
     });
     this.lastSnapshotId = incidentId;
     return snap;
@@ -346,16 +400,22 @@ export class Simulation {
   restoreIncidentSnapshot(incidentId?: string): boolean {
     const targetId = incidentId ?? this.lastSnapshotId;
     if (!targetId) return false;
-    const entry = this.snapshots.get(targetId);
+    const entry = this.recorder.snapshots.get(targetId);
     if (!entry) return false;
 
     this.physics.restoreSnapshot(entry.physics, this.spec);
     this.demo = false;
     this.clock.reset();
-    this.lastSampleSimTime = -1;
-    this.frameRing.clear();
+    this.recorder.clearRingOnly();
+    this.impacts.clearActive();
     this.originOffsetZ = entry.originOffsetZ;
-    this.traffic.cars.splice(0, this.traffic.cars.length, ...entry.traffic.map(car => ({ ...car })));
+    this.traffic.cars.splice(
+      0,
+      this.traffic.cars.length,
+      ...entry.traffic.map((car) => ({ ...car })),
+    );
+    if (entry.damage) this.damageModel.setDamage(entry.damage);
+    if (entry.rngState !== undefined) this.rng.setState(entry.rngState);
     this.distanceMeters = entry.physics.distanceMeters;
     this.clock.simTime = entry.physics.capturedAtSimTime;
     this.currentPose = this.physics.getVehiclePose();
@@ -365,29 +425,34 @@ export class Simulation {
   }
 
   getReadonlyState(): SimReadonlyState {
+    const replay = this.replaySample;
+    const damage = replay?.damage ?? this.damageModel.damage;
     return {
       demo: this.demo,
-      traffic: this.replayFrame?.traffic ?? this.traffic.cars,
+      traffic: replay?.traffic ?? this.traffic.cars,
       simTime: this.demo ? 0 : this.clock.simTime,
       realTime: this.clock.realTime,
       timeScale: this.clock.timeScale,
-      distanceMeters: this.replayFrame?.distanceMeters ?? this.distanceMeters,
-      originOffsetZ: this.replayFrame?.originOffsetZ ?? this.originOffsetZ,
-      prevPose: this.replayFrame?.pose ?? this.prevPose,
-      pose: this.replayFrame?.pose ?? this.currentPose,
-      alpha: this.replayFrame ? 1 : this.alpha,
-      snapshotCount: this.snapshots.size,
-      snapshotBytes: this.snapshots.totalBytes,
-      ringBytes: this.frameRing.byteLength,
-      damage: this.replayFrame?.damage ?? this.damage,
-      damagePct: this.replayFrame ? Object.values(this.replayFrame.damage).reduce((a, b) => a + b, 0) : this.damagePct,
-      incident: this.incident, result: this.result, replay: !!this.replayFrame,
+      distanceMeters: replay?.distanceMeters ?? this.distanceMeters,
+      originOffsetZ: replay?.originOffsetZ ?? this.originOffsetZ,
+      prevPose: replay?.pose ?? this.prevPose,
+      pose: replay?.pose ?? this.currentPose,
+      alpha: replay ? 1 : this.alpha,
+      snapshotCount: this.recorder.snapshots.size,
+      snapshotBytes: this.recorder.snapshots.totalBytes,
+      ringBytes: this.recorder.frameRing.byteLength + this.recorder.clip.byteLength,
+      damage,
+      damagePct: damageTotal(damage),
+      incident: this.scheduler.last,
+      incidents: this.scheduler.history,
+      impacts: this.impacts.records,
+      result: this.result,
+      replay: replay !== null,
     };
   }
 
   dispose(): void {
     this.physics.dispose();
-    this.snapshots.clear();
-    this.frameRing.clear();
+    this.recorder.reset();
   }
 }

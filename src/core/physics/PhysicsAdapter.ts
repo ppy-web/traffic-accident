@@ -1,9 +1,15 @@
 import type { TrafficCar } from '../traffic/TrafficSystem';
 import type { ControlInput, VehiclePose, VehicleSpec, Vec3 } from '../types';
+import type { DamageRegion } from '../model';
+
+/**
+ * 碰撞对象分类（用于区分"他车安全"与护栏擦碰等扣分项）
+ */
+export type ImpactTargetKind = 'traffic' | 'guardrail' | 'debris' | 'unknown';
 
 /**
  * 物理引擎抽象接口（对应 doc/architecture.md §1.3）
- * 首选 Rapier 0.21；若 M0 试驾手感不达标，可在不影响上层的情况下替换为 cannon-es。
+ * 首选 Rapier 0.21；若后续需要，可在不影响上层的情况下替换为 cannon-es。
  */
 export interface PhysicsSnapshot {
   worldBytes: Uint8Array;
@@ -15,7 +21,18 @@ export interface PhysicsSnapshot {
   capturedAtSimTime: number;
 }
 
-export interface Impact { id: number; impulse: number; region: 'front' | 'rear' | 'left' | 'right'; }
+export interface Impact {
+  /** 对方碰撞体句柄 */
+  id: number;
+  kind: ImpactTargetKind;
+  /** 仅当 kind === 'traffic' 时提供对应交通车 ID */
+  actorId?: number;
+  impulse: number;
+  region: DamageRegion;
+  /** 碰撞点相对自车局部坐标（用于估算是否靠近乘员舱） */
+  localY?: number;
+  localZ?: number;
+}
 
 export interface PhysicsAdapter {
   readonly engineName: string;
@@ -27,6 +44,7 @@ export interface PhysicsAdapter {
   setVehicleControls(input: ControlInput, dt: number): void;
   step(dt: number): void;
   getVehiclePose(): VehiclePose;
+  /** 返回当前固定步中所有有效接触（去重与合并由 ImpactAggregator 负责） */
   getImpacts(): Impact[];
   /** 浮动原点平移：防止长距离无尽驾驶浮点抖动 */
   shiftOrigin(offsetZ: number): void;
