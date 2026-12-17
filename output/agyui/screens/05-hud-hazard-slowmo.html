@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05 险情预警与慢动作态 · 临界车距 Critical Distance</title>
+  <link rel="stylesheet" href="../shared/tokens.css" />
+  <link rel="stylesheet" href="../shared/components.css" />
+  <style>
+    /* Subtle radial amber-dark slow-motion optical vignette (does not obscure road) */
+    .slowmo-vignette {
+      position: absolute;
+      inset: 0;
+      box-shadow: inset 0 0 130px rgba(245, 158, 11, 0.22), inset 0 0 240px rgba(7, 10, 14, 0.52);
+      pointer-events: none;
+      z-index: 2;
+    }
+    .hud-layer {
+      position: relative;
+      z-index: 3;
+      width: 100%;
+      height: 100%;
+      padding: 20px 26px 26px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .hud-top-grid {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: start;
+      gap: 16px;
+    }
+    .hud-top-left { display: flex; align-items: center; gap: 10px; }
+    .hud-top-right { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+    .side-mirrors-row {
+      position: absolute;
+      top: 146px;
+      left: 26px;
+      right: 26px;
+      display: flex;
+      justify-content: space-between;
+      pointer-events: none;
+      z-index: 3;
+    }
+    /* Left-side directional hazard cue (ONLY indicates hazard origin direction per §3.2, NEVER suggests steering!) */
+    .hazard-origin-cue {
+      position: absolute;
+      left: 332px;
+      top: 410px;
+      z-index: 4;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 16px 10px 12px;
+      border-radius: var(--radius-sm);
+      background: rgba(15, 10, 14, 0.78);
+      border: 1.5px solid var(--signal-red-bright);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+      backdrop-filter: blur(8px);
+    }
+    .hazard-arrow-box {
+      width: 34px;
+      height: 34px;
+      border-radius: 6px;
+      background: var(--signal-red);
+      color: #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .hazard-arrow-box svg { width: 22px; height: 22px; }
+    .hazard-cue-text {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .hazard-cue-dir {
+      font-size: 14px;
+      font-weight: 700;
+      color: #FFE4E9;
+      line-height: 1.2;
+    }
+    .hazard-cue-sub {
+      font-size: 11px;
+      color: rgba(255, 228, 233, 0.78);
+    }
+    /* Secondary right-front falling cargo cue (clean directional icon) */
+    .hazard-cargo-cue {
+      position: absolute;
+      right: 320px;
+      top: 416px;
+      z-index: 4;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 12px;
+      border-radius: var(--radius-sm);
+      background: rgba(15, 12, 8, 0.76);
+      border: 1.5px solid var(--signal-amber);
+      color: #FEF3C7;
+      font-size: 12px;
+      font-weight: 700;
+      backdrop-filter: blur(6px);
+    }
+    .hazard-cargo-cue svg { width: 16px; height: 16px; color: var(--signal-amber); }
+
+    /* Slow-Motion Active Bar (Centered Top Under Mirror) */
+    .slowmo-active-banner {
+      position: absolute;
+      top: 112px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 4;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 18px;
+      border-radius: var(--radius-sm);
+      background: rgba(12, 16, 22, 0.8);
+      border: 1px solid var(--signal-amber-border);
+      backdrop-filter: blur(8px);
+      min-width: 248px;
+    }
+    .slowmo-banner-head {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-family: var(--font-display);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--signal-amber-soft);
+    }
+    .slowmo-banner-head svg { width: 15px; height: 15px; }
+    .slowmo-meter-track {
+      width: 100%;
+      height: 4px;
+      border-radius: 2px;
+      background: rgba(244, 247, 250, 0.14);
+      overflow: hidden;
+    }
+    .slowmo-meter-fill {
+      width: 64%;
+      height: 100%;
+      background: var(--signal-amber);
+      border-radius: 2px;
+    }
+    /* Bottom HUD */
+    .hud-bottom {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+    }
+    .hud-bottom-left { display: flex; align-items: flex-end; gap: 14px; }
+    .hud-bottom-right { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+    .manual-hint-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 11px;
+      border-radius: var(--radius-xs);
+      background: rgba(245, 158, 11, 0.18);
+      border: 1px solid var(--signal-amber-border);
+      font-size: 12px;
+      font-weight: 600;
+      color: #FDE68A;
+    }
+    .rule-note-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: var(--radius-sm);
+      background: rgba(9, 13, 19, 0.72);
+      border: 1px solid rgba(244, 247, 250, 0.16);
+      font-size: 11px;
+      color: var(--ink-secondary);
+      backdrop-filter: blur(6px);
+    }
+  </style>
+</head>
+<body class="screen-page">
+  <main class="artboard">
+    <img class="scene-bg" src="../assets/scenes/hazard-cutin.jpg" alt="山区高速旁车加塞与货物掉落险情实景" />
+    <div class="slowmo-vignette"></div>
+    <div class="scene-scrim-top"></div>
+    <div class="scene-scrim-bottom"></div>
+
+    <!-- Three Real-time Mirrors (Left Mirror highlights red rim + distinct lane perspective crops) -->
+    <div class="side-mirrors-row">
+      <div class="mirror-frame mirror-side" style="border-color:rgba(251,56,90,0.8)">
+        <img src="../assets/scenes/rear-mirror-feed.jpg" style="width:215%;height:118%;max-width:none;object-fit:cover;transform:translate(-5%,-8%)" alt="左后视镜" />
+        <div class="mirror-glass-sheen"></div>
+        <span class="mirror-tag" style="background:rgba(225,29,72,0.82);color:#fff" data-i18n="mirrorLeft">左后视镜</span>
+      </div>
+      <div class="mirror-frame mirror-side">
+        <img src="../assets/scenes/rear-mirror-feed.jpg" style="width:215%;height:118%;max-width:none;object-fit:cover;transform:translate(-46%,-8%)" alt="右后视镜" />
+        <div class="mirror-glass-sheen"></div>
+        <span class="mirror-tag" data-i18n="mirrorRight">右后视镜</span>
+      </div>
+    </div>
+
+    <!-- Active Auto Slow-Mo Telemetry Indicator -->
+    <div class="slowmo-active-banner">
+      <div class="slowmo-banner-head">
+        <span data-icon="slowmo"></span>
+        <span data-i18n="slowmoActive">慢动作介入中 · 0.35×</span>
+      </div>
+      <div class="slowmo-meter-track"><div class="slowmo-meter-fill"></div></div>
+    </div>
+
+    <!-- Directional Origin Warning (Strictly points to LEFT hazard origin — NEVER prescribes steering direction) -->
+    <div class="hazard-origin-cue" role="alert">
+      <div class="hazard-arrow-box" data-icon="arrowLeft"></div>
+      <div class="hazard-cue-text">
+        <span class="hazard-cue-dir" data-i18n="warnLeft">左侧来险</span>
+        <span class="hazard-cue-sub" data-i18n="warnCutIn">左侧邻车切入</span>
+      </div>
+    </div>
+
+    <!-- Secondary Cargo Hazard Indicator (for Reference of Event C visual treatment) -->
+    <div class="hazard-cargo-cue">
+      <span data-icon="warning"></span>
+      <span data-i18n="warnCargo">前方掉落货物</span>
+    </div>
+
+    <div class="hud-layer">
+      <header class="hud-top-grid">
+        <div class="hud-top-left">
+          <button class="hud-btn">
+            <span data-icon="pause"></span>
+            <span data-i18n="pause">暂停</span>
+            <span class="hud-kbd">Esc</span>
+          </button>
+          <div class="hud-btn" style="border-color:rgba(244,247,250,0.16);font-size:12px">
+            <span data-i18n="segMountain">山区高速 · 桥隧路段</span>
+          </div>
+        </div>
+
+        <div class="mirror-frame mirror-center">
+          <img src="../assets/scenes/rear-mirror-feed.jpg" style="object-position:50% 48%" alt="中央后视镜" />
+          <div class="mirror-glass-sheen"></div>
+          <span class="mirror-tag" data-i18n="mirrorCenter">中央后视镜</span>
+        </div>
+
+        <div class="hud-top-right">
+          <button class="hud-btn">
+            <span data-icon="cockpit"></span>
+            <span data-i18n="view1st">驾驶舱视角</span>
+            <span class="hud-kbd">C</span>
+          </button>
+        </div>
+      </header>
+
+      <footer class="hud-bottom">
+        <div class="hud-bottom-left">
+          <div class="hud-damage-widget" style="border-color:var(--signal-amber-border)">
+            <div style="width:18px;height:32px;color:var(--signal-amber)" data-icon="carTop"></div>
+            <div style="display:flex;flex-direction:column;gap:5px">
+              <div style="display:flex;align-items:baseline;justify-content:space-between;gap:14px">
+                <span style="font-size:12px;color:rgba(244,247,250,0.82)" data-i18n="damage">车损</span>
+                <span class="tnum" style="font-size:16px;font-weight:700;color:var(--signal-amber)">19%</span>
+              </div>
+              <div class="damage-bar-track"><div class="damage-bar-fill is-warn" style="width:19%"></div></div>
+            </div>
+          </div>
+
+          <div class="rule-note-pill">
+            <span style="width:14px;height:14px;color:var(--ink-secondary)" data-icon="volume"></span>
+            <span>轻度警示音已触发 · 方向图标仅标来险来源 · 慢动作期间仍可自由转向与制动</span>
+          </div>
+        </div>
+
+        <div class="hud-bottom-right">
+          <div class="manual-hint-chip">
+            <span data-icon="slowmo"></span>
+            <span data-i18n="slowmoHintManual">按 空格 手动慢动作</span>
+          </div>
+          <div class="hud-speed-block">
+            <span class="hud-speed-val">104</span>
+            <span class="hud-speed-unit" data-i18n="speedUnit">km/h</span>
+          </div>
+        </div>
+      </footer>
+    </div>
+
+    <div class="preview-lang-corner">
+      <div class="lang-pill" data-lang-pill>
+        <button type="button" data-set-lang="zh" class="is-active">简体中文</button>
+        <button type="button" data-set-lang="en">English</button>
+      </div>
+    </div>
+  </main>
+  <script src="../shared/icons.js"></script>
+  <script src="../shared/i18n.js"></script>
+</body>
+</html>

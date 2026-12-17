@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>06 严重碰撞慢镜头特写 · 临界车距 Critical Distance</title>
+  <link rel="stylesheet" href="../shared/tokens.css" />
+  <link rel="stylesheet" href="../shared/components.css" />
+  <style>
+    .letterbox-top, .letterbox-bottom {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 82px;
+      background: #06080B;
+      z-index: 4;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 36px;
+    }
+    .letterbox-top {
+      top: 0;
+      border-bottom: 1px solid rgba(251, 56, 90, 0.28);
+    }
+    .letterbox-bottom {
+      bottom: 0;
+      border-top: 1px solid rgba(244, 247, 250, 0.1);
+    }
+    .crash-rec-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      font-family: var(--font-display);
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #FFE4E9;
+    }
+    .crash-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--signal-red-bright);
+    }
+    .crash-lock-note {
+      font-size: 13px;
+      color: var(--ink-secondary);
+    }
+    /* Crisp impact reticle centered dead-on the collision contact zone */
+    .impact-marker {
+      position: absolute;
+      left: 52.3%;
+      top: 55.2%;
+      transform: translate(-23px, -50%);
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      pointer-events: none;
+    }
+    .impact-ring {
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      border: 2px solid var(--signal-red-bright);
+      background: rgba(225, 29, 72, 0.18);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .impact-ring::after {
+      content: "";
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--signal-red-bright);
+    }
+    .impact-tag {
+      padding: 8px 14px;
+      border-radius: var(--radius-sm);
+      background: rgba(11, 15, 20, 0.84);
+      border: 1px solid var(--signal-red-border);
+      backdrop-filter: blur(8px);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .impact-tag-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #FFE4E9;
+    }
+    .impact-tag-meta {
+      font-family: var(--font-display);
+      font-variant-numeric: tabular-nums;
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+    /* Highlight timeline progress inside bottom letterbox */
+    .hl-progress-group {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      flex: 1;
+      max-width: 720px;
+    }
+    .hl-track {
+      flex: 1;
+      height: 5px;
+      border-radius: 3px;
+      background: rgba(244, 247, 250, 0.14);
+      overflow: hidden;
+    }
+    .hl-fill {
+      width: 62%;
+      height: 100%;
+      background: var(--signal-red-bright);
+    }
+    .hl-damage-lock {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 14px;
+      border-radius: var(--radius-sm);
+      background: var(--signal-red-tint);
+      border: 1px solid var(--signal-red-border);
+      font-family: var(--font-display);
+      font-variant-numeric: tabular-nums;
+      font-size: 14px;
+      font-weight: 700;
+      color: #FFE4E9;
+    }
+    .crash-vignette {
+      position: absolute;
+      inset: 82px 0;
+      box-shadow: inset 0 0 110px rgba(7, 10, 14, 0.55);
+      pointer-events: none;
+      z-index: 2;
+    }
+  </style>
+</head>
+<body class="screen-page">
+  <main class="artboard">
+    <img class="scene-bg" src="../assets/scenes/crash-highlight.jpg" alt="严重碰撞慢镜头外部特写" />
+    <div class="crash-vignette"></div>
+
+    <!-- Top Cinematic Letterbox -->
+    <header class="letterbox-top">
+      <div class="crash-rec-pill">
+        <span class="crash-dot"></span>
+        <span data-i18n="crashTag">严重碰撞 · 慢镜头特写</span>
+        <span class="status-chip chip-red" style="margin-left:6px">0.20× SLOW</span>
+      </div>
+      <div class="crash-lock-note" data-i18n="crashLocked">驾驶输入已停止 · 车损与成绩已锁定（不重复计分）</div>
+    </header>
+
+    <!-- Contact Telemetry Callout -->
+    <div class="impact-marker">
+      <div class="impact-ring"></div>
+      <div class="impact-tag">
+        <span class="impact-tag-title" data-i18n="crashImpact">左前侧剧烈撞击 · 瞬时冲击 8.4 G</span>
+        <span class="impact-tag-meta">IMPACT 94 km/h → 28 km/h · ΔV 66 km/h</span>
+      </div>
+    </div>
+
+    <!-- Bottom Cinematic Letterbox with Progress & Skip Button -->
+    <footer class="letterbox-bottom">
+      <div class="hl-progress-group">
+        <div class="hl-damage-lock">
+          <span data-i18n="damage">车损</span>
+          <span>68%</span>
+        </div>
+        <div class="hl-track"><div class="hl-fill"></div></div>
+        <span class="tnum" style="font-size:13px;color:var(--ink-secondary)">00:02.4 / 00:03.8</span>
+      </div>
+
+      <div style="display:flex;align-items:center;gap:12px">
+        <span style="font-size:12px;color:var(--ink-muted)">特写结束后自动进入本局结算</span>
+        <button class="btn btn-secondary">
+          <span data-icon="skip"></span>
+          <span data-i18n="skipHighlight">跳过特写</span>
+          <span class="hud-kbd">Space</span>
+        </button>
+      </div>
+    </footer>
+
+    <div class="preview-lang-corner">
+      <div class="lang-pill" data-lang-pill>
+        <button type="button" data-set-lang="zh" class="is-active">简体中文</button>
+        <button type="button" data-set-lang="en">English</button>
+      </div>
+    </div>
+  </main>
+  <script src="../shared/icons.js"></script>
+  <script src="../shared/i18n.js"></script>
+</body>
+</html>

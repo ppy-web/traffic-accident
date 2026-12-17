@@ -1,0 +1,105 @@
+/**
+ * 核心数学基础类型（纯 TS，不引入 three.js，遵守依赖边界）
+ */
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface Quat {
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+}
+
+export interface WheelPose {
+  /** 车轮中心相对于车身局部坐标的位置 */
+  localPosition: Vec3;
+  /** 转向角（弧度） */
+  steering: number;
+  /** 滚动角（弧度） */
+  rotation: number;
+  /** 悬挂当前长度 */
+  suspensionLength: number;
+  /** 是否接地 */
+  inContact: boolean;
+}
+
+export interface VehiclePose {
+  position: Vec3;
+  rotation: Quat;
+  linearVelocity: Vec3;
+  angularVelocity: Vec3;
+  /** 前进方向标量速度（m/s，前进 −Z 为正） */
+  forwardSpeedMs: number;
+  /** 时速（km/h，取前进方向速度） */
+  speedKmh: number;
+  /** 当前转向输入（−1 右转 / +1 左转，或按标准右手系定义） */
+  steerAngle: number;
+  /** 刹车状态（供尾灯点亮） */
+  braking: boolean;
+  wheels: WheelPose[];
+}
+
+export interface ControlInput {
+  /** 油门 0..1 */
+  throttle: number;
+  /** 刹车 0..1 */
+  brake: number;
+  /** 转向 −1（左）.. +1（右） */
+  steer: number;
+}
+
+export interface VehicleSpec {
+  id: string;
+  massKg: number;
+  chassisSize: { width: number; height: number; length: number };
+  wheelTrackHalf: number;
+  wheelBaseHalf: number;
+  wheelRadius: number;
+  suspensionRestLength: number;
+  suspensionStiffness: number;
+  suspensionCompression: number;
+  suspensionRelaxation: number;
+  maxSuspensionTravel: number;
+  maxSuspensionForce: number;
+  frictionSlip: number;
+  sideFrictionStiffness: number;
+  maxEngineForce: number;
+  maxBrakeForce: number;
+  maxSteerRad: number;
+  maxSpeedKmh: number;
+  modelUrl: string;
+  cockpitCameraOffset: Vec3;
+  chaseCameraOffset: Vec3;
+}
+
+/**
+ * 首版默认小轿车参数（沿用 doc/plan.md §2.3 原型初值并适配 Rapier）
+ * 前进方向约定为 −Z。
+ */
+export const DEFAULT_SEDAN_SPEC: VehicleSpec = {
+  id: 'sedan-v1',
+  massKg: 1200,
+  chassisSize: { width: 1.8, height: 0.7, length: 4.4 },
+  wheelTrackHalf: 0.86,
+  wheelBaseHalf: 1.45,
+  wheelRadius: 0.34,
+  suspensionRestLength: 0.32,
+  suspensionStiffness: 30,
+  suspensionCompression: 4.4,
+  suspensionRelaxation: 4.8,
+  maxSuspensionTravel: 0.22,
+  maxSuspensionForce: 28000,
+  frictionSlip: 1.8,
+  sideFrictionStiffness: 1.5,
+  maxEngineForce: 5400,
+  maxBrakeForce: 110,
+  maxSteerRad: 0.42,
+  maxSpeedKmh: 180,
+  modelUrl: './assets/models/player-sedan-draco.glb',
+  cockpitCameraOffset: { x: -0.38, y: 0.69, z: 0.15 },
+  chaseCameraOffset: { x: 0, y: 2.22, z: 7.15 },
+};

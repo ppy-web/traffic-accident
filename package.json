@@ -1,0 +1,32 @@
+{
+  "name": "critical-distance",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "临界车距 · Critical Distance — 高速公路事故应急处置模拟器",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node scripts/check-offline.mjs",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src scripts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check:offline": "node scripts/check-offline.mjs",
+    "sync:vendor": "node scripts/sync-vendor.mjs"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "@xviewer.js/core": "1.0.7",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/three": "0.187.0",
+    "eslint": "^10.17.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "^8.76.0",
+    "vite": "8.4.4",
+    "vitest": "^5.1.2"
+  }
+}

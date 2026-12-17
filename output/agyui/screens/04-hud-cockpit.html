@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 桌面端·第一人称驾驶舱 HUD · 临界车距 Critical Distance</title>
+  <link rel="stylesheet" href="../shared/tokens.css" />
+  <link rel="stylesheet" href="../shared/components.css" />
+  <style>
+    .cockpit-overlay {
+      position: relative;
+      z-index: 3;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    /* Optional Assists Overlay (Distance Hint + Lane Assist Lines — shown ON here for full spec visibility) */
+    .assists-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    /* Real-time mirror feed embedded directly inside physical cabin mirror glass */
+    .cabin-center-mirror {
+      position: absolute;
+      left: 787px;
+      top: 258px;
+      width: 263px;
+      height: 67px;
+      border-radius: 10px 10px 18px 18px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.52);
+    }
+    .cabin-center-mirror img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: 50% 48%;
+      opacity: 0.92;
+    }
+    /* In-dash Digital Instrument Cluster tucked cleanly inside binnacle below wheel rim */
+    .dash-cluster {
+      position: absolute;
+      left: 416px;
+      top: 576px;
+      width: 242px;
+      height: 86px;
+      border-radius: 12px;
+      background: radial-gradient(ellipse 90% 90% at 50% 60%, rgba(14, 24, 34, 0.94) 0%, rgba(6, 9, 13, 0.98) 100%);
+      border: 1px solid rgba(56, 189, 248, 0.18);
+      padding: 8px 14px 12px;
+      display: grid;
+      grid-template-columns: 56px 1fr 56px;
+      align-items: center;
+      box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.88);
+    }
+    .dash-side-col {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-family: var(--font-display);
+      font-variant-numeric: tabular-nums;
+    }
+    .dash-side-label {
+      font-size: 9px;
+      letter-spacing: 0.08em;
+      color: var(--ink-muted);
+      text-transform: uppercase;
+    }
+    .dash-side-val {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+    .dash-speed-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      border-left: 1px solid rgba(244, 247, 250, 0.1);
+      border-right: 1px solid rgba(244, 247, 250, 0.1);
+    }
+    .dash-speed-num {
+      font-family: var(--font-display);
+      font-variant-numeric: tabular-nums;
+      font-size: 34px;
+      font-weight: 700;
+      line-height: 1;
+      color: #F8FAFC;
+    }
+    .dash-speed-unit {
+      font-family: var(--font-display);
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      color: var(--signal-cyan);
+      margin-top: 2px;
+    }
+    .dash-rpm-bar {
+      position: absolute;
+      bottom: 8px;
+      left: 18px;
+      right: 18px;
+      height: 3px;
+      border-radius: 2px;
+      background: rgba(244, 247, 250, 0.12);
+      overflow: hidden;
+    }
+    .dash-rpm-fill {
+      width: 58%;
+      height: 100%;
+      background: linear-gradient(90deg, var(--brand-green-bright) 0%, var(--signal-cyan) 100%);
+    }
+    /* Minimalist Top HUD Chrome */
+    .hud-top-bar {
+      position: absolute;
+      top: 20px;
+      left: 26px;
+      right: 26px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: auto;
+    }
+    .hud-top-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .assist-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 11px;
+      border-radius: var(--radius-sm);
+      background: rgba(9, 13, 19, 0.62);
+      border: 1px solid rgba(56, 189, 248, 0.34);
+      font-size: 12px;
+      font-weight: 600;
+      color: #BAE6FD;
+      backdrop-filter: blur(6px);
+    }
+    .assist-pill svg { width: 14px; height: 14px; color: var(--signal-cyan); }
+    .dist-callout {
+      position: absolute;
+      left: 536px;
+      top: 416px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 4px;
+      background: rgba(225, 29, 72, 0.84);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      color: #FFFFFF;
+      font-family: var(--font-display);
+      font-variant-numeric: tabular-nums;
+      font-size: 12px;
+      font-weight: 700;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+    }
+    /* Infotainment subtle center console damage overview (cockpit readable per §6.1) */
+    .console-mini-damage {
+      position: absolute;
+      left: 774px;
+      top: 664px;
+      width: 204px;
+      height: 92px;
+      border-radius: 8px;
+      background: rgba(10, 14, 19, 0.92);
+      border: 1px solid rgba(244, 247, 250, 0.12);
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      transform: perspective(600px) rotateY(-4deg);
+    }
+    .hud-bottom-right-mini {
+      position: absolute;
+      right: 26px;
+      bottom: 24px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+  </style>
+</head>
+<body class="screen-page">
+  <main class="artboard">
+    <img class="scene-bg" src="../assets/scenes/cockpit-view.jpg" alt="第一人称驾驶舱视角" />
+    <div class="scene-scrim-top"></div>
+
+    <!-- Optional On-Road Assists: Lane Assist Lines + Following Distance Marker (default OFF; shown ON to specify visual treatment) -->
+    <svg class="assists-svg" viewBox="0 0 1440 900" fill="none" aria-hidden="true">
+      <!-- Subtle perspective lane assist lines inside current lane -->
+      <path d="M402 478 L545 344" stroke="#38BDF8" stroke-width="2.5" stroke-opacity="0.72" stroke-dasharray="10 7" />
+      <path d="M792 478 L652 344" stroke="#38BDF8" stroke-width="2.5" stroke-opacity="0.72" stroke-dasharray="10 7" />
+      <!-- Safe / Critical following distance chevrons ahead of hood -->
+      <line x1="485" y1="436" x2="712" y2="436" stroke="#FB385A" stroke-width="2.2" stroke-opacity="0.9" />
+      <line x1="485" y1="431" x2="485" y2="441" stroke="#FB385A" stroke-width="2.2" />
+      <line x1="712" y1="431" x2="712" y2="441" stroke="#FB385A" stroke-width="2.2" />
+      <!-- Lead car subtle brake-distance bracket -->
+      <path d="M525 385 L525 402 L542 402 M672 385 L672 402 L655 402" stroke="#FB385A" stroke-width="2" stroke-opacity="0.88" />
+    </svg>
+
+    <div class="cockpit-overlay">
+      <!-- Live Center Mirror Feed aligned to physical interior mirror -->
+      <div class="cabin-center-mirror">
+        <img src="../assets/scenes/rear-mirror-feed.jpg" alt="车内中央后视镜实时车流" />
+        <div class="mirror-glass-sheen"></div>
+      </div>
+
+      <!-- Following Distance Hint Pill (only when Distance Hint is toggled ON) -->
+      <div class="dist-callout">
+        <span data-i18n="distDanger">车距过近 14 m</span>
+      </div>
+
+      <!-- In-Dash Digital Instrument Cluster (replaces floating digital speed per §1 & §7.1) -->
+      <div class="dash-cluster" aria-label="In-dash digital instrument cluster">
+        <div class="dash-side-col">
+          <span class="dash-side-label" data-i18n="damage">车损</span>
+          <span class="dash-side-val" style="color:var(--brand-green-bright)">0%</span>
+          <span class="dash-side-label" style="margin-top:4px">GEAR</span>
+          <span class="dash-side-val" style="color:var(--signal-cyan)">D5</span>
+        </div>
+        <div class="dash-speed-center">
+          <div class="dash-speed-num">96</div>
+          <div class="dash-speed-unit" data-i18n="speedUnit">km/h</div>
+        </div>
+        <div class="dash-side-col" style="align-items:flex-end;text-align:right">
+          <span class="dash-side-label" data-i18n="distance">里程</span>
+          <span class="dash-side-val">8.7 km</span>
+          <span class="dash-side-label" style="margin-top:4px" data-i18n="avoided">避险</span>
+          <span class="dash-side-val">2</span>
+        </div>
+        <div class="dash-rpm-bar"><div class="dash-rpm-fill"></div></div>
+      </div>
+
+      <!-- Center Console Mini Vehicle Status (cockpit-readable damage state per §6.1) -->
+      <div class="console-mini-damage">
+        <div style="width:24px;height:46px;color:var(--brand-green-bright);flex-shrink:0" data-icon="carTop"></div>
+        <div style="display:flex;flex-direction:column;gap:4px">
+          <div style="font-size:11px;font-weight:700;color:var(--ink-primary)" data-i18n="segSuburb">城郊高速 · 互通路段</div>
+          <div style="font-size:11px;color:var(--brand-green-bright);font-weight:600" data-i18n="damageIntact">完好 0%</div>
+          <div style="font-size:10px;color:var(--ink-muted)">3× Mirrors Live · 60 FPS</div>
+        </div>
+      </div>
+
+      <!-- Minimalist Top Controls (No floating digital speed — cockpit reads in-dash gauge!) -->
+      <header class="hud-top-bar">
+        <div class="hud-top-group">
+          <button class="hud-btn">
+            <span data-icon="pause"></span>
+            <span data-i18n="pause">暂停</span>
+            <span class="hud-kbd">Esc</span>
+          </button>
+          <div class="assist-pill">
+            <span data-icon="distance"></span>
+            <span data-i18n="distanceHintTitle">车距提示</span>
+            <span>+</span>
+            <span data-i18n="laneAssistTitle">车道辅助线</span>
+            <span style="color:var(--brand-green-bright)">ON</span>
+          </div>
+        </div>
+
+        <div class="hud-top-group">
+          <div class="hud-damage-widget" style="height:38px;padding:0 12px">
+            <span style="font-size:12px;color:rgba(244,247,250,0.8)" data-i18n="damage">车损</span>
+            <span class="tnum" style="font-size:14px;font-weight:700;color:var(--brand-green-bright)">0%</span>
+          </div>
+          <button class="hud-btn">
+            <span data-icon="camera"></span>
+            <span data-i18n="view3rd">跟车视角</span>
+            <span class="hud-kbd">C</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Subtle bottom-right Slow-Mo Mode pill -->
+      <div class="hud-bottom-right-mini">
+        <div class="hud-btn" style="height:32px;font-size:12px;border-color:rgba(244,247,250,0.18)">
+          <span data-icon="slowmo" style="color:var(--brand-green-bright)"></span>
+          <span data-i18n="slowmo">慢动作</span>
+          <span>·</span>
+          <span data-i18n="slowmoAuto">自动</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="preview-lang-corner">
+      <div class="lang-pill" data-lang-pill>
+        <button type="button" data-set-lang="zh" class="is-active">简体中文</button>
+        <button type="button" data-set-lang="en">English</button>
+      </div>
+    </div>
+  </main>
+  <script src="../shared/icons.js"></script>
+  <script src="../shared/i18n.js"></script>
+</body>
+</html>

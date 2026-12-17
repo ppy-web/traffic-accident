@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>10 结算展开·图文复盘时间轴 · 临界车距 Critical Distance</title>
+  <link rel="stylesheet" href="../shared/tokens.css" />
+  <link rel="stylesheet" href="../shared/components.css" />
+  <style>
+    .tl-shell {
+      width: 100%;
+      height: 100%;
+      display: grid;
+      grid-template-rows: 68px 1fr 78px;
+      background: var(--bg-asphalt);
+    }
+    .tl-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 36px;
+      border-bottom: 1px solid var(--border-subtle);
+      background: rgba(11, 15, 20, 0.96);
+    }
+    .tl-body {
+      padding: 26px 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      overflow: hidden;
+    }
+    .tl-summary-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 22px;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+    }
+    .tl-list {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      padding-left: 34px;
+      flex: 1;
+      justify-content: space-between;
+    }
+    /* Vertical Timeline Spine */
+    .tl-list::before {
+      content: "";
+      position: absolute;
+      left: 11px;
+      top: 22px;
+      bottom: 22px;
+      width: 2px;
+      background: var(--border-default);
+    }
+    .tl-card {
+      position: relative;
+      display: grid;
+      grid-template-columns: 230px 1fr auto;
+      align-items: center;
+      gap: 22px;
+      padding: 16px 20px;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+    }
+    .tl-node-dot {
+      position: absolute;
+      left: -30px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--bg-asphalt);
+      border: 3px solid var(--brand-green-bright);
+    }
+    .tl-node-dot.is-red { border-color: var(--signal-red-bright); }
+    .tl-node-dot.is-amber { border-color: var(--signal-amber); }
+    .tl-thumb {
+      position: relative;
+      height: 128px;
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      border: 1px solid var(--border-subtle);
+      background: #0A0E14;
+    }
+    .tl-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .tl-thumb-time {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: rgba(7, 10, 14, 0.8);
+      font-family: var(--font-display);
+      font-variant-numeric: tabular-nums;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+    .tl-thumb-type {
+      position: absolute;
+      bottom: 8px;
+      left: 8px;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: rgba(7, 10, 14, 0.82);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+    .tl-content {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .tl-head-line {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .tl-summary-line {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+    .tl-detail {
+      font-size: 13px;
+      color: var(--ink-secondary);
+      line-height: 1.5;
+    }
+    .tl-metrics-inline {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+    .tl-metrics-inline strong {
+      color: var(--ink-primary);
+      font-family: var(--font-display);
+      font-variant-numeric: tabular-nums;
+    }
+    .tl-actions {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+    }
+    .tl-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 36px;
+      border-top: 1px solid var(--border-default);
+      background: var(--bg-surface);
+    }
+  </style>
+</head>
+<body class="screen-page">
+  <main class="artboard">
+    <div class="tl-shell">
+      <header class="tl-topbar">
+        <div style="display:flex;align-items:center;gap:18px">
+          <div class="brand-lockup size-sm is-left">
+            <span class="brand-cn">临界车距</span>
+            <span class="brand-en">Critical Distance</span>
+          </div>
+          <span style="width:1px;height:18px;background:var(--border-default)"></span>
+          <h1 style="font-size:16px;font-weight:700" data-i18n="timelineTitle">本局图文复盘时间轴</h1>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px">
+          <div class="lang-pill" data-lang-pill>
+            <button type="button" data-set-lang="zh" class="is-active">简体中文</button>
+            <button type="button" data-set-lang="en">English</button>
+          </div>
+          <button class="btn btn-secondary btn-sm"><span data-i18n="collapseTimeline">收起时间轴</span></button>
+        </div>
+      </header>
+
+      <section class="tl-body">
+        <!-- Compact Run Summary Strip -->
+        <div class="tl-summary-strip">
+          <div style="display:flex;align-items:center;gap:16px">
+            <div class="grade-badge sm grade-B" style="width:36px;height:36px;font-size:20px">B</div>
+            <div>
+              <div style="font-size:14px;font-weight:700"><span class="tnum">82 / 100</span> · <span data-i18n="gradeB">表现良好</span></div>
+              <div style="font-size:12px;color:var(--ink-secondary)" data-i18n="timelineSubtitle">点击任意险情节点的「重试这次险情」，可精确还原当时路段、车速与车流重新处置</div>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:20px;font-size:13px">
+            <span><span style="color:var(--ink-muted)" data-i18n="distance">里程</span> <strong class="tnum">11.4 km</strong></span>
+            <span><span style="color:var(--ink-muted)" data-i18n="damage">车损</span> <strong class="tnum" style="color:var(--signal-amber)">25%</strong></span>
+            <span><span style="color:var(--ink-muted)" data-i18n="avoided">成功避险</span> <strong class="tnum" style="color:var(--brand-green-bright)">2 / 3</strong></span>
+          </div>
+        </div>
+
+        <!-- 3 Incident Nodes (A, B, C) -->
+        <div class="tl-list">
+          <!-- Incident 1: Event A Sudden Braking (exact PRD example phrasing) -->
+          <article class="tl-card">
+            <div class="tl-node-dot is-red"></div>
+            <div class="tl-thumb">
+              <img src="../assets/scenes/cockpit-view.jpg" alt="前车急刹复盘帧" />
+              <span class="tl-thumb-time" data-i18n="ev1Time">00:42</span>
+              <span class="tl-thumb-type">A · <span data-i18n="incA">前车急刹</span></span>
+            </div>
+            <div class="tl-content">
+              <div class="tl-head-line">
+                <span class="status-chip chip-red" data-i18n="ev1Tag">发生碰撞 · 车损 +19%</span>
+                <span class="status-chip chip-neutral">平原高速 · 104 km/h</span>
+              </div>
+              <div class="tl-summary-line" data-i18n="ev1Summary">00:42 前车刹车灯亮起 → 1.8 秒后开始制动 → 车头发生碰撞</div>
+              <p class="tl-detail" data-i18n="ev1Detail">制动介入偏晚，初速 104 km/h 制动距离不足，左前车头与前车右尾发生碰撞，累计车损 +19%。</p>
+              <div class="tl-metrics-inline">
+                <span>首次有效输入：<strong>1.80 s</strong></span>
+                <span>扣分原因：<strong>自车完好 −7.6 / 紧急反应 −2.5</strong></span>
+              </div>
+            </div>
+            <div class="tl-actions">
+              <button class="btn btn-primary btn-sm"><span data-icon="retry"></span><span data-i18n="retryThis">重试这次险情</span></button>
+              <span style="font-size:11px;color:var(--ink-muted)">已保存触发前快照 #1</span>
+            </div>
+          </article>
+
+          <!-- Incident 2: Event B Vehicle Cutting In -->
+          <article class="tl-card">
+            <div class="tl-node-dot"></div>
+            <div class="tl-thumb">
+              <img src="../assets/scenes/hazard-cutin.jpg" style="transform:scale(1.68);transform-origin:24% 52%" alt="旁车突然加塞复盘帧" />
+              <span class="tl-thumb-time" data-i18n="ev2Time">01:18</span>
+              <span class="tl-thumb-type">B · <span data-i18n="incB">旁车突然加塞</span></span>
+            </div>
+            <div class="tl-content">
+              <div class="tl-head-line">
+                <span class="status-chip chip-green" data-i18n="ev2Tag">成功避险 · 无损伤</span>
+                <span class="status-chip chip-neutral">山区高速 · 92 km/h</span>
+              </div>
+              <div class="tl-summary-line" data-i18n="ev2Summary">01:18 左侧白车突然切入 → 0.7 秒点刹并微调右偏 → 安全避险</div>
+              <p class="tl-detail" data-i18n="ev2Detail">慢动作介入后快速收油制动并向右预留横向安全余量，邻车完成切入且未发生剐蹭。</p>
+              <div class="tl-metrics-inline">
+                <span>首次有效输入：<strong>0.70 s</strong></span>
+                <span>评价：<strong>满分通过 · 避险 +1</strong></span>
+              </div>
+            </div>
+            <div class="tl-actions">
+              <button class="btn btn-secondary btn-sm"><span data-icon="retry"></span><span data-i18n="retryThis">重试这次险情</span></button>
+              <span style="font-size:11px;color:var(--ink-muted)">已保存触发前快照 #2</span>
+            </div>
+          </article>
+
+          <!-- Incident 3: Event C Falling Cargo (Last Incident -> also supports Free Replay) -->
+          <article class="tl-card">
+            <div class="tl-node-dot is-amber"></div>
+            <div class="tl-thumb">
+              <img src="../assets/scenes/hazard-cutin.jpg" style="transform:scale(1.78);transform-origin:84% 62%" alt="货车掉落货物复盘帧" />
+              <span class="tl-thumb-time" data-i18n="ev3Time">02:05</span>
+              <span class="tl-thumb-type">C · <span data-i18n="incC">货车掉落货物</span></span>
+            </div>
+            <div class="tl-content">
+              <div class="tl-head-line">
+                <span class="status-chip chip-amber" data-i18n="ev3Tag">轻微擦碰 · 车损 +6%</span>
+                <span class="status-chip chip-cyan">最近一次 · 可自由回放</span>
+              </div>
+              <div class="tl-summary-line" data-i18n="ev3Summary">02:05 货车箱体与轮胎掉落 → 0.6 秒确认左后镜变道 → 成功绕行</div>
+              <p class="tl-detail" data-i18n="ev3Detail">观察左侧后视镜确认无逼近来车后平稳左变道绕开掉落箱体，轻微压线剐蹭边沿 +6%。</p>
+              <div class="tl-metrics-inline">
+                <span>首次有效输入：<strong>0.60 s</strong></span>
+                <span>扣分原因：<strong>左侧轻微擦痕 −2.4</strong></span>
+              </div>
+            </div>
+            <div class="tl-actions">
+              <button class="btn btn-secondary btn-sm"><span data-icon="retry"></span><span data-i18n="retryThis">重试这次险情</span></button>
+              <button class="btn btn-ghost btn-sm" style="border-color:var(--signal-cyan-border);color:var(--signal-cyan)"><span data-icon="replay"></span><span data-i18n="replayLast">自由回放</span></button>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <footer class="tl-footer">
+        <div style="display:flex;gap:12px">
+          <button class="btn btn-secondary"><span data-icon="arrowLeft"></span><span data-i18n="backResult">返回结算页</span></button>
+          <button class="btn btn-secondary"><span data-icon="replay"></span><span data-i18n="replayLast">回放最后一次险情</span></button>
+        </div>
+        <div style="display:flex;gap:12px">
+          <button class="btn btn-secondary"><span data-icon="home"></span><span data-i18n="backHome">返回首页</span></button>
+          <button class="btn btn-primary"><span data-icon="play"></span><span data-i18n="restartDrive">再来一局</span></button>
+        </div>
+      </footer>
+    </div>
+  </main>
+  <script src="../shared/icons.js"></script>
+  <script src="../shared/i18n.js"></script>
+</body>
+</html>

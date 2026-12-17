@@ -1,0 +1,445 @@
+import { TRAFFIC_LENGTH, TRAFFIC_WIDTH, type TrafficCar } from '../traffic/TrafficSystem';
+import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../world/HighwayConfig';
+import RAPIER from '@dimforge/rapier3d-compat';
+import type { ControlInput, VehiclePose, VehicleSpec, Vec3, WheelPose } from '../types';
+import type { Impact, PhysicsAdapter, PhysicsSnapshot } from './PhysicsAdapter';
+
+/**
+ * Rapier 0.21 射线车辆物理适配器（对应 doc/architecture.md §1.3 & §5.1）
+ * 坐标系约定（plan.md §2.3）：
+ * - 前进方向：−Z
+ * - 右侧方向：+X
+ * - 上方方向：+Y
+ */
+export class RapierAdapter implements PhysicsAdapter {
+  readonly engineName = 'Rapier 0.21 (WASM)';
+
+  private rapierInitialized = false;
+  private world: RAPIER.World | null = null;
+  private groundBody: RAPIER.RigidBody | null = null;
+  private chassisBody: RAPIER.RigidBody | null = null;
+  private vehicle: RAPIER.DynamicRayCastVehicleController | null = null;
+  private spec: VehicleSpec | null = null;
+
+  private currentSteerAngle = 0;
+  private currentBraking = false;
+  private readonly traffic = new Map<number, RAPIER.RigidBody>();
+  private readonly activeContacts = new Set<number>();
+  private groundHalfWidth = 30;
+  private groundHalfLength = 2500;
+
+  async init(): Promise<void> {
+    if (!this.rapierInitialized) {
+      await RAPIER.init();
+      this.rapierInitialized = true;
+    }
+    this.dispose();
+    this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  }
+
+  createRoadGround(width: number, length: number): void {
+    const world = this.requireWorld();
+    this.groundHalfWidth = width / 2;
+    this.groundHalfLength = length / 2;
+
+    const bodyDesc = RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.5, 0);
+    this.groundBody = world.createRigidBody(bodyDesc);
+
+    const colliderDesc = RAPIER.ColliderDesc.cuboid(
+      this.groundHalfWidth,
+      0.5,
+      this.groundHalfLength,
+    )
+      .setFriction(1.2)
+      .setRestitution(0.0);
+    world.createCollider(colliderDesc, this.groundBody);
+    // 固定路面覆盖整个浮动原点窗口，护栏与路面共用一个静态刚体。
+    for (const x of [HIGHWAY_SPEC.medianWidth / 2 - 0.1, TOTAL_ROAD_WIDTH / 2 + 0.1]) {
+      world.createCollider(RAPIER.ColliderDesc.cuboid(0.1, 0.8, this.groundHalfLength)
+        .setTranslation(x, 1.3, 0).setFriction(0.05), this.groundBody);
+    }
+  }
+
+  spawnPlayerVehicle(spec: VehicleSpec, position: Vec3, initialSpeedKmh: number): void {
+    const world = this.requireWorld();
+    this.spec = spec;
+    for (const body of this.traffic.values()) world.removeRigidBody(body);
+    this.traffic.clear();
+    this.activeContacts.clear();
+    this.currentSteerAngle = 0;
+    this.currentBraking = false;
+
+    if (this.vehicle) {
+      world.removeVehicleController(this.vehicle);
+      this.vehicle = null;
+    }
+    if (this.chassisBody) {
+      world.removeRigidBody(this.chassisBody);
+      this.chassisBody = null;
+    }
+
+    // 车辆静止高度：轮半径 + 略压缩后的悬挂长度 + 半底盘偏移
+    const chassisY = position.y > 0 ? position.y : spec.wheelRadius + spec.suspensionRestLength * 0.72 + 0.08;
+    const speedMs = initialSpeedKmh / 3.6;
+
+    const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(position.x, chassisY, position.z)
+      .setLinvel(0, 0, -speedMs)
+      .setLinearDamping(0.04)
+      .setAngularDamping(0.55)
+      .setCanSleep(false);
+
+    this.chassisBody = world.createRigidBody(bodyDesc);
+
+    const { width, height, length } = spec.chassisSize;
+    // 适当降低质心并设置准确质量，避免高速变道翻车同时保留可见侧倾
+    const colliderDesc = RAPIER.ColliderDesc.cuboid(width / 2, height / 2, length / 2)
+      .setMass(spec.massKg)
+      .setFriction(0.4)
+      .setRestitution(0.1);
+
+    world.createCollider(colliderDesc, this.chassisBody);
+
+    const controller = this.attachVehicleController(spec);
+
+    // 预先结算悬挂接触，避免 80 km/h 接管首帧因悬挂未接地出现速度抖动
+    controller.updateVehicle(1 / 60);
+    this.chassisBody.setLinvel({ x: 0, y: 0, z: -speedMs }, true);
+  }
+
+  private attachVehicleController(spec: VehicleSpec): RAPIER.DynamicRayCastVehicleController {
+    const world = this.requireWorld();
+    if (!this.chassisBody) {
+      throw new Error('底盘刚体尚未创建，无法挂载射线车辆控制器。');
+    }
+
+    const controller = world.createVehicleController(this.chassisBody);
+    controller.indexUpAxis = 1;
+    controller.setIndexForwardAxis = 2;
+
+    const wheelY = -spec.chassisSize.height * 0.22;
+    const x = spec.wheelTrackHalf;
+    const z = spec.wheelBaseHalf;
+
+    // 车轮顺序：0 前左, 1 前右, 2 后左, 3 后右（前进方向为 −Z，故前轮 z = -wheelBaseHalf）
+    const mountPoints: Vec3[] = [
+      { x: -x, y: wheelY, z: -z },
+      { x: x, y: wheelY, z: -z },
+      { x: -x, y: wheelY, z: z },
+      { x: x, y: wheelY, z: z },
+    ];
+
+    const directionCs = { x: 0, y: -1, z: 0 };
+    const axleCs = { x: -1, y: 0, z: 0 };
+
+    mountPoints.forEach((pt, idx) => {
+      controller.addWheel(pt, directionCs, axleCs, spec.suspensionRestLength, spec.wheelRadius);
+      controller.setWheelSuspensionStiffness(idx, spec.suspensionStiffness);
+      controller.setWheelSuspensionCompression(idx, spec.suspensionCompression);
+      controller.setWheelSuspensionRelaxation(idx, spec.suspensionRelaxation);
+      controller.setWheelMaxSuspensionTravel(idx, spec.maxSuspensionTravel);
+      controller.setWheelMaxSuspensionForce(idx, spec.maxSuspensionForce);
+      controller.setWheelFrictionSlip(idx, spec.frictionSlip);
+      controller.setWheelSideFrictionStiffness(idx, spec.sideFrictionStiffness);
+    });
+
+    this.vehicle = controller;
+    return controller;
+  }
+
+  setVehicleControls(input: ControlInput, dt: number): void {
+    if (!this.vehicle || !this.chassisBody || !this.spec) return;
+
+    const spec = this.spec;
+    const forwardSpeedMs = this.computeForwardSpeedMs();
+    const speedKmh = Math.max(0, forwardSpeedMs * 3.6);
+
+    // 速度敏感最大转角：低速灵活、高速沉稳，松开方向键后平滑回正
+    const effectiveMaxSteer = spec.maxSteerRad / (1 + (speedKmh / 30) ** 2);
+
+    // input.steer: −1 左转（正绕 Y 轴角）, +1 右转（负绕 Y 轴角）
+    const targetSteer = -clamp(input.steer, -1, 1) * effectiveMaxSteer;
+    const steerRate = Math.abs(input.steer) > 0.01 ? 5.5 : 8.0;
+    const blend = 1 - Math.exp(-steerRate * Math.max(dt, 1 / 240));
+    this.currentSteerAngle += (targetSteer - this.currentSteerAngle) * blend;
+
+    const throttle = clamp(input.throttle, 0, 1);
+    const brake = clamp(input.brake, 0, 1);
+    this.currentBraking = brake > 0.05;
+
+    // 速度上限软限幅 + 空气阻力近似，防止无限加速
+    const overSpeedScale = speedKmh >= spec.maxSpeedKmh ? 0 : 1 - Math.pow(speedKmh / (spec.maxSpeedKmh * 1.1), 2);
+    // Rapier indexForwardAxis = 2 (+Z)，因此 −Z 向前驱动力取负值；分配到前/后驱动轮
+    const enginePerWheel = -throttle * (spec.maxEngineForce * 0.5) * Math.max(0, overSpeedScale);
+
+    // 防止原地按刹车后倒退过快：高速制动优先减速至静止
+    const brakePerWheel = brake * spec.maxBrakeForce;
+
+    // 前轮转向（索引 0, 1）
+    this.vehicle.setWheelSteering(0, this.currentSteerAngle);
+    this.vehicle.setWheelSteering(1, this.currentSteerAngle);
+
+    // 后驱（索引 2, 3）+ 四轮制动，高速制动更稳定
+    this.vehicle.setWheelEngineForce(0, 0);
+    this.vehicle.setWheelEngineForce(1, 0);
+    this.vehicle.setWheelEngineForce(2, enginePerWheel);
+    this.vehicle.setWheelEngineForce(3, enginePerWheel);
+
+    for (let i = 0; i < 4; i++) {
+      // 前轮分配 65% 制动力，后轮 35%
+      const bias = i < 2 ? 0.65 : 0.35;
+      this.vehicle.setWheelBrake(i, brakePerWheel * bias);
+    }
+
+    // 每固定步清空上一帧外力再施加当前空气阻力与滚阻（Rapier addForce 默认跨步持久化）
+    this.chassisBody.resetForces(true);
+    if (forwardSpeedMs > 0.2) {
+      const dragForce = 0.36 * forwardSpeedMs * forwardSpeedMs + 120;
+      const forwardDir = this.getChassisForwardDir();
+      this.chassisBody.addForce(
+        {
+          x: -forwardDir.x * dragForce,
+          y: 0,
+          z: -forwardDir.z * dragForce,
+        },
+        true,
+      );
+    }
+
+    // 极低速松开油门且踩刹车时直接停稳，避免微速蠕动
+    if (brake > 0.2 && Math.abs(forwardSpeedMs) < 0.35) {
+      const lv = this.chassisBody.linvel();
+      this.chassisBody.setLinvel({ x: lv.x * 0.5, y: lv.y, z: lv.z * 0.5 }, true);
+    }
+  }
+
+  step(dt: number): void {
+    const world = this.requireWorld();
+    world.timestep = dt;
+
+    if (this.vehicle) {
+      this.vehicle.updateVehicle(dt);
+    }
+    world.step();
+  }
+
+  cruise(speedMs: number): void {
+    this.chassisBody?.setLinvel({ x: 0, y: 0, z: -speedMs }, true);
+  }
+
+  syncTraffic(cars: readonly TrafficCar[], origin: number, playerS: number): void {
+    const world = this.requireWorld();
+    for (const car of cars) {
+      if (car.direction < 0) continue;
+      let body = this.traffic.get(car.id);
+      if (Math.abs(car.s - playerS) > 150) {
+        if (body) {
+          world.removeRigidBody(body);
+          this.traffic.delete(car.id);
+        }
+        continue;
+      }
+      if (!body) {
+        body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()
+          .setTranslation(car.prevX, 0.72, origin - car.prevS));
+        world.createCollider(RAPIER.ColliderDesc.cuboid(TRAFFIC_WIDTH / 2, 0.52, TRAFFIC_LENGTH / 2), body);
+        this.traffic.set(car.id, body);
+      }
+      body.setNextKinematicTranslation({ x: car.x, y: 0.72, z: origin - car.s });
+      body.setNextKinematicRotation({ x: 0, y: Math.sin(car.yaw / 2), z: 0, w: Math.cos(car.yaw / 2) });
+    }
+  }
+
+  getImpacts(): Impact[] {
+    const world = this.requireWorld();
+    const chassis = this.chassisBody;
+    if (!chassis) return [];
+    const collider = chassis.collider(0);
+    const contacts = new Set<number>();
+    const impacts: Impact[] = [];
+    world.contactPairsWith(collider, other => {
+      if (this.groundBody && other.handle === this.groundBody.collider(0).handle) return;
+      let impulse = 0;
+      let point: { x: number; z: number } | null = null;
+      world.contactPair(collider, other, (manifold, flipped) => {
+        for (let i = 0; i < manifold.numContacts(); i++) {
+          impulse += manifold.contactImpulse(i);
+          if (!point) point = flipped ? manifold.localContactPoint2(i) : manifold.localContactPoint1(i);
+        }
+      });
+      if (impulse <= 100) return;
+      contacts.add(other.handle);
+      if (this.activeContacts.has(other.handle)) return;
+      const p = point as { x: number; z: number } | null;
+      const region = !p || Math.abs(p.z) / 2.2 >= Math.abs(p.x) / 0.9
+        ? (p && p.z > 0 ? 'rear' : 'front') : (p.x < 0 ? 'left' : 'right');
+      impacts.push({ id: other.handle, impulse, region });
+    });
+    for (const id of this.activeContacts) {
+      let touching = false;
+      world.contactPairsWith(collider, other => { if (other.handle === id) touching = true; });
+      if (touching) contacts.add(id);
+    }
+    this.activeContacts.clear();
+    contacts.forEach(id => this.activeContacts.add(id));
+    return impacts;
+  }
+
+  getVehiclePose(): VehiclePose {
+    if (!this.chassisBody || !this.vehicle) {
+      return {
+        position: { x: 0, y: 0, z: 0 },
+        rotation: { x: 0, y: 0, z: 0, w: 1 },
+        linearVelocity: { x: 0, y: 0, z: 0 },
+        angularVelocity: { x: 0, y: 0, z: 0 },
+        forwardSpeedMs: 0,
+        speedKmh: 0,
+        steerAngle: 0,
+        braking: false,
+        wheels: [],
+      };
+    }
+
+    const p = this.chassisBody.translation();
+    const r = this.chassisBody.rotation();
+    const lv = this.chassisBody.linvel();
+    const av = this.chassisBody.angvel();
+    const forwardSpeedMs = this.computeForwardSpeedMs();
+
+    const wheels: WheelPose[] = [];
+    const numWheels = this.vehicle.numWheels();
+    for (let i = 0; i < numWheels; i++) {
+      const conn = this.vehicle.wheelChassisConnectionPointCs(i) ?? { x: 0, y: 0, z: 0 };
+      const susp = this.vehicle.wheelSuspensionLength(i) ?? (this.spec?.suspensionRestLength ?? 0.32);
+      const steer = this.vehicle.wheelSteering(i) ?? 0;
+      const rot = this.vehicle.wheelRotation(i) ?? 0;
+      const inContact = this.vehicle.wheelIsInContact(i);
+      wheels.push({
+        localPosition: {
+          x: conn.x,
+          y: conn.y - susp,
+          z: conn.z,
+        },
+        steering: steer,
+        rotation: rot,
+        suspensionLength: susp,
+        inContact,
+      });
+    }
+
+    return {
+      position: { x: p.x, y: p.y, z: p.z },
+      rotation: { x: r.x, y: r.y, z: r.z, w: r.w },
+      linearVelocity: { x: lv.x, y: lv.y, z: lv.z },
+      angularVelocity: { x: av.x, y: av.y, z: av.z },
+      forwardSpeedMs,
+      speedKmh: Math.max(0, forwardSpeedMs * 3.6),
+      steerAngle: this.currentSteerAngle,
+      braking: this.currentBraking,
+      wheels,
+    };
+  }
+
+  shiftOrigin(offsetZ: number): void {
+    const world = this.requireWorld();
+    world.forEachRigidBody((body) => {
+      if (body.isFixed()) return;
+      const t = body.translation();
+      body.setTranslation({ x: t.x, y: t.y, z: t.z + offsetZ }, true);
+    });
+  }
+
+  takeSnapshot(distanceMeters: number, simTime: number): PhysicsSnapshot {
+    const world = this.requireWorld();
+    if (!this.chassisBody) {
+      throw new Error('未生成玩家车辆，无法拍摄物理快照。');
+    }
+    return {
+      worldBytes: world.takeSnapshot(),
+      trafficHandles: Array.from(this.traffic, ([id, body]) => [id, body.handle]),
+      braking: this.currentBraking,
+      chassisHandle: this.chassisBody.handle,
+      steerAngle: this.currentSteerAngle,
+      distanceMeters,
+      capturedAtSimTime: simTime,
+    };
+  }
+
+  restoreSnapshot(snapshot: PhysicsSnapshot, spec: VehicleSpec): void {
+    if (!this.rapierInitialized) {
+      throw new Error('Rapier 尚未初始化，无法恢复快照。');
+    }
+    this.dispose();
+
+    const restored = RAPIER.World.restoreSnapshot(snapshot.worldBytes);
+    this.world = restored;
+    this.spec = spec;
+    this.currentSteerAngle = snapshot.steerAngle;
+    this.currentBraking = snapshot.braking;
+    for (const [id, handle] of snapshot.trafficHandles) {
+      this.traffic.set(id, restored.getRigidBody(handle));
+    }
+
+    const chassis = restored.getRigidBody(snapshot.chassisHandle);
+    if (!chassis) {
+      throw new Error(`快照中找不到底盘刚体句柄 ${snapshot.chassisHandle}。`);
+    }
+    this.chassisBody = chassis;
+
+    // 恢复固定地面引用
+    this.groundBody = null;
+    restored.forEachRigidBody((body) => {
+      if (body.isFixed()) {
+        this.groundBody = body;
+      }
+    });
+
+    // Rapier 快照不序列化 VehicleController，恢复后按同一 VehicleSpec 重挂（architecture.md §1.3）
+    this.attachVehicleController(spec);
+  }
+
+  dispose(): void {
+    if (this.world) {
+      if (this.vehicle) {
+        this.world.removeVehicleController(this.vehicle);
+      }
+      this.world.free();
+    }
+    this.traffic.clear();
+    this.activeContacts.clear();
+    this.world = null;
+    this.vehicle = null;
+    this.chassisBody = null;
+    this.groundBody = null;
+  }
+
+  private requireWorld(): RAPIER.World {
+    if (!this.world) {
+      throw new Error('RapierAdapter.init() 尚未调用。');
+    }
+    return this.world;
+  }
+
+  /** 计算底盘在世界坐标系中的前进方向单位向量（本地 −Z 经四元数旋转） */
+  private getChassisForwardDir(): Vec3 {
+    if (!this.chassisBody) return { x: 0, y: 0, z: -1 };
+    const { x, y, z, w } = this.chassisBody.rotation();
+    // q * (0, 0, -1) * q^-1
+    return {
+      x: -2 * (x * z + w * y),
+      y: -2 * (y * z - w * x),
+      z: -(1 - 2 * (x * x + y * y)),
+    };
+  }
+
+  private computeForwardSpeedMs(): number {
+    if (!this.chassisBody) return 0;
+    const lv = this.chassisBody.linvel();
+    const fwd = this.getChassisForwardDir();
+    return lv.x * fwd.x + lv.y * fwd.y + lv.z * fwd.z;
+  }
+}
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}

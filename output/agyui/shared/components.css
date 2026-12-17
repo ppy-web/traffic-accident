@@ -1,0 +1,564 @@
+/* ==========================================================================
+   临界车距 · Critical Distance — Shared UI Component Styles
+   Covers: Artboard framing, Bilingual Brand Lockup, Minimalist Translucent HUD,
+   3 Real-time Rearview Mirrors, Hazard Cues, Modals, Scoring, Timeline, Mobile.
+   ========================================================================== */
+
+/* --- Full-Screen Artboard Stage (1440x900 Desktop Design Frame) --- */
+body.screen-page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #06080B;
+  overflow-x: hidden;
+}
+
+.artboard {
+  position: relative;
+  width: 1440px;
+  height: 900px;
+  background: var(--bg-asphalt);
+  overflow: hidden;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.artboard.is-tall {
+  height: auto;
+  min-height: 900px;
+}
+
+/* Scene Background Layer */
+.scene-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+
+.scene-scrim-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 160px;
+  background: linear-gradient(180deg, rgba(7, 10, 14, 0.52) 0%, rgba(7, 10, 14, 0) 100%);
+  pointer-events: none;
+}
+
+.scene-scrim-bottom {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 220px;
+  background: linear-gradient(0deg, rgba(7, 10, 14, 0.72) 0%, rgba(7, 10, 14, 0) 100%);
+  pointer-events: none;
+}
+
+.scene-scrim-center {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 68% 58% at 50% 48%, rgba(7, 10, 14, 0.54) 0%, rgba(7, 10, 14, 0.18) 65%, rgba(7, 10, 14, 0.56) 100%);
+  pointer-events: none;
+}
+
+.scene-blur-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(7, 10, 14, 0.58);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+/* --- Bilingual Brand Lockup (ALWAYS CN + EN together per §7.2) --- */
+.brand-lockup {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.brand-lockup.is-left {
+  align-items: flex-start;
+  text-align: left;
+}
+
+.brand-cn {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--ink-primary);
+  line-height: 1.08;
+  text-shadow: 0 4px 28px rgba(0, 0, 0, 0.65);
+}
+
+.brand-en {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: rgba(244, 247, 250, 0.88);
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.72);
+}
+
+.brand-lockup.size-hero .brand-cn { font-size: 64px; }
+.brand-lockup.size-hero .brand-en { font-size: 17px; margin-top: 8px; }
+
+.brand-lockup.size-sm {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 10px;
+}
+.brand-lockup.size-sm .brand-cn { font-size: 18px; letter-spacing: 0.08em; text-shadow: none; }
+.brand-lockup.size-sm .brand-en { font-size: 12px; letter-spacing: 0.16em; color: var(--ink-secondary); text-shadow: none; }
+
+/* --- Buttons (Consistent Square-Soft Precision 8px / Pill for compact switches) --- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+  white-space: nowrap;
+}
+
+.btn svg { width: 17px; height: 17px; flex-shrink: 0; }
+.btn:active { transform: translateY(1px); }
+
+.btn-primary {
+  background: var(--brand-green);
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.btn-primary:hover { background: var(--brand-green-hover); }
+
+.btn-hero {
+  height: 54px;
+  padding: 0 36px;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  border-radius: var(--radius-sm);
+  background: var(--brand-green);
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+}
+.btn-hero:hover { background: var(--brand-green-hover); }
+
+.btn-secondary {
+  background: var(--bg-elevated);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-default);
+}
+.btn-secondary:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+
+.btn-ghost {
+  background: rgba(11, 15, 20, 0.56);
+  color: var(--ink-primary);
+  border: 1px solid rgba(244, 247, 250, 0.22);
+}
+.btn-ghost:hover { background: rgba(18, 24, 33, 0.84); border-color: rgba(244, 247, 250, 0.42); }
+
+.btn-danger {
+  background: var(--signal-red-tint);
+  color: #FFE4E9;
+  border: 1px solid var(--signal-red-border);
+}
+.btn-danger:hover { background: rgba(225, 29, 72, 0.28); }
+
+.btn-sm { height: 34px; padding: 0 13px; font-size: 13px; }
+.btn-sm svg { width: 15px; height: 15px; }
+
+/* Language Switcher Pill */
+.lang-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  background: rgba(11, 15, 20, 0.68);
+  border: 1px solid var(--border-default);
+  gap: 2px;
+}
+
+.lang-pill button {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  transition: background var(--dur-fast), color var(--dur-fast);
+}
+
+.lang-pill button.is-active {
+  background: var(--ink-primary);
+  color: var(--bg-asphalt);
+}
+
+/* --- Translucent Minimalist HUD Primitives --- */
+.hud-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-hud-scrim);
+  border: 1px solid var(--border-hud);
+  color: var(--ink-primary);
+  font-size: 13px;
+  font-weight: 500;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.hud-btn svg { width: 16px; height: 16px; }
+
+.hud-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(244, 247, 250, 0.14);
+  border: 1px solid rgba(244, 247, 250, 0.24);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(244, 247, 250, 0.92);
+}
+
+/* Three Real-time Rearview Mirrors (Center / Left / Right) */
+.mirror-frame {
+  position: relative;
+  overflow: hidden;
+  background: var(--bg-mirror-bezel);
+  border: 1.5px solid rgba(244, 247, 250, 0.34);
+  box-shadow: var(--shadow-mirror);
+}
+
+.mirror-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.mirror-center {
+  width: 340px;
+  height: 76px;
+  border-radius: 8px 8px 14px 14px;
+}
+
+.mirror-side {
+  width: 178px;
+  height: 102px;
+  border-radius: 10px;
+}
+
+.mirror-tag {
+  position: absolute;
+  bottom: 5px;
+  left: 8px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: rgba(244, 247, 250, 0.85);
+  background: rgba(7, 10, 14, 0.62);
+  padding: 1px 6px;
+  border-radius: 3px;
+}
+
+.mirror-glass-sheen {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0) 36%, rgba(0, 0, 0, 0.16) 100%);
+  pointer-events: none;
+}
+
+/* Digital Speedometer Cluster (3rd Person Minimalist White) */
+.hud-speed-block {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--ink-primary);
+  text-shadow: var(--shadow-hud-text);
+}
+
+.hud-speed-val {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  font-size: 72px;
+  font-weight: 700;
+  line-height: 0.92;
+  letter-spacing: -0.02em;
+}
+
+.hud-speed-unit {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  color: rgba(244, 247, 250, 0.82);
+}
+
+/* Minimalist Damage Pill */
+.hud-damage-widget {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-hud-scrim);
+  border: 1px solid var(--border-hud);
+  backdrop-filter: blur(6px);
+}
+
+.damage-bar-track {
+  width: 84px;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(244, 247, 250, 0.16);
+  overflow: hidden;
+}
+
+.damage-bar-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--brand-green-bright);
+}
+.damage-bar-fill.is-warn { background: var(--signal-amber); }
+.damage-bar-fill.is-danger { background: var(--signal-red-bright); }
+
+/* --- Form Controls (Toggle Switch + Segmented Control) --- */
+.toggle-switch {
+  position: relative;
+  width: 44px;
+  height: 24px;
+  border-radius: 999px;
+  background: #273445;
+  border: 1px solid var(--border-default);
+  transition: background var(--dur-fast);
+  flex-shrink: 0;
+}
+
+.toggle-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--ink-secondary);
+  transition: transform var(--dur-fast) var(--ease-out), background var(--dur-fast);
+}
+
+.toggle-switch.is-on {
+  background: var(--brand-green);
+  border-color: var(--brand-green-bright);
+}
+
+.toggle-switch.is-on::after {
+  transform: translateX(20px);
+  background: #FFFFFF;
+}
+
+.segmented {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-asphalt);
+  border: 1px solid var(--border-default);
+  gap: 3px;
+}
+
+.segmented-item {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  transition: background var(--dur-fast), color var(--dur-fast);
+}
+
+.segmented-item.is-active {
+  background: var(--brand-green);
+  color: #FFFFFF;
+}
+
+/* --- Grade Badges (S / A / B / C / D) --- */
+.grade-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-weight: 700;
+  border-radius: var(--radius-sm);
+}
+
+.grade-badge.lg {
+  width: 68px;
+  height: 68px;
+  font-size: 40px;
+  border-radius: var(--radius-md);
+}
+
+.grade-badge.sm {
+  width: 28px;
+  height: 28px;
+  font-size: 15px;
+  border-radius: 6px;
+}
+
+.grade-S { color: var(--grade-s-fg); background: var(--grade-s-bg); border: 1px solid var(--brand-green-border); }
+.grade-A { color: var(--grade-a-fg); background: var(--grade-a-bg); border: 1px solid var(--signal-cyan-border); }
+.grade-B { color: var(--grade-b-fg); background: var(--grade-b-bg); border: 1px solid var(--border-strong); }
+.grade-C { color: var(--grade-c-fg); background: var(--grade-c-bg); border: 1px solid var(--signal-amber-border); }
+.grade-D { color: var(--grade-d-fg); background: var(--grade-d-bg); border: 1px solid var(--signal-red-border); }
+
+/* --- Status Pills --- */
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-xs);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.status-chip svg { width: 13px; height: 13px; }
+.chip-green { background: var(--brand-green-tint); color: var(--brand-green-bright); border: 1px solid var(--brand-green-border); }
+.chip-amber { background: var(--signal-amber-tint); color: var(--signal-amber-soft); border: 1px solid var(--signal-amber-border); }
+.chip-red { background: var(--signal-red-tint); color: #FF7B93; border: 1px solid var(--signal-red-border); }
+.chip-cyan { background: var(--signal-cyan-tint); color: var(--signal-cyan); border: 1px solid var(--signal-cyan-border); }
+.chip-neutral { background: rgba(244, 247, 250, 0.08); color: var(--ink-secondary); border: 1px solid var(--border-default); }
+
+/* --- Surface Panel --- */
+.panel {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.panel-floating {
+  background: var(--bg-panel-overlay);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-float);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+/* --- Score Progress Bar --- */
+.metric-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.metric-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.metric-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.metric-val {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.metric-val span {
+  font-weight: 500;
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+
+.metric-track {
+  height: 7px;
+  border-radius: 4px;
+  background: rgba(244, 247, 250, 0.09);
+  overflow: hidden;
+}
+
+.metric-fill {
+  height: 100%;
+  border-radius: 4px;
+  background: var(--brand-green-bright);
+}
+.metric-fill.is-cyan { background: var(--signal-cyan); }
+.metric-fill.is-amber { background: var(--signal-amber); }
+.metric-fill.is-red { background: var(--signal-red-bright); }
+
+.metric-hint {
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+/* --- Touch Control Pad Primitives (Mobile) --- */
+.touch-pad {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 3px;
+  border-radius: var(--radius-md);
+  background: rgba(11, 15, 20, 0.56);
+  border: 1.5px solid rgba(244, 247, 250, 0.32);
+  color: var(--ink-primary);
+  font-weight: 600;
+  backdrop-filter: blur(6px);
+}
+
+.touch-pad.is-brake {
+  border-color: rgba(251, 56, 90, 0.65);
+  background: rgba(225, 29, 72, 0.24);
+}
+
+.touch-pad.is-gas {
+  border-color: rgba(25, 184, 120, 0.65);
+  background: rgba(14, 143, 91, 0.26);
+}
+
+.touch-pad.is-slowmo {
+  border-color: rgba(245, 158, 11, 0.65);
+  background: rgba(245, 158, 11, 0.22);
+  color: #FDE68A;
+}
+
+/* --- Subtle Screen Floating Language Toggle (for standalone screen preview) --- */
+.preview-lang-corner {
+  position: fixed;
+  bottom: 14px;
+  right: 14px;
+  z-index: 9999;
+  opacity: 0.92;
+}
+body.in-capture .preview-lang-corner {
+  display: none !important;
+}

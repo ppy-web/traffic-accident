@@ -1,0 +1,216 @@
+import * as THREE from 'three';
+import type { Viewer } from '@xviewer.js/core';
+import type { QualityPreset } from '../quality/QualityManager';
+
+export interface MirrorSlots {
+  left: HTMLElement | null;
+  center: HTMLElement | null;
+  right: HTMLElement | null;
+}
+
+interface MirrorChannel {
+  key: keyof MirrorSlots;
+  camera: THREE.PerspectiveCamera;
+  target: THREE.WebGLRenderTarget;
+  localPos: THREE.Vector3;
+  localLookAt: THREE.Vector3;
+}
+
+/**
+ * 三面实时后视镜渲染系统（对应 doc/plan.md §5.3 & doc/architecture.md §5.9）
+ * - 中央镜正后方、左镜左后方、右镜右后方，三面镜全部按光学镜像水平翻转（u = 1 - u）
+ * - 渲染至紧凑离屏 RenderTarget 后，直接按 DOM 占位框 getBoundingClientRect() 裁切绘制到主画布
+ * - 画质降档时仅缩减分辨率和侧镜刷新频率，绝不隐藏三面镜（T15）
+ */
+export class MirrorSystem {
+  private readonly viewer: Viewer;
+  private readonly channels: MirrorChannel[];
+  private readonly blitScene = new THREE.Scene();
+  private readonly blitCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private readonly blitMaterial: THREE.ShaderMaterial;
+
+  private slots: MirrorSlots = { left: null, center: null, right: null };
+  private frameCounter = 0;
+  private sideInterval = 1;
+
+  private readonly tmpWorldPos = new THREE.Vector3();
+  private readonly tmpWorldLook = new THREE.Vector3();
+  private readonly tmpUp = new THREE.Vector3(0, 1, 0);
+
+  constructor(viewer: Viewer, initialQuality: QualityPreset) {
+    this.viewer = viewer;
+    this.sideInterval = initialQuality.sideMirrorInterval;
+
+    this.blitMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        tMirror: { value: null },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tMirror;
+        varying vec2 vUv;
+        void main() {
+          // 光学镜面水平翻转：确保后车在左/右镜与中央镜中的左右相对位置与真实驾驶一致
+          vec2 mirroredUv = vec2(1.0 - vUv.x, vUv.y);
+          vec4 col = texture2D(tMirror, mirroredUv);
+          gl_FragColor = vec4(col.rgb, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+      depthTest: false,
+      depthWrite: false,
+    });
+
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.blitMaterial);
+    this.blitScene.add(quad);
+
+    const makeChannel = (
+      key: keyof MirrorSlots,
+      width: number,
+      height: number,
+      fov: number,
+      localPos: THREE.Vector3,
+      localLookAt: THREE.Vector3,
+    ): MirrorChannel => {
+      const cam = new THREE.PerspectiveCamera(fov, width / height, 0.25, initialQuality.farClip * 0.65);
+      const rt = viewer.createRenderTarget(width, height, false, false, 0, false, true);
+      return { key, camera: cam, target: rt, localPos, localLookAt };
+    };
+
+    this.channels = [
+      makeChannel(
+        'center',
+        initialQuality.mirrorWidthCenter,
+        initialQuality.mirrorHeightCenter,
+        25,
+        new THREE.Vector3(0, 1.05, 1.2),
+        new THREE.Vector3(0, 0.72, 26),
+      ),
+      makeChannel(
+        'left',
+        initialQuality.mirrorWidthSide,
+        initialQuality.mirrorHeightSide,
+        33,
+        new THREE.Vector3(-1.05, 0.58, -0.55),
+        new THREE.Vector3(-5.2, 0.45, 22),
+      ),
+      makeChannel(
+        'right',
+        initialQuality.mirrorWidthSide,
+        initialQuality.mirrorHeightSide,
+        33,
+        new THREE.Vector3(1.05, 0.58, -0.55),
+        new THREE.Vector3(5.2, 0.45, 22),
+      ),
+    ];
+  }
+
+  bindSlots(slots: MirrorSlots): void {
+    this.slots = slots;
+  }
+
+  applyQuality(preset: QualityPreset): void {
+    this.sideInterval = preset.sideMirrorInterval;
+    for (const ch of this.channels) {
+      const w = ch.key === 'center' ? preset.mirrorWidthCenter : preset.mirrorWidthSide;
+      const h = ch.key === 'center' ? preset.mirrorHeightCenter : preset.mirrorHeightSide;
+      ch.target.setSize(w, h);
+      ch.camera.far = preset.farClip * 0.65;
+      ch.camera.updateProjectionMatrix();
+    }
+  }
+
+  renderMirrors(carRoot: THREE.Object3D): void {
+    const renderer = this.viewer.renderer;
+    const canvas = this.viewer.canvas;
+    const canvasRect = canvas.getBoundingClientRect();
+    if (canvasRect.width <= 0 || canvasRect.height <= 0) return;
+
+    this.frameCounter++;
+    const wasCarVisible = carRoot.visible;
+
+    // 1. 离屏更新三面镜 RenderTarget（临时隐藏自车壳避免挡住镜面视野）
+    carRoot.visible = false;
+    const prevShadowAuto = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;
+
+    for (let i = 0; i < this.channels.length; i++) {
+      const ch = this.channels[i]!;
+      const el = this.slots[ch.key];
+      if (!el) continue;
+
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 4 || rect.height < 4) continue;
+
+      // 低画质档位下左右侧镜隔帧轮流更新，中央镜始终每帧刷新
+      const shouldUpdateTarget =
+        ch.key === 'center' ||
+        this.sideInterval <= 1 ||
+        this.frameCounter % this.sideInterval === (ch.key === 'left' ? 0 : 1);
+
+      if (shouldUpdateTarget) {
+        const aspect = rect.width / rect.height;
+        if (Math.abs(ch.camera.aspect - aspect) > 0.02) {
+          ch.camera.aspect = aspect;
+          ch.camera.updateProjectionMatrix();
+        }
+
+        this.tmpWorldPos.copy(ch.localPos).applyQuaternion(carRoot.quaternion).add(carRoot.position);
+        this.tmpWorldLook.copy(ch.localLookAt).applyQuaternion(carRoot.quaternion).add(carRoot.position);
+
+        ch.camera.position.copy(this.tmpWorldPos);
+        ch.camera.up.copy(this.tmpUp).applyQuaternion(carRoot.quaternion);
+        ch.camera.lookAt(this.tmpWorldLook);
+
+        renderer.setRenderTarget(ch.target);
+        renderer.clear();
+        renderer.render(this.viewer.scene, ch.camera);
+      }
+    }
+
+    renderer.shadowMap.autoUpdate = prevShadowAuto;
+    carRoot.visible = wasCarVisible;
+
+    // 2. 将三面镜翻转后按 DOM 占位框坐标绘制到主画布顶层
+    renderer.setRenderTarget(null);
+    const prevAutoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.setScissorTest(true);
+
+    for (const ch of this.channels) {
+      const el = this.slots[ch.key];
+      if (!el) continue;
+
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 4 || rect.height < 4) continue;
+
+      const vx = Math.floor(rect.left - canvasRect.left);
+      const vy = Math.floor(canvasRect.height - (rect.bottom - canvasRect.top));
+      const vw = Math.ceil(rect.width);
+      const vh = Math.ceil(rect.height);
+
+      renderer.setViewport(vx, vy, vw, vh);
+      renderer.setScissor(vx, vy, vw, vh);
+      this.blitMaterial.uniforms.tMirror!.value = ch.target.texture;
+      renderer.render(this.blitScene, this.blitCamera);
+    }
+
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, canvasRect.width, canvasRect.height);
+    renderer.autoClear = prevAutoClear;
+  }
+
+  dispose(): void {
+    for (const ch of this.channels) {
+      ch.target.dispose();
+    }
+    this.blitMaterial.dispose();
+  }
+}

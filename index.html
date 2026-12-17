@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <title>临界车距 · Critical Distance</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="canvas"></canvas>
+
+      <main id="home" hidden>
+        <button id="btn-lang" class="chamfer-box lang" data-language>
+          <span data-icon="globe"></span><span data-i18n="langToggleFull"></span>
+        </button>
+        <div class="hero">
+          <span class="brand-slashes"><i></i><i></i></span>
+          <h1>临界车距<span lang="en">Critical Distance</span></h1>
+          <p data-i18n="subtitle"></p>
+          <button id="btn-start" class="chamfer-box main-action">
+            <span data-icon="play"></span><span data-i18n="startDriving"></span>
+          </button>
+        </div>
+        <nav class="home-nav">
+          <button class="chamfer-box" data-panel="settings" data-i18n="settings"></button>
+          <button class="chamfer-box" data-panel="controls" data-i18n="controls"></button>
+          <button class="chamfer-box" data-panel="records" data-i18n="records"></button>
+        </nav>
+      </main>
+
+      <section class="hud-layer" hidden>
+        <header class="hud-top-row">
+          <div class="hud-top-left">
+            <button id="btn-pause" class="hud-btn chamfer" type="button">
+              <span data-icon="pause"></span>
+              <span data-i18n="pause">暂停</span>
+              <span class="hud-kbd">Esc</span>
+            </button>
+          </div>
+
+          <div id="mirror-center" class="mirror-frame mirror-center">
+            <span class="mirror-tag" data-i18n="mirrorCenter">中央后视镜</span>
+          </div>
+
+          <div class="hud-top-right">
+            <button id="btn-view" class="hud-btn chamfer" type="button">
+              <span data-icon="cockpit"></span>
+              <span id="view-btn-label" data-i18n="view1st">驾驶舱视角</span>
+              <span class="hud-kbd">C</span>
+            </button>
+          </div>
+        </header>
+
+        <!-- 左右实时后视镜（桌面居中两侧，竖屏与中央镜自动合为一排三联条） -->
+        <div class="side-mirrors-row">
+          <div id="mirror-left" class="mirror-frame mirror-side">
+            <span class="mirror-tag" data-i18n="mirrorLeft">左后视镜</span>
+          </div>
+          <div id="mirror-right" class="mirror-frame mirror-side">
+            <span class="mirror-tag" data-i18n="mirrorRight">右后视镜</span>
+          </div>
+        </div>
+
+        <div id="hazard-warning" class="hazard-warning" hidden>▲ <span data-i18n="warnBrake"></span></div>
+        <div id="distance-hint" class="distance-hint" hidden></div>
+        <button id="touch-slowmo" class="hud-btn slowmo-button" type="button" data-i18n="slowmo" hidden></button>
+        <!-- 底部叠层：车速/车损/里程紧贴触控区上方，竖屏双拇指触控区稳稳贴底 -->
+        <div class="hud-bottom-stack">
+          <footer class="hud-bottom-row">
+            <div id="hud-speed-box" class="hud-speed-box chamfer">
+              <span id="hud-speed-val" class="hud-speed-val tnum">80</span>
+              <span class="hud-speed-unit" data-i18n="speedUnit">km/h</span>
+            </div>
+
+            <div class="hud-right-cluster">
+              <div class="hud-dist-box chamfer">
+                <span data-i18n="distance">里程</span>
+                <span id="hud-dist-val" class="hud-dist-val tnum">0.00 km</span>
+              </div>
+              <div class="hud-damage-box chamfer">
+                <div class="hud-damage-top">
+                  <span data-i18n="damage">车损</span>
+                  <span id="hud-damage-val" class="hud-damage-val tnum">0%</span>
+                </div>
+                <div class="hud-bar-track">
+                  <div class="hud-bar-fill"></div>
+                </div>
+              </div>
+            </div>
+          </footer>
+
+          <!-- 移动端双拇指多点触控区 -->
+          <div class="touch-controls">
+            <div class="touch-group">
+              <button id="touch-left" class="touch-btn chamfer" type="button">
+                <span data-icon="arrowLeft"></span>
+                <span data-i18n="steerLeft">左转</span>
+              </button>
+              <button id="touch-right" class="touch-btn chamfer" type="button">
+                <span data-icon="arrowRight"></span>
+                <span data-i18n="steerRight">右转</span>
+              </button>
+            </div>
+            <div class="touch-group">
+              <button id="touch-brake" class="touch-btn chamfer pedal-brake" type="button">
+                <span data-i18n="brakeBtn">刹车</span>
+              </button>
+              <button id="touch-gas" class="touch-btn chamfer pedal-gas" type="button">
+                <span data-i18n="throttleBtn">油门</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div id="fallback-banner" class="fallback-banner chamfer" data-i18n="fallbackNotice"></div>
+
+      <section id="pause-overlay" class="shade" hidden>
+        <div class="menu-card chamfer-box">
+          <h2 data-i18n="pause"></h2>
+          <div class="trip"><span data-i18n="segPlains"></span><strong id="trip-km"></strong></div>
+          <button id="btn-resume" class="chamfer-box main-action">
+            <span data-icon="play"></span><span data-i18n="continueDriving"></span>
+          </button>
+          <div class="menu-row">
+            <button class="chamfer-box" data-panel="settings" data-i18n="settings"></button>
+            <button class="chamfer-box" data-panel="controls" data-i18n="controls"></button>
+          </div>
+          <button id="btn-end" class="chamfer-box" data-i18n="endDrive"></button>
+          <button id="btn-home" class="chamfer-box" data-i18n="backHome"></button>
+        </div>
+      </section>
+
+      <section id="result-overlay" class="shade" hidden>
+        <div class="menu-card result-card chamfer-box">
+          <h2 id="result-title"></h2>
+          <div class="result-stats"><span data-i18n="distance"></span><strong id="result-distance"></strong><span data-i18n="damage"></span><strong id="result-damage"></strong></div>
+          <div id="result-scored" hidden><div class="result-score"><strong id="result-score"></strong><span id="result-grade"></span></div><div id="result-components"></div><p id="result-incident"></p></div>
+          <p id="result-unscored" data-i18n="unscoredNote"></p>
+          <button id="btn-replay" class="chamfer-box" data-i18n="replayLast"></button>
+          <button id="btn-restart" class="chamfer-box main-action" data-i18n="restartDrive"></button>
+          <button id="btn-result-home" class="chamfer-box" data-i18n="backHome"></button>
+        </div>
+      </section>
+      <section id="replay-bar" class="replay-bar" hidden>
+        <span data-i18n="replayBadge"></span><button id="btn-replay-play" class="chamfer-box" type="button"></button>
+        <input id="replay-seek" type="range" min="0" max="1" step="0.001" aria-label="Replay progress">
+        <span id="replay-time"></span><button id="btn-replay-view" class="chamfer-box" data-i18n="switchView"></button>
+        <button id="btn-replay-exit" class="chamfer-box" data-i18n="exitReplay"></button>
+      </section>
+      <dialog id="menu" aria-labelledby="menu-title">
+        <div class="menu-card chamfer-box">
+          <h2 id="menu-title"></h2>
+          <section id="settings" hidden>
+            <div class="trip"><span data-i18n="languageTitle"></span>
+              <button class="chamfer-box" data-language><span data-icon="globe"></span><span data-i18n="langSwitch"></span></button>
+            </div>
+            <p data-i18n="languageDesc"></p>
+            <label class="setting-row"><span data-i18n="hazardWarningTitle"></span><input id="setting-warning" type="checkbox" checked></label>
+            <label class="setting-row"><span data-i18n="distanceHintTitle"></span><input id="setting-distance" type="checkbox"></label>
+            <label class="setting-row"><span data-i18n="laneAssistTitle"></span><input id="setting-lane" type="checkbox"></label>
+            <label class="setting-row"><span data-i18n="slowmoModeTitle"></span><select id="setting-slowmo"><option value="auto" data-i18n="slowmoAuto"></option><option value="manual" data-i18n="slowmoManual"></option><option value="off" data-i18n="slowmoOff"></option></select></label>
+          </section>
+          <section id="controls" hidden>
+            <dl>
+              <dt>W / ↑</dt><dd data-i18n="keyThrottle"></dd>
+              <dt>S / ↓</dt><dd data-i18n="keyBrake"></dd>
+              <dt>A D / ← →</dt><dd data-i18n="keySteer"></dd>
+              <dt>Space</dt><dd data-i18n="keySlowmo"></dd>
+              <dt>C</dt><dd data-i18n="keyCam"></dd>
+              <dt>Esc</dt><dd data-i18n="pause"></dd>
+            </dl>
+            <p data-i18n="mobileTip"></p>
+          </section>
+          <section id="records" hidden><p data-i18n="freeDriveRecords"></p></section>
+          <button class="chamfer-box main-action" id="btn-close" data-i18n="back"></button>
+        </div>
+      </dialog>
+
+      <!-- 资源预载覆盖层 -->
+      <section id="loading-overlay" class="overlay-screen">
+        <div class="loading-card chamfer">
+          <div class="title-bilingual">
+            <span class="brand-slashes"><i></i><i></i></span>
+            <span class="zh">临界车距</span>
+            <span class="en">Critical Distance</span>
+          </div>
+          <p data-i18n="loadingTitle">正在加载首段高速公路资源</p>
+          <div class="loading-bar-track">
+            <div id="loading-bar-fill" class="loading-bar-fill"></div>
+          </div>
+          <p id="loading-status" style="font-size: 12px; color: var(--ink-muted)">…</p>
+          <p style="font-size: 11px; color: var(--ink-muted)" data-i18n="loadingSub">
+            所有模型、贴图与音频均由本站本地部署加载，不依赖外部站点
+          </p>
+        </div>
+      </section>
+
+      <!-- 关键模块失败重试覆盖层 -->
+      <section id="error-overlay" class="overlay-screen hidden">
+        <div class="loading-card chamfer">
+          <div class="title-bilingual">
+            <span class="zh">临界车距</span>
+            <span class="en">Critical Distance</span>
+          </div>
+          <h2 style="color: var(--accent-red); font-size: 18px" data-i18n="errTitle">
+            关键资源加载失败
+          </h2>
+          <p id="error-body" style="font-size: 13px; line-height: 1.6"></p>
+          <button id="btn-retry-load" class="primary-btn chamfer" type="button" data-i18n="errRetry">
+            重新加载资源
+          </button>
+        </div>
+      </section>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>07 暂停与共享设置面板 · 临界车距 Critical Distance</title>
+  <link rel="stylesheet" href="../shared/tokens.css" />
+  <link rel="stylesheet" href="../shared/components.css" />
+  <style>
+    .pause-stage {
+      position: relative;
+      z-index: 3;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 36px;
+    }
+    .pause-modal {
+      width: 860px;
+      display: grid;
+      grid-template-columns: 290px 1fr;
+      overflow: hidden;
+    }
+    .pause-left {
+      background: rgba(11, 15, 20, 0.72);
+      border-right: 1px solid var(--border-default);
+      padding: 30px 26px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 24px;
+    }
+    .pause-stat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 18px;
+    }
+    .pause-stat-box {
+      padding: 11px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+    }
+    .pause-stat-label { font-size: 11px; color: var(--ink-muted); }
+    .pause-stat-val { font-family: var(--font-display); font-variant-numeric: tabular-nums; font-size: 18px; font-weight: 700; margin-top: 2px; }
+    .pause-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .pause-actions .btn {
+      width: 100%;
+      justify-content: flex-start;
+      padding: 0 16px;
+    }
+    .pause-right {
+      padding: 30px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .settings-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .setting-row:last-of-type { border-bottom: none; }
+    .setting-info {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .setting-name-line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .setting-name { font-size: 14px; font-weight: 600; color: var(--ink-primary); }
+    .setting-default-tag {
+      font-size: 11px;
+      padding: 1px 7px;
+      border-radius: 4px;
+      background: rgba(244, 247, 250, 0.08);
+      color: var(--ink-secondary);
+    }
+    .setting-default-tag.is-on {
+      background: var(--brand-green-tint);
+      color: var(--brand-green-bright);
+    }
+    .setting-desc { font-size: 12px; color: var(--ink-secondary); line-height: 1.45; }
+    .settings-foot-note {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: rgba(244, 247, 250, 0.04);
+      border: 1px solid var(--border-subtle);
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+    .settings-foot-note span[data-icon] { width: 15px; height: 15px; color: var(--signal-cyan); flex-shrink: 0; }
+  </style>
+</head>
+<body class="screen-page">
+  <main class="artboard">
+    <img class="scene-bg" src="../assets/scenes/highway-chase.jpg" alt="" />
+    <div class="scene-blur-overlay"></div>
+
+    <div class="pause-stage">
+      <section class="panel-floating pause-modal" role="dialog" aria-label="Pause and settings">
+        <!-- Left Column: Current Session Glance & Navigation Actions -->
+        <aside class="pause-left">
+          <div>
+            <div class="brand-lockup size-sm is-left">
+              <span class="brand-cn">临界车距</span>
+              <span class="brand-en">Critical Distance</span>
+            </div>
+            <h1 style="font-size:24px;font-weight:700;margin-top:16px" data-i18n="pause">已暂停</h1>
+            <p style="font-size:12px;color:var(--ink-secondary);margin-top:4px">模拟与计分已暂停 · 按 Esc 返回驾驶</p>
+
+            <div class="pause-stat-grid">
+              <div class="pause-stat-box">
+                <div class="pause-stat-label" data-i18n="distance">里程</div>
+                <div class="pause-stat-val">6.8 km</div>
+              </div>
+              <div class="pause-stat-box">
+                <div class="pause-stat-label" data-i18n="damage">车损</div>
+                <div class="pause-stat-val" style="color:var(--signal-amber)">19%</div>
+              </div>
+              <div class="pause-stat-box">
+                <div class="pause-stat-label" data-i18n="avoided">成功避险</div>
+                <div class="pause-stat-val">2</div>
+              </div>
+              <div class="pause-stat-box">
+                <div class="pause-stat-label">路段</div>
+                <div class="pause-stat-val" style="font-size:14px">山区高速</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pause-actions">
+            <button class="btn btn-primary"><span data-icon="play"></span><span data-i18n="continueDriving">继续驾驶</span></button>
+            <button class="btn btn-danger"><span data-icon="shield"></span><span data-i18n="endDrive">结束并结算</span></button>
+            <button class="btn btn-secondary"><span data-icon="retry"></span><span data-i18n="restartDrive">再来一局</span></button>
+            <button class="btn btn-secondary"><span data-icon="home"></span><span data-i18n="backHome">返回首页</span></button>
+          </div>
+        </aside>
+
+        <!-- Right Column: Shared Settings (Identical between Home & Pause per §7.1) -->
+        <div class="pause-right">
+          <div class="settings-header">
+            <div style="display:flex;align-items:center;gap:9px">
+              <span style="width:18px;height:18px;color:var(--brand-green-bright)" data-icon="settings"></span>
+              <h2 style="font-size:18px;font-weight:700" data-i18n="settings">驾驶辅助与系统设置</h2>
+            </div>
+            <span class="status-chip chip-neutral">首页 / 暂停共用配置</span>
+          </div>
+
+          <!-- 1. Slow-Motion Mode (3-way Segmented: Auto / Manual / Off) -->
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-name-line">
+                <span class="setting-name" data-i18n="slowmoModeTitle">慢动作辅助</span>
+                <span class="setting-default-tag is-on">默认：自动</span>
+              </div>
+              <span class="setting-desc" data-i18n="slowmoModeDesc">遇险时放慢车流节奏，不影响重撞特写与自由回放</span>
+            </div>
+            <div class="segmented" role="radiogroup">
+              <button type="button" class="segmented-item is-active" data-seg="slowmo" data-i18n="slowmoAuto">自动</button>
+              <button type="button" class="segmented-item" data-seg="slowmo" data-i18n="slowmoManual">手动</button>
+              <button type="button" class="segmented-item" data-seg="slowmo" data-i18n="slowmoOff">关闭</button>
+            </div>
+          </div>
+
+          <!-- 2. Hazard Warning (Default ON) -->
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-name-line">
+                <span class="setting-name" data-i18n="hazardWarningTitle">危险预警</span>
+                <span class="setting-default-tag is-on" data-i18n="defaultOn">默认开启</span>
+              </div>
+              <span class="setting-desc" data-i18n="hazardWarningDesc">险情触发时播放短促警示音并标出来险方向，不指示转向</span>
+            </div>
+            <button type="button" class="toggle-switch is-on" data-toggle aria-pressed="true" aria-label="Hazard warning"></button>
+          </div>
+
+          <!-- 3. Distance Hint (Default OFF) -->
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-name-line">
+                <span class="setting-name" data-i18n="distanceHintTitle">车距提示</span>
+                <span class="setting-default-tag" data-i18n="defaultOff">默认关闭</span>
+              </div>
+              <span class="setting-desc" data-i18n="distanceHintDesc">在跟车与座舱视图中叠加安全车距参考刻度</span>
+            </div>
+            <button type="button" class="toggle-switch" data-toggle aria-pressed="false" aria-label="Distance hint"></button>
+          </div>
+
+          <!-- 4. Lane Assist Lines (Default OFF) -->
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-name-line">
+                <span class="setting-name" data-i18n="laneAssistTitle">车道辅助线</span>
+                <span class="setting-default-tag" data-i18n="defaultOff">默认关闭</span>
+              </div>
+              <span class="setting-desc" data-i18n="laneAssistDesc">在路面叠加当前车道引导线，辅助判断变道边界</span>
+            </div>
+            <button type="button" class="toggle-switch" data-toggle aria-pressed="false" aria-label="Lane assist"></button>
+          </div>
+
+          <!-- 5. Language Switch (CN / EN) -->
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-name-line">
+                <span class="setting-name" data-i18n="languageTitle">界面语言</span>
+              </div>
+              <span class="setting-desc" data-i18n="languageDesc">游戏名始终双语同屏，实体路牌保留中文，车速统一 km/h</span>
+            </div>
+            <div class="lang-pill" data-lang-pill>
+              <button type="button" data-set-lang="zh" class="is-active">简体中文</button>
+              <button type="button" data-set-lang="en">English</button>
+            </div>
+          </div>
+
+          <div class="settings-foot-note">
+            <span data-icon="info"></span>
+            <span data-i18n="independentNote">各项辅助开关相互独立，切换语言或设置不重开本局</span>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script src="../shared/icons.js"></script>
+  <script src="../shared/i18n.js"></script>
+  <script>
+    document.addEventListener('click', (e) => {
+      const t = e.target.closest('[data-toggle]');
+      if (t) {
+        const on = t.classList.toggle('is-on');
+        t.setAttribute('aria-pressed', String(on));
+      }
+      const s = e.target.closest('[data-seg]');
+      if (s) {
+        s.parentElement.querySelectorAll('.segmented-item').forEach((b) => b.classList.remove('is-active'));
+        s.classList.add('is-active');
+      }
+    });
+  </script>
+</body>
+</html>

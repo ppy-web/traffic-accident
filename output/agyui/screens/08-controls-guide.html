@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>08 操作说明与双端键位 · 临界车距 Critical Distance</title>
+  <link rel="stylesheet" href="../shared/tokens.css" />
+  <link rel="stylesheet" href="../shared/components.css" />
+  <style>
+    .guide-stage {
+      position: relative;
+      z-index: 3;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 36px 44px;
+    }
+    .guide-modal {
+      width: 1080px;
+      padding: 30px 34px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    .guide-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .guide-grid {
+      display: grid;
+      grid-template-columns: 1.05fr 1fr;
+      gap: 22px;
+    }
+    .guide-box {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-md);
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .guide-box-head {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .guide-box-head span[data-icon] { width: 18px; height: 18px; color: var(--brand-green-bright); }
+    .keymap-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .keymap-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-elevated);
+    }
+    .key-cluster {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .keycap {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 30px;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 5px;
+      background: var(--bg-asphalt);
+      border: 1px solid var(--border-strong);
+      border-bottom-width: 2px;
+      font-family: var(--font-display);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+    /* Mobile touch schematic */
+    .phone-schematic {
+      position: relative;
+      height: 198px;
+      border-radius: 18px;
+      border: 2px solid var(--border-strong);
+      background: #0A0E14;
+      overflow: hidden;
+      padding: 14px 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .phone-schematic img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0.44;
+    }
+    .phone-sch-row {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .inc-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+    .inc-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-md);
+      padding: 15px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .inc-code {
+      font-family: var(--font-display);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--signal-amber-soft);
+    }
+    .inc-title { font-size: 15px; font-weight: 700; }
+    .inc-desc { font-size: 12px; color: var(--ink-secondary); line-height: 1.5; }
+  </style>
+</head>
+<body class="screen-page">
+  <main class="artboard">
+    <img class="scene-bg" src="../assets/scenes/highway-chase.jpg" alt="" />
+    <div class="scene-blur-overlay"></div>
+
+    <div class="guide-stage">
+      <section class="panel-floating guide-modal" role="dialog" aria-label="Controls guide">
+        <header class="guide-head">
+          <div>
+            <div class="brand-lockup size-sm is-left">
+              <span class="brand-cn">临界车距</span>
+              <span class="brand-en">Critical Distance</span>
+            </div>
+            <h1 style="font-size:22px;font-weight:700;margin-top:6px" data-i18n="controlsTitle">驾驶操作与首版险情说明</h1>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px">
+            <div class="lang-pill" data-lang-pill>
+              <button type="button" data-set-lang="zh" class="is-active">简体中文</button>
+              <button type="button" data-set-lang="en">English</button>
+            </div>
+            <button class="btn btn-secondary btn-sm"><span data-icon="close"></span></button>
+          </div>
+        </header>
+
+        <!-- Dual-Platform Controls -->
+        <div class="guide-grid">
+          <!-- Desktop Keyboard -->
+          <div class="guide-box">
+            <div class="guide-box-head">
+              <span data-icon="monitor"></span>
+              <span data-i18n="controlsDesktop">电脑键盘操作</span>
+            </div>
+            <div class="keymap-list">
+              <div class="keymap-row">
+                <span style="font-size:13px;font-weight:600" data-i18n="keyThrottle">油门加速</span>
+                <div class="key-cluster"><span class="keycap">W</span><span style="color:var(--ink-muted);font-size:12px">/</span><span class="keycap">↑</span></div>
+              </div>
+              <div class="keymap-row">
+                <span style="font-size:13px;font-weight:600" data-i18n="keyBrake">刹车制动</span>
+                <div class="key-cluster"><span class="keycap">S</span><span style="color:var(--ink-muted);font-size:12px">/</span><span class="keycap">↓</span></div>
+              </div>
+              <div class="keymap-row">
+                <span style="font-size:13px;font-weight:600" data-i18n="keySteer">左 / 右渐进转向</span>
+                <div class="key-cluster"><span class="keycap">A</span><span class="keycap">D</span><span style="color:var(--ink-muted);font-size:12px">/</span><span class="keycap">←</span><span class="keycap">→</span></div>
+              </div>
+              <div class="keymap-row">
+                <span style="font-size:13px;font-weight:600" data-i18n="keySlowmo">手动慢动作（仅手动模式）</span>
+                <div class="key-cluster"><span class="keycap" style="min-width:66px">Space</span></div>
+              </div>
+              <div class="keymap-row">
+                <span style="font-size:13px;font-weight:600" data-i18n="keyCam">切换跟车 / 驾驶舱视角</span>
+                <div class="key-cluster"><span class="keycap">C</span></div>
+              </div>
+              <div class="keymap-row">
+                <span style="font-size:13px;font-weight:600" data-i18n="keyPause">暂停与设置</span>
+                <div class="key-cluster"><span class="keycap">Esc</span></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Mobile Touch Layout -->
+          <div class="guide-box">
+            <div class="guide-box-head">
+              <span data-icon="phoneLandscape"></span>
+              <span data-i18n="controlsMobile">手机触屏布局（横竖屏通用）</span>
+            </div>
+            <div class="phone-schematic">
+              <img src="../assets/scenes/highway-chase.jpg" alt="" />
+              <div class="phone-sch-row">
+                <span class="hud-btn" style="height:26px;padding:0 9px;font-size:11px"><span data-icon="pause" style="width:12px;height:12px"></span><span data-i18n="pause">暂停</span></span>
+                <span style="width:128px;height:26px;border-radius:5px;border:1px solid rgba(244,247,250,0.45);background:rgba(11,15,20,0.68);font-size:10px;display:flex;align-items:center;justify-content:center;color:var(--ink-secondary)">3× 实时后视镜</span>
+                <span class="hud-btn" style="height:26px;padding:0 9px;font-size:11px"><span data-icon="cockpit" style="width:12px;height:12px"></span><span data-i18n="switchView">视角</span></span>
+              </div>
+              <div class="phone-sch-row" style="align-items:flex-end">
+                <div style="display:flex;gap:8px">
+                  <div class="touch-pad" style="width:58px;height:52px;font-size:11px"><span style="width:16px;height:16px" data-icon="arrowLeft"></span><span data-i18n="steerLeft">左转</span></div>
+                  <div class="touch-pad" style="width:58px;height:52px;font-size:11px"><span style="width:16px;height:16px" data-icon="arrowRight"></span><span data-i18n="steerRight">右转</span></div>
+                </div>
+                <div style="display:flex;align-items:flex-end;gap:8px">
+                  <div class="touch-pad is-slowmo" style="width:44px;height:44px;font-size:10px"><span style="width:14px;height:14px" data-icon="slowmo"></span></div>
+                  <div class="touch-pad is-brake" style="width:56px;height:52px;font-size:12px" data-i18n="brakeBtn">刹车</div>
+                  <div class="touch-pad is-gas" style="width:56px;height:66px;font-size:12px" data-i18n="throttleBtn">油门</div>
+                </div>
+              </div>
+            </div>
+            <p style="font-size:12.5px;color:var(--ink-secondary);line-height:1.6" data-i18n="mobileTip">
+              键盘与触屏随时可用无需切换；移动端支持左手转向的同时右手按住刹车或油门。转向采用平滑渐进回正，高速急打方向可能导致车辆侧滑失控。
+            </p>
+          </div>
+        </div>
+
+        <!-- v1.0 Incidents A / B / C -->
+        <div class="inc-strip">
+          <div class="inc-card">
+            <span class="inc-code">INCIDENT A · 首版随机险情</span>
+            <div class="inc-title" data-i18n="incA">前车急刹</div>
+            <p class="inc-desc" data-i18n="incADesc">同车道前车刹车灯突然亮起，车距迅速缩短</p>
+          </div>
+          <div class="inc-card">
+            <span class="inc-code">INCIDENT B · 首版随机险情</span>
+            <div class="inc-title" data-i18n="incB">旁车突然加塞</div>
+            <p class="inc-desc" data-i18n="incBDesc">相邻车道车辆从侧前方强行切入，压缩可用避让空间</p>
+          </div>
+          <div class="inc-card">
+            <span class="inc-code">INCIDENT C · 首版随机险情</span>
+            <div class="inc-title" data-i18n="incC">货车掉落货物</div>
+            <p class="inc-desc" data-i18n="incCDesc">前方货车掉落箱体或轮胎，直接滚入车辆行驶路径</p>
+          </div>
+        </div>
+
+        <footer style="display:flex;justify-content:flex-end;gap:12px">
+          <button class="btn btn-secondary"><span data-i18n="backHome">返回首页</span></button>
+          <button class="btn btn-primary"><span data-icon="play"></span><span data-i18n="startDriving">开始驾驶</span></button>
+        </footer>
+      </section>
+    </div>
+  </main>
+  <script src="../shared/icons.js"></script>
+  <script src="../shared/i18n.js"></script>
+</body>
+</html>

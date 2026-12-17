@@ -1,0 +1,174 @@
+/* ==========================================================================
+   临界车距 · Critical Distance — UI Design System Tokens
+   Visual World: Chinese Expressway Signage × Modern Cockpit HUD Optics
+   Self-contained · Zero external font/CDN dependency
+   ========================================================================== */
+
+:root {
+  /* --- Surface & Ground Palette (Asphalt Graphite Scale) --- */
+  --bg-void: #070A0E;
+  --bg-asphalt: #0B0F14;
+  --bg-surface: #121821;
+  --bg-elevated: #18212D;
+  --bg-hover: #202C3B;
+  --bg-hud-scrim: rgba(9, 13, 19, 0.56);
+  --bg-hud-scrim-strong: rgba(9, 13, 19, 0.78);
+  --bg-panel-overlay: rgba(11, 15, 20, 0.88);
+  --bg-mirror-bezel: #0E131A;
+
+  /* --- Ink Palette --- */
+  --ink-primary: #F4F7FA;
+  --ink-secondary: #9AA8B8;
+  --ink-muted: #6C7B8C;
+  --ink-inverse: #08120D;
+
+  /* --- Borders & Dividers (Precision Hairlines for Data/Panels) --- */
+  --border-subtle: rgba(244, 247, 250, 0.08);
+  --border-default: rgba(244, 247, 250, 0.14);
+  --border-strong: rgba(244, 247, 250, 0.24);
+  --border-hud: rgba(244, 247, 250, 0.22);
+
+  /* --- Semantic & Highway Signal Palette --- */
+  /* Chinese G-Series Expressway Sign Green */
+  --brand-green: #0E8F5B;
+  --brand-green-bright: #19B878;
+  --brand-green-hover: #13A369;
+  --brand-green-tint: rgba(14, 143, 91, 0.16);
+  --brand-green-border: rgba(25, 184, 120, 0.38);
+
+  /* Hazard / Slow-Motion / Mid-Damage Amber */
+  --signal-amber: #F59E0B;
+  --signal-amber-soft: #FBBF24;
+  --signal-amber-tint: rgba(245, 158, 11, 0.16);
+  --signal-amber-border: rgba(245, 158, 11, 0.42);
+
+  /* Brake-Light / Critical Collision / Heavy Damage Crimson */
+  --signal-red: #E11D48;
+  --signal-red-bright: #FB385A;
+  --signal-red-tint: rgba(225, 29, 72, 0.18);
+  --signal-red-border: rgba(251, 56, 90, 0.45);
+
+  /* Optical Telemetry Cyan (Lane Assist / Replay Scrub / Neutral Accent) */
+  --signal-cyan: #38BDF8;
+  --signal-cyan-tint: rgba(56, 189, 248, 0.14);
+  --signal-cyan-border: rgba(56, 189, 248, 0.36);
+
+  /* --- Rating Badge Colors (S / A / B / C / D) --- */
+  --grade-s-fg: #19B878;
+  --grade-s-bg: rgba(25, 184, 120, 0.16);
+  --grade-a-fg: #38BDF8;
+  --grade-a-bg: rgba(56, 189, 248, 0.15);
+  --grade-b-fg: #E2E8F0;
+  --grade-b-bg: rgba(226, 232, 240, 0.12);
+  --grade-c-fg: #F59E0B;
+  --grade-c-bg: rgba(245, 158, 11, 0.16);
+  --grade-d-fg: #FB385A;
+  --grade-d-bg: rgba(225, 29, 72, 0.18);
+
+  /* --- Typography Stack (DIN Expressway / Automotive + Clean CJK) --- */
+  --font-display: "Bahnschrift", "DIN Alternate", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
+  --font-sans: "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Hiragino Sans GB", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", "SFMono-Regular", monospace;
+
+  /* --- Type Scale --- */
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-md: 16px;
+  --text-lg: 20px;
+  --text-xl: 26px;
+  --text-2xl: 36px;
+  --text-hero-cn: 56px;
+  --text-hero-en: 18px;
+  --text-speed: 68px;
+
+  /* --- Geometry & Radii --- */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  /* --- Elevation (Floating Overlays & Modals Only) --- */
+  --shadow-float: 0 18px 48px rgba(0, 0, 0, 0.52);
+  --shadow-mirror: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-hud-text: 0 1px 10px rgba(0, 0, 0, 0.72), 0 0 2px rgba(0, 0, 0, 0.85);
+
+  /* --- Safe Area & Layout Rhythm --- */
+  --hud-inset: 24px;
+  --safe-top: 16px;
+  --safe-bottom: 16px;
+  --safe-side: 20px;
+
+  /* --- Motion --- */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 140ms;
+  --dur-base: 240ms;
+}
+
+/* Global Reset & Browser Surfaces */
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  background: var(--bg-void);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--brand-green);
+  color: #FFFFFF;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg-asphalt);
+}
+::-webkit-scrollbar-thumb {
+  background: #273445;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #384A61;
+}
+
+button, input, select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  background: none;
+  border: none;
+}
+
+button:focus-visible, a:focus-visible, input:focus-visible {
+  outline: 2px solid var(--brand-green-bright);
+  outline-offset: 2px;
+}
+
+.tnum {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

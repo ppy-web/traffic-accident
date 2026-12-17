@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "assets": [
+    {
+      "id": "locale-zh",
+      "path": "./locales/zh-CN.json",
+      "type": "json",
+      "group": "critical",
+      "critical": true,
+      "licenseId": "project-internal"
+    },
+    {
+      "id": "locale-en",
+      "path": "./locales/en.json",
+      "type": "json",
+      "group": "critical",
+      "critical": true,
+      "licenseId": "project-internal"
+    },
+    {
+      "id": "player-sedan",
+      "path": "./assets/models/player-sedan-draco.glb",
+      "type": "gltf",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "procedural-sedan",
+      "licenseId": "khronos-car-concept-cc-by-4"
+    },
+    {
+      "id": "player-sedan-mobile",
+      "path": "./assets/models/player-sedan-mobile.glb",
+      "type": "gltf",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "procedural-sedan",
+      "licenseId": "khronos-car-concept-cc-by-4"
+    }
+  ]
+}

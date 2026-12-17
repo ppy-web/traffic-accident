@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>12 最后一次险情自由回放 · 临界车距 Critical Distance</title>
+  <link rel="stylesheet" href="../shared/tokens.css" />
+  <link rel="stylesheet" href="../shared/components.css" />
+  <style>
+    .replay-layer {
+      position: relative;
+      z-index: 3;
+      width: 100%;
+      height: 100%;
+      padding: 22px 28px 26px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .replay-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .replay-info-card {
+      padding: 11px 16px;
+      border-radius: var(--radius-md);
+      background: rgba(11, 15, 20, 0.76);
+      border: 1px solid rgba(56, 189, 248, 0.34);
+      backdrop-filter: blur(10px);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .replay-telemetry-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 16px;
+      padding: 10px 16px;
+      border-radius: var(--radius-md);
+      background: rgba(11, 15, 20, 0.72);
+      border: 1px solid var(--border-hud);
+      backdrop-filter: blur(8px);
+      font-family: var(--font-display);
+      font-variant-numeric: tabular-nums;
+    }
+    /* Bottom Video-Scrubber Transport Deck */
+    .replay-dock {
+      padding: 18px 24px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .scrubber-wrap {
+      position: relative;
+      padding-top: 22px;
+      padding-bottom: 6px;
+    }
+    .scrubber-track {
+      position: relative;
+      height: 8px;
+      border-radius: 4px;
+      background: rgba(244, 247, 250, 0.16);
+    }
+    .scrubber-played {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 58%;
+      border-radius: 4px;
+      background: var(--signal-cyan);
+    }
+    .scrubber-thumb {
+      position: absolute;
+      left: 58%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      border: 3px solid var(--signal-cyan);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+    }
+    .event-marker {
+      position: absolute;
+      top: -22px;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+    }
+    .event-marker-label {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 4px;
+      white-space: nowrap;
+      background: rgba(11, 15, 20, 0.85);
+      border: 1px solid var(--border-default);
+      color: var(--ink-primary);
+    }
+    .event-marker-tick {
+      width: 2px;
+      height: 10px;
+      background: var(--signal-amber);
+    }
+    .controls-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .controls-left, .controls-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .play-circle {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: var(--ink-primary);
+      color: var(--bg-asphalt);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .play-circle svg { width: 18px; height: 18px; }
+  </style>
+</head>
+<body class="screen-page">
+  <main class="artboard">
+    <img class="scene-bg" src="../assets/scenes/hazard-cutin.jpg" alt="最后一次险情自由回放画面" />
+    <div class="scene-scrim-top"></div>
+    <div class="scene-scrim-bottom"></div>
+
+    <div class="replay-layer">
+      <!-- Top Bar: Replay Status + Instant Restored Vehicle Telemetry -->
+      <header class="replay-top">
+        <div class="replay-info-card">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="status-chip chip-cyan"><span data-icon="replay"></span><span data-i18n="replayBadge">自由回放 · 最后一次险情</span></span>
+            <span class="status-chip chip-neutral">拖动至碰撞前将自动恢复当时车身外观</span>
+          </div>
+          <div style="font-size:15px;font-weight:700;margin-top:2px" data-i18n="replayEventTitle">险情 #3 · 货车掉落货物（山区桥隧路段）</div>
+          <div style="font-size:12px;color:var(--ink-secondary)" data-i18n="replayNoImpact">回放仅读取副本，不改动原局评分、车损与历史记录</div>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:12px">
+          <div class="replay-telemetry-pill">
+            <div>
+              <div style="font-size:10px;color:var(--ink-muted)">SPEED</div>
+              <div style="font-size:20px;font-weight:700">92 <span style="font-size:11px;color:var(--ink-secondary)">km/h</span></div>
+            </div>
+            <div style="width:1px;height:28px;background:var(--border-default)"></div>
+            <div>
+              <div style="font-size:10px;color:var(--ink-muted)" data-i18n="damage">当时车损</div>
+              <div style="font-size:20px;font-weight:700;color:var(--signal-amber)">19%</div>
+            </div>
+          </div>
+
+          <div class="lang-pill" data-lang-pill>
+            <button type="button" data-set-lang="zh" class="is-active">简体中文</button>
+            <button type="button" data-set-lang="en">English</button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Bottom Free-Replay Transport Panel -->
+      <section class="panel-floating replay-dock">
+        <!-- Scrub Bar with Key Event Markers -->
+        <div class="scrubber-wrap">
+          <div class="event-marker" style="left:22%">
+            <span class="event-marker-label" style="border-color:var(--signal-amber-border);color:var(--signal-amber-soft)" data-i18n="markerStart">02:05.0 险情可见</span>
+            <span class="event-marker-tick"></span>
+          </div>
+          <div class="event-marker" style="left:41%">
+            <span class="event-marker-label" style="border-color:var(--signal-cyan-border);color:var(--signal-cyan)" data-i18n="markerInput">02:05.6 首次输入（左变道）</span>
+            <span class="event-marker-tick" style="background:var(--signal-cyan)"></span>
+          </div>
+          <div class="event-marker" style="left:82%">
+            <span class="event-marker-label" style="border-color:var(--brand-green-border);color:var(--brand-green-bright)" data-i18n="markerEnd">02:08.4 越过解除</span>
+            <span class="event-marker-tick" style="background:var(--brand-green-bright)"></span>
+          </div>
+
+          <div class="scrubber-track">
+            <div class="scrubber-played"></div>
+            <div class="scrubber-thumb"></div>
+          </div>
+        </div>
+
+        <!-- Transport Controls, Camera Switch (preserves timestamp & playback state), Exit -->
+        <div class="controls-row">
+          <div class="controls-left">
+            <button class="play-circle" aria-label="Pause replay"><span data-icon="pause"></span></button>
+            <span class="tnum" style="font-size:15px;font-weight:700;margin:0 8px">00:05.8 <span style="color:var(--ink-muted)">/ 00:10.0</span></span>
+
+            <div class="segmented" style="margin-left:8px">
+              <button class="segmented-item">0.25×</button>
+              <button class="segmented-item">0.5×</button>
+              <button class="segmented-item is-active">1.0×</button>
+            </div>
+          </div>
+
+          <div class="controls-right">
+            <!-- View Switch preserves exact timestamp & play/pause state per §6.4 -->
+            <div class="segmented">
+              <button class="segmented-item is-active" style="display:inline-flex;align-items:center;gap:6px"><span style="width:14px;height:14px" data-icon="camera"></span><span data-i18n="view3rd">跟车视角</span></button>
+              <button class="segmented-item" style="display:inline-flex;align-items:center;gap:6px"><span style="width:14px;height:14px" data-icon="cockpit"></span><span data-i18n="view1st">驾驶舱视角</span></button>
+            </div>
+
+            <button class="btn btn-secondary">
+              <span data-icon="arrowLeft"></span>
+              <span data-i18n="backResult">返回结算页</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script src="../shared/icons.js"></script>
+  <script src="../shared/i18n.js"></script>
+</body>
+</html>

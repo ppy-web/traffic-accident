@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>00 设计规范与组件库 · 临界车距 Critical Distance</title>
+  <link rel="stylesheet" href="../shared/tokens.css" />
+  <link rel="stylesheet" href="../shared/components.css" />
+  <style>
+    .ds-board {
+      padding: 26px 40px 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      background: var(--bg-asphalt);
+    }
+    .ds-header {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-default);
+    }
+    .ds-title-sub {
+      margin-top: 6px;
+      font-size: 13px;
+      color: var(--ink-secondary);
+    }
+    .ds-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .ds-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr 1.05fr;
+      gap: 20px;
+      flex: 1;
+    }
+    .ds-col {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .ds-block {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-md);
+      padding: 15px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .ds-block-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      white-space: nowrap;
+    }
+    .ds-block-title span {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ink-muted);
+      white-space: nowrap;
+    }
+    /* Swatches */
+    .swatch-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+    .swatch {
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-asphalt);
+    }
+    .swatch-color { height: 42px; }
+    .swatch-info { padding: 7px 8px; }
+    .swatch-name { font-size: 11px; font-weight: 600; color: var(--ink-primary); white-space: nowrap; }
+    .swatch-hex { font-family: var(--font-mono); font-size: 10px; color: var(--ink-muted); margin-top: 2px; }
+    /* Type specimens */
+    .type-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border-subtle);
+      gap: 12px;
+    }
+    .type-row:last-child { border-bottom: none; padding-bottom: 0; }
+    .type-spec { font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); white-space: nowrap; }
+    /* Icon grid */
+    .icon-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 8px;
+    }
+    .icon-cell {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 9px 4px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      color: var(--ink-primary);
+    }
+    .icon-cell .ic { width: 18px; height: 18px; display: flex; }
+    .icon-cell .ic svg { width: 18px; height: 18px; }
+    .icon-cell span { font-size: 10px; color: var(--ink-secondary); }
+    /* Controls showcase */
+    .ctrl-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .grade-strip {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 8px;
+    }
+    .grade-item {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 10px 6px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      text-align: center;
+    }
+    .grade-range { font-family: var(--font-display); font-size: 11px; color: var(--ink-secondary); }
+    .grade-desc { font-size: 11px; font-weight: 600; color: var(--ink-primary); line-height: 1.2; }
+    /* Mirror mini spec */
+    .mirror-spec-stage {
+      position: relative;
+      height: 126px;
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      background: #0A0E14;
+      border: 1px solid var(--border-default);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .mirror-spec-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .mini-mirror {
+      border-radius: 6px;
+      overflow: hidden;
+      border: 1.5px solid rgba(244,247,250,0.35);
+      position: relative;
+      background: #0D1218;
+    }
+    .mini-mirror img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .mini-mirror.m-center { width: 170px; height: 46px; }
+    .mini-mirror.m-side { width: 88px; height: 52px; }
+  </style>
+</head>
+<body class="screen-page">
+  <main class="artboard ds-board">
+    <header class="ds-header">
+      <div>
+        <div class="brand-lockup size-sm is-left">
+          <span class="brand-cn">临界车距</span>
+          <span class="brand-en">Critical Distance</span>
+        </div>
+        <p class="ds-title-sub">UI 设计规范与全量基础组件库 · Design System v1.0 · 中国高速光学标牌 × 现代座舱遥测 HUD</p>
+      </div>
+      <div class="ds-meta">
+        <span class="status-chip chip-green">v1.0 首版对齐 doc/plan.md</span>
+        <span class="status-chip chip-neutral">双语同屏标题 · 简中/EN切换 · 单位 km/h</span>
+        <div class="lang-pill" data-lang-pill>
+          <button type="button" data-set-lang="zh" class="is-active">简体中文</button>
+          <button type="button" data-set-lang="en">English</button>
+        </div>
+      </div>
+    </header>
+
+    <section class="ds-grid">
+      <!-- Column 1: Colors & Typography -->
+      <div class="ds-col">
+        <div class="ds-block">
+          <div class="ds-block-title">色彩系统 · Color Palette <span>中国高速标志绿 + 沥青暗底 + 安全信号色</span></div>
+          <div class="swatch-grid">
+            <div class="swatch"><div class="swatch-color" style="background:#0B0F14"></div><div class="swatch-info"><div class="swatch-name">沥青深底</div><div class="swatch-hex">#0B0F14</div></div></div>
+            <div class="swatch"><div class="swatch-color" style="background:#121821"></div><div class="swatch-info"><div class="swatch-name">抬升面板</div><div class="swatch-hex">#121821</div></div></div>
+            <div class="swatch"><div class="swatch-color" style="background:#18212D"></div><div class="swatch-info"><div class="swatch-name">交互控件</div><div class="swatch-hex">#18212D</div></div></div>
+            <div class="swatch"><div class="swatch-color" style="background:#F4F7FA"></div><div class="swatch-info"><div class="swatch-name">光学纯白</div><div class="swatch-hex">#F4F7FA</div></div></div>
+            <div class="swatch"><div class="swatch-color" style="background:#0E8F5B"></div><div class="swatch-info"><div class="swatch-name">高速标牌绿</div><div class="swatch-hex">#0E8F5B</div></div></div>
+            <div class="swatch"><div class="swatch-color" style="background:#F59E0B"></div><div class="swatch-info"><div class="swatch-name">警示琥珀</div><div class="swatch-hex">#F59E0B</div></div></div>
+            <div class="swatch"><div class="swatch-color" style="background:#E11D48"></div><div class="swatch-info"><div class="swatch-name">制动灯深红</div><div class="swatch-hex">#E11D48</div></div></div>
+            <div class="swatch"><div class="swatch-color" style="background:#38BDF8"></div><div class="swatch-info"><div class="swatch-name">光学冰青</div><div class="swatch-hex">#38BDF8</div></div></div>
+          </div>
+        </div>
+
+        <div class="ds-block" style="flex:1">
+          <div class="ds-block-title">字体与表格数字 · Typography <span>DIN 公路几何 · 零外链</span></div>
+          <div class="type-row">
+            <div>
+              <div style="font-family:var(--font-display);font-size:32px;font-weight:700;letter-spacing:0.1em;line-height:1.1">临界车距</div>
+              <div style="font-family:var(--font-display);font-size:11px;font-weight:600;letter-spacing:0.24em;color:var(--ink-secondary);margin-top:3px">CRITICAL DISTANCE</div>
+            </div>
+            <div class="type-spec">双语同屏主标题 · 64/17px</div>
+          </div>
+          <div class="type-row">
+            <div class="tnum" style="font-size:44px;font-weight:700;line-height:1">104 <span style="font-size:15px;color:var(--ink-secondary)">km/h</span></div>
+            <div class="type-spec">HUD 车速 · 72px Tabular</div>
+          </div>
+          <div class="type-row">
+            <div style="font-size:20px;font-weight:700">本局驾驶结算 / Drive Summary</div>
+            <div class="type-spec">面板标题 · 20–26px Bold</div>
+          </div>
+          <div class="type-row">
+            <div style="font-size:14px;color:var(--ink-primary)">00:42 前车刹车灯亮起 → 1.8 秒后开始制动</div>
+            <div class="type-spec">复盘正文 · 14px / 1.5</div>
+          </div>
+          <div class="type-row">
+            <div style="font-size:12px;color:var(--ink-secondary)">不改变车损、历史数据或播放进度 · ≥ 4.5:1 对比度</div>
+            <div class="type-spec">辅助说明 · 12–13px</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Column 2: Buttons, Controls & Rating Badges -->
+      <div class="ds-col">
+        <div class="ds-block">
+          <div class="ds-block-title">按钮与表单控件 · Controls <span>8px 精密圆角 · 无渐变</span></div>
+          <div class="ctrl-row">
+            <button class="btn btn-primary"><span data-icon="play"></span><span data-i18n="startDriving">开始驾驶</span></button>
+            <button class="btn btn-secondary"><span data-icon="replay"></span><span data-i18n="replayLast">回放最后一次险情</span></button>
+            <button class="btn btn-danger btn-sm"><span data-i18n="endDrive">结束并结算</span></button>
+          </div>
+          <div class="ctrl-row" style="justify-content:space-between;padding-top:4px;border-top:1px solid var(--border-subtle)">
+            <div style="font-size:13px;font-weight:600" data-i18n="slowmoModeTitle">慢动作辅助</div>
+            <div class="segmented">
+              <button class="segmented-item is-active" data-i18n="slowmoAuto">自动</button>
+              <button class="segmented-item" data-i18n="slowmoManual">手动</button>
+              <button class="segmented-item" data-i18n="slowmoOff">关闭</button>
+            </div>
+          </div>
+          <div class="ctrl-row" style="justify-content:space-between">
+            <div style="display:flex;align-items:center;gap:16px">
+              <div style="display:flex;align-items:center;gap:8px;font-size:13px"><span data-i18n="hazardWarningTitle">危险预警</span><div class="toggle-switch is-on"></div></div>
+              <div style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-secondary)"><span data-i18n="distanceHintTitle">车距提示</span><div class="toggle-switch"></div></div>
+              <div style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-secondary)"><span data-i18n="laneAssistTitle">车道辅助线</span><div class="toggle-switch"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="ds-block">
+          <div class="ds-block-title">五档评级体系 · S–D Grades <span>四舍五入后判定 (§6.2)</span></div>
+          <div class="grade-strip">
+            <div class="grade-item">
+              <div class="grade-badge sm grade-S">S</div>
+              <div class="grade-range">95–100</div>
+              <div class="grade-desc" data-i18n="gradeS">完美避险</div>
+            </div>
+            <div class="grade-item">
+              <div class="grade-badge sm grade-A">A</div>
+              <div class="grade-range">85–94</div>
+              <div class="grade-desc" data-i18n="gradeA">驾驶出色</div>
+            </div>
+            <div class="grade-item">
+              <div class="grade-badge sm grade-B">B</div>
+              <div class="grade-range">70–84</div>
+              <div class="grade-desc" data-i18n="gradeB">表现良好</div>
+            </div>
+            <div class="grade-item">
+              <div class="grade-badge sm grade-C">C</div>
+              <div class="grade-range">55–69</div>
+              <div class="grade-desc" data-i18n="gradeC">有待提升</div>
+            </div>
+            <div class="grade-item">
+              <div class="grade-badge sm grade-D">D</div>
+              <div class="grade-range">0–54</div>
+              <div class="grade-desc" data-i18n="gradeD">高危驾驶</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="ds-block" style="flex:1">
+          <div class="ds-block-title">车损指示与状态芯片 · Telemetry & Chips <span>四区联动 · 0%→100%</span></div>
+          <div style="display:flex;flex-direction:column;gap:12px">
+            <div style="display:flex;align-items:center;justify-content:space-between;background:var(--bg-elevated);padding:10px 12px;border-radius:8px">
+              <span style="font-size:13px;font-weight:600">完好 0%</span>
+              <div class="damage-bar-track" style="width:130px"><div class="damage-bar-fill" style="width:0%"></div></div>
+              <span class="status-chip chip-green">完好无损</span>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;background:var(--bg-elevated);padding:10px 12px;border-radius:8px">
+              <span style="font-size:13px;font-weight:600">中度 38%</span>
+              <div class="damage-bar-track" style="width:130px"><div class="damage-bar-fill is-warn" style="width:38%"></div></div>
+              <span class="status-chip chip-amber">外观凹陷</span>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;background:var(--bg-elevated);padding:10px 12px;border-radius:8px">
+              <span style="font-size:13px;font-weight:600">危急 86%</span>
+              <div class="damage-bar-track" style="width:130px"><div class="damage-bar-fill is-danger" style="width:86%"></div></div>
+              <span class="status-chip chip-red">濒临报废</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Column 3: Icon Library, Mirrors & Touch Primitives -->
+      <div class="ds-col">
+        <div class="ds-block">
+          <div class="ds-block-title">线性图标体系 · Linear SVG Icons <span>24px · 1.8px 统一描边 · 零 Emoji</span></div>
+          <div class="icon-grid">
+            <div class="icon-cell"><div class="ic" data-icon="play"></div><span>开始</span></div>
+            <div class="icon-cell"><div class="ic" data-icon="pause"></div><span>暂停</span></div>
+            <div class="icon-cell"><div class="ic" data-icon="camera"></div><span>跟车</span></div>
+            <div class="icon-cell"><div class="ic" data-icon="cockpit"></div><span>座舱</span></div>
+            <div class="icon-cell"><div class="ic" data-icon="slowmo"></div><span>慢动作</span></div>
+            <div class="icon-cell"><div class="ic" data-icon="warning"></div><span>预警</span></div>
+            <div class="icon-cell"><div class="ic" data-icon="replay"></div><span>回放</span></div>
+            <div class="icon-cell"><div class="ic" data-icon="retry"></div><span>重试</span></div>
+            <div class="icon-cell"><div class="ic" data-icon="timeline"></div><span>时间轴</span></div>
+            <div class="icon-cell"><div class="ic" data-icon="trophy"></div><span>成绩</span></div>
+            <div class="icon-cell"><div class="ic" data-icon="settings"></div><span>设置</span></div>
+            <div class="icon-cell"><div class="ic" data-icon="globe"></div><span>双语</span></div>
+          </div>
+        </div>
+
+        <div class="ds-block">
+          <div class="ds-block-title">三面实时后视镜规格 · Mirror Optics <span>相对车位一致 · 不挡主路</span></div>
+          <div class="mirror-spec-stage">
+            <div class="mirror-spec-row">
+              <div class="mini-mirror m-side"><img src="../assets/scenes/rear-mirror-feed.jpg" style="width:215%;height:118%;max-width:none;object-fit:cover;transform:translate(-5%,-8%)" alt="" /><span class="mirror-tag">左镜</span></div>
+              <div class="mini-mirror m-center"><img src="../assets/scenes/rear-mirror-feed.jpg" style="object-position:50% 48%" alt="" /><span class="mirror-tag">中央后视镜</span></div>
+              <div class="mini-mirror m-side"><img src="../assets/scenes/rear-mirror-feed.jpg" style="width:215%;height:118%;max-width:none;object-fit:cover;transform:translate(-46%,-8%)" alt="" /><span class="mirror-tag">右镜</span></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--ink-secondary)">
+              <span>桌面：顶部中央 + 左右两侧</span>
+              <span>竖屏：顶部三联紧凑条</span>
+              <span>画质降档时始终保留</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="ds-block" style="flex:1">
+          <div class="ds-block-title">触控与来险方向语义 · Touch & Hazard Cue <span>方向标仅示来源</span></div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+            <div style="display:flex;gap:8px">
+              <div class="touch-pad" style="width:52px;height:52px"><span style="width:18px;height:18px" data-icon="arrowLeft"></span></div>
+              <div class="touch-pad" style="width:52px;height:52px"><span style="width:18px;height:18px" data-icon="arrowRight"></span></div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:8px;background:var(--signal-red-tint);border:1px solid var(--signal-red-border);color:#FF7B93;font-size:12px;font-weight:700">
+              <span style="width:16px;height:16px" data-icon="arrowLeft"></span>
+              <span data-i18n="warnLeft">左侧来险</span>
+            </div>
+            <div style="display:flex;gap:8px">
+              <div class="touch-pad is-brake" style="width:54px;height:52px;font-size:12px" data-i18n="brakeBtn">刹车</div>
+              <div class="touch-pad is-gas" style="width:54px;height:62px;font-size:12px" data-i18n="throttleBtn">油门</div>
+            </div>
+          </div>
+          <p style="font-size:12px;color:var(--ink-secondary);line-height:1.5">
+            移动端支持左手渐进转向与右手油门/刹车并发多点触控；来险方向标仅告知危险方位（如左侧加塞指向左侧），绝不暗示打方向盘的方向。
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script src="../shared/icons.js"></script>
+  <script src="../shared/i18n.js"></script>
+</body>
+</html>

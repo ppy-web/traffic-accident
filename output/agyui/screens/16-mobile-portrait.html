@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>16 移动端竖屏全流程套件 · 临界车距 Critical Distance</title>
+  <link rel="stylesheet" href="../shared/tokens.css" />
+  <link rel="stylesheet" href="../shared/components.css" />
+  <style>
+    .mob-board {
+      padding: 28px 36px 30px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      background: var(--bg-asphalt);
+    }
+    .mob-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-default);
+    }
+    .portrait-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 28px;
+      flex: 1;
+      align-items: center;
+      justify-items: center;
+    }
+    .device-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .device-caption {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      text-align: center;
+    }
+    /* Portrait Smartphone Shell (scaled cleanly to 356x716 so 3 fit spaciously in 1440x900) */
+    .phone-p {
+      position: relative;
+      width: 356px;
+      height: 716px;
+      border-radius: 36px;
+      background: #070A0E;
+      border: 5px solid #263140;
+      box-shadow: 0 20px 46px rgba(0, 0, 0, 0.56);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .p-notch {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 88px;
+      height: 22px;
+      border-radius: 12px;
+      background: #040608;
+      z-index: 10;
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    .p-home-ind {
+      position: absolute;
+      bottom: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 106px;
+      height: 4px;
+      border-radius: 2px;
+      background: rgba(244, 247, 250, 0.45);
+      z-index: 10;
+    }
+    .p-statusbar {
+      position: relative;
+      z-index: 6;
+      height: 40px;
+      padding: 0 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-display);
+      font-size: 11px;
+      font-weight: 700;
+      color: rgba(244, 247, 250, 0.9);
+    }
+    .p-content {
+      position: relative;
+      z-index: 4;
+      flex: 1;
+      padding: 8px 14px 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .p-mirror-strip {
+      display: grid;
+      grid-template-columns: 0.72fr 1.36fr 0.72fr;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .p-m-box {
+      height: 52px;
+      border-radius: 7px;
+      overflow: hidden;
+      border: 1.5px solid rgba(244, 247, 250, 0.36);
+      position: relative;
+      background: #0B0F14;
+    }
+    .p-m-box img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .p-hud-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .p-mini-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 7px;
+      background: rgba(9, 13, 19, 0.65);
+      border: 1px solid rgba(244, 247, 250, 0.24);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+    .p-mini-btn svg { width: 13px; height: 13px; }
+    /* Portrait Result Stacked */
+    .p-res-wrap {
+      position: relative;
+      z-index: 4;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-asphalt);
+      padding-bottom: 20px;
+    }
+    .p-res-top-car {
+      position: relative;
+      height: 210px;
+      overflow: hidden;
+      border-bottom: 1px solid var(--border-default);
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .p-res-top-car img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .p-res-body {
+      flex: 1;
+      padding: 14px 16px 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .p-m-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      gap: 8px;
+    }
+    .p-m-track {
+      flex: 1;
+      max-width: 110px;
+      height: 5px;
+      border-radius: 3px;
+      background: rgba(244,247,250,0.1);
+      overflow: hidden;
+    }
+    .p-m-track > i { display: block; height: 100%; background: var(--brand-green-bright); }
+  </style>
+</head>
+<body class="screen-page">
+  <main class="artboard mob-board">
+    <header class="mob-head">
+      <div>
+        <div class="brand-lockup size-sm is-left">
+          <span class="brand-cn">临界车距</span>
+          <span class="brand-en">Critical Distance</span>
+        </div>
+        <h1 style="font-size:18px;font-weight:700;margin-top:4px" data-i18n="mobilePortraitTitle">移动端竖屏全流程套件（完整可玩 · 390×844 安全区）</h1>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px">
+        <span class="status-chip chip-cyan">旋转屏幕自动重排 · 保留当前进度与车损 (§7.1)</span>
+        <div class="lang-pill" data-lang-pill>
+          <button type="button" data-set-lang="zh" class="is-active">简体中文</button>
+          <button type="button" data-set-lang="en">English</button>
+        </div>
+      </div>
+    </header>
+
+    <section class="portrait-grid">
+      <!-- Phone 1: Portrait Home -->
+      <div class="device-col">
+        <div class="phone-p">
+          <div class="p-notch"></div>
+          <div class="p-home-ind"></div>
+          <img class="scene-bg" src="../assets/scenes/highway-chase.jpg" style="object-position:50% 60%" alt="竖屏首页背景" />
+          <div class="scene-scrim-center"></div>
+          <div class="scene-scrim-bottom"></div>
+
+          <div class="p-statusbar"><span>09:48</span><span>5G · 100%</span></div>
+          <div class="p-content">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <div class="lang-pill" data-lang-pill style="padding:2px">
+                <button type="button" data-set-lang="zh" class="is-active" style="height:24px;padding:0 8px;font-size:11px">简中</button>
+                <button type="button" data-set-lang="en" style="height:24px;padding:0 8px;font-size:11px">EN</button>
+              </div>
+              <span class="p-mini-btn"><span data-icon="settings"></span><span data-i18n="settings">设置</span></span>
+            </div>
+
+            <div style="display:flex;flex-direction:column;align-items:center;text-align:center;margin-bottom:34px">
+              <div class="brand-lockup">
+                <div class="brand-cn" style="font-size:44px">临界车距</div>
+                <div class="brand-en" style="font-size:12px;margin-top:6px">Critical Distance</div>
+              </div>
+              <p style="font-size:13px;color:rgba(244,247,250,0.88);margin-top:10px;text-shadow:0 2px 10px rgba(0,0,0,0.8)" data-i18n="subtitle">高速公路事故应急处置模拟器</p>
+              <button class="btn btn-hero" style="margin-top:26px;width:228px;height:50px;font-size:16px">
+                <span data-icon="play"></span>
+                <span data-i18n="startDriving">开始驾驶</span>
+              </button>
+              <span style="font-size:11px;color:rgba(244,247,250,0.75);margin-top:10px;text-shadow:0 1px 6px rgba(0,0,0,0.8)">80 km/h · 实时高速车流一键接管</span>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+              <button class="btn btn-ghost btn-sm" style="height:38px"><span data-icon="keyboard"></span><span data-i18n="controls">操作说明</span></button>
+              <button class="btn btn-ghost btn-sm" style="height:38px"><span data-icon="trophy"></span><span data-i18n="records">本机成绩</span></button>
+            </div>
+          </div>
+        </div>
+        <div class="device-caption" data-i18n="capMobP1">① 竖屏首页（双语标题 + 一键接管 + 次要入口）</div>
+      </div>
+
+      <!-- Phone 2: Portrait Chase HUD (Compact 3-Mirror Top Strip + Bottom Thumb Controls) -->
+      <div class="device-col">
+        <div class="phone-p">
+          <div class="p-notch"></div>
+          <div class="p-home-ind"></div>
+          <img class="scene-bg" src="../assets/scenes/highway-chase.jpg" style="object-position:50% 62%" alt="竖屏跟车驾驶 HUD" />
+          <div class="scene-scrim-top" style="height:165px"></div>
+          <div class="scene-scrim-bottom" style="height:190px"></div>
+
+          <div class="p-statusbar"><span>09:49</span><span>30 FPS</span></div>
+          <div class="p-content">
+            <div>
+              <div class="p-hud-bar">
+                <span class="p-mini-btn"><span data-icon="pause"></span><span data-i18n="pause">暂停</span></span>
+                <span class="p-mini-btn" style="border-color:rgba(25,184,120,0.45)"><span data-i18n="damage">车损</span> <strong class="tnum" style="color:var(--brand-green-bright)">0%</strong></span>
+                <span class="p-mini-btn"><span data-icon="cockpit"></span><span data-i18n="view1st">座舱</span></span>
+              </div>
+
+              <!-- Compact 3-Mirror Top Strip (distinct left/center/right rear perspectives) -->
+              <div class="p-mirror-strip">
+                <div class="p-m-box">
+                  <img src="../assets/scenes/rear-mirror-feed.jpg" style="width:225%;height:115%;max-width:none;object-fit:cover;transform:translate(-5%,-6%)" alt="" />
+                  <span class="mirror-tag" style="font-size:8px;left:4px;bottom:3px">左</span>
+                </div>
+                <div class="p-m-box">
+                  <img src="../assets/scenes/rear-mirror-feed.jpg" style="object-position:50% 48%" alt="" />
+                  <span class="mirror-tag" style="font-size:8px;left:4px;bottom:3px">中央镜</span>
+                </div>
+                <div class="p-m-box">
+                  <img src="../assets/scenes/rear-mirror-feed.jpg" style="width:225%;height:115%;max-width:none;object-fit:cover;transform:translate(-48%,-6%)" alt="" />
+                  <span class="mirror-tag" style="font-size:8px;left:4px;bottom:3px">右</span>
+                </div>
+              </div>
+
+              <!-- Translucent Digital Speed Below Mirrors -->
+              <div style="display:flex;align-items:baseline;justify-content:center;gap:5px;margin-top:10px;text-shadow:var(--shadow-hud-text)">
+                <span class="tnum" style="font-size:44px;font-weight:700;line-height:0.95">84</span>
+                <span style="font-family:var(--font-display);font-size:12px;font-weight:600;color:rgba(244,247,250,0.85)" data-i18n="speedUnit">km/h</span>
+              </div>
+            </div>
+
+            <!-- Dual-Thumb Bottom Controls (Safe Area Above Home Bar) -->
+            <div style="display:flex;flex-direction:column;gap:10px">
+              <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:rgba(244,247,250,0.85);text-shadow:var(--shadow-hud-text);padding:0 4px">
+                <span><span data-i18n="distance">里程</span> <strong class="tnum">3.1 km</strong></span>
+                <span style="color:var(--brand-green-bright)"><span data-i18n="slowmo">慢动作</span> · <span data-i18n="slowmoAuto">自动</span></span>
+              </div>
+              <div style="display:flex;align-items:flex-end;justify-content:space-between">
+                <div style="display:flex;gap:8px">
+                  <div class="touch-pad" style="width:68px;height:66px;font-size:11px">
+                    <span style="width:18px;height:18px" data-icon="arrowLeft"></span>
+                    <span data-i18n="steerLeft">左转</span>
+                  </div>
+                  <div class="touch-pad" style="width:68px;height:66px;font-size:11px">
+                    <span style="width:18px;height:18px" data-icon="arrowRight"></span>
+                    <span data-i18n="steerRight">右转</span>
+                  </div>
+                </div>
+                <div style="display:flex;align-items:flex-end;gap:8px">
+                  <div class="touch-pad is-brake" style="width:64px;height:66px;font-size:12px" data-i18n="brakeBtn">刹车</div>
+                  <div class="touch-pad is-gas" style="width:64px;height:84px;font-size:12px" data-i18n="throttleBtn">油门</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="device-caption" data-i18n="capMobP2">② 竖屏跟车驾驶 HUD（顶部紧凑三面镜 + 底部双拇指触控）</div>
+      </div>
+
+      <!-- Phone 3: Portrait Result & Review Stacked -->
+      <div class="device-col">
+        <div class="phone-p">
+          <div class="p-notch"></div>
+          <div class="p-home-ind"></div>
+          <div class="p-statusbar" style="background:var(--bg-asphalt)"><span>09:53</span><span>5G · 98%</span></div>
+
+          <div class="p-res-wrap">
+            <!-- Top 3D Damaged Car -->
+            <div class="p-res-top-car">
+              <img src="../assets/scenes/car-damaged-studio.jpg" alt="竖屏 3D 受损轿车" />
+              <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,14,20,0.5) 0%,rgba(10,14,20,0.08) 45%,rgba(10,14,20,0.88) 100%)"></div>
+              <div style="position:relative;z-index:2;display:flex;justify-content:space-between;align-items:center">
+                <span class="status-chip chip-amber" style="font-size:10px;padding:2px 8px"><span data-i18n="damage">车损</span> 25%</span>
+                <span class="status-chip chip-neutral" style="font-size:10px;padding:2px 8px"><span data-icon="rotate360"></span> 360°</span>
+              </div>
+              <div style="position:relative;z-index:2;display:flex;justify-content:space-between;font-size:11px;color:var(--ink-secondary)">
+                <span>左前凹陷 19% · 左侧划痕 6%</span>
+                <span class="tnum">11.4 km</span>
+              </div>
+            </div>
+
+            <!-- Bottom Stacked Score + Breakdown + Timeline Entry -->
+            <div class="p-res-body">
+              <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-radius:10px;background:var(--bg-surface);border:1px solid var(--border-default)">
+                <div style="display:flex;align-items:center;gap:12px">
+                  <div class="grade-badge sm grade-B" style="width:42px;height:42px;font-size:24px">B</div>
+                  <div>
+                    <div style="font-size:16px;font-weight:700" data-i18n="gradeB">表现良好</div>
+                    <div style="font-size:11px;color:var(--ink-secondary)">成功避险 2 / 3 次</div>
+                  </div>
+                </div>
+                <div class="tnum" style="font-size:34px;font-weight:700">82<span style="font-size:13px;color:var(--ink-muted)">/100</span></div>
+              </div>
+
+              <div style="display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:10px;background:var(--bg-surface);border:1px solid var(--border-subtle)">
+                <div class="p-m-row"><span data-i18n="scoreCar">自车完好程度</span><div class="p-m-track"><i style="width:75%;background:var(--signal-amber)"></i></div><strong class="tnum">30/40</strong></div>
+                <div class="p-m-row"><span data-i18n="scoreOccupant">车内人员安全</span><div class="p-m-track"><i style="width:84%"></i></div><strong class="tnum">21/25</strong></div>
+                <div class="p-m-row"><span data-i18n="scoreOthers">他车及人员安全</span><div class="p-m-track"><i style="width:87%;background:var(--signal-cyan)"></i></div><strong class="tnum">13/15</strong></div>
+                <div class="p-m-row"><span data-i18n="scoreReaction">紧急反应</span><div class="p-m-track"><i style="width:90%"></i></div><strong class="tnum">9/10</strong></div>
+                <div class="p-m-row"><span data-i18n="scoreManeuver">操作合理性</span><div class="p-m-track"><i style="width:90%"></i></div><strong class="tnum">9/10</strong></div>
+              </div>
+
+              <!-- Compact Timeline Node Preview -->
+              <div style="padding:10px 12px;border-radius:8px;background:var(--bg-elevated);border:1px solid var(--border-subtle);display:flex;align-items:center;justify-content:space-between;gap:8px">
+                <div style="font-size:11px;line-height:1.4">
+                  <div style="font-weight:700;color:var(--ink-primary)">00:42 前车急刹 → 碰撞 +19%</div>
+                  <div style="color:var(--ink-secondary)">展开查看全部 3 次险情并重试</div>
+                </div>
+                <span class="status-chip chip-cyan" style="font-size:10px;padding:3px 7px;flex-shrink:0">展开</span>
+              </div>
+
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                <button class="btn btn-secondary btn-sm" style="height:36px;font-size:12px"><span data-icon="replay"></span><span data-i18n="replayLast">自由回放</span></button>
+                <button class="btn btn-primary btn-sm" style="height:36px;font-size:12px"><span data-icon="play"></span><span data-i18n="restartDrive">再来一局</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="device-caption" data-i18n="capMobP3">③ 竖屏结算与复盘（上 3D 车损 · 下评分与时间轴）</div>
+      </div>
+    </section>
+  </main>
+  <script src="../shared/icons.js"></script>
+  <script src="../shared/i18n.js"></script>
+</body>
+</html>

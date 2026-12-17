@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>13 险情重试练习与结果对比 · 临界车距 Critical Distance</title>
+  <link rel="stylesheet" href="../shared/tokens.css" />
+  <link rel="stylesheet" href="../shared/components.css" />
+  <style>
+    .retry-layer {
+      position: relative;
+      z-index: 3;
+      width: 100%;
+      height: 100%;
+      padding: 24px 36px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .retry-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .retry-center {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .compare-modal {
+      width: 920px;
+      padding: 32px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    .compare-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .delta-banner {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 18px;
+      border-radius: var(--radius-md);
+      background: var(--brand-green-tint);
+      border: 1px solid var(--brand-green-border);
+      color: #D1FAE5;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .delta-banner span[data-icon] { width: 20px; height: 20px; color: var(--brand-green-bright); flex-shrink: 0; }
+    .compare-cols {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
+    .attempt-card {
+      padding: 22px 24px;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .attempt-card.is-winner {
+      border-color: var(--brand-green-border);
+      background: rgba(14, 143, 91, 0.08);
+    }
+    .attempt-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .attempt-row:last-child { border-bottom: none; padding-bottom: 0; }
+    .attempt-label { font-size: 13px; color: var(--ink-secondary); }
+    .attempt-val {
+      font-family: var(--font-display);
+      font-variant-numeric: tabular-nums;
+      font-size: 24px;
+      font-weight: 700;
+    }
+    .compare-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 8px;
+    }
+  </style>
+</head>
+<body class="screen-page">
+  <main class="artboard">
+    <img class="scene-bg" src="../assets/scenes/cockpit-view.jpg" alt="重试险情实景背景" />
+    <div class="scene-blur-overlay"></div>
+
+    <div class="retry-layer">
+      <!-- Top Bar: Independent Practice Mode Banner -->
+      <header class="retry-top">
+        <div style="display:flex;align-items:center;gap:14px">
+          <div class="brand-lockup size-sm is-left">
+            <span class="brand-cn">临界车距</span>
+            <span class="brand-en">Critical Distance</span>
+          </div>
+          <span class="status-chip chip-amber" data-i18n="retryBadge">独立练习模式 · 不影响原局评分与本机历史</span>
+        </div>
+
+        <div class="lang-pill" data-lang-pill>
+          <button type="button" data-set-lang="zh" class="is-active">简体中文</button>
+          <button type="button" data-set-lang="en">English</button>
+        </div>
+      </header>
+
+      <!-- Center Comparison Panel -->
+      <section class="retry-center">
+        <div class="panel-floating compare-modal">
+          <div class="compare-head">
+            <div>
+              <h1 style="font-size:24px;font-weight:700" data-i18n="retryResultTitle">险情重试处置对比</h1>
+              <p style="font-size:13px;color:var(--ink-secondary);margin-top:5px" data-i18n="retryEventName">复现节点：险情 #1 · 前车急刹（00:42 · 初速 104 km/h）</p>
+            </div>
+            <span class="status-chip chip-green"><span data-icon="check"></span><span>快照还原精确一致</span></span>
+          </div>
+
+          <!-- Improvement Summary Highlight -->
+          <div class="delta-banner">
+            <span data-icon="check"></span>
+            <span data-i18n="retryImprovement">较原处置减少 19% 车损，反应提前 1.15 秒</span>
+          </div>
+
+          <!-- Original vs Retry Side-by-Side -->
+          <div class="compare-cols">
+            <!-- Original Run -->
+            <div class="attempt-card">
+              <div style="display:flex;align-items:center;justify-content:space-between">
+                <h2 style="font-size:16px;font-weight:700;color:var(--ink-secondary)" data-i18n="retryOriginal">原局处置</h2>
+                <span class="status-chip chip-red">发生碰撞</span>
+              </div>
+
+              <div class="attempt-row">
+                <span class="attempt-label" data-i18n="retryDamage">本段新增车损</span>
+                <span class="attempt-val" style="color:var(--signal-red-bright)">+19%</span>
+              </div>
+              <div class="attempt-row">
+                <span class="attempt-label" data-i18n="retryReaction">首次有效反应</span>
+                <span class="attempt-val" style="color:var(--signal-amber)">1.80 s</span>
+              </div>
+              <div class="attempt-row">
+                <span class="attempt-label" data-i18n="retryOutcome">处置结果</span>
+                <span style="font-size:13px;font-weight:600;color:#FFE4E9;text-align:right" data-i18n="retryOrigOutcome">左前碰撞（车损 +19%）</span>
+              </div>
+            </div>
+
+            <!-- Current Retry Attempt -->
+            <div class="attempt-card is-winner">
+              <div style="display:flex;align-items:center;justify-content:space-between">
+                <h2 style="font-size:16px;font-weight:700;color:var(--brand-green-bright)" data-i18n="retryCurrent">本次尝试</h2>
+                <span class="status-chip chip-green">完美避险</span>
+              </div>
+
+              <div class="attempt-row">
+                <span class="attempt-label" data-i18n="retryDamage">本段新增车损</span>
+                <span class="attempt-val" style="color:var(--brand-green-bright)">0% <span style="font-size:13px">↓ 19%</span></span>
+              </div>
+              <div class="attempt-row">
+                <span class="attempt-label" data-i18n="retryReaction">首次有效反应</span>
+                <span class="attempt-val" style="color:var(--brand-green-bright)">0.65 s <span style="font-size:13px">↓ 1.15 s</span></span>
+              </div>
+              <div class="attempt-row">
+                <span class="attempt-label" data-i18n="retryOutcome">处置结果</span>
+                <span style="font-size:13px;font-weight:600;color:#D1FAE5;text-align:right" data-i18n="retryNewOutcome">提前制动并安全刹停（无碰撞）</span>
+              </div>
+            </div>
+          </div>
+
+          <footer class="compare-footer">
+            <span style="font-size:12px;color:var(--ink-secondary)">原局总分（82 · B）、复盘时间轴与本机历史均保持不变 (§6.5)</span>
+            <div style="display:flex;gap:12px">
+              <button class="btn btn-secondary"><span data-icon="arrowLeft"></span><span data-i18n="backResult">返回原结算页</span></button>
+              <button class="btn btn-primary"><span data-icon="retry"></span><span data-i18n="tryAgain">再次尝试</span></button>
+            </div>
+          </footer>
+        </div>
+      </section>
+
+      <div style="height:12px"></div>
+    </div>
+  </main>
+  <script src="../shared/icons.js"></script>
+  <script src="../shared/i18n.js"></script>
+</body>
+</html>

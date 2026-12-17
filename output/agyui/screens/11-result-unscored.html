@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>11 提前结束·未评分结算态 · 临界车距 Critical Distance</title>
+  <link rel="stylesheet" href="../shared/tokens.css" />
+  <link rel="stylesheet" href="../shared/components.css" />
+  <style>
+    .unscored-shell {
+      width: 100%;
+      height: 100%;
+      display: grid;
+      grid-template-rows: 68px 1fr 78px;
+      background: var(--bg-asphalt);
+    }
+    .unscored-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 36px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .unscored-main {
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      overflow: hidden;
+    }
+    .intact-stage {
+      position: relative;
+      background: #0A0E14;
+      border-right: 1px solid var(--border-default);
+      padding: 26px 30px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+    }
+    .intact-stage img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center 54%;
+    }
+    .intact-scrim {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(10,14,20,0.58) 0%, rgba(10,14,20,0.06) 35%, rgba(10,14,20,0.85) 100%);
+      pointer-events: none;
+    }
+    .unscored-pane {
+      padding: 44px 44px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 24px;
+    }
+    .unscored-kpi-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    .unscored-kpi {
+      padding: 22px 24px;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .unscored-kpi-val {
+      font-family: var(--font-display);
+      font-variant-numeric: tabular-nums;
+      font-size: 46px;
+      font-weight: 700;
+      line-height: 1.05;
+    }
+    .info-card {
+      padding: 18px 20px;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .no-replay-box {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 13px 16px;
+      border-radius: var(--radius-sm);
+      background: rgba(244, 247, 250, 0.04);
+      border: 1px dashed var(--border-strong);
+      font-size: 13px;
+      color: var(--ink-secondary);
+    }
+    .no-replay-box span[data-icon] { width: 16px; height: 16px; color: var(--ink-muted); flex-shrink: 0; }
+    .unscored-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 36px;
+      border-top: 1px solid var(--border-default);
+      background: var(--bg-surface);
+    }
+  </style>
+</head>
+<body class="screen-page">
+  <main class="artboard">
+    <div class="unscored-shell">
+      <header class="unscored-topbar">
+        <div style="display:flex;align-items:center;gap:18px">
+          <div class="brand-lockup size-sm is-left">
+            <span class="brand-cn">临界车距</span>
+            <span class="brand-en">Critical Distance</span>
+          </div>
+          <span style="width:1px;height:18px;background:var(--border-default)"></span>
+          <h1 style="font-size:16px;font-weight:700" data-i18n="resultUnscoredTitle">本局已提前结束</h1>
+          <span class="status-chip chip-neutral" data-i18n="unscoredBadge">未评分状态</span>
+        </div>
+        <div class="lang-pill" data-lang-pill>
+          <button type="button" data-set-lang="zh" class="is-active">简体中文</button>
+          <button type="button" data-set-lang="en">English</button>
+        </div>
+      </header>
+
+      <section class="unscored-main">
+        <!-- Left: Undamaged 3D Sedan (0% damage) -->
+        <div class="intact-stage">
+          <img src="../assets/scenes/car-clean-studio.jpg" alt="全程完好 3D 轿车展台" />
+          <div class="intact-scrim"></div>
+          <div style="position:relative;z-index:2;display:flex;justify-content:space-between;align-items:center">
+            <span class="status-chip chip-green"><span data-icon="check"></span><span data-i18n="carIntactLabel">车身全程完好无损</span></span>
+            <span class="status-chip chip-neutral"><span data-icon="rotate360"></span><span data-i18n="drag360Clean">拖动旋转 3D 车辆</span></span>
+          </div>
+          <div style="position:relative;z-index:2;display:flex;justify-content:space-between;align-items:flex-end">
+            <div>
+              <div style="font-size:12px;color:var(--ink-secondary)">当前车型（首版默认）</div>
+              <div style="font-size:18px;font-weight:700;margin-top:2px">标准四门小轿车 · 1,200 kg</div>
+            </div>
+            <span class="status-chip chip-green" data-i18n="damageIntact">完好 0%</span>
+          </div>
+        </div>
+
+        <!-- Right: Strictly Unscored Summary (NO score / NO grade / NO 5-metric breakdown / Replay hidden per §3.1, §6.2, §6.4) -->
+        <div class="unscored-pane">
+          <div>
+            <span class="status-chip chip-neutral" data-i18n="unscoredBadge">未评分状态</span>
+            <h2 style="font-size:30px;font-weight:700;margin-top:12px" data-i18n="resultUnscoredTitle">本局已提前结束</h2>
+            <p style="font-size:14px;color:var(--ink-secondary);line-height:1.65;margin-top:10px" data-i18n="unscoredNote">
+              本次在首次险情出现前主动结束驾驶，仅记录行驶里程与车损，不生成总分、等级或五项评分，也不占用最近 10 局成绩。
+            </p>
+          </div>
+
+          <!-- Only Mileage & Damage displayed -->
+          <div class="unscored-kpi-grid">
+            <div class="unscored-kpi">
+              <span style="font-size:13px;color:var(--ink-secondary)" data-i18n="distance">本次行驶里程</span>
+              <div class="unscored-kpi-val">1.8 <span style="font-size:18px;font-weight:600;color:var(--ink-secondary)">km</span></div>
+            </div>
+            <div class="unscored-kpi">
+              <span style="font-size:13px;color:var(--ink-secondary)" data-i18n="damage">累计车损</span>
+              <div class="unscored-kpi-val" style="color:var(--brand-green-bright)">0%</div>
+            </div>
+          </div>
+
+          <div class="info-card">
+            <div style="font-size:13px;font-weight:700;color:var(--ink-primary)">规则说明（§6.2 / §6.4）</div>
+            <ul style="font-size:12.5px;color:var(--ink-secondary);line-height:1.7;padding-left:18px">
+              <li>独立未评分状态，不计作 0 分或 100 分，不展示 S/A/B/C/D 评级与文字评价。</li>
+              <li>不写入「最近 10 局」历史列表，不影响「个人最佳」纪录。</li>
+              <li>若未遇随机险情但因自身操作发生严重碰撞导致终局，仍按五项评分正常结算。</li>
+            </ul>
+          </div>
+
+          <!-- Replay Entry Explicitly Hidden with Reason -->
+          <div class="no-replay-box">
+            <span data-icon="info"></span>
+            <span data-i18n="unscoredNoReplay">本局尚未触发险情，暂无可回放片段</span>
+          </div>
+        </div>
+      </section>
+
+      <footer class="unscored-footer">
+        <span style="font-size:12px;color:var(--ink-muted)">回放与时间轴入口已按规则隐藏</span>
+        <div style="display:flex;gap:12px">
+          <button class="btn btn-secondary"><span data-icon="home"></span><span data-i18n="backHome">返回首页</span></button>
+          <button class="btn btn-primary"><span data-icon="play"></span><span data-i18n="restartDrive">再来一局</span></button>
+        </div>
+      </footer>
+    </div>
+  </main>
+  <script src="../shared/icons.js"></script>
+  <script src="../shared/i18n.js"></script>
+</body>
+</html>

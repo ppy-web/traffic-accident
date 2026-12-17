@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>09 结算首屏（计分局·同屏3D车损+评分）· 临界车距 Critical Distance</title>
+  <link rel="stylesheet" href="../shared/tokens.css" />
+  <link rel="stylesheet" href="../shared/components.css" />
+  <style>
+    .result-shell {
+      width: 100%;
+      height: 100%;
+      display: grid;
+      grid-template-rows: 68px 1fr 78px;
+      background: var(--bg-asphalt);
+    }
+    .result-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 36px;
+      border-bottom: 1px solid var(--border-subtle);
+      background: rgba(11, 15, 20, 0.94);
+    }
+    .result-main {
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      overflow: hidden;
+    }
+    /* Left: 3D Damaged Vehicle Showroom & 4-Zone Damage Breakdown */
+    .car-stage {
+      position: relative;
+      background: #0A0E14;
+      border-right: 1px solid var(--border-default);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 24px 28px;
+    }
+    .car-stage-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center 54%;
+    }
+    .car-stage-scrim {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(10,14,20,0.68) 0%, rgba(10,14,20,0.06) 28%, rgba(10,14,20,0.12) 66%, rgba(10,14,20,0.92) 100%);
+      pointer-events: none;
+    }
+    .car-stage-top {
+      position: relative;
+      z-index: 3;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+    }
+    .car-dmg-pill {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 12px 16px;
+      border-radius: var(--radius-md);
+      background: rgba(11, 15, 20, 0.78);
+      border: 1px solid var(--signal-amber-border);
+      backdrop-filter: blur(8px);
+    }
+    .orbit-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 12px;
+      border-radius: var(--radius-sm);
+      background: rgba(11, 15, 20, 0.72);
+      border: 1px solid var(--border-default);
+      font-size: 12px;
+      color: var(--ink-secondary);
+      backdrop-filter: blur(6px);
+    }
+    .orbit-pill svg { width: 15px; height: 15px; color: var(--ink-primary); }
+    /* Interactive Damage Pin Callouts directly over damaged parts */
+    .dmg-pin {
+      position: absolute;
+      z-index: 3;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 10px;
+      border-radius: 6px;
+      background: rgba(11, 15, 20, 0.86);
+      border: 1px solid var(--signal-red-border);
+      font-size: 12px;
+      font-weight: 600;
+      color: #FFE4E9;
+      backdrop-filter: blur(6px);
+    }
+    .dmg-pin .pin-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--signal-red-bright);
+    }
+    .dmg-pin.is-warn {
+      border-color: var(--signal-amber-border);
+      color: #FEF3C7;
+    }
+    .dmg-pin.is-warn .pin-dot { background: var(--signal-amber); }
+
+    /* Bottom 4-Zone Damage Summary Grid */
+    .zone-grid {
+      position: relative;
+      z-index: 3;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+    .zone-card {
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: rgba(18, 24, 33, 0.88);
+      border: 1px solid var(--border-default);
+      backdrop-filter: blur(8px);
+    }
+    .zone-label { font-size: 11px; color: var(--ink-secondary); }
+    .zone-state { font-size: 13px; font-weight: 700; margin-top: 3px; }
+
+    /* Right: 5-Metric Comprehensive Score Panel */
+    .score-pane {
+      padding: 26px 34px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 18px;
+      background: var(--bg-asphalt);
+    }
+    .score-hero-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 22px;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+    }
+    .score-hero-left {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+    .score-total-num {
+      font-family: var(--font-display);
+      font-variant-numeric: tabular-nums;
+      font-size: 62px;
+      font-weight: 700;
+      line-height: 0.92;
+      color: var(--ink-primary);
+    }
+    .score-total-den {
+      font-family: var(--font-display);
+      font-size: 18px;
+      color: var(--ink-muted);
+      font-weight: 600;
+    }
+    /* Separate non-scoring stats row (Mileage & Avoided per §6.2) */
+    .separate-stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .sep-stat-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 11px 16px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+    }
+    .metrics-list {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      padding: 18px 20px;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      flex: 1;
+      justify-content: center;
+    }
+    /* Bottom Action Dock */
+    .result-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 36px;
+      border-top: 1px solid var(--border-default);
+      background: var(--bg-surface);
+    }
+    .footer-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+  </style>
+</head>
+<body class="screen-page">
+  <main class="artboard">
+    <div class="result-shell">
+      <!-- Top Bar -->
+      <header class="result-topbar">
+        <div style="display:flex;align-items:center;gap:18px">
+          <div class="brand-lockup size-sm is-left">
+            <span class="brand-cn">临界车距</span>
+            <span class="brand-en">Critical Distance</span>
+          </div>
+          <span style="width:1px;height:18px;background:var(--border-default)"></span>
+          <h1 style="font-size:16px;font-weight:700" data-i18n="resultTitle">本局驾驶结算</h1>
+          <span class="status-chip chip-neutral" data-i18n="endNormal">主动结束（已遇险）</span>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:12px">
+          <span style="font-size:12px;color:var(--ink-secondary)" data-i18n="wideSplitSpec">宽屏同屏展示 · 3D受损车模 + 五项评分 (§6.3)</span>
+          <div class="lang-pill" data-lang-pill>
+            <button type="button" data-set-lang="zh" class="is-active">简体中文</button>
+            <button type="button" data-set-lang="en">English</button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Split: Left 3D Vehicle Turntable · Right 5-Metric Score -->
+      <section class="result-main">
+        <!-- Left Pane: 3D Damaged Vehicle -->
+        <div class="car-stage">
+          <img class="car-stage-img" src="../assets/scenes/car-damaged-studio.jpg" alt="受损 3D 轿车展台" />
+          <div class="car-stage-scrim"></div>
+
+          <div class="car-stage-top">
+            <div class="car-dmg-pill">
+              <span style="font-size:11px;color:var(--ink-secondary)" data-i18n="damage">累计车损</span>
+              <div style="display:flex;align-items:baseline;gap:8px">
+                <span class="tnum" style="font-size:30px;font-weight:700;color:var(--signal-amber)">25%</span>
+                <span style="font-size:12px;color:var(--ink-secondary)" data-i18n="partialDamage">局部外观受损</span>
+              </div>
+            </div>
+
+            <div class="orbit-pill">
+              <span data-icon="rotate360"></span>
+              <span data-i18n="drag360">拖动旋转 3D 受损车辆</span>
+            </div>
+          </div>
+
+          <!-- Localized Damage Callout Pins -->
+          <div class="dmg-pin" style="left:64px;top:486px">
+            <span class="pin-dot"></span>
+            <span data-i18n="damageFront">车头 / 左前角</span>
+            <span class="tnum" style="color:var(--signal-red-bright)">19%</span>
+          </div>
+          <div class="dmg-pin is-warn" style="left:410px;top:248px">
+            <span class="pin-dot"></span>
+            <span data-i18n="damageGlass">前风挡裂纹</span>
+          </div>
+          <div class="dmg-pin is-warn" style="left:490px;top:404px">
+            <span class="pin-dot"></span>
+            <span data-i18n="damageLeft">左侧车身</span>
+            <span class="tnum" style="color:var(--signal-amber)">6%</span>
+          </div>
+
+          <!-- 4-Zone Damage Status Strip -->
+          <div class="zone-grid">
+            <div class="zone-card" style="border-color:var(--signal-red-border)">
+              <div class="zone-label" data-i18n="damageFront">车头 / 左前角</div>
+              <div class="zone-state" style="color:var(--signal-red-bright)" data-i18n="damageHeavy">明显凹陷 19%</div>
+            </div>
+            <div class="zone-card" style="border-color:var(--signal-amber-border)">
+              <div class="zone-label" data-i18n="damageLeft">左侧车身</div>
+              <div class="zone-state" style="color:var(--signal-amber)" data-i18n="damageMinor">轻微划痕 6%</div>
+            </div>
+            <div class="zone-card">
+              <div class="zone-label" data-i18n="damageRight">右侧车身</div>
+              <div class="zone-state" style="color:var(--brand-green-bright)" data-i18n="damageIntact">完好 0%</div>
+            </div>
+            <div class="zone-card">
+              <div class="zone-label" data-i18n="damageRear">车尾</div>
+              <div class="zone-state" style="color:var(--brand-green-bright)" data-i18n="damageIntact">完好 0%</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Pane: Grade + 5-Metric Score Breakdown -->
+        <div class="score-pane">
+          <div class="score-hero-row">
+            <div class="score-hero-left">
+              <div class="grade-badge lg grade-B">B</div>
+              <div>
+                <div style="font-size:12px;color:var(--ink-secondary)" data-i18n="totalScore">综合评分</div>
+                <div style="font-size:22px;font-weight:700;margin-top:2px" data-i18n="gradeB">表现良好</div>
+                <div style="font-size:12px;color:var(--ink-muted);margin-top:2px" data-i18n="gradeBandB">评级区间：70–84 分（四舍五入后判定）</div>
+              </div>
+            </div>
+            <div style="text-align:right">
+              <span class="score-total-num">82</span><span class="score-total-den"> / 100</span>
+            </div>
+          </div>
+
+          <!-- Separate Non-Scoring Trip Stats (per §6.2) -->
+          <div class="separate-stats">
+            <div class="sep-stat-card">
+              <div>
+                <div style="font-size:12px;color:var(--ink-secondary)" data-i18n="distance">行驶里程</div>
+                <div style="font-size:11px;color:var(--ink-muted)" data-i18n="notInScore">单列展示，不计入总分</div>
+              </div>
+              <div class="tnum" style="font-size:22px;font-weight:700">11.4 <span style="font-size:12px;color:var(--ink-secondary)">km</span></div>
+            </div>
+            <div class="sep-stat-card">
+              <div>
+                <div style="font-size:12px;color:var(--ink-secondary)" data-i18n="avoided">成功避险次数</div>
+                <div style="font-size:11px;color:var(--ink-muted)" data-i18n="totalIncidents3">本局共遭遇 3 次险情</div>
+              </div>
+              <div class="tnum" style="font-size:22px;font-weight:700;color:var(--brand-green-bright)">2 <span style="font-size:12px;color:var(--ink-secondary)">/ 3</span></div>
+            </div>
+          </div>
+
+          <!-- 5-Metric Breakdown (Exact weights: 40 + 25 + 15 + 10 + 10 = 100) -->
+          <div class="metrics-list">
+            <div class="metric-row">
+              <div class="metric-head">
+                <span class="metric-name" data-i18n="scoreCar">自车完好程度</span>
+                <span class="metric-val">30 <span>/ 40</span></span>
+              </div>
+              <div class="metric-track"><div class="metric-fill is-amber" style="width:75%"></div></div>
+              <span class="metric-hint" data-i18n="scoreCarHint">按累计车损 25% 折算：40 × (1 − 0.25)</span>
+            </div>
+
+            <div class="metric-row">
+              <div class="metric-head">
+                <span class="metric-name" data-i18n="scoreOccupant">车内人员安全</span>
+                <span class="metric-val">21 <span>/ 25</span></span>
+              </div>
+              <div class="metric-track"><div class="metric-fill" style="width:84%"></div></div>
+              <span class="metric-hint" data-i18n="scoreOccupantHint">乘员舱轻度冲击，未发生严重侵入风险</span>
+            </div>
+
+            <div class="metric-row">
+              <div class="metric-head">
+                <span class="metric-name" data-i18n="scoreOthers">其他车辆及人员安全</span>
+                <span class="metric-val">13 <span>/ 15</span></span>
+              </div>
+              <div class="metric-track"><div class="metric-fill is-cyan" style="width:86.7%"></div></div>
+              <span class="metric-hint" data-i18n="scoreOthersHint">1 次轻碰前车尾角，未引发二次连环事故</span>
+            </div>
+
+            <div class="metric-row">
+              <div class="metric-head">
+                <span class="metric-name" data-i18n="scoreReaction">紧急反应</span>
+                <span class="metric-val">9 <span>/ 10</span></span>
+              </div>
+              <div class="metric-track"><div class="metric-fill" style="width:90%"></div></div>
+              <span class="metric-hint" data-i18n="scoreReactionHint">3 次险情平均首次有效输入耗时 1.03 秒</span>
+            </div>
+
+            <div class="metric-row">
+              <div class="metric-head">
+                <span class="metric-name" data-i18n="scoreManeuver">操作合理性</span>
+                <span class="metric-val">9 <span>/ 10</span></span>
+              </div>
+              <div class="metric-track"><div class="metric-fill" style="width:90%"></div></div>
+              <span class="metric-hint" data-i18n="scoreManeuverHint">后两次险情制动与变道轨迹稳定，无失控侧滑</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Bottom Action Bar -->
+      <footer class="result-footer">
+        <div class="footer-group">
+          <button class="btn btn-secondary"><span data-icon="timeline"></span><span data-i18n="expandTimeline">展开图文复盘时间轴</span></button>
+          <button class="btn btn-secondary"><span data-icon="replay"></span><span data-i18n="replayLast">回放最后一次险情</span></button>
+        </div>
+        <div class="footer-group">
+          <button class="btn btn-secondary"><span data-icon="home"></span><span data-i18n="backHome">返回首页</span></button>
+          <button class="btn btn-primary"><span data-icon="play"></span><span data-i18n="restartDrive">再来一局</span></button>
+        </div>
+      </footer>
+    </div>
+  </main>
+  <script src="../shared/icons.js"></script>
+  <script src="../shared/i18n.js"></script>
+</body>
+</html>

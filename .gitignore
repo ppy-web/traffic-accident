@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.vite/
+*.local
+.DS_Store
+Thumbs.db
+__pycache__/
+
+# 可再生成的设计稿导出图（由 ui/render.py、output/agyui/screens/*.html 生成）
+ui/screens/
+ui/overview.png
+output/agyui/exports/
+output/*.png
+output/*.mjs
+
+# 第三方模型原始文件（体积大，来源与许可记录在 public/licenses/ASSETS.md）
+assets-src/

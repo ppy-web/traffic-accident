@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>15 移动端横屏全流程套件 · 临界车距 Critical Distance</title>
+  <link rel="stylesheet" href="../shared/tokens.css" />
+  <link rel="stylesheet" href="../shared/components.css" />
+  <style>
+    .mob-board {
+      padding: 22px 36px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      background: var(--bg-asphalt);
+    }
+    .mob-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border-default);
+    }
+    /* 3 Landscape Phones: Top large hero (Chase HUD) + Bottom 2 side-by-side (Cockpit HUD + Scored Result) */
+    .landscape-layout {
+      display: grid;
+      grid-template-rows: auto auto;
+      gap: 14px;
+      flex: 1;
+      align-content: space-between;
+    }
+    .landscape-row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 22px;
+    }
+    .device-card {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 9px;
+    }
+    .device-caption {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    /* Phone Bezel Frame (19.5:9 Modern Smartphone Landscape with Dynamic Island Safe-Area) */
+    .phone-l {
+      position: relative;
+      border-radius: 30px;
+      background: #070A0E;
+      border: 5px solid #263140;
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
+      overflow: hidden;
+    }
+    .phone-l.is-lg {
+      width: 844px;
+      height: 356px;
+    }
+    .phone-l.is-md {
+      width: 660px;
+      height: 298px;
+    }
+    .island-left {
+      position: absolute;
+      left: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 14px;
+      height: 74px;
+      border-radius: 10px;
+      background: #040608;
+      z-index: 9;
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    .home-bar-bottom {
+      position: absolute;
+      bottom: 6px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 112px;
+      height: 4px;
+      border-radius: 2px;
+      background: rgba(244, 247, 250, 0.45);
+      z-index: 9;
+    }
+    /* Safe-area inner canvas */
+    .p-safe {
+      position: relative;
+      z-index: 3;
+      width: 100%;
+      height: 100%;
+      padding: 12px 32px 16px 34px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .p-top {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: start;
+      gap: 10px;
+    }
+    .p-mirror-center {
+      width: 210px;
+      height: 46px;
+      border-radius: 6px 6px 10px 10px;
+    }
+    .p-side-mirrors {
+      position: absolute;
+      top: 66px;
+      left: 34px;
+      right: 32px;
+      display: flex;
+      justify-content: space-between;
+      z-index: 3;
+      pointer-events: none;
+    }
+    .p-mirror-side {
+      width: 112px;
+      height: 60px;
+      border-radius: 7px;
+    }
+    .p-bottom {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+    }
+    .p-btn-sm {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 6px;
+      background: rgba(9, 13, 19, 0.62);
+      border: 1px solid rgba(244, 247, 250, 0.24);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+    .p-btn-sm svg { width: 13px; height: 13px; }
+    .p-speed {
+      font-family: var(--font-display);
+      font-variant-numeric: tabular-nums;
+      font-size: 40px;
+      font-weight: 700;
+      line-height: 0.9;
+      text-shadow: var(--shadow-hud-text);
+    }
+    /* Mobile Result Split Inside Landscape Phone */
+    .p-result-grid {
+      position: relative;
+      z-index: 3;
+      width: 100%;
+      height: 100%;
+      display: grid;
+      grid-template-columns: 0.95fr 1.05fr;
+      background: var(--bg-asphalt);
+      padding-left: 22px;
+    }
+    .p-res-car {
+      position: relative;
+      overflow: hidden;
+      border-right: 1px solid var(--border-default);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .p-res-car img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .p-res-score {
+      padding: 14px 18px 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .mini-metric {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      gap: 8px;
+    }
+    .mini-bar {
+      flex: 1;
+      height: 4px;
+      border-radius: 2px;
+      background: rgba(244,247,250,0.1);
+      overflow: hidden;
+      max-width: 115px;
+    }
+    .mini-bar > i { display: block; height: 100%; background: var(--brand-green-bright); }
+  </style>
+</head>
+<body class="screen-page">
+  <main class="artboard mob-board">
+    <header class="mob-head">
+      <div>
+        <div class="brand-lockup size-sm is-left">
+          <span class="brand-cn">临界车距</span>
+          <span class="brand-en">Critical Distance</span>
+        </div>
+        <h1 style="font-size:18px;font-weight:700;margin-top:4px" data-i18n="mobileLandscapeTitle">移动端横屏全流程套件（优先适配 · 844×390 安全区）</h1>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px">
+        <span class="status-chip chip-green" data-i18n="mobLSafeSpec">30 FPS 目标 · 避开刘海与底部手势条 · 支持并发多点触控</span>
+        <div class="lang-pill" data-lang-pill>
+          <button type="button" data-set-lang="zh" class="is-active">简体中文</button>
+          <button type="button" data-set-lang="en">English</button>
+        </div>
+      </div>
+    </header>
+
+    <section class="landscape-layout">
+      <!-- Top Featured Device: Landscape 3rd-Person Chase HUD -->
+      <div class="device-card">
+        <div class="phone-l is-lg">
+          <div class="island-left"></div>
+          <div class="home-bar-bottom"></div>
+          <img class="scene-bg" src="../assets/scenes/highway-chase.jpg" alt="手机横屏第三人称跟车 HUD" />
+          <div class="scene-scrim-top" style="height:80px"></div>
+          <div class="scene-scrim-bottom" style="height:120px"></div>
+
+          <!-- Left & Right Edge Mirrors above touch controls (distinct lane perspective crops) -->
+          <div class="p-side-mirrors">
+            <div class="mirror-frame p-mirror-side">
+              <img src="../assets/scenes/rear-mirror-feed.jpg" style="width:215%;height:118%;max-width:none;object-fit:cover;transform:translate(-5%,-8%)" alt="" />
+              <span class="mirror-tag" style="font-size:9px" data-i18n="mirrorLeft">左镜</span>
+            </div>
+            <div class="mirror-frame p-mirror-side">
+              <img src="../assets/scenes/rear-mirror-feed.jpg" style="width:215%;height:118%;max-width:none;object-fit:cover;transform:translate(-46%,-8%)" alt="" />
+              <span class="mirror-tag" style="font-size:9px" data-i18n="mirrorRight">右镜</span>
+            </div>
+          </div>
+
+          <div class="p-safe">
+            <div class="p-top">
+              <div style="display:flex;align-items:center;gap:8px">
+                <span class="p-btn-sm"><span data-icon="pause"></span><span data-i18n="pause">暂停</span></span>
+                <span class="p-btn-sm" style="border-color:rgba(25,184,120,0.45)"><span data-i18n="damage">车损</span> <strong class="tnum" style="color:var(--brand-green-bright)">0%</strong></span>
+              </div>
+              <div class="mirror-frame p-mirror-center">
+                <img src="../assets/scenes/rear-mirror-feed.jpg" style="object-position:50% 48%" alt="" />
+                <span class="mirror-tag" style="font-size:9px" data-i18n="mirrorCenter">中央镜</span>
+              </div>
+              <div style="display:flex;justify-content:flex-end;align-items:center;gap:8px">
+                <span class="p-btn-sm"><span data-icon="cockpit"></span><span data-i18n="view1st">驾驶舱</span></span>
+              </div>
+            </div>
+
+            <!-- Touch Controls: Left Steer L/R · Center-Low Digital Speed · Right Manual SlowMo + Brake + Gas -->
+            <div class="p-bottom">
+              <div style="display:flex;gap:10px">
+                <div class="touch-pad" style="width:74px;height:68px;font-size:12px">
+                  <span style="width:20px;height:20px" data-icon="arrowLeft"></span>
+                  <span data-i18n="steerLeft">左转</span>
+                </div>
+                <div class="touch-pad" style="width:74px;height:68px;font-size:12px">
+                  <span style="width:20px;height:20px" data-icon="arrowRight"></span>
+                  <span data-i18n="steerRight">右转</span>
+                </div>
+              </div>
+
+              <div style="display:flex;align-items:baseline;gap:5px;padding-bottom:6px">
+                <span class="p-speed">80</span>
+                <span style="font-family:var(--font-display);font-size:12px;font-weight:600;text-shadow:var(--shadow-hud-text)" data-i18n="speedUnit">km/h</span>
+              </div>
+
+              <div style="display:flex;align-items:flex-end;gap:10px">
+                <div class="touch-pad is-slowmo" style="width:54px;height:52px;font-size:10px">
+                  <span style="width:16px;height:16px" data-icon="slowmo"></span>
+                  <span data-i18n="slowmo">慢动作</span>
+                </div>
+                <div class="touch-pad is-brake" style="width:72px;height:68px;font-size:13px" data-i18n="brakeBtn">刹车</div>
+                <div class="touch-pad is-gas" style="width:72px;height:86px;font-size:13px" data-i18n="throttleBtn">油门</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="device-caption" data-i18n="capMobL1">① 横屏跟车驾驶 HUD（三面镜贴边 + 左转向 / 右踏板）</div>
+      </div>
+
+      <!-- Bottom Row: Cockpit HUD (Left) + Split Result Screen (Right) -->
+      <div class="landscape-row-2">
+        <!-- Device 2: Landscape Cockpit HUD -->
+        <div class="device-card">
+          <div class="phone-l is-md">
+            <div class="island-left" style="height:60px"></div>
+            <div class="home-bar-bottom" style="width:94px"></div>
+            <img class="scene-bg" src="../assets/scenes/cockpit-view.jpg" alt="手机横屏驾驶舱视角" />
+            <div class="scene-scrim-top" style="height:56px"></div>
+
+            <!-- Mini in-dash speed inside cockpit cluster -->
+            <div style="position:absolute;left:184px;top:194px;width:118px;height:40px;border-radius:7px;background:rgba(8,12,18,0.94);border:1px solid rgba(56,189,248,0.3);display:flex;align-items:center;justify-content:center;gap:4px;z-index:3">
+              <span class="tnum" style="font-size:21px;font-weight:700">96</span>
+              <span style="font-size:9px;color:var(--signal-cyan)">km/h</span>
+            </div>
+
+            <div class="p-safe" style="padding:10px 26px 14px 30px">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <div style="display:flex;gap:6px">
+                  <span class="p-btn-sm" style="height:24px;font-size:10px"><span data-icon="pause"></span></span>
+                  <span class="p-btn-sm" style="height:24px;font-size:10px"><span data-i18n="damage">车损</span> <strong class="tnum" style="color:var(--brand-green-bright)">0%</strong></span>
+                </div>
+                <span class="p-btn-sm" style="height:24px;font-size:10px"><span data-icon="camera"></span><span data-i18n="view3rd">跟车视角</span></span>
+              </div>
+
+              <div class="p-bottom">
+                <div style="display:flex;gap:8px">
+                  <div class="touch-pad" style="width:56px;height:52px"><span style="width:16px;height:16px" data-icon="arrowLeft"></span></div>
+                  <div class="touch-pad" style="width:56px;height:52px"><span style="width:16px;height:16px" data-icon="arrowRight"></span></div>
+                </div>
+                <div style="display:flex;align-items:flex-end;gap:8px">
+                  <div class="touch-pad is-brake" style="width:58px;height:52px;font-size:11px" data-i18n="brakeBtn">刹车</div>
+                  <div class="touch-pad is-gas" style="width:58px;height:66px;font-size:11px" data-i18n="throttleBtn">油门</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="device-caption" data-i18n="capMobL2">② 横屏第一人称驾驶舱 HUD（车内仪表 + 无遮挡视野）</div>
+        </div>
+
+        <!-- Device 3: Landscape Settlement Screen -->
+        <div class="device-card">
+          <div class="phone-l is-md">
+            <div class="island-left" style="height:60px"></div>
+            <div class="home-bar-bottom" style="width:94px"></div>
+            <div class="p-result-grid">
+              <div class="p-res-car">
+                <img src="../assets/scenes/car-damaged-studio.jpg" alt="手机横屏 3D 受损轿车" />
+                <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,14,20,0.6) 0%,rgba(10,14,20,0.08) 45%,rgba(10,14,20,0.85) 100%)"></div>
+                <div style="position:relative;z-index:2;display:flex;justify-content:space-between;align-items:center">
+                  <span class="status-chip chip-amber" style="font-size:10px;padding:2px 7px"><span data-i18n="damage">车损</span> 25%</span>
+                  <span style="width:14px;height:14px;color:var(--ink-secondary)" data-icon="rotate360"></span>
+                </div>
+                <div style="position:relative;z-index:2;display:flex;justify-content:space-between;font-size:10px;color:var(--ink-secondary)">
+                  <span>11.4 km</span>
+                  <span style="color:var(--brand-green-bright)" data-i18n="mobAvoidedShort">避险 2/3</span>
+                </div>
+              </div>
+
+              <div class="p-res-score">
+                <div style="display:flex;align-items:center;justify-content:space-between">
+                  <div style="display:flex;align-items:center;gap:10px">
+                    <div class="grade-badge sm grade-B" style="width:36px;height:36px;font-size:20px">B</div>
+                    <div>
+                      <div style="font-size:14px;font-weight:700" data-i18n="gradeB">表现良好</div>
+                      <div style="font-size:10px;color:var(--ink-muted)">临界车距 · Critical Distance</div>
+                    </div>
+                  </div>
+                  <div class="tnum" style="font-size:30px;font-weight:700">82<span style="font-size:12px;color:var(--ink-muted)">/100</span></div>
+                </div>
+
+                <div style="display:flex;flex-direction:column;gap:5px">
+                  <div class="mini-metric"><span data-i18n="scoreCar">自车完好</span><div class="mini-bar"><i style="width:75%;background:var(--signal-amber)"></i></div><strong class="tnum">30/40</strong></div>
+                  <div class="mini-metric"><span data-i18n="scoreOccupant">车内安全</span><div class="mini-bar"><i style="width:84%"></i></div><strong class="tnum">21/25</strong></div>
+                  <div class="mini-metric"><span data-i18n="scoreOthers">他车安全</span><div class="mini-bar"><i style="width:87%;background:var(--signal-cyan)"></i></div><strong class="tnum">13/15</strong></div>
+                  <div class="mini-metric"><span data-i18n="scoreReaction">紧急反应</span><div class="mini-bar"><i style="width:90%"></i></div><strong class="tnum">9/10</strong></div>
+                  <div class="mini-metric"><span data-i18n="scoreManeuver">操作合理</span><div class="mini-bar"><i style="width:90%"></i></div><strong class="tnum">9/10</strong></div>
+                </div>
+
+                <div style="display:flex;gap:6px">
+                  <button class="btn btn-secondary btn-sm" style="flex:1;height:30px;font-size:11px;padding:0 8px" data-i18n="timelineShort">时间轴</button>
+                  <button class="btn btn-secondary btn-sm" style="flex:1;height:30px;font-size:11px;padding:0 8px" data-i18n="replayShort">回放</button>
+                  <button class="btn btn-primary btn-sm" style="flex:1;height:30px;font-size:11px;padding:0 8px" data-i18n="restartDrive">再来一局</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="device-caption" data-i18n="capMobL3">③ 横屏结算首屏（左右分栏同屏展示 3D 车损与五项评分）</div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script src="../shared/icons.js"></script>
+  <script src="../shared/i18n.js"></script>
+</body>
+</html>

@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>临界车距 · Critical Distance — UI 设计图</title>
+  <style>
+    @font-face { font-family: "Chakra Petch"; src: url("assets/fonts/ChakraPetch-SemiBold.ttf") format("truetype");
+      font-style: normal; font-weight: 600; font-display: swap; }
+    @font-face { font-family: "Chakra Petch"; src: url("assets/fonts/ChakraPetch-BoldItalic.ttf") format("truetype");
+      font-style: italic; font-weight: 700; font-display: swap; }
+    :root {
+      color-scheme: dark;
+      --page: #10191f; --panel: #f6fbff16; --line: #f6fbff44; --text: #fbfdff;
+      --muted: #c0cbcf; --accent: #f5d94e; --ink: #12202a;
+      font: 16px/1.6 "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--text); background: var(--page); }
+    header, main { width: min(100% - 48px, 1440px); margin: auto; }
+    header { position: relative; padding: clamp(35px, 8vw, 120px) 0 24px; }
+    .mark { display: flex; gap: 5px; margin-bottom: 22px; padding-left: 5px; }
+    .mark i { width: 11px; height: 24px; transform: skew(-29deg); background: var(--accent); }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: clamp(37px, 7.8vw, 103px); font-weight: 900; letter-spacing: -.055em; line-height: 1.02;
+      transform: skewX(-7deg); transform-origin: top left; }
+    .subtitle { margin-top: 12px; font: italic 700 clamp(19px, 3.5vw, 41px)/1.1 "Chakra Petch", sans-serif;
+      text-transform: uppercase; }
+    .cover { position: absolute; inset: 0 0 0 27%; display: block; z-index: -1; overflow: hidden; }
+    .cover img { width: 100%; height: 100%; object-fit: cover; object-position: center 52%; }
+    .cover::after { content: ""; position: absolute; inset: 0; background:
+      linear-gradient(90deg, var(--page), transparent 77%),
+      linear-gradient(0deg, var(--page), #0c131751 80%); }
+    .intro { display: flex; align-items: end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 30px; }
+    .summary { color: var(--muted); font-size: .88rem; }
+    .external { color: var(--accent); text-decoration: underline; text-underline-offset: 4px; font-size: .88rem; }
+    .filters { display: flex; align-items: start; gap: 10px 25px; margin-top: 14px; padding: 18px 0;
+      border-block: 1px solid var(--line); flex-wrap: wrap; }
+    fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+    legend { padding: 0; color: var(--muted); font-size: .8rem; margin-bottom: 5px; }
+    .choices { display: flex; flex-wrap: wrap; gap: 5px; }
+    button, select, .original { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line);
+      border-radius: 2px; padding: 7px 13px; min-height: 42px; text-decoration: none; }
+    button, select { cursor: pointer; }
+    select option { background: var(--page); }
+    button:hover, .original:hover { border-color: var(--accent); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    button[aria-pressed="true"] { background: #f6fbffee; color: var(--ink); border-bottom-color: var(--accent);
+      box-shadow: inset 0 -1px var(--accent); font-weight: 730; }
+    section { margin-block: 29px 36px; }
+    h2 { font-size: 1.3rem; margin-bottom: 12px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 12px; }
+    .grid.portrait { grid-template-columns: repeat(auto-fill, minmax(min(196px, 42vw), 1fr)); }
+    .tile { display: flex; flex-direction: column; width: 100%; padding: 0; overflow: hidden; text-align: start; }
+    .tile img { display: block; width: 100%; height: auto; background: #101a1e; }
+    .tile span { display: block; padding: 9px 11px; font: 600 .87rem/1.6 "Chakra Petch", "Noto Sans SC", sans-serif; }
+    dialog { width: min(calc(100% - 28px), 1320px); max-height: 95vh; padding: 13px; color: var(--text);
+      background: var(--page); border: 1px solid var(--line); border-radius: 8px; }
+    dialog::backdrop { background: #05090be6; }
+    .dialog-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .dialog-bar strong { margin-right: auto; }
+    #preview { display: block; margin: 14px auto 0; max-width: 100%; max-height: 76vh; object-fit: contain; }
+    @media (max-width: 570px) {
+      header, main { width: calc(100% - 28px); }
+      .filters { gap: 9px 12px; }
+      .cover { inset-inline-start: 7%; }
+      .grid.portrait { gap: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="cover" aria-hidden="true"><img src="assets/expressway.jpg" alt=""></span>
+    <span class="mark" aria-hidden="true"><i></i><i></i></span>
+    <h1>临界车距</h1>
+    <p class="subtitle" lang="en">Critical Distance</p>
+    <div class="intro">
+      <p class="summary">首版 UI 设计图 · 30 个状态 · 180 张原图</p>
+      <a class="external" href="overview.png">打开总览图</a>
+    </div>
+  </header>
+  <main>
+    <div class="filters">
+      <fieldset>
+        <legend>布局</legend>
+        <div class="choices" id="devices">
+          <button type="button" data-value="desktop" aria-pressed="true">桌面</button>
+          <button type="button" data-value="landscape" aria-pressed="false">手机横屏</button>
+          <button type="button" data-value="portrait" aria-pressed="false">手机竖屏</button>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>语言</legend>
+        <div class="choices" id="languages">
+          <button type="button" data-value="zh" aria-pressed="true">简体中文</button>
+          <button type="button" data-value="en" aria-pressed="false" lang="en">English</button>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend><label for="group">流程</label></legend>
+        <select id="group">
+          <option value="">全部</option><option>开始</option><option>驾驶</option>
+          <option>结算与复盘</option><option>本机成绩</option>
+        </select>
+      </fieldset>
+    </div>
+    <div id="gallery"></div>
+    <noscript>启用 JavaScript 可筛选设计图。也可直接查看上方总览图。</noscript>
+  </main>
+  <dialog id="viewer" aria-labelledby="caption">
+    <div class="dialog-bar">
+      <strong id="caption"></strong>
+      <button type="button" id="previous" aria-label="上一张">←</button>
+      <button type="button" id="next" aria-label="下一张">→</button>
+      <a class="original" id="original" target="_blank" rel="noopener">打开原图</a>
+      <form method="dialog"><button aria-label="关闭预览" autofocus>×</button></form>
+    </div>
+    <img id="preview" alt="">
+  </dialog>
+  <script src="catalog.js"></script>
+  <script>
+    const gallery = document.querySelector("#gallery");
+    const viewer = document.querySelector("#viewer");
+    const group = document.querySelector("#group");
+    const layoutSize = { desktop: [1440, 810], landscape: [844, 390], portrait: [390, 844] };
+    let device = "desktop", language = "zh", visible = [], cursor = 0;
+
+    function imagePath(key) {
+      return `screens/${device}/${language}/${key}.png`;
+    }
+
+    function preview(index) {
+      cursor = (index + visible.length) % visible.length;
+      const [key, zh, en] = visible[cursor];
+      document.querySelector("#caption").textContent = language === "zh" ? zh : en;
+      document.querySelector("#preview").src = imagePath(key);
+      document.querySelector("#original").href = imagePath(key);
+      if (!viewer.open) viewer.showModal();
+    }
+
+    function renderGallery() {
+      gallery.replaceChildren();
+      visible = screens.filter(screen => !group.value || screen[3] === group.value);
+      const groups = new Map();
+      for (const [i, [key, zh, en, zhGroup, enGroup]] of visible.entries()) {
+        if (!groups.has(zhGroup)) {
+          const section = document.createElement("section");
+          const title = document.createElement("h2");
+          const grid = document.createElement("div");
+          title.textContent = language === "zh" ? zhGroup : enGroup;
+          grid.className = `grid ${device}`;
+          section.append(title, grid);
+          gallery.append(section);
+          groups.set(zhGroup, grid);
+        }
+        const label = language === "zh" ? zh : en;
+        const tile = document.createElement("button");
+        tile.type = "button";
+        tile.className = "tile";
+        tile.addEventListener("click", () => preview(i));
+        const image = document.createElement("img");
+        image.src = imagePath(key);
+        image.alt = "";
+        image.loading = i < 3 ? "eager" : "lazy";
+        [image.width, image.height] = layoutSize[device];
+        const caption = document.createElement("span");
+        caption.textContent = label;
+        tile.append(image, caption);
+        groups.get(zhGroup).append(tile);
+      }
+    }
+
+    for (const [id, set] of [
+      ["devices", value => { device = value; }],
+      ["languages", value => { language = value; }]
+    ]) {
+      const choices = document.querySelectorAll(`#${id} button`);
+      for (const choice of choices) {
+        choice.addEventListener("click", () => {
+          for (const peer of choices) peer.setAttribute("aria-pressed", peer === choice);
+          set(choice.dataset.value);
+          renderGallery();
+        });
+      }
+    }
+    group.addEventListener("change", renderGallery);
+    document.querySelector("#previous").addEventListener("click", () => preview(cursor - 1));
+    document.querySelector("#next").addEventListener("click", () => preview(cursor + 1));
+    viewer.addEventListener("keydown", event => {
+      if (event.key === "ArrowLeft") preview(cursor - 1);
+      if (event.key === "ArrowRight") preview(cursor + 1);
+    });
+    renderGallery();
+  </script>
+</body>
+</html>

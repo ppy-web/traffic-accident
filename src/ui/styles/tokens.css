@@ -1,0 +1,122 @@
+/* ==========================================================================
+   临界车距 · Critical Distance — 融合视觉 Design Tokens
+   视觉基底：ui/ 冷白半透明磨砂 + 45° 切角 + 公路黄 #F5D94E + Chakra Petch
+   交互增强：output/agyui/ 键帽提示 + 移动端单排三联镜 + 防误触踏板
+   ========================================================================== */
+
+@font-face {
+  font-family: 'Chakra Petch';
+  src: url('/assets/fonts/ChakraPetch-SemiBold.ttf') format('truetype');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Chakra Petch';
+  src: url('/assets/fonts/ChakraPetch-BoldItalic.ttf') format('truetype');
+  font-weight: 700;
+  font-style: italic;
+  font-display: swap;
+}
+
+:root {
+  --bg-deep: #10191f;
+  --bg-dark: #12202a;
+  --glass-bg: rgba(246, 251, 255, 0.14);
+  --glass-bg-strong: rgba(16, 25, 31, 0.52);
+  --glass-primary: rgba(246, 251, 255, 0.88);
+  --glass-line: rgba(241, 248, 255, 0.28);
+  --glass-line-strong: rgba(241, 248, 255, 0.48);
+
+  --ink-white: #fbfdff;
+  --ink-muted: #c0cbcf;
+  --ink-dark: #12202a;
+
+  --accent-yellow: #f5d94e;
+  --accent-red: #ff8e78;
+  --accent-green: #8ddbbb;
+
+  --font-display: 'Chakra Petch', 'Bahnschrift', 'Segoe UI', sans-serif;
+  --font-sans: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei UI', 'Segoe UI', sans-serif;
+  --font-mono: 'Consolas', 'JetBrains Mono', ui-monospace, monospace;
+
+  --chamfer-sm: 8px;
+  --chamfer-md: 12px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-deep);
+  color: var(--ink-white);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 通用 45° 切角冷白磨砂容器（ui/ 标志性几何语言） */
+.chamfer,
+.chamfer-box {
+  position: relative;
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  clip-path: polygon(
+    var(--chamfer-sm) 0,
+    100% 0,
+    100% calc(100% - var(--chamfer-sm)),
+    calc(100% - var(--chamfer-sm)) 100%,
+    0 100%,
+    0 var(--chamfer-sm)
+  );
+
+}
+
+.chamfer::after,
+.chamfer-box::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--glass-line-strong);
+  --c: var(--chamfer-sm);
+  clip-path: polygon(0 var(--c), var(--c) 0, 100% 0, 100% calc(100% - var(--c)),
+    calc(100% - var(--c)) 100%, 0 100%, 0 var(--c),
+    1px calc(var(--c) + .4px), 1px calc(100% - 1px),
+    calc(100% - var(--c) - .4px) calc(100% - 1px), calc(100% - 1px) calc(100% - var(--c) - .4px),
+    calc(100% - 1px) 1px, calc(var(--c) + .4px) 1px, 1px calc(var(--c) + .4px));
+}
+
+[hidden] { display: none !important; }
+button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+button:focus-visible { box-shadow: inset 0 0 0 3px var(--accent-yellow); }
+:lang(en) button { font-family: var(--font-display); }
+.brand-slashes {
+  display: inline-flex;
+  gap: 3px;
+  transform: skewX(-16deg);
+}
+
+.brand-slashes i {
+  display: block;
+  width: 4px;
+  height: 16px;
+  background: var(--accent-yellow);
+}
