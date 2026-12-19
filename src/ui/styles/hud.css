@@ -96,19 +96,13 @@
 .mirror-frame {
   position: relative;
   background: transparent;
-  border: 1.5px solid var(--glass-line-strong);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  border: 2px solid #19242be0;
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 1px #d2e2ed73,
+    inset 0 1px 5px #0c151c99,
+    0 4px 15px #0b16264d;
   pointer-events: none;
-}
-
-.mirror-frame::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 22px;
-  height: 2px;
-  background: var(--accent-yellow);
 }
 
 .mirror-center {
@@ -133,8 +127,9 @@
 
 .mirror-tag {
   position: absolute;
-  left: 6px;
-  bottom: 4px;
+  left: 7px;
+  bottom: 5px;
+  border-radius: 4px;
   padding: 1px 6px;
   font-size: 11px;
   font-weight: 600;

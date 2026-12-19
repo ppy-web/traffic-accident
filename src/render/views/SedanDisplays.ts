@@ -1,0 +1,143 @@
+import * as THREE from 'three';
+
+/** GLB 原有的两块屏幕共用一张小图。左侧为组合仪表，右侧是当前道路与里程。 */
+export class SedanDisplays {
+  private readonly ctx: CanvasRenderingContext2D;
+  private readonly texture: THREE.CanvasTexture;
+  readonly material: THREE.MeshBasicMaterial;
+  private lastSpeed = -1;
+  private lastTrip = -1;
+  private lastBrake = false;
+
+  constructor() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 220;
+    this.ctx = canvas.getContext('2d')!;
+    this.texture = new THREE.CanvasTexture(canvas);
+    this.texture.flipY = false;
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+    this.texture.anisotropy = 4;
+    this.material = new THREE.MeshBasicMaterial({map:this.texture, toneMapped:false});
+    this.update(80,0,false);
+  }
+
+  update(kmh: number, meters: number, braking: boolean): void {
+    const speed = Math.round(kmh), trip = Math.round(meters / 10);
+    if (speed === this.lastSpeed && trip === this.lastTrip && braking === this.lastBrake) return;
+    this.lastSpeed = speed;
+    this.lastTrip = trip;
+    this.lastBrake = braking;
+
+    const g = this.ctx;
+    const white = '#f5fbff', dim = '#9fb0bd', gold = '#fbd955';
+    const label = (text: string, x: number, y: number, size: number, color: string, italic = false) => {
+      g.fillStyle = color;
+      g.font = (italic ? 'italic 700 ' : '600 ') + size + 'px "Chakra Petch","Bahnschrift",sans-serif';
+      g.fillText(text,x,y);
+    };
+    g.textBaseline = 'middle';
+    g.textAlign = 'center';
+    g.fillStyle = '#090e15';
+    g.fillRect(0,0,1024,220);
+
+    const drawArc = (from: number, to: number, r: number, stroke: number, color: string) => {
+      g.beginPath();
+      g.arc(312,345,r,from,to);
+      g.strokeStyle = color;
+      g.lineWidth = stroke;
+      g.stroke();
+    };
+    const angle = (v:number) => 1.5*Math.PI + (v / 180 - 0.5) * 1.84;
+    drawArc(angle(0),angle(180),312,10,'#2b3743');
+    drawArc(angle(0),angle(Math.min(180,speed)),312,10,speed > 120 ? '#ff685c' : gold);
+    for (let i = 0; i <= 180; i += 5) {
+      const a = angle(i);
+      const primary = i % 30 === 0;
+      drawArc(a-0.003,a+0.003,297,primary ? 15 : 6,i > 120 ? '#fd796a' : dim);
+      if (primary) label(''+i,312+Math.cos(a)*271,345+Math.sin(a)*271,18,dim);
+    }
+    label(''+speed,312,130,102,white,true);
+    label('km/h',166,158,23,dim);
+    label('D',86,85,37,white);
+    label('G2',535,97,28,'#7accad');
+    if (braking) {
+      g.strokeStyle = '#ff5448';
+      g.lineWidth = 5;
+      g.beginPath();
+      g.arc(464,161,19,0,Math.PI*2);
+      g.stroke();
+      label('!',464,163,26,'#ff5448');
+    }
+
+    // 导航屏使用独立坐标，避免把速度、距离或危险提示画在风挡上。
+    g.save();
+    g.beginPath();
+    g.rect(624,0,400,220);
+    g.clip();
+    g.fillStyle = '#112329';
+    g.fillRect(624,0,400,220);
+    g.translate(803,126);
+    g.rotate(-0.28);
+    for (let i = -4; i <= 4; i++) {
+      g.fillStyle = '#1c333a';
+      g.fillRect(i*63,-240,5,480);
+      g.fillRect(-320,i*47,640,5);
+    }
+    g.fillStyle = '#254454';
+    g.fillRect(-31,-250,62,500);
+    g.fillStyle = '#507383';
+    g.fillRect(-21,-250,5,500);
+    g.fillStyle = '#6de0db';
+    g.fillRect(9,-250,9,500);
+    g.fillStyle = white;
+    g.beginPath();
+    g.moveTo(13,-22);
+    g.lineTo(34,20);
+    g.lineTo(13,12);
+    g.lineTo(-8,20);
+    g.closePath();
+    g.fill();
+    g.restore();
+    g.fillStyle = '#0d7150';
+    g.fillRect(642,16,58,44);
+    g.fillStyle = '#c73630';
+    g.fillRect(642,16,58,9);
+    label('G2',671,44,24,white);
+    g.fillStyle = '#080e14df';
+    g.fillRect(830,163,179,47);
+    label((trip / 100).toFixed(2)+' km',920,189,28,white);
+    this.texture.needsUpdate = true;
+  }
+}
+
+/** 仅为游戏设计的虚构牌号。UV 沿用 glTF 左上角原点。 */
+export function plateTexture(text: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 162;
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = '#114ea8';
+  g.fillRect(0,0,512,162);
+  g.strokeStyle = '#e2ecf6';
+  g.lineWidth = 5;
+  g.beginPath();
+  g.roundRect(8,8,496,146,8);
+  g.stroke();
+  g.fillStyle = '#f9fcff';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = 'bold 98px "Bahnschrift","Microsoft YaHei",sans-serif';
+  g.fillText(text,256,88,450);
+  for (const x of [52,460]) {
+    g.fillStyle = '#b6c3cb';
+    g.beginPath();
+    g.arc(x,21,6,0,Math.PI*2);
+    g.fill();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.flipY = false;
+  texture.anisotropy = 4;
+  return texture;
+}

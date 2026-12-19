@@ -21,9 +21,14 @@ export class CameraRig {
   private readonly desiredLook = new THREE.Vector3();
   private readonly tmpOffset = new THREE.Vector3();
   private initialized = false;
+  private demo = 1;
 
   get inside(): boolean {
     return this.blend >= 0.72;
+  }
+
+  get crossingRoof(): boolean {
+    return this.blend > 0.42 && this.blend < 0.97;
   }
 
   get currentMode(): CameraMode {
@@ -57,7 +62,7 @@ export class CameraRig {
   snap(carRoot: THREE.Object3D, camera: THREE.PerspectiveCamera, spec: VehicleSpec): void {
     this.initialized = false;
     this.blend = this.mode === 'cockpit' ? 1 : 0;
-    this.update(carRoot, camera, spec, 80, 1 / 60);
+    this.update(carRoot, camera, spec, 80, 1 / 60,true);
   }
 
   update(
@@ -66,6 +71,8 @@ export class CameraRig {
     spec: VehicleSpec,
     speedKmh: number,
     dt: number,
+    home = false,
+    eye?: THREE.Vector3,
   ): void {
     const targetBlend = this.mode === 'cockpit' ? 1 : 0;
     const step = dt / this.transitionSec;
@@ -81,10 +88,15 @@ export class CameraRig {
 
     // 第三人称目标位置与观察点
     const portrait = camera.aspect < 0.85;
+    this.demo = THREE.MathUtils.damp(this.demo,home ? 1 : 0,7.5,dt);
+    const demo = this.demo;
+    const angle = demo * (portrait ? 0.205 : 0.54);
+    const radius = THREE.MathUtils.lerp(spec.chaseCameraOffset.z + speedRatio * 1.3,portrait ? 8.52 : 8.12,demo) +
+      (portrait ? 1.35 : 0);
     this.tmpOffset.set(
-      spec.chaseCameraOffset.x,
-      spec.chaseCameraOffset.y + speedRatio * 0.25,
-      spec.chaseCameraOffset.z + speedRatio * 1.6 + (portrait ? 1.25 : 0),
+      spec.chaseCameraOffset.x + Math.sin(angle)*radius,
+      THREE.MathUtils.lerp(spec.chaseCameraOffset.y - 0.23 + speedRatio * 0.21,1.56,demo),
+      Math.cos(angle)*radius,
     );
     this.tmpOffset.applyQuaternion(carRoot.quaternion);
     if (!this.initialized) {
@@ -95,14 +107,19 @@ export class CameraRig {
       this.chasePos.lerp(this.tmpOffset, posDamp);
     }
 
-    this.chaseLook.set(0, portrait ? -0.64 : -0.25, -16 - speedRatio * 6).applyQuaternion(carRoot.quaternion).add(carRoot.position);
+    // 演示使用后侧视角，接管后逐渐将视线移向前方路面。
+    const ahead = THREE.MathUtils.lerp(14 + speedRatio * 5,0.5,demo);
+    this.chaseLook.set(-Math.sin(angle)*ahead,
+      THREE.MathUtils.lerp(portrait ? -0.76 : -0.28,portrait ? 1.35 : 1.08,demo),-Math.cos(angle)*ahead);
+    this.chaseLook.applyQuaternion(carRoot.quaternion).add(carRoot.position);
 
     // 第一人称驾驶舱目标位置与观察点
+    const driver = eye ?? spec.cockpitCameraOffset;
     this.cockpitPos
-      .set(spec.cockpitCameraOffset.x, spec.cockpitCameraOffset.y, spec.cockpitCameraOffset.z)
+      .set(driver.x, driver.y, driver.z)
       .applyQuaternion(carRoot.quaternion)
       .add(carRoot.position);
-    this.cockpitLook.set(-0.38, -1.0, -24).applyQuaternion(carRoot.quaternion).add(carRoot.position);
+    this.cockpitLook.set(driver.x,eye ? -1.7 : -1,-24).applyQuaternion(carRoot.quaternion).add(carRoot.position);
 
     // 混合两个视角
     // 阻尼只作用于车身局部偏移，避免帧率、瞬移或换原点造成视觉跳跃。
@@ -112,7 +129,8 @@ export class CameraRig {
     camera.position.copy(this.desiredPos);
     camera.lookAt(this.desiredLook);
 
-    const targetFov = THREE.MathUtils.lerp(57 + speedRatio * 6, 62 + speedRatio * 5, smoothT);
+    const exteriorFov = THREE.MathUtils.lerp(53 + speedRatio * 6,portrait ? 54 : 43.5,demo);
+    const targetFov = THREE.MathUtils.lerp(exteriorFov, 62 + speedRatio * 5, smoothT);
     if (Math.abs(camera.fov - targetFov) > 0.05) {
       camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-8 * dt));
       camera.updateProjectionMatrix();

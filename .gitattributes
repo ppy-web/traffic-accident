@@ -1,7 +1,12 @@
+index.html text eol=lf
+public/**/*.txt text eol=lf
+public/**/*.md text eol=lf
 public/assets/manifest.json text eol=lf
 public/locales/*.json text eol=lf
 public/vendor/**/*.js text eol=lf
 public/favicon.svg text eol=lf
 *.glb binary
+*.jpg binary
+*.webp binary
 *.ttf binary
 *.wasm binary

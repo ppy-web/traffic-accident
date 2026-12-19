@@ -5,7 +5,6 @@ import type { UIStore } from '../../app/UIStore';
 import type { DriveSession } from '../../app/DriveSession';
 import { CollisionEffects } from '../effects/CollisionEffects';
 import { Showroom } from '../views/Showroom';
-import { tunnelCover } from '../views/Scenery';
 import { vehicleLength } from '../../core/traffic/TrafficSystem';
 import { HIGHWAY_SPEC } from '../../core/world/HighwayConfig';
 import type { Simulation, SimReadonlyState } from '../../core/Simulation';
@@ -26,7 +25,7 @@ export interface PipelineContext {
   mirrors: MirrorSystem;
   quality: QualityManager;
   uiStore: UIStore;
-  sunLight: THREE.DirectionalLight;
+  updateLighting: (s: number) => void;
   latestInput: UnifiedInputFrame;
   latestSimState: SimReadonlyState;
   executionOrderLog: string[];
@@ -121,7 +120,7 @@ export class PresenterComponent extends Component {
     const lane = Math.max(0, Math.min(2, Math.floor((state.pose.position.x - HIGHWAY_SPEC.medianWidth / 2) / HIGHWAY_SPEC.laneWidth)));
     this.guides.position.set(HIGHWAY_SPEC.medianWidth / 2 + (lane + 0.5) * HIGHWAY_SPEC.laneWidth, 0, state.pose.position.z);
     this.guides.visible = this.ctx.uiStore.snapshot.laneAssist && !this.ctx.uiStore.snapshot.home && !this.ctx.uiStore.snapshot.result;
-    this.ctx.carView.syncPose(state.prevPose, state.pose, state.alpha);
+    this.ctx.carView.syncPose(state.prevPose, state.pose, state.alpha, state.distanceMeters);
     this.ctx.carView.syncDamage(state.damage);
     const screen = this.ctx.uiStore.snapshot;
     const showroom = !!screen.result && screen.result.score !== null &&
@@ -134,12 +133,7 @@ export class PresenterComponent extends Component {
     this.ctx.trafficView.update(state.traffic, state.originOffsetZ, state.alpha,
       state.originOffsetZ - state.pose.position.z, state.cargo);
 
-    // 太阳光阴影跟随自车，保持近处车影锐利
-    const carPos = this.ctx.carView.root.position;
-    this.ctx.sunLight.intensity = 2.1 - 1.65 * tunnelCover(state.originOffsetZ - carPos.z);
-    this.ctx.sunLight.position.set(carPos.x + 28, 48, carPos.z + 24);
-    this.ctx.sunLight.target.position.set(carPos.x, 0, carPos.z - 12);
-    this.ctx.sunLight.target.updateMatrixWorld();
+    this.ctx.updateLighting(state.originOffsetZ - this.ctx.carView.root.position.z);
 
     // 采集真实帧耗时与 P95，并以 10 Hz 节流推送非车速 HUD 数据
     const perf = this.ctx.quality.recordFrame(dt);
@@ -212,8 +206,10 @@ export class CameraRigComponent extends Component {
         this.ctx.sim.spec,
         this.ctx.latestSimState.pose.speedKmh,
         dt,
+        this.ctx.uiStore.snapshot.home,
+        this.ctx.carView.cockpitEye,
       );
-      this.ctx.carView.setCameraPerspective(this.ctx.cameraRig.inside);
+      this.ctx.carView.setCameraPerspective(this.ctx.cameraRig.inside,this.ctx.cameraRig.crossingRoof);
       this.ctx.effects?.shake(cam);
     }
   }

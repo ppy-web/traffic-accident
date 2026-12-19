@@ -1,0 +1,147 @@
+import * as THREE from 'three';
+import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH, getForwardLaneCenterX } from '../../core/world/HighwayConfig';
+import type { Biome } from '../../core/world/BiomeTimeline';
+import { StaticBatch } from './StaticBatch';
+
+const length = HIGHWAY_SPEC.chunkLength;
+const mid = HIGHWAY_SPEC.medianWidth/2;
+const edge = TOTAL_ROAD_WIDTH/2;
+const axis = getForwardLaneCenterX(1);
+const steel = 0xb3b5ae;
+const frame = 0x788483;
+
+/** 同一截面沿道路连续拉伸。正反面共用压弯的波形板，折边朝向路面。 */
+export function barriers(): THREE.Group {
+  const group = new THREE.Group();
+  const main = new StaticBatch(), posts = new StaticBatch(), studs = new StaticBatch();
+  const metal = new THREE.MeshStandardMaterial({
+    metalness:0.42,roughness:0.48,vertexColors:true,side:THREE.DoubleSide,
+  });
+  const base = new THREE.MeshLambertMaterial({vertexColors:true});
+  const reflect = new THREE.MeshBasicMaterial({vertexColors:true});
+  // 填料止于路缘石内侧，再向石内埋入 1 cm，避免同位置的外立面在行驶时闪烁。
+  const curbWidth = 0.19;
+  main.box(0x696659,0,0.065,0,2*(mid-curbWidth+0.01),0.13,length);
+  main.box(0x374845,0,0.74,0,0.28,0.12,length);
+  const profile = [-0.027,0.005,0.052,0.054,0.004,-0.017,0.004,0.054,0.052,0.005,-0.027];
+  for (const side of [-1,1]) {
+    main.box(0xb4b0a4,side*(mid-curbWidth/2),0.112,0,curbWidth,0.22,length);
+    main.box(0x7a7d72,side*(mid-0.23),0.28,0,0.17,0.42,length);
+    main.box(0x96948a,side*(edge+0.24),0,0,0.56,0.07,length);
+    for (const inside of [true,false]) {
+      const dir = side*(inside ? 1 : -1);
+      const x = side*(inside ? mid-0.105 : edge+0.08);
+      for (let i=1;i<profile.length;i++) {
+        const y0 = 0.475+(i-1)*0.036;
+        const a = x+dir*profile[i-1]!, b = x+dir*profile[i]!;
+        const tint = new THREE.Color(i === 1 || i === profile.length-1 ? 0x69716f : steel);
+        main.quad([a,y0,-length/2],[a,y0,length/2],[b,y0+0.036,length/2],[b,y0+0.036,-length/2],tint);
+      }
+      for (let j=0;j<length/4;j++) {
+        const z = -length/2+j*4+2;
+        posts.box(frame,x-dir*0.155,0.452,z,0.156,0.87,0.16);
+        if (j%2) continue;
+        posts.box(0x323c3c,x-dir*0.12,0.912,z,0.15,0.19,0.055);
+        studs.box(inside ? 0xffb83c : 0xf3f6ed,x-dir*0.12,0.921,z,0.102,0.112,0.062);
+        studs.box(inside ? 0xe9b146 : 0xf2eee3,x+dir*0.45,0.026,z,0.091,0.028,0.085);
+      }
+    }
+  }
+  for (let j=0;j<length/1.6;j++) {
+    const z = -length/2+(j+0.5)*1.6;
+    posts.box(0x395047,0,0.47,z,0.09,0.76,0.12);
+    posts.box(0x1e5c45,0,1.195,z,0.49,0.85,0.053,-0.29);
+    posts.box(0x3e7658,0,1.595,z,0.495,0.053,0.06,-0.29);
+  }
+  const rails = main.mesh(metal);
+  rails.receiveShadow = true;
+  const supports = posts.mesh(base,3);
+  supports.receiveShadow = true;
+  supports.castShadow = true;
+  group.add(rails,supports,studs.mesh(reflect,3));
+  return group;
+}
+
+const legends = {
+  plain: ['京沪高速','上海方向','Jinghu Expwy','Shanghai'],
+  mountain: ['青峰岭隧道','保持车距','Qingfengling Tunnel','Keep Distance'],
+  suburb: ['城北互通','上海方向','Chengbei Interchange','Shanghai'],
+};
+
+function board(biome: Biome): THREE.Texture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1536;
+  canvas.height = 384;
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = '#087151';
+  g.fillRect(0,0,1536,384);
+  g.lineWidth = 8;
+  g.strokeStyle = '#f6f6ed';
+  g.beginPath();
+  g.roundRect(12,12,1512,360,21);
+  g.stroke();
+  g.fillStyle = '#bd2635';
+  g.fillRect(71,61,193,45);
+  g.lineWidth = 5;
+  g.strokeRect(71,61,193,151);
+  g.fillStyle = '#fffef7';
+  g.textAlign = 'center';
+  g.font = '700 29px "Microsoft YaHei",sans-serif';
+  g.fillText('国家高速',168,96);
+  g.font = '700 87px Bahnschrift,sans-serif';
+  g.fillText('G2',168,194);
+  const [left,right,en1,en2] = legends[biome];
+  g.font = '700 101px "Microsoft YaHei","PingFang SC",sans-serif';
+  g.fillText(left!,605,151,583);
+  g.fillText(right!,1203,151,536);
+  g.font = '600 46px "Bahnschrift",sans-serif';
+  g.fillText(en1!,605,220);
+  g.fillText(en2!,1203,220);
+  for (const x of [256,768,1280]) {
+    g.fillRect(x-10,265,20,56);
+    g.beginPath();
+    g.moveTo(x-44,298);
+    g.lineTo(x,345);
+    g.lineTo(x+44,298);
+    g.lineTo(x+24,298);
+    g.lineTo(x,317);
+    g.lineTo(x-24,298);
+    g.closePath();
+    g.fill();
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  return map;
+}
+
+export function overheadSigns(): Record<Biome,THREE.Group> {
+  const frameParts = new StaticBatch();
+  const column = new THREE.CylinderGeometry(0.18,0.225,8.25,12);
+  for (const x of [0.54,edge+0.83]) {
+    frameParts.add(column,steel,x,4.125,0);
+    frameParts.box(0x93938c,x,0.58,0,0.82,1.16,0.94);
+    for (const y of [1.18,6.85,7.87]) frameParts.box(frame,x,y,0,0.46,0.1,0.56);
+  }
+  for (const z of [-0.26,0.26]) {
+    for (const y of [6.84,7.86]) frameParts.box(steel,8.4,y,z,16.2,0.12,0.12);
+    for (let j=0;j<16;j++) {
+      const x = j+0.46;
+      frameParts.beam(0xa9aeab,[x,j%2 ? 6.84 : 7.86,z],[x+1,j%2 ? 7.86 : 6.84,z],0.081);
+    }
+  }
+  frameParts.box(0x707979,axis,7.12,0.49,11.36,2.9,0.094);
+  for (let i=-5;i<=5;i++) frameParts.box(steel,axis+i,7.12,0.398,0.084,2.81,0.096);
+  const support = frameParts.mesh(new THREE.MeshStandardMaterial({vertexColors:true,metalness:0.42,roughness:0.54}),3);
+  support.castShadow = true;
+  const panel = new THREE.PlaneGeometry(11.25,2.82);
+  const make = (biome: Biome) => {
+    const group = new THREE.Group();
+    const face = new THREE.Mesh(panel,new THREE.MeshBasicMaterial({map:board(biome),toneMapped:false}));
+    face.position.set(axis,7.12,0.545);
+    face.layers.set(3);
+    group.add(support.clone(),face);
+    return group;
+  };
+  return {plain:make('plain'),mountain:make('mountain'),suburb:make('suburb')};
+}

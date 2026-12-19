@@ -34,7 +34,8 @@ export interface ReplaySample {
 
 const FLOATS_PER_ACTOR = 10; // id, x, y, z, qx, qy, qz, qw, speedMs, flags
 const DAMAGE_FLOATS = 4; // front, rear, left, right
-const PLAYER_EXTRA_FLOATS = 15; // 转角、车速、轮转角、输入(3)、货物(存在标志、位置、姿态、速度)
+const WHEELS_OFFSET = 15; // 转角、车速、接地位掩码、输入(3)、货物(9)
+const PLAYER_EXTRA_FLOATS = WHEELS_OFFSET + 4 * 2; // 每轮累计转角和悬挂长度
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
@@ -89,16 +90,27 @@ function slerpQuat(
   return { x: x / len, y: y / len, z: z / len, w: w / len };
 }
 
-function buildReplayWheels(spec: VehicleSpec, steerAngle: number, wheelRot: number): WheelPose[] {
-  const wheelY = -spec.chassisSize.height * 0.22 - spec.suspensionRestLength;
-  const x = spec.wheelTrackHalf;
-  const z = spec.wheelBaseHalf;
-  return [
-    { localPosition: { x: -x, y: wheelY, z: -z }, steering: steerAngle, rotation: wheelRot, suspensionLength: spec.suspensionRestLength, inContact: true },
-    { localPosition: { x: x, y: wheelY, z: -z }, steering: steerAngle, rotation: wheelRot, suspensionLength: spec.suspensionRestLength, inContact: true },
-    { localPosition: { x: -x, y: wheelY, z: z }, steering: 0, rotation: wheelRot, suspensionLength: spec.suspensionRestLength, inContact: true },
-    { localPosition: { x: x, y: wheelY, z: z }, steering: 0, rotation: wheelRot, suspensionLength: spec.suspensionRestLength, inContact: true },
-  ];
+function replayWheels(spec: VehicleSpec, steer: number, data: Float32Array, a: number, b: number, t: number): WheelPose[] {
+  const mask = data[(t < 1 ? a : b) + 2]!;
+  const wheels: WheelPose[] = [];
+  for (let i = 0; i < 4; i++) {
+    const k = WHEELS_OFFSET + i * 2;
+    const length = lerp(data[a + k + 1]!, data[b + k + 1]!, t);
+    const suspensionLength = Number.isFinite(length) ? length : spec.suspensionRestLength;
+    wheels.push({
+      localPosition: {
+        x: (i % 2 ? 1 : -1) * spec.wheelTrackHalf,
+        y: -spec.chassisSize.height * 0.22 - suspensionLength,
+        z: (i < 2 ? -1 : 1) * spec.wheelBaseHalf,
+      },
+      steering: i < 2 ? steer : 0,
+      // 高速时相邻录像帧可相差超过半圈，按累计角度插值，不能取最短弧。
+      rotation: lerp(data[a + k]!, data[b + k]!, t),
+      suspensionLength,
+      inContact: !!(mask & (1 << i)),
+    });
+  }
+  return wheels;
 }
 
 export class FrameRing {
@@ -213,7 +225,15 @@ export class FrameRing {
     const pBase = slot * PLAYER_EXTRA_FLOATS;
     this.playerExtra[pBase] = pose.steerAngle;
     this.playerExtra[pBase + 1] = pose.speedKmh;
-    this.playerExtra[pBase + 2] = pose.wheels[0]?.rotation ?? 0;
+    let contactMask = 0;
+    for (let i = 0; i < 4; i++) {
+      const wheel = pose.wheels[i];
+      const k = pBase + WHEELS_OFFSET + i * 2;
+      this.playerExtra[k] = wheel?.rotation ?? 0;
+      this.playerExtra[k + 1] = wheel?.suspensionLength ?? NaN;
+      if (wheel?.inContact) contactMask |= 1 << i;
+    }
+    this.playerExtra[pBase + 2] = contactMask;
     this.playerExtra[pBase + 3] = input?.throttle ?? 0;
     this.playerExtra[pBase + 4] = input?.brake ?? 0;
     this.playerExtra[pBase + 5] = input?.steer ?? 0;
@@ -365,7 +385,6 @@ export class FrameRing {
     const pB = slotB * PLAYER_EXTRA_FLOATS;
     const steerAngle = lerp(this.playerExtra[pA]!, this.playerExtra[pB]!, t);
     const speedKmh = lerp(this.playerExtra[pA + 1]!, this.playerExtra[pB + 1]!, t);
-    const wheelRot = lerp(this.playerExtra[pA + 2]!, this.playerExtra[pB + 2]!, t);
     const e = this.playerExtra;
     const p = t < 1 ? pA : pB;
     const input = { throttle: e[p + 3]!, brake: e[p + 4]!, steer: e[p + 5]! };
@@ -420,7 +439,7 @@ export class FrameRing {
       speedKmh,
       steerAngle,
       braking: (playerFlags & 1) !== 0,
-      wheels: buildReplayWheels(spec, steerAngle, wheelRot),
+      wheels: replayWheels(spec, steerAngle, e, pA, pB, t),
     };
 
     const traffic: TrafficCar[] = [];

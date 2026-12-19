@@ -18,10 +18,20 @@
 
 | 资源 ID | 本地路径 | 体积 | 原始来源 | 作者 / 版权方 | 许可 | 署名要求 |
 |---|---|---|---|---|---|---|
-| `player-sedan` | `public/assets/models/player-sedan-draco.glb` | 1.35 MB（1,353,860 B，自原 11.78 MB 压缩） | https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept | © 2024 Darmstadt Graphics Group GmbH（Eric Chadwick 优化，基于 Unity Fan 的 CC0 公有领域车模）；由本项目经 `gltf-transform` 进行 Draco 网格压缩与贴图缩放优化 | CC-BY-4.0（不含 Khronos 商标标识） | 需保留作者与 CC-BY-4.0 声明 |
-| `player-sedan-mobile` | `public/assets/models/player-sedan-mobile.glb` | 629 KB | 同上，基于本项目 `player-sedan` 减面并重新压缩 | © 2024 Darmstadt Graphics Group GmbH，原作者及优化者同上 | CC-BY-4.0 | 保留同上署名与许可声明 |
+| `player-sedan` | `public/assets/models/player-sedan-draco.glb` | 659,028 B | [Sport Sedan](https://vinish.dev/free-3d-models/realistic-cars) | vinish.dev（Vinish Kapoor） | CC BY 4.0 | 保留第 5 节署名与修改说明 |
+| `player-sedan-mobile` | `public/assets/models/player-sedan-mobile.glb` | 185,008 B | [Sport Sedan](https://vinish.dev/free-3d-models/realistic-cars) | vinish.dev（Vinish Kapoor） | CC BY 4.0 | 同上 |
+| `traffic-sedan` | `public/assets/models/traffic-sedan.glb` | 63,136 B | [Executive Sedan](https://vinish.dev/free-3d-models/realistic-cars) | vinish.dev（Vinish Kapoor） | CC BY 4.0 | 同上 |
 | `traffic-truck` | `public/assets/models/traffic-truck-draco.glb` | 869 KB（869,328 B，自原 5.89 MB 压缩） | https://vinish.dev/free-3d-models/trucks（原文件 `flatbed-truck.glb`，*Flatbed Truck / Dropside 6x4*） | vinish.dev（Vinish Kapoor，原创无商标通用货车模型）；由本项目经 `gltf-transform` 进行去重、WebP（≤ 1024）与 Draco 压缩优化 | CC-BY-4.0 | 需保留作者与 CC-BY-4.0 声明并注明已修改：`“Flatbed Truck” by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0` |
-| `traffic-truck-mobile` | `public/assets/models/traffic-truck-mobile.glb` | 296 KB（295,872 B） | 同上，基于原 `flatbed-truck.glb` 裁剪不可见内饰/紧固件、分材质减面至 15,907 面并经 WebP（≤ 512）与 Draco 压缩（见 `assets-src/truck/README.md`） | vinish.dev（Vinish Kapoor）；由本项目生成移动端 LOD | CC-BY-4.0 | 保留同上署名、许可与已修改声明 |
+| `traffic-truck-mobile` | `public/assets/models/traffic-truck-mobile.glb` | 296 KB（295,872 B） | 同上，基于原 `flatbed-truck.glb` 裁剪不可见内饰/紧固件、分材质减面至 15,907 面并经 WebP（≤ 512）与 Draco 压缩 | vinish.dev（Vinish Kapoor）；由本项目生成移动端 LOD | CC-BY-4.0 | 保留同上署名、许可与已修改声明 |
+
+下列环境贴图均在 `public/assets/textures/`，字节数见[资源清单](../assets/manifest.json)。
+
+| 文件 | 原作与作者 | 许可与处理 |
+|---|---|---|
+| `day-sky.webp`、`country-light.webp` | [Rural Asphalt Road](https://polyhaven.com/a/rural_asphalt_road) · Alexander Scholten | [CC0](https://polyhaven.com/license)，调整曝光、地平线和白平衡，分离天空与反射 |
+| `asphalt.webp`、`asphalt-normal.webp` | [Asphalt 02](https://polyhaven.com/a/asphalt_02) · Rob Tuytel | [CC0](https://polyhaven.com/license)，合成颜色与粗糙度，缩放 OpenGL 法线贴图 |
+| `embankment.webp` | [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock) · Rob Tuytel | [CC0](https://polyhaven.com/license)，调整饱和度及分辨率 |
+| `roadside-trees.webp` | 为本项目使用 OpenAI 图像生成工具制作的透明树木图集 | 四种树形合图，保留透明通道并转为 WebP |
 
 ## 3. 字体资产
 
@@ -38,14 +48,18 @@
 | Draco glTF WASM Decoder | `public/vendor/draco/` | Apache-2.0 | 复制自 `node_modules/three/examples/jsm/libs/draco/gltf/`（three@0.187.0） |
 | Basis / KTX2 Transcoder | `public/vendor/basis/` | Apache-2.0 | 复制自 `node_modules/three/examples/jsm/libs/basis/`（three@0.187.0） |
 
-[Google Draco](https://github.com/google/draco) 和 [Binomial Basis Universal](https://github.com/BinomialLLC/basis_universal) 共用随包的 [Apache 2.0 文本](Apache-2.0.txt)。当前四个 GLB 含 WebP 贴图和 Draco 网格，Basis 作为框架的可选解码器保留。
+[Google Draco](https://github.com/google/draco) 和 [Binomial Basis Universal](https://github.com/BinomialLLC/basis_universal) 共用随包的 [Apache 2.0 文本](Apache-2.0.txt)。当前五个 GLB 使用 Draco 网格，部分包含 WebP 贴图，Basis 作为框架的可选解码器保留。
 
 ## 5. 车模署名与项目自制部分
 
-[Car Concept](https://github.com/KhronosGroup/glTF-Sample-Assets/blob/main/Models/CarConcept/README.md#license) 的移动版为 628,680 字节。两版均在渲染时更换车窗材质，对尾灯、车漆和损伤作动态处理。原模型中的 Khronos 与 3D Commerce 标志仍归原权利方所有。
+“Sport Sedan” by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0. Modified for Critical Distance with new trim, badges, plates, projector lenses, articulated brake calipers, brake lights, working dashboard and steering controls, adjusted materials, mesh simplification, WebP and Draco compression.
+
+“Executive Sedan” by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0. Modified for traffic with simplified bodywork, removed interior, new plates, paint and lighting, mesh simplification and Draco compression.
 
 “Flatbed Truck” by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0. Modified for web delivery and in-game brake lights. See the [truck collection](https://vinish.dev/free-3d-models/trucks).
 
-两个模型的来源、作者和压缩修改见第 2 节。[CC BY 4.0 许可全文](CC-BY-4.0.txt) · [许可页面](https://creativecommons.org/licenses/by/4.0/)。
+三款车型的来源和修改说明见第 2 节。[CC BY 4.0 许可全文](CC-BY-4.0.txt) · [许可页面](https://creativecommons.org/licenses/by/4.0/)。
 
-路面、路牌、树木、楼群、隧道、桥梁、驾驶舱、简化车模、掉落箱体、车损纹理与碎片均由项目代码生成。引擎、胎噪、风声、车流、预警和碰撞声由 Web Audio 实时合成。界面图标、站点图标和两套文案随项目提供。
+路面标线、路牌、护栏、地形、楼群、隧道、桥梁、仪表盘显示、备用简化车模、箱体、车损纹理与碎片由项目代码生成。引擎、胎噪、风声、车流、预警和碰撞声由 Web Audio 实时合成。界面图标、站点图标和两套文案随项目提供。
+
+历史版本使用的 [Car Concept](https://github.com/KhronosGroup/glTF-Sample-Assets/blob/main/Models/CarConcept/README.md#license) 由 Darmstadt Graphics Group GmbH © 2024 提供，Eric Chadwick 基于 Unity Fan 的 CC0 模型优化。历史衍生版按 CC BY 4.0 标示，原标识归各自权利方所有。现有驾驶场景已移除该模型。

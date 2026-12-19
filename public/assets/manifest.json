@@ -26,8 +26,8 @@
       "group": "firstDrive",
       "critical": false,
       "fallback": "procedural-sedan",
-      "licenseId": "khronos-car-concept-cc-by-4",
-      "bytes": 1353860
+      "licenseId": "vinish-sport-sedan-cc-by-4",
+      "bytes": 659028
     },
     {
       "id": "player-sedan-mobile",
@@ -36,8 +36,18 @@
       "group": "firstDrive",
       "critical": false,
       "fallback": "procedural-sedan",
-      "licenseId": "khronos-car-concept-cc-by-4",
-      "bytes": 628680
+      "licenseId": "vinish-sport-sedan-cc-by-4",
+      "bytes": 185008
+    },
+    {
+      "id": "traffic-sedan",
+      "path": "./assets/models/traffic-sedan.glb",
+      "type": "gltf",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "procedural-sedan",
+      "licenseId": "vinish-executive-sedan-cc-by-4",
+      "bytes": 63136
     },
     {
       "id": "traffic-truck",
@@ -58,6 +68,66 @@
       "fallback": "procedural-truck",
       "licenseId": "vinish-flatbed-truck-cc-by-4",
       "bytes": 295872
+    },
+    {
+      "id": "day-sky",
+      "path": "./assets/textures/day-sky.webp",
+      "type": "texture",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "procedural-landscape",
+      "licenseId": "polyhaven-cc0",
+      "bytes": 84128
+    },
+    {
+      "id": "country-light",
+      "path": "./assets/textures/country-light.webp",
+      "type": "texture",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "procedural-landscape",
+      "licenseId": "polyhaven-cc0",
+      "bytes": 51646
+    },
+    {
+      "id": "asphalt",
+      "path": "./assets/textures/asphalt.webp",
+      "type": "texture",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "procedural-landscape",
+      "licenseId": "polyhaven-cc0",
+      "bytes": 349024
+    },
+    {
+      "id": "asphalt-normal",
+      "path": "./assets/textures/asphalt-normal.webp",
+      "type": "texture",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "procedural-landscape",
+      "licenseId": "polyhaven-cc0",
+      "bytes": 216900
+    },
+    {
+      "id": "embankment",
+      "path": "./assets/textures/embankment.webp",
+      "type": "texture",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "procedural-landscape",
+      "licenseId": "polyhaven-cc0",
+      "bytes": 124138
+    },
+    {
+      "id": "roadside-trees",
+      "path": "./assets/textures/roadside-trees.webp",
+      "type": "texture",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "procedural-landscape",
+      "licenseId": "project-internal",
+      "bytes": 595492
     },
     {
       "id": "font-bold-italic",

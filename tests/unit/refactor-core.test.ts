@@ -169,6 +169,33 @@ describe('评分引擎与等级边界（T11）', () => {
 });
 
 describe('单份 FrameRing 插值、跨浮动原点与 Recorder 前后摇', () => {
+  it('保留各轮的接地和悬挂，快转和倒拖回放都沿实际滚动方向插值', () => {
+    const ring = new FrameRing({ sampleRateHz: 1, durationSec: 2 });
+    for (const time of [0, 1, 2]) {
+      const pose = makePose(0, -time);
+      pose.steerAngle = 0.1 * time;
+      pose.wheels = [0, 1, 2, 3].map(i => ({
+        localPosition: { x: 0, y: 0, z: 0 },
+        steering: i < 2 ? pose.steerAngle : 0,
+        rotation: -time * (4 + i),
+        suspensionLength: 0.2 + (time + i) * 0.02,
+        inContact: i !== time,
+      }));
+      ring.pushState(time, 0, time, emptyDamage(), pose, []);
+    }
+    const clip = new FrameRing();
+    clip.copyFrom(ring, 1);
+    const at = (t: number) => clip.sampleAt(t, DEFAULT_SEDAN_SPEC)!.pose.wheels;
+    expect(at(2).map(w => w.inContact)).toEqual([true, true, false, true]);
+    const wheels = at(1.5);
+    expect(wheels.map(w => w.rotation)).toEqual([-6, -7.5, -9, -10.5]);
+    expect(wheels.map(w => w.inContact)).toEqual([true, false, true, true]);
+    expect(wheels[0]!.steering).toBeCloseTo(0.15);
+    expect(wheels[2]!.steering).toBe(0);
+    expect(wheels[3]!.suspensionLength).toBeCloseTo(0.29);
+    expect(wheels[3]!.localPosition.y).toBeCloseTo(-0.444);
+  });
+
   it('拖到中间关键帧时使用该帧的车辆列表，前一帧已移除的车不会残留', () => {
     const ring = new FrameRing({ sampleRateHz: 1, durationSec: 3, maxActors: 5 });
     for (const [time, ids] of [[1], [1], [2, 3], [3]].entries()) {

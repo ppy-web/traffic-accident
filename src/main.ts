@@ -8,7 +8,7 @@ import './ui/styles/screens.css';
 import './ui/styles/review.css';
 
 import * as THREE from 'three';
-import { Orientation, PerformanceMonitor, Viewer } from '@xviewer.js/core';
+import { Orientation, PerformanceMonitor, Viewer, type GLTFAsset } from '@xviewer.js/core';
 import { UIStore, type AppCommands } from './app/UIStore';
 import { randomSeed } from './core/rng/SeededRandom';
 import { Simulation, type ScenarioType } from './core/Simulation';
@@ -25,10 +25,11 @@ import {
   type PipelineContext,
 } from './render/components/PipelineComponents';
 import { MirrorSystem } from './render/mirrors/MirrorSystem';
-import { QualityManager } from './render/quality/QualityManager';
+import { QUALITY_PRESETS, QualityManager } from './render/quality/QualityManager';
 import { CarView } from './render/views/CarView';
-import { makeDaylight } from './render/views/Daylight';
-import { HighwayView, HIGHWAY_FOG_END } from './render/views/HighwayView';
+import { daylight, loadLandscape } from './render/views/Landscape';
+import { tunnelCover } from './render/views/Scenery';
+import { HighwayView } from './render/views/HighwayView';
 import { GameHud } from './ui/GameHud';
 import { PerfOverlay } from './ui/PerfOverlay';
 
@@ -139,6 +140,7 @@ async function bootstrap(): Promise<void> {
     i18n.applyToDom();
     uiStore.patch({ loadingStatus: 'manifest' });
     await assets.loadManifest('./assets/manifest.json');
+    const landscape = loadLandscape(id => assets.getEntry(id)?.path);
 
     // 2. 动态加载并初始化 Rapier 物理世界，避免首帧加载进度条被 4 MB WASM 阻塞
     uiStore.patch({ loadingProgress: 0.4, loadingStatus: 'loadStep3' });
@@ -155,16 +157,20 @@ async function bootstrap(): Promise<void> {
     // 3. 初始化 xviewer.js（显式锁定站内 Draco / Basis 解码器路径，Orientation.AUTO 不强制旋转）
     uiStore.patch({ loadingProgress: 0.62, loadingStatus: 'loadStep2' });
     // 车内仪表与道路贴图也需要 Canvas。初始化失败时沿用双语重试界面。
-    const carView = new CarView();
-    const roadView = new HighwayView();
+    const maps = await landscape;
+    const carView = new CarView(maps['roadside-trees']);
+    const roadView = new HighwayView(maps);
     const trafficView = new TrafficView();
     const canvas = document.getElementById('canvas') as HTMLCanvasElement;
+    // WebGL 上下文创建后不能切换 MSAA。小屏按最高档的像素数估算，限制平板显存开销。
+    const maxPixels = window.innerWidth * window.innerHeight *
+      Math.min(window.devicePixelRatio || 1,QUALITY_PRESETS.Q3.maxDpr) ** 2;
     viewer = new Viewer({
       canvas,
       orientation: Orientation.AUTO,
       maxDPR: quality.preset.maxDpr,
       shadows: quality.preset.shadowsEnabled,
-      antialias: !quality.isMobile,
+      antialias: !quality.isMobile || maxPixels <= 1920*1080,
       powerPreference: 'high-performance',
       colorSpace: THREE.SRGBColorSpace,
       toneMapping: THREE.ACESFilmicToneMapping,
@@ -183,53 +189,29 @@ async function bootstrap(): Promise<void> {
     viewer.camera.layers.enable(3);
 
     // 4. 日间光照与相机方向一致的天空、环境反射
-    const skyTexture = makeDaylight();
-    skyTexture.colorSpace = THREE.SRGBColorSpace;
-    viewer.scene.background = skyTexture;
-    viewer.scene.fog = new THREE.Fog(0xbcd1dc, 65, HIGHWAY_FOG_END);
-
-    const hemiLight = new THREE.HemisphereLight(0xdcebff, 0x4b5848, 1.35);
-    viewer.scene.add(hemiLight);
-
-    const sunLight = new THREE.DirectionalLight(0xfff7ea, 2.1);
-    sunLight.position.set(28, 48, 24);
-    sunLight.castShadow = quality.preset.shadowsEnabled;
-    sunLight.shadow.mapSize.set(1024, 1024);
-    sunLight.shadow.camera.near = 5;
-    sunLight.shadow.camera.far = 160;
-    const d = 28;
-    sunLight.shadow.camera.left = -d;
-    sunLight.shadow.camera.right = d;
-    sunLight.shadow.camera.top = d;
-    sunLight.shadow.camera.bottom = -d;
-    sunLight.shadow.bias = -0.0005;
-    viewer.scene.add(sunLight);
-    viewer.scene.add(sunLight.target);
-
-    const pmrem = new THREE.PMREMGenerator(viewer.renderer);
-    viewer.scene.environment = pmrem.fromEquirectangular(skyTexture).texture;
-    pmrem.dispose();
+    const light = daylight(viewer.scene,viewer.renderer,maps);
+    const sunLight = light.sun;
 
     // 5. 加载站内 Draco 压缩写实车模（失败自动降级本地简模，不阻塞开玩）
     uiStore.patch({ loadingProgress: 0.82, loadingStatus: 'loadStep1' });
     const sedanEntry = assets.getEntry(quality.isMobile ? 'player-sedan-mobile' : 'player-sedan');
     const truckEntry = assets.getEntry(quality.isMobile ? 'traffic-truck-mobile' : 'traffic-truck');
-    const [glbLoaded, trafficLoaded] = await Promise.all([
+    const mobileUrl = assets.getEntry('player-sedan-mobile')?.path ?? './assets/models/player-sedan-mobile.glb';
+    const [glbLoaded, trafficLoaded, lightModel] = await Promise.all([
       carView.loadGlbModel(viewer, sedanEntry?.path ?? './assets/models/player-sedan-draco.glb'),
       trafficView.models.load(viewer, truckEntry?.path ?? './assets/models/traffic-truck-mobile.glb',
-        assets.getEntry('player-sedan-mobile')?.path ?? './assets/models/player-sedan-mobile.glb'),
+        assets.getEntry('traffic-sedan')?.path ?? './assets/models/traffic-sedan.glb'),
+      quality.isMobile ? null : viewer.resources.load<GLTFAsset>({url:mobileUrl}).catch(() => null),
     ]);
+    if (lightModel) carView.addLightModel(lightModel.scene);
     uiStore.patch({
       glbLoaded: glbLoaded && trafficLoaded,
       modelMode: carView.currentMode,
     });
 
-    if (!quality.isMobile && trafficView.models.sedanTemplate) {
-      carView.addLightModel(trafficView.models.sedanTemplate);
-    }
-
     // 6. 装配三面实时后视镜与画质联动
     mirrors = new MirrorSystem(viewer, quality.preset);
+    carView.mirrorFeed = mirrors.sideFeed;
     mirrors.bindSlots(hud.getMirrorElements());
     quality.onChange((preset) => {
       mirrors?.applyQuality(preset);
@@ -282,7 +264,11 @@ async function bootstrap(): Promise<void> {
       mirrors,
       quality,
       uiStore,
-      sunLight,
+      updateLighting: s => {
+        const cover = tunnelCover(s);
+        light.update(carView.root.position,cover,s);
+        carView.setReflections(cover,s);
+      },
       latestInput: {
         controls: { throttle: 0, brake: 0, steer: 0 },
         actions: { switchView: false, pause: false, slowmo: false },

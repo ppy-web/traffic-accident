@@ -64,12 +64,16 @@ try {
         if (localeResponse === 'missing') return route.abort();
         if (localeResponse === 'incomplete') return route.fulfill({ status:200, json:{} });
       }
-      if (name === 'recovery' && u.pathname.endsWith('.glb')) return route.abort();
+      if (name === 'recovery' && (u.pathname.endsWith('.glb') || u.pathname.endsWith('.webp'))) {
+        return route.abort();
+      }
       return route.continue();
     });
     page.on('pageerror',e => errors.push(e.message));
     page.on('console',m => {
-      if (m.type() === 'error' && name !== 'recovery') errors.push(m.text().slice(0,300));
+      if (m.type() === 'error' && (name !== 'recovery' || /WebGL|shader/i.test(m.text()))) {
+        errors.push(m.text().slice(0,300));
+      }
     });
     const el = selector => page.locator(selector);
     const click = selector => mobile ? el(selector).tap() : el(selector).click();
@@ -160,7 +164,7 @@ try {
         await see('#records-warn');
         await see('#records-content');
         assert.equal(await el('#records-list > *').count(),1);
-        report.recovery = 'missing and incomplete locale retry, failed GLBs, denied writes, auto slow motion, interrupted drive, in-memory record';
+        report.recovery = 'missing and incomplete locale retry, failed GLBs and textures, denied writes, auto slow motion, interrupted drive, in-memory record';
       } else {
         await see('#btn-start');
         report.loadMs=await page.evaluate(()=>Math.round(performance.now()));
@@ -318,9 +322,14 @@ try {
         await click('#btn-close');
         assert.deepEqual(await records(),original);
         assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('cd_assists_v1')).slowMode),'off');
-        assert([...resources].some(path=>path.endsWith('.glb')));
+        const model = mobile ? 'player-sedan-mobile' : 'player-sedan-draco';
+        assert(resources.has('/assets/models/'+model+'.glb'));
+        assert(resources.has('/assets/models/traffic-sedan.glb'));
         assert([...resources].some(path=>path.endsWith('.wasm')));
         assert(resources.has('/locales/zh-CN.json') && resources.has('/locales/en.json'));
+      }
+      for (const texture of ['asphalt','asphalt-normal','day-sky','country-light','embankment','roadside-trees']) {
+        assert(resources.has('/assets/textures/'+texture+'.webp'),texture);
       }
       assert.deepEqual(offsite,[]);
       assert.deepEqual(errors,[]);

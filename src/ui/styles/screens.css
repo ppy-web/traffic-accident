@@ -7,7 +7,9 @@
 }
 
 #home {
-  background: rgb(11 24 36 / 32%);
+  background:
+    linear-gradient(to bottom, #0b182433 0%, #0b192b54 38%, #0b182407 61%, #0b182407 80%, #071420a8 100%),
+    radial-gradient(ellipse at center, transparent 37%, #07101657 100%);
   transition: opacity .26s ease;
 }
 #home.leaving { opacity: 0; pointer-events: none; }
@@ -37,7 +39,7 @@ button.chamfer-box:active { transform: scale(.97); }
 }
 .hero {
   position: absolute;
-  top: 36%;
+  top: 34%;
   transform: translateY(-50%);
   text-align: center;
   text-shadow: 0 2px 12px #06121ccc;
@@ -94,7 +96,7 @@ button.main-action:hover::before { width: calc(100% - 24px); }
   gap: 8px;
   width: min(92vw, 432px);
 }
-.home-nav button { background: #d3e8fa29; padding: 0 4px; }
+.home-nav button { background: #162838aa; padding: 0 4px; }
 .shade, #menu::backdrop { background: #07111c85; backdrop-filter: blur(6px); }
 #menu {
   width: min(92vw, 460px);

@@ -12,12 +12,13 @@ function contactShadows() {
   const mask = document.createElement('canvas');
   mask.width = mask.height = 64;
   const pen = mask.getContext('2d')!;
-  pen.shadowBlur = 9;
-  pen.shadowColor = '#000';
-  pen.fillRect(10, 10, 44, 44);
+  pen.filter = 'blur(3px)';
+  pen.beginPath();
+  pen.roundRect(10,8,44,48,7);
+  pen.fill();
   const shadows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),
     new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(mask), transparent:true,
-      depthWrite:false, opacity:0.52, polygonOffset:true, polygonOffsetFactor:-1 }),capacity);
+      depthWrite:false, opacity:0.68, polygonOffset:true, polygonOffsetFactor:-1 }),capacity);
   shadows.frustumCulled = false;
   shadows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   shadows.count = 0;
@@ -47,20 +48,27 @@ function brakeLights() {
 
 // 沿车长方向的截面 [z, 半宽, 底高, 顶高]。
 function shell(sections: number[][]): THREE.BufferGeometry {
-  const vertices: number[] = [];
+  const vertices: number[] = [], indices: number[] = [];
+  // 折边让远车的翼子板、腰线和车顶各自受光，兼顾后视镜中的识别度。
   for (const section of sections) {
-    const [z, w, low, high] = section as [number, number, number, number];
-    vertices.push(-w, low, z, w, low, z, w * 0.94, high, z, -w * 0.94, high, z);
+    const [z,w,low,high] = section as [number,number,number,number];
+    const dy = high-low;
+    vertices.push(-0.91*w,low,z, 0.91*w,low,z,
+      w,low+dy*0.17,z, w,high-dy*0.24,z, 0.9*w,high-dy*0.045,z,
+      0.72*w,high,z, -0.72*w,high,z, -0.9*w,high-dy*0.045,z,
+      -w,high-dy*0.24,z, -w,low+dy*0.17,z);
   }
-  const indices = [0, 2, 1, 0, 3, 2];
-  const last = vertices.length / 3 - 4;
-  for (let i = 0; i < last; i++) {
-    const j = i % 4 === 3 ? i - 3 : i + 1;
-    indices.push(i, j, j + 4, i, j + 4, i + 4);
+  const ring = 10;
+  const last = vertices.length/3-ring;
+  for (let i=0;i<last;i++) {
+    const j = i%ring===ring-1 ? i-ring+1 : i+1;
+    indices.push(i,j,j+ring,i,j+ring,i+ring);
   }
-  indices.push(last, last + 1, last + 2, last, last + 2, last + 3);
+  for (let i=1;i<ring-1;i++) {
+    indices.push(0,i+1,i,last,last+i,last+i+1);
+  }
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
@@ -92,16 +100,18 @@ export class TrafficView {
     const w = TRAFFIC_WIDTH / 2;
     const z = TRAFFIC_LENGTH / 2;
     const paint = mergeGeometries([
-      shell([[-z, 0.79, 0.26, 0.69], [-1.8, w, 0.21, 0.81], [-1, w, 0.21, 0.9],
-        [1.63, w, 0.21, 0.96], [z, 0.83, 0.27, 0.88]]),
-      shell([[-0.44, 0.68, 1.34, 1.39], [0.2, 0.72, 1.36, 1.45], [0.94, 0.68, 1.32, 1.39]]),
+      shell([[-z,0.73,0.22,0.65],[-2.07,0.87,0.18,0.75],[-1.57,w,0.18,0.83],
+        [-0.94,w,0.18,0.89],[1.34,w,0.18,0.95],[1.94,0.89,0.2,0.94],[z,0.78,0.25,0.86]]),
+      shell([[-0.46,0.66,1.34,1.39],[0.2,0.72,1.36,1.43],[0.84,0.68,1.31,1.39]]),
     ]);
     const parts = [
       detail(shell([[-1.31, 0.79, 0.81, 0.86], [-0.4, 0.71, 0.85, 1.39],
         [0.9, 0.72, 0.86, 1.38], [1.7, 0.8, 0.88, 0.96]]), 0x1a2936),
-      detail(new THREE.BoxGeometry(0.46, 0.13, 0.04).translate(0, 0.52, z), 0x235298),
+      detail(new THREE.BoxGeometry(0.46,0.13,0.037).translate(0,0.55,z),0x235298),
+      detail(new THREE.BoxGeometry(1.57,0.12,0.054).translate(0,0.24,z-0.02),0x202632),
+      detail(new THREE.BoxGeometry(0.46,0.13,0.033).translate(0,0.37,-z-0.024),0x235298),
       detail(new THREE.BoxGeometry(1.1, 0.18, 0.05).translate(0, 0.45, -z), 0x10161b),
-      detail(new THREE.BoxGeometry(1.7, 0.03, 4).translate(0, 0.034, 0), 0x171a20),
+      detail(new THREE.BoxGeometry(1.54,0.09,3.8).translate(0,0.16,0),0x171a20),
     ];
     const lamps: THREE.BufferGeometry[] = [];
     for (const side of [-1, 1]) {
@@ -111,9 +121,13 @@ export class TrafficView {
         parts.push(detail(tire.translate(side * 0.81, 0.34, axle * 1.41), 0x15181c),
           detail(rim.translate(side * 0.81, 0.34, axle * 1.41), 0x869098));
       }
-      parts.push(detail(new THREE.BoxGeometry(0.4, 0.095, 0.08).translate(side * 0.59, 0.62, -z), 0xe6f7ff),
+      parts.push(detail(new THREE.BoxGeometry(0.39,0.089,0.069).rotateY(-side*0.27)
+        .translate(side*0.56,0.614,-z+0.013),0xe6f7ff),
+        detail(new THREE.BoxGeometry(0.06,0.5,0.115).translate(side*0.721,1.1,0.22),0x22272b),
+        detail(new THREE.BoxGeometry(0.09,0.095,0.93).rotateX(0.52)
+          .translate(side*0.715,1.128,1.248),0x42474b),
         detail(new THREE.BoxGeometry(0.21, 0.1, 0.14).translate(side * 0.93, 1, -0.65), 0x20262c));
-      lamps.push(new THREE.BoxGeometry(0.5, 0.1, 0.09).translate(side * 0.56, 0.77, z));
+      lamps.push(new THREE.BoxGeometry(0.49,0.095,0.08).rotateY(side*0.22).translate(side*0.554,0.738,z-0.022));
     }
     this.batches = [
       new THREE.InstancedMesh(paint, new THREE.MeshStandardMaterial({ metalness: 0.38, roughness: 0.33 }), capacity),
@@ -167,7 +181,7 @@ export class TrafficView {
         }
       }
       const paint = PAINT[car.id % PAINT.length]!;
-      if (this.models.show(car, this.dummy, car.s - playerS, paint)) continue;
+      if (this.models.show(car, this.dummy, car.s - playerS, paint, origin)) continue;
       this.dummy.updateMatrix();
       for (const batch of this.batches) batch.setMatrixAt(i, this.dummy.matrix);
       this.batches[0]!.setColorAt(i, this.color.setHex(paint));

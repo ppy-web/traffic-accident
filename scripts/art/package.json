@@ -1,0 +1,14 @@
+{
+  "name": "critical-distance-art",
+  "private": true,
+  "type": "module",
+  "description": "Optional offline tools for rebuilding the bundled vehicle and road assets",
+  "dependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
+    "draco3dgltf": "1.5.9",
+    "meshoptimizer": "1.2.0",
+    "sharp": "0.35.6"
+  }
+}

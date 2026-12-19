@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { vehicleGlass } from './vehicleGlass';
+import { fitSedan, rollWheel, sedanWheels } from './SedanRig';
+import { plateTexture } from './SedanDisplays';
 import type { Viewer, GLTFAsset } from '@xviewer.js/core';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CARGO_EDGE, type CargoPose } from '../../core/types';
-import type { TrafficCar } from '../../core/traffic/TrafficSystem';
+import { TRAFFIC_LENGTH, type TrafficCar } from '../../core/traffic/TrafficSystem';
 
 function crateMesh() {
   const canvas = document.createElement('canvas');
@@ -78,17 +80,33 @@ interface DetailCar {
   root: THREE.Object3D;
   paint: THREE.MeshStandardMaterial[];
   lamps: THREE.MeshStandardMaterial[];
+  wheels: THREE.Object3D[];
+  plate?: THREE.MeshStandardMaterial;
 }
 
-function detailCar(template: THREE.Object3D, truck: boolean): DetailCar {
-  const root = template.clone();
+function detailCar(template: THREE.Object3D, truck: boolean, decal?: THREE.Texture): DetailCar {
+  let plate: THREE.MeshStandardMaterial | undefined;
+  const root = new THREE.Group();
+  const model = template.clone();
+  if (truck) {
+    model.rotation.y = Math.PI;
+    model.scale.setScalar(0.92);
+  } else {
+    fitSedan(model,TRAFFIC_LENGTH);
+  }
+  root.add(model);
   const paint: THREE.MeshStandardMaterial[] = [];
   const lamps: THREE.MeshStandardMaterial[] = [];
   root.traverse(node => {
     if (!(node instanceof THREE.Mesh) || !(node.material instanceof THREE.MeshStandardMaterial)) return;
     if (node.material instanceof THREE.MeshPhysicalMaterial && node.material.transmission > 0) node.material = vehicleGlass();
-    const light = truck ? node.material.name === 'Lamp_Red' : node.name === 'BodyTaillights';
-    const body = !truck && (node.name === 'BodyRearPanelsColor1' || node.name === 'BodyRoofPanel');
+    const name = node.material.name;
+    const light = truck ? name === 'Lamp_Red' : name === 'LED_Red';
+    const body = !truck && name === 'Coachwork';
+    if (body || name === 'Paint_Red' || name === 'Alu') {
+      node.castShadow = true;
+      node.receiveShadow = true;
+    }
     if (light || body) {
       const mat = node.material.clone();
       if (light) {
@@ -100,9 +118,21 @@ function detailCar(template: THREE.Object3D, truck: boolean): DetailCar {
       }
       node.material = mat;
     }
-    if (!truck && node.name.startsWith('Interior')) node.visible = false;
+    if (!truck && name === 'Plate' && decal) {
+      plate = new THREE.MeshStandardMaterial({map:decal});
+      node.material = plate;
+    }
+    if (!truck && name === 'Glass') {
+      node.material = vehicleGlass();
+      node.material.opacity = 0.94;
+    }
+    if (!truck && name === 'Lens_Red') {
+      node.material = node.material.clone();
+      node.material.opacity = 0.42;
+      node.material.depthWrite = false;
+    }
   });
-  return { root, paint, lamps };
+  return { root, paint, lamps, plate, wheels: truck ? [] : sedanWheels(model) };
 }
 
 export class TrafficModels {
@@ -111,12 +141,13 @@ export class TrafficModels {
   private readonly low = simplifiedTruck();
   private readonly trucks: { root: THREE.Group; body: THREE.Mesh; load: THREE.Mesh; lights: THREE.MeshBasicMaterial }[] = [];
   private readonly sedans: DetailCar[] = [];
+  private readonly plates = ['苏E·CD102','沪B·CD326','浙A·CD798','鲁D·CD821','京D·CD316','皖A·CD272']
+    .map(text => plateTexture(text));
   private truck?: DetailCar;
   private truckCount = 0;
   private carCount = 0;
   private truckUsed = false;
   detailRange = 62;
-  sedanTemplate?: THREE.Group;
 
   constructor() {
     this.root.add(this.crate);
@@ -128,21 +159,20 @@ export class TrafficModels {
     const [truck, car] = await Promise.allSettled([truckUrl, carUrl].map(url => viewer.resources.load<GLTFAsset>({ url })));
     if (truck?.status === 'fulfilled') {
       const model = detailCar(truck.value.scene, true);
-      model.root.rotation.y = Math.PI;
-      model.root.scale.setScalar(0.92);
       model.root.visible = false;
       this.root.add(model.root);
       this.truck = model;
     }
     if (car?.status === 'fulfilled') {
-      this.sedanTemplate = car.value.scene;
-      for (let i = 0; i < 3; i++) {
-        const model = detailCar(car.value.scene, false);
-        const box = new THREE.Box3().setFromObject(model.root, true);
-        model.root.scale.setScalar(4.4 / (box.max.z - box.min.z));
-        model.root.visible = false;
-        this.root.add(model.root);
-        this.sedans.push(model);
+      try {
+        for (let slot=0;slot<3;slot++) {
+          const model = detailCar(car.value.scene,false,this.plates[slot]);
+          model.root.visible = false;
+          this.root.add(model.root);
+          this.sedans.push(model);
+        }
+      } catch (error) {
+        console.warn('[Traffic] 轿车细节不可用，保留远景车型。',error);
       }
     }
     // 近车、尾灯与货箱可能在险情中首次进入主相机。提前上传贴图并提交编译，
@@ -165,7 +195,7 @@ export class TrafficModels {
   }
 
   /** 近车克隆共享几何与贴图。远车只保留轮廓、载货及刹车信号。 */
-  show(car: TrafficCar, pose: THREE.Object3D, ds: number, paint: number): boolean {
+  show(car: TrafficCar, pose: THREE.Object3D, ds: number, paint: number, origin: number): boolean {
     const near = car.direction === 1 && ds >= -12 && ds < this.detailRange;
     let detail: DetailCar | undefined;
     if (car.truck) {
@@ -201,7 +231,11 @@ export class TrafficModels {
     if (detail) {
       detail.root.visible = true;
       detail.root.position.copy(pose.position);
-      detail.root.rotation.y = Math.PI + car.yaw;
+      detail.root.position.y += 0.01;
+      detail.root.rotation.y = car.yaw;
+      if (detail.plate) detail.plate.map = this.plates[car.id%this.plates.length]!;
+      const roll = (pose.position.z - origin) / 0.304;
+      for (let i = 0; i < detail.wheels.length; i++) rollWheel(detail.wheels[i]!,i,roll,0);
       for (const mat of detail.paint) mat.color.setHex(paint);
       for (const mat of detail.lamps) mat.emissiveIntensity = car.braking ? 4.5 : 0.18;
     }

@@ -1,0 +1,180 @@
+import * as THREE from 'three';
+import { DEFAULT_SEDAN_SPEC, type VehiclePose } from '../../core/types';
+import type { BodyDamage } from '../effects/BodyDamage';
+import type { SedanDisplays } from './SedanDisplays';
+
+// 对应 Rapier 前左、前右、后左、后右。GLB 车头朝 +Z，右轮绕 Y 转过半圈。
+const wheelNames = ['Wheel_FL','Wheel_FR','Wheel_RL','Wheel_RR'];
+const groundOffset = 0.731;
+const {wheelRadius,chassisSize} = DEFAULT_SEDAN_SPEC;
+
+export function sedanWheels(model: THREE.Object3D): THREE.Object3D[] {
+  return wheelNames.map(name => {
+    const wheel = model.getObjectByName(name);
+    if (!wheel) throw new Error('Missing sedan hub ' + name);
+    return wheel;
+  });
+}
+
+export function rollWheel(wheel: THREE.Object3D, index: number, roll: number, steer: number,
+  caliper?: THREE.Object3D): void {
+  // 先绕立轴转向，再绕车轮自身的横轴滚动。左右轴方向相反。
+  const right = index % 2 === 1;
+  wheel.rotation.set(right ? roll : -roll,(right ? Math.PI : 0) + steer,0,'YXZ');
+  // 制动钳随轮心压缩和转向，始终夹在制动盘的同一侧。
+  if (caliper) {
+    caliper.position.y = wheel.position.y;
+    caliper.rotation.y = steer;
+  }
+}
+
+/** 使用模型包围盒校准轴距中心和地面，保留车内零件及每个轮毂的真实挂点。 */
+export function fitSedan(model: THREE.Object3D, length: number): number {
+  const box = new THREE.Box3().setFromObject(model,true);
+  const scale = length / (box.max.z - box.min.z);
+  model.rotation.y = Math.PI;
+  model.scale.setScalar(scale);
+  model.position.set((box.min.x + box.max.x) * scale / 2,-box.min.y * scale,
+    (box.min.z + box.max.z) * scale / 2);
+  return scale;
+}
+
+export class SedanRig {
+  readonly root = new THREE.Group();
+  readonly eye = new THREE.Vector3();
+  private readonly wheels: THREE.Object3D[];
+  private readonly calipers: (THREE.Object3D | undefined)[];
+  private readonly steeringWheel: THREE.Object3D;
+  private readonly lamps: THREE.MeshStandardMaterial[] = [];
+  private readonly windows: THREE.Mesh[] = [];
+  private readonly scale: number;
+  private readonly mirror: THREE.Mesh | undefined;
+  private readonly exteriorMirror?: THREE.Material;
+  private readonly illuminated: THREE.Material;
+  private readonly screens: THREE.Mesh;
+  private readonly dimmed: THREE.Material;
+  private readonly restingHub: number;
+
+  constructor(template: THREE.Object3D, car: THREE.Group, damage: BodyDamage,
+    displays: SedanDisplays, plate: THREE.Texture) {
+    const model = template.clone();
+    this.wheels = sedanWheels(model);
+    this.calipers = wheelNames.map(id=>model.getObjectByName(id.replace('Wheel_','BrakePad_')));
+    this.steeringWheel = model.getObjectByName('Steering_Wheel')!;
+    if (!this.steeringWheel) throw new Error('Missing steering wheel');
+    this.scale = fitSedan(model,chassisSize.length);
+    this.restingHub = this.wheels[0]!.position.y;
+    this.root.add(model);
+    this.root.position.y = -groundOffset;
+    this.eye.set(0.36,1.195,-0.274).applyQuaternion(model.quaternion).multiplyScalar(this.scale)
+      .add(model.position).add(this.root.position);
+
+    let mirror: THREE.Mesh | undefined;
+    let screens: THREE.Mesh | undefined;
+    model.traverse(node => {
+      if (!(node instanceof THREE.Mesh) || !(node.material instanceof THREE.MeshStandardMaterial)) return;
+      const name = node.material.name;
+      const mat = node.material.clone();
+      node.material = mat;
+      node.receiveShadow = true;
+      node.castShadow = ['Coachwork','Moulding','Carbon','Details'].includes(name);
+      switch (name) {
+        case 'Coachwork':
+          mat.color.setRGB(0.185,0.267,0.352);
+          mat.roughness = 0.205;
+          mat.metalness = 0.785;
+          mat.envMapIntensity = 1.3;
+          if (mat instanceof THREE.MeshPhysicalMaterial) {
+            mat.clearcoat = 0.96;
+            mat.clearcoatRoughness = 0.075;
+          }
+          break;
+        case 'Glass':
+          mat.opacity = 0.7;
+          mat.depthWrite = false;
+          mat.roughness = 0.105;
+          mat.metalness = 0.18;
+          mat.color.setHex(0x182e38);
+          mat.envMapIntensity = 1.96;
+          if (mat instanceof THREE.MeshPhysicalMaterial) mat.transmission = 0;
+          mat.side = THREE.FrontSide;
+          this.windows.push(node);
+          break;
+        case 'Lens_Smoke':
+          mat.opacity = 0.33;
+          mat.depthWrite = false;
+          mat.color.setHex(0x920611);
+          mat.roughness = 0.13;
+          break;
+        case 'Lens':
+          mat.opacity = 0.13;
+          mat.depthWrite = false;
+          break;
+        case 'LED_Red':
+        case 'Stop_lamp':
+          mat.color.setHex(name === 'LED_Red' ? 0xb6070c : 0x360403);
+          mat.emissive.setHex(0xff0905);
+          mat.toneMapped = false;
+          break;
+        case 'Plate':
+          mat.map = plate;
+          mat.color.setHex(0xffffff);
+          mat.roughness = 0.34;
+          break;
+        case 'Screens':
+          screens = node;
+          break;
+        case 'Mirror':
+          mirror = node;
+          break;
+      }
+    });
+    if (!screens) throw new Error('Missing sedan instruments');
+    this.screens = screens;
+    this.illuminated = displays.material;
+    this.dimmed = new THREE.MeshBasicMaterial({map:displays.material.map,color:0x434d50,toneMapped:false});
+    this.screens.material = this.dimmed;
+    this.mirror = mirror;
+    car.add(this.root);
+    damage.bind(this.root,car);
+    this.exteriorMirror = mirror?.material as THREE.Material | undefined;
+    // 车损绑定会隔离各零件的材质。之后再取引用，确保回放、降档和展台仍控制同一组灯。
+    this.root.traverse(node => {
+      if (node instanceof THREE.Mesh && node.material instanceof THREE.MeshStandardMaterial &&
+        ['LED_Red','Stop_lamp','Lens_Smoke'].includes(node.material.name)) this.lamps.push(node.material);
+    });
+  }
+
+  setInside(inside: boolean, mirrorFeed?: THREE.Material): void {
+    for (const mesh of this.windows) mesh.visible = !inside;
+    this.screens.material = inside ? this.illuminated : this.dimmed;
+    if (this.mirror && this.exteriorMirror) {
+      this.mirror.material = inside && mirrorFeed ? mirrorFeed : this.exteriorMirror;
+    }
+  }
+
+  update(prev: VehiclePose, curr: VehiclePose, alpha: number): void {
+    const lerp = THREE.MathUtils.lerp;
+    for (let i = 0; i < this.wheels.length; i++) {
+      const to = curr.wheels[i];
+      if (!to) continue;
+      const from = prev.wheels[i] ?? to;
+      const wheel = this.wheels[i]!;
+      const height = lerp(from.localPosition.y,to.localPosition.y,alpha);
+      // 将物理轮胎下沿投影到 1 cm 高的渲染路面，保留 GLB 自身轮径、轮距。
+      wheel.position.y = this.restingHub + (height + groundOffset + 0.01 - wheelRadius) / this.scale;
+      rollWheel(wheel,i,lerp(from.rotation,to.rotation,alpha),lerp(from.steering,to.steering,alpha),this.calipers[i]);
+    }
+    this.steeringWheel.rotation.z = -lerp(prev.steerAngle,curr.steerAngle,alpha) * 9;
+    for (const mat of this.lamps) {
+      switch (mat.name) {
+        case 'Stop_lamp': mat.emissiveIntensity = curr.braking ? 8 : 0; break;
+        case 'Lens_Smoke':
+          mat.emissive.setHex(0xf20900);
+          mat.emissiveIntensity = curr.braking ? 1.22 : 0.035;
+          break;
+        default: mat.emissiveIntensity = curr.braking ? 5.2 : 0.41;
+      }
+    }
+  }
+}

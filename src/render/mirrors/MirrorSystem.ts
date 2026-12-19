@@ -28,6 +28,7 @@ export class MirrorSystem {
   private readonly blitScene = new THREE.Scene();
   private readonly blitCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly blitMaterial: THREE.ShaderMaterial;
+  readonly sideFeed: THREE.ShaderMaterial;
 
   private slots: MirrorSlots = { left: null, center: null, right: null };
   private frameCounter = 0;
@@ -44,6 +45,7 @@ export class MirrorSystem {
     this.blitMaterial = new THREE.ShaderMaterial({
       uniforms: {
         tMirror: { value: null },
+        size: {value:new THREE.Vector2()},
       },
       vertexShader: /* glsl */ `
         varying vec2 vUv;
@@ -54,12 +56,17 @@ export class MirrorSystem {
       `,
       fragmentShader: /* glsl */ `
         uniform sampler2D tMirror;
+        uniform vec2 size;
         varying vec2 vUv;
         void main() {
           // 光学镜面水平翻转：确保后车在左/右镜与中央镜中的左右相对位置与真实驾驶一致
-          vec2 mirroredUv = vec2(1.0 - vUv.x, vUv.y);
+          vec2 p = vUv*2.-1.;
+          vec2 corner = abs(p)*size*.5-size*.5+10.;
+          if (length(max(corner,0.))>10.) discard;
+          float r = dot(p,p);
+          vec2 mirroredUv = .5 + vec2(-p.x,p.y)*(.49+.005*r);
           vec4 col = texture2D(tMirror, mirroredUv);
-          gl_FragColor = vec4(col.rgb, 1.0);
+          gl_FragColor = vec4(col.rgb*vec3(.93,.98,1.)*(1.-.105*r), 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
@@ -80,6 +87,7 @@ export class MirrorSystem {
       localLookAt: THREE.Vector3,
     ): MirrorChannel => {
       const cam = new THREE.PerspectiveCamera(fov, width / height, 0.25, initialQuality.farClip * 0.65);
+      cam.layers.enable(4);
       const rt = viewer.createRenderTarget(width, height, false, false, 0, false, true);
       return { key, camera: cam, target: rt, localPos, localLookAt };
     };
@@ -93,23 +101,50 @@ export class MirrorSystem {
         new THREE.Vector3(0, 1.05, 1.2),
         new THREE.Vector3(0, 0.72, 26),
       ),
+      // 侧镜向外偏约 16°，镜心对准落后约 9 m 的邻道车辆，两侧仍与中央镜重叠。
       makeChannel(
         'left',
         initialQuality.mirrorWidthSide,
         initialQuality.mirrorHeightSide,
-        33,
+        30,
         new THREE.Vector3(-1.05, 0.58, -0.55),
-        new THREE.Vector3(-5.2, 0.45, 22),
+        new THREE.Vector3(-7.65, 0.17, 22),
       ),
       makeChannel(
         'right',
         initialQuality.mirrorWidthSide,
         initialQuality.mirrorHeightSide,
-        33,
+        30,
         new THREE.Vector3(1.05, 0.58, -0.55),
-        new THREE.Vector3(5.2, 0.45, 22),
+        new THREE.Vector3(7.65, 0.17, 22),
       ),
     ];
+    // 车门上的实体镜面采样对应侧镜。共用现有离屏目标，避免额外两次场景绘制。
+    this.sideFeed = new THREE.ShaderMaterial({
+      uniforms: {
+        left: {value:this.channels[1]!.target.texture},
+        right: {value:this.channels[2]!.target.texture},
+      },
+      vertexShader: `
+        varying vec3 mirrorUV;
+        void main() {
+          float l = step(0.,position.x);
+          mirrorUV = vec3((position.x + mix(1.04,-.86,l))/.18, (position.y-.95)/.10, l);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D left;
+        uniform sampler2D right;
+        varying vec3 mirrorUV;
+        void main() {
+          vec2 st = clamp(mirrorUV.xy, 0., 1.);
+          gl_FragColor = mirrorUV.z > .5 ? texture2D(left,st) : texture2D(right,st);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
   }
 
   bindSlots(slots: MirrorSlots): void {
@@ -144,9 +179,7 @@ export class MirrorSystem {
       const w = ch.key === 'center' ? preset.mirrorWidthCenter : preset.mirrorWidthSide;
       const h = ch.key === 'center' ? preset.mirrorHeightCenter : preset.mirrorHeightSide;
       ch.target.setSize(w, h);
-      if (preset.sceneryDetail >= 0.6) ch.camera.layers.enable(3);
-      else ch.camera.layers.disable(3);
-      ch.camera.far = preset.farClip * 0.65;
+      ch.camera.far = Math.min(325,preset.farClip*0.65);
       ch.camera.updateProjectionMatrix();
     }
   }
@@ -223,6 +256,7 @@ export class MirrorSystem {
       renderer.setViewport(vx, vy, vw, vh);
       renderer.setScissor(vx, vy, vw, vh);
       this.blitMaterial.uniforms.tMirror!.value = ch.target.texture;
+      this.blitMaterial.uniforms.size!.value.set(vw,vh);
       renderer.render(this.blitScene, this.blitCamera);
     }
 
@@ -236,5 +270,6 @@ export class MirrorSystem {
       ch.target.dispose();
     }
     this.blitMaterial.dispose();
+    this.sideFeed.dispose();
   }
 }
