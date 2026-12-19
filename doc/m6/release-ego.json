@@ -1,0 +1,333 @@
+{
+  "archive": "critical-distance-v1.zip",
+  "bytes": 5485744,
+  "sha256": "ad77fc012d870f7f18be26c7b337363dc8116e8263854c7862463fc7b3f05229",
+  "method": "ego-browser, HTTP loopback /drive/ from ZIP, cache disabled, CSP restricted to the same origin. Synthetic touch events for mobile runs.",
+  "runs": [
+    {
+      "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "viewport": [
+        1366,
+        768
+      ],
+      "touch": false,
+      "debug": [
+        "undefined",
+        "undefined"
+      ],
+      "language": "zh-CN",
+      "page": "/drive/?seed=1&scenario=A",
+      "localPaths": [
+        "/drive/assets/RapierAdapter-C2-_jI0V.js",
+        "/drive/assets/fonts/ChakraPetch-BoldItalic.ttf",
+        "/drive/assets/fonts/ChakraPetch-SemiBold.ttf",
+        "/drive/assets/index-B7FyXUJc.js",
+        "/drive/assets/index-Da_HBcxw.css",
+        "/drive/assets/manifest.json",
+        "/drive/assets/models/player-sedan-draco.glb",
+        "/drive/assets/models/player-sedan-mobile.glb",
+        "/drive/assets/models/traffic-truck-draco.glb",
+        "/drive/assets/vendor-rapier-fydst1je.js",
+        "/drive/assets/vendor-three-DUE-XpuJ.js",
+        "/drive/assets/vendor-xviewer-DHpV07o3.js",
+        "/drive/locales/en.json",
+        "/drive/locales/zh-CN.json",
+        "/drive/vendor/draco/draco_decoder.wasm",
+        "/drive/vendor/draco/draco_wasm_wrapper.js"
+      ],
+      "external": [
+        "fonts.googleapis.com"
+      ],
+      "failed": [],
+      "savedSettings": {
+        "warning": true,
+        "distance": false,
+        "lane": false,
+        "slow": "off"
+      },
+      "takeover": [
+        "80",
+        "0.00 km",
+        "0%"
+      ],
+      "pauseLanguageChanged": true,
+      "early": {
+        "message": "首次险情前结束驾驶，本局不评分，也不计入本机成绩。",
+        "historyUnchanged": true
+      },
+      "warning": {
+        "text": "▲ 前车紧急制动",
+        "atMs": 8091
+      },
+      "crashMs": 9894,
+      "highlightMs": 5063,
+      "official": {
+        "points": "0",
+        "grade": "D\n高危驾驶",
+        "damage": "100%",
+        "distance": "0.31 km",
+        "componentCount": 5
+      },
+      "externalEntries": [
+        {
+          "url": "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap",
+          "transfer": 0,
+          "status": 0,
+          "initiator": "css"
+        }
+      ],
+      "viewLanguagePreserveTime": "5.0 / 6.9 s",
+      "seek": [
+        {
+          "fraction": 1,
+          "delayMs": 111,
+          "damage": "100%"
+        },
+        {
+          "fraction": 0.15,
+          "delayMs": 94,
+          "damage": "0%"
+        },
+        {
+          "fraction": 0.65,
+          "delayMs": 175,
+          "damage": "0%"
+        },
+        {
+          "fraction": 0,
+          "delayMs": 93,
+          "damage": "0%"
+        },
+        {
+          "fraction": 1,
+          "delayMs": 182,
+          "damage": "100%"
+        }
+      ],
+      "practice": "Sudden braking\nOriginal run\nThis attempt\nAdded damage\n100%\n0%\nReaction\n—\n0.08 s\nOutcome\nSevere collision\nAvoided",
+      "originalResultAndHistoryUnchanged": true,
+      "recentCount": 9
+    },
+    {
+      "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "viewport": [
+        390,
+        844
+      ],
+      "touch": true,
+      "debug": [
+        "undefined",
+        "undefined"
+      ],
+      "language": "en",
+      "page": "/drive/?seed=1&scenario=A",
+      "localPaths": [
+        "/drive/assets/RapierAdapter-C2-_jI0V.js",
+        "/drive/assets/fonts/ChakraPetch-BoldItalic.ttf",
+        "/drive/assets/fonts/ChakraPetch-SemiBold.ttf",
+        "/drive/assets/index-B7FyXUJc.js",
+        "/drive/assets/index-Da_HBcxw.css",
+        "/drive/assets/manifest.json",
+        "/drive/assets/models/player-sedan-mobile.glb",
+        "/drive/assets/models/traffic-truck-mobile.glb",
+        "/drive/assets/vendor-rapier-fydst1je.js",
+        "/drive/assets/vendor-three-DUE-XpuJ.js",
+        "/drive/assets/vendor-xviewer-DHpV07o3.js",
+        "/drive/locales/en.json",
+        "/drive/locales/zh-CN.json",
+        "/drive/vendor/draco/draco_decoder.wasm",
+        "/drive/vendor/draco/draco_wasm_wrapper.js"
+      ],
+      "external": [
+        "fonts.googleapis.com"
+      ],
+      "failed": [],
+      "bilingualMenus": true,
+      "dualTouchAndSlide": true,
+      "rotation": {
+        "before": [
+          390,
+          844,
+          0.02
+        ],
+        "after": [
+          844,
+          390,
+          0.02
+        ]
+      },
+      "warning": {
+        "text": "▲ 前车紧急制动",
+        "atMs": 8105
+      },
+      "crashMs": 9886,
+      "releaseDidNotSkip": true,
+      "skipToScoreMs": 464,
+      "official": {
+        "points": "0",
+        "grade": "D\n高危驾驶",
+        "damage": "100%",
+        "distance": "0.30 km",
+        "componentCount": 5
+      },
+      "viewLanguagePreserveTime": "5.0 / 6.9 s",
+      "seek": [
+        {
+          "fraction": 1,
+          "delayMs": 83,
+          "damage": "100%"
+        },
+        {
+          "fraction": 0.15,
+          "delayMs": 71,
+          "damage": "0%"
+        },
+        {
+          "fraction": 0.65,
+          "delayMs": 86,
+          "damage": "0%"
+        },
+        {
+          "fraction": 0,
+          "delayMs": 68,
+          "damage": "0%"
+        },
+        {
+          "fraction": 1,
+          "delayMs": 78,
+          "damage": "100%"
+        }
+      ],
+      "practice": "Sudden braking\nOriginal run\nThis attempt\nAdded damage\n100%\n0%\nReaction\n—\n0.05 s\nOutcome\nSevere collision\nAvoided",
+      "originalResultAndHistoryUnchanged": true,
+      "recentCount": 10
+    },
+    {
+      "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "viewport": [
+        844,
+        390
+      ],
+      "touch": true,
+      "debug": [
+        "undefined",
+        "undefined"
+      ],
+      "language": "en",
+      "page": "/drive/?seed=1&scenario=A",
+      "localPaths": [
+        "/drive/assets/RapierAdapter-C2-_jI0V.js",
+        "/drive/assets/fonts/ChakraPetch-BoldItalic.ttf",
+        "/drive/assets/fonts/ChakraPetch-SemiBold.ttf",
+        "/drive/assets/index-B7FyXUJc.js",
+        "/drive/assets/index-Da_HBcxw.css",
+        "/drive/assets/manifest.json",
+        "/drive/assets/models/player-sedan-mobile.glb",
+        "/drive/assets/models/traffic-truck-mobile.glb",
+        "/drive/assets/vendor-rapier-fydst1je.js",
+        "/drive/assets/vendor-three-DUE-XpuJ.js",
+        "/drive/assets/vendor-xviewer-DHpV07o3.js",
+        "/drive/locales/en.json",
+        "/drive/locales/zh-CN.json",
+        "/drive/vendor/draco/draco_decoder.wasm",
+        "/drive/vendor/draco/draco_wasm_wrapper.js"
+      ],
+      "external": [
+        "fonts.googleapis.com"
+      ],
+      "failed": [],
+      "bilingualMenus": true,
+      "dualTouchAndSlide": true,
+      "rotation": {
+        "before": [
+          844,
+          390,
+          0.01
+        ],
+        "after": [
+          390,
+          844,
+          0.02
+        ]
+      },
+      "warning": {
+        "text": "▲ 前车紧急制动",
+        "atMs": 8031
+      },
+      "crashMs": 9996,
+      "releaseDidNotSkip": true,
+      "skipToScoreMs": 479,
+      "official": {
+        "points": "0",
+        "grade": "D\n高危驾驶",
+        "damage": "100%",
+        "distance": "0.31 km",
+        "componentCount": 5
+      },
+      "viewLanguagePreserveTime": "5.0 / 6.9 s",
+      "seek": [
+        {
+          "fraction": 1,
+          "delayMs": 75,
+          "damage": "100%"
+        },
+        {
+          "fraction": 0.15,
+          "delayMs": 64,
+          "damage": "0%"
+        },
+        {
+          "fraction": 0.65,
+          "delayMs": 65,
+          "damage": "0%"
+        },
+        {
+          "fraction": 0,
+          "delayMs": 73,
+          "damage": "0%"
+        },
+        {
+          "fraction": 1,
+          "delayMs": 67,
+          "damage": "100%"
+        }
+      ],
+      "practice": "Sudden braking\nOriginal run\nThis attempt\nAdded damage\n100%\n0%\nReaction\n—\n0.05 s\nOutcome\nSevere collision\nAvoided",
+      "originalResultAndHistoryUnchanged": true,
+      "recentCount": 10
+    }
+  ],
+  "recovery": {
+    "blankControl": {
+      "body": "Control",
+      "requests": [
+        {
+          "url": "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap",
+          "transfer": 0,
+          "status": 0,
+          "initiator": "css"
+        }
+      ]
+    },
+    "broken": {
+      "status": 200,
+      "message": "Unable to load language files. Check your connection and try again.",
+      "locale": "en",
+      "retry": "Retry",
+      "recovered": true
+    },
+    "locale": {
+      "status": 404,
+      "message": "无法加载语言包，请检查网络连接并重试。",
+      "locale": "zh-CN",
+      "retry": "重新加载资源",
+      "recovered": true
+    },
+    "sampling": "FPS 45 | P95 53.2 ms | Q3 | fallback\n启动 1366 ms | 1366×768@1.00 | 3.65 MiB\n0.126 s · 63.49 FPS · P95 18.7 ms\n复制报告",
+    "fallback": {
+      "message": "部分车模加载失败，已使用简化模型。",
+      "speed": "80",
+      "end": true
+    }
+  }
+}

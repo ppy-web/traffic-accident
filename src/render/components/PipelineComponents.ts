@@ -2,6 +2,11 @@ import type { TrafficView } from '../views/TrafficView';
 import * as THREE from 'three';
 import { Component } from '@xviewer.js/core';
 import type { UIStore } from '../../app/UIStore';
+import type { DriveSession } from '../../app/DriveSession';
+import { CollisionEffects } from '../effects/CollisionEffects';
+import { Showroom } from '../views/Showroom';
+import { tunnelCover } from '../views/Scenery';
+import { vehicleLength } from '../../core/traffic/TrafficSystem';
 import { HIGHWAY_SPEC } from '../../core/world/HighwayConfig';
 import type { Simulation, SimReadonlyState } from '../../core/Simulation';
 import type { InputSystem, UnifiedInputFrame } from '../../platform/input/InputSystem';
@@ -28,7 +33,8 @@ export interface PipelineContext {
   onToggleView: () => void;
   onTogglePause: () => void;
   onSlowmo: () => void;
-  updateReplay: (dt: number) => void;
+  session: DriveSession;
+  effects?: CollisionEffects;
 }
 
 /**
@@ -76,9 +82,8 @@ export class SimulationComponent extends Component {
     if (this.ctx.executionOrderLog.length < 10) {
       this.ctx.executionOrderLog.push('Simulation(10)');
     }
-    this.ctx.updateReplay(dt);
     if (!this.ctx.uiStore.snapshot.paused && !this.ctx.uiStore.snapshot.result) this.ctx.sim.setInput(this.ctx.latestInput.controls);
-    this.ctx.latestSimState = this.ctx.sim.update(dt);
+    this.ctx.latestSimState = this.ctx.session.update(dt, this.ctx.latestInput.controls.throttle);
   }
 }
 
@@ -90,6 +95,7 @@ export class PresenterComponent extends Component {
   private readonly ctx: PipelineContext;
   private hudTimer = 0;
   private readonly guides = new THREE.Group();
+  private readonly effects = new CollisionEffects();
   private guidesAdded = false;
 
   constructor(ctx: PipelineContext) {
@@ -109,7 +115,7 @@ export class PresenterComponent extends Component {
         line.position.set(side * HIGHWAY_SPEC.laneWidth / 2, 0.035, -23);
         this.guides.add(line);
       }
-      this.viewer.scene.add(this.guides);
+      this.viewer.scene.add(this.guides, this.effects.root);
       this.guidesAdded = true;
     }
     const lane = Math.max(0, Math.min(2, Math.floor((state.pose.position.x - HIGHWAY_SPEC.medianWidth / 2) / HIGHWAY_SPEC.laneWidth)));
@@ -117,31 +123,49 @@ export class PresenterComponent extends Component {
     this.guides.visible = this.ctx.uiStore.snapshot.laneAssist && !this.ctx.uiStore.snapshot.home && !this.ctx.uiStore.snapshot.result;
     this.ctx.carView.syncPose(state.prevPose, state.pose, state.alpha);
     this.ctx.carView.syncDamage(state.damage);
+    const screen = this.ctx.uiStore.snapshot;
+    const showroom = !!screen.result && screen.result.score !== null &&
+      !screen.highlight && !screen.replay && !screen.practiceOriginal;
+    this.ctx.carView.root.visible = this.ctx.roadView.root.visible = this.ctx.trafficView.root.visible = !showroom;
+    this.effects.count = this.ctx.quality.preset.shadowsEnabled ? 54 : 26;
+    this.effects.update(state, this.ctx.uiStore.snapshot.highlight ? this.ctx.session.impactTail : 0);
+    this.ctx.effects = this.effects;
     this.ctx.roadView.update(this.ctx.carView.root.position.z, state.originOffsetZ);
-    this.ctx.trafficView.update(state.traffic, state.originOffsetZ, state.alpha);
+    this.ctx.trafficView.update(state.traffic, state.originOffsetZ, state.alpha,
+      state.originOffsetZ - state.pose.position.z, state.cargo);
 
     // 太阳光阴影跟随自车，保持近处车影锐利
     const carPos = this.ctx.carView.root.position;
+    this.ctx.sunLight.intensity = 2.1 - 1.65 * tunnelCover(state.originOffsetZ - carPos.z);
     this.ctx.sunLight.position.set(carPos.x + 28, 48, carPos.z + 24);
     this.ctx.sunLight.target.position.set(carPos.x, 0, carPos.z - 12);
     this.ctx.sunLight.target.updateMatrixWorld();
 
     // 采集真实帧耗时与 P95，并以 10 Hz 节流推送非车速 HUD 数据
     const perf = this.ctx.quality.recordFrame(dt);
+    if (!screen.paused && !screen.result && !document.hidden && this.ctx.quality.sustainedOverload &&
+        this.ctx.quality.observe(-1)) this.ctx.quality.applyToViewer(this.viewer);
     this.hudTimer += dt;
     const speedRounded = Math.round(state.pose.speedKmh);
     const shouldPushHud =
-      speedRounded !== this.ctx.uiStore.snapshot.speedKmh || this.hudTimer >= 0.1;
+      speedRounded !== this.ctx.uiStore.snapshot.speedKmh || this.hudTimer >= 0.1 ||
+      this.ctx.uiStore.snapshot.incident?.id !== state.incident?.id ||
+      this.ctx.uiStore.snapshot.damagePct !== Math.round(state.damagePct);
 
     if (shouldPushHud) {
       if (this.hudTimer >= 0.1) this.hudTimer = 0;
       this.ctx.uiStore.patch({
         speedKmh: speedRounded,
-        damagePct: Math.round(state.damagePct), incident: state.incident, result: state.result,
+        damagePct: Math.round(state.damagePct), incident: state.incident,
+        slowRemaining: state.slowRemaining, timeScale: state.timeScale,
+        biome: state.biome, avoidedCount: state.avoidedCount,
         gapMeters: (() => {
           const s = state.originOffsetZ - state.pose.position.z;
           const gaps = state.traffic.filter(c => c.direction === 1 && Math.abs(c.x - state.pose.position.x) < 1.8 && c.s > s)
-            .map(c => c.s - s - 4.4);
+            .map(c => c.s - s - (vehicleLength(c) + this.ctx.sim.spec.chassisSize.length) / 2);
+          if (state.cargo && state.cargo.s > s && Math.abs(state.cargo.x - state.pose.position.x) < 1.6) {
+            gaps.push(state.cargo.s - s - 2.825);
+          }
           return gaps.length ? Math.max(0, Math.min(...gaps)) : null;
         })(),
         distanceKm: state.distanceMeters / 1000,
@@ -175,6 +199,13 @@ export class CameraRigComponent extends Component {
     }
     const cam = this.viewer.camera;
     if (cam instanceof THREE.PerspectiveCamera) {
+      if (this.ctx.uiStore.snapshot.highlight) {
+        this.ctx.cameraRig.highlight(this.ctx.carView.root, cam, this.ctx.session.highlightProgress,
+          this.ctx.latestSimState.impacts.at(-1)?.region ?? 'front');
+        this.ctx.carView.setCameraPerspective(false);
+        this.ctx.effects?.shake(cam);
+        return;
+      }
       this.ctx.cameraRig.update(
         this.ctx.carView.root,
         cam,
@@ -183,6 +214,7 @@ export class CameraRigComponent extends Component {
         dt,
       );
       this.ctx.carView.setCameraPerspective(this.ctx.cameraRig.inside);
+      this.ctx.effects?.shake(cam);
     }
   }
 }
@@ -192,6 +224,7 @@ export class CameraRigComponent extends Component {
  */
 export class MirrorComponent extends Component {
   order = 90;
+  private readonly showroom = new Showroom();
   private readonly ctx: PipelineContext;
 
   constructor(ctx: PipelineContext) {
@@ -203,7 +236,13 @@ export class MirrorComponent extends Component {
     if (this.ctx.executionOrderLog.length < 10) {
       this.ctx.executionOrderLog.push('MirrorRender(90)');
     }
-    if (this.ctx.uiStore.snapshot.home) return;
+    const s = this.ctx.uiStore.snapshot;
+    if (s.result && s.result.score !== null && !s.highlight && !s.replay && !s.practiceOriginal) {
+      this.showroom.render(this.viewer.renderer, this.ctx.carView, this.viewer.scene.environment, s.result);
+      return;
+    }
+    if (!s.result && !s.practiceOriginal) this.showroom.reset();
+    if (s.home || s.highlight || (s.result && !s.replay)) return;
     this.ctx.mirrors.renderMirrors(this.ctx.carView.root);
   }
 }

@@ -1,9 +1,49 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { TRAFFIC_LENGTH, TRAFFIC_WIDTH, type TrafficCar } from '../../core/traffic/TrafficSystem';
+import { TRAFFIC_LENGTH, TRAFFIC_WIDTH, vehicleLength, type TrafficCar } from '../../core/traffic/TrafficSystem';
+import type { CargoPose } from '../../core/types';
+import { TrafficModels } from './TrafficModels';
 
 const PAINT = [0x9caeba, 0x2e4758, 0xb64132, 0xe2e5e4, 0x264663, 0x404649, 0xb3a390];
 const capacity = 39;
+
+/** 与车辆运动共用插值位置。阴影合成一次绘制，镜中和关闭阴影贴图时都能判断车距。 */
+function contactShadows() {
+  const mask = document.createElement('canvas');
+  mask.width = mask.height = 64;
+  const pen = mask.getContext('2d')!;
+  pen.shadowBlur = 9;
+  pen.shadowColor = '#000';
+  pen.fillRect(10, 10, 44, 44);
+  const shadows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(mask), transparent:true,
+      depthWrite:false, opacity:0.52, polygonOffset:true, polygonOffsetFactor:-1 }),capacity);
+  shadows.frustumCulled = false;
+  shadows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  shadows.count = 0;
+  return shadows;
+}
+
+/** 透明灯晕单独批绘，在小屏和雾里也可看清前车开始制动。 */
+function brakeLights() {
+  const image = document.createElement('canvas');
+  image.width = image.height = 64;
+  const ctx = image.getContext('2d')!;
+  const glow = ctx.createRadialGradient(32,32,0,32,32,32);
+  glow.addColorStop(0,'#ffbb88');
+  glow.addColorStop(0.27,'#ff2811ee');
+  glow.addColorStop(0.49,'#ff140066');
+  glow.addColorStop(1,'#ff130000');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0,0,64,64);
+  const lights = new THREE.InstancedMesh(new THREE.PlaneGeometry(1,0.55),
+    new THREE.MeshBasicMaterial({ map:new THREE.CanvasTexture(image), blending:THREE.AdditiveBlending,
+      transparent:true, depthWrite:false, toneMapped:false }),capacity*2);
+  lights.frustumCulled = false;
+  lights.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  lights.count = 0;
+  return lights;
+}
 
 // 沿车长方向的截面 [z, 半宽, 底高, 顶高]。
 function shell(sections: number[][]): THREE.BufferGeometry {
@@ -38,11 +78,17 @@ function detail(geo: THREE.BufferGeometry, color: number): THREE.BufferGeometry 
 /** 车漆、固定细节与刹车灯各用一个实例批次，主镜头和后视镜共享。 */
 export class TrafficView {
   readonly root = new THREE.Group();
+  readonly models = new TrafficModels();
   private readonly batches: THREE.InstancedMesh[];
   private readonly dummy = new THREE.Object3D();
+  private readonly glow = brakeLights();
+  private readonly shadows = contactShadows();
+  private readonly shadow = new THREE.Object3D();
+  private readonly lamp = new THREE.Object3D();
   private readonly color = new THREE.Color();
 
   constructor() {
+    this.root.add(this.models.root,this.glow,this.shadows);
     const w = TRAFFIC_WIDTH / 2;
     const z = TRAFFIC_LENGTH / 2;
     const paint = mergeGeometries([
@@ -82,18 +128,56 @@ export class TrafficView {
     }
   }
 
-  update(cars: readonly TrafficCar[], origin: number, alpha: number): void {
-    cars.forEach((car, i) => {
+  update(cars: readonly TrafficCar[], origin: number, alpha: number, playerS: number, cargo: CargoPose | null): void {
+    this.models.begin(cargo, origin);
+    this.glow.count = 0;
+    this.shadows.count = 0;
+    if (cargo) {
+      this.shadow.position.set(cargo.x,0.019,origin - cargo.s);
+      this.shadow.rotation.y = 0;
+      const spread = Math.max(0.6, 2.2 - cargo.y * 0.45);
+      this.shadow.scale.set(spread, 1, spread);
+      this.shadow.updateMatrix();
+      this.shadows.setMatrixAt(this.shadows.count++, this.shadow.matrix);
+    }
+    let i = 0;
+    for (const car of cars) {
+      if (Math.abs(car.s - playerS) > 325) continue;
       this.dummy.position.set(THREE.MathUtils.lerp(car.prevX, car.x, alpha), 0,
         origin - THREE.MathUtils.lerp(car.prevS, car.s, alpha));
       this.dummy.rotation.y = car.yaw;
+      if (Math.abs(car.s - playerS) < 150) {
+        this.shadow.position.copy(this.dummy.position);
+        this.shadow.position.y = 0.018;
+        this.shadow.rotation.y = car.yaw;
+        this.shadow.scale.set(car.truck ? 3.5 : 2.8, 1, vehicleLength(car) * 1.32);
+        this.shadow.updateMatrix();
+        this.shadows.setMatrixAt(this.shadows.count++, this.shadow.matrix);
+      }
+      if (car.braking && car.direction > 0 && Math.abs(car.s - playerS) < 105) {
+        const gap = car.s - playerS;
+        this.lamp.rotation.y = car.yaw;
+        const size = 1 + Math.max(0,gap - 12) * 0.009;
+        this.lamp.scale.set(size,size,1);
+        for (const side of [-1,1]) {
+          this.lamp.position.set((car.truck ? 0.76 : 0.6) * side,car.truck ? 0.7 : 0.87,
+            vehicleLength(car)/2 + 0.13).applyQuaternion(this.dummy.quaternion).add(this.dummy.position);
+          this.lamp.updateMatrix();
+          this.glow.setMatrixAt(this.glow.count++,this.lamp.matrix);
+        }
+      }
+      const paint = PAINT[car.id % PAINT.length]!;
+      if (this.models.show(car, this.dummy, car.s - playerS, paint)) continue;
       this.dummy.updateMatrix();
       for (const batch of this.batches) batch.setMatrixAt(i, this.dummy.matrix);
-      this.batches[0]!.setColorAt(i, this.color.setHex(PAINT[car.id % PAINT.length]!));
+      this.batches[0]!.setColorAt(i, this.color.setHex(paint));
       this.batches[2]!.setColorAt(i, this.color.setHex(car.braking ? 0xff3030 : 0x97171c));
-    });
+      i++;
+    }
+    this.glow.instanceMatrix.needsUpdate = true;
+    this.shadows.instanceMatrix.needsUpdate = true;
     for (const batch of this.batches) {
-      batch.count = cars.length;
+      batch.count = i;
       batch.instanceMatrix.needsUpdate = true;
       if (batch.instanceColor) batch.instanceColor.needsUpdate = true;
     }

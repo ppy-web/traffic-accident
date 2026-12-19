@@ -1,3 +1,5 @@
+import type { Biome } from './world/BiomeTimeline';
+import type { ImpactTargetKind } from './physics/PhysicsAdapter';
 /**
  * 会话级共享数据结构（纯数据，便于记录、回放、评分与界面读取）。
  */
@@ -10,13 +12,23 @@ export type EndReason = 'normal' | 'severe' | 'scrap';
 export type Grade = 'S' | 'A' | 'B' | 'C' | 'D';
 
 export const emptyDamage = (): Damage => ({ front: 0, rear: 0, left: 0, right: 0 });
-export const damageTotal = (damage: Damage): number =>
-  Math.min(100, damage.front + damage.rear + damage.left + damage.right);
+export function damageTotal(damage: Damage): number {
+  const total = damage.front + damage.rear + damage.left + damage.right;
+  return total >= 100 - 1e-9 ? 100 : total;
+}
 
 export interface Incident {
   id: string;
   type: ScenarioType;
   targetId: number;
+  direction?: 'left' | 'front' | 'right';
+  biome?: Biome;
+  speedKmh?: number;
+  action?: 'brake' | 'steerLeft' | 'steerRight';
+  /** 每次险情两项独立原始分，整局取平均 */
+  reactionPoints?: number;
+  maneuverPoints?: number;
+  severe?: boolean;
   /** 险情开始（模拟时间 s） */
   start: number;
   /** 玩家首次可感知时刻；反应时间从这里起算 */
@@ -37,6 +49,13 @@ export interface ScoreDeduction {
   value: number;
 }
 
+export interface CollisionRisk {
+  firstVisible: number;
+  firstInput: number | null;
+  contact: number;
+  action?: Incident['action'];
+}
+
 export interface Result {
   distanceMeters: number;
   damage: Damage;
@@ -50,6 +69,10 @@ export interface Result {
   components: number[];
   deductions: ScoreDeduction[];
   reason: EndReason;
+  severeImpact: boolean;
+  collisionCount: number;
+  lastImpact: ImpactTargetKind | null;
+  risk?: CollisionRisk;
   avoidedCount: number;
   replayAvailable: boolean;
 }

@@ -1,5 +1,7 @@
 import type { Incident, ScenarioType } from '../model';
-import type { ScenarioDef, ScenarioInstance, TrafficOverride, TriggerPlan, WorldQuery } from './types';
+import type { ScenarioDef, ScenarioInstance, TrafficOverride, WorldQuery } from './types';
+import { approach } from './encounter';
+import { difficultyAt } from './DifficultyCurve';
 
 export interface SchedulerOptions {
   /** 首次险情最早触发时间（s） */
@@ -19,7 +21,7 @@ export interface SchedulerOptions {
 export class ScenarioScheduler {
   private readonly defs: readonly ScenarioDef[];
   private readonly firstDelaySec: number;
-  private readonly minGapSec: number;
+  private readonly minGapSec?: number;
   forcedScenario: ScenarioType | null;
 
   private activeInstance: ScenarioInstance | null = null;
@@ -27,13 +29,14 @@ export class ScenarioScheduler {
   private readonly lastEndedByType = new Map<ScenarioType, number>();
   private lastType: ScenarioType | null = null;
   private lastEndedAt = -Infinity;
-  private stagedForNext = false;
+  private pending: ScenarioDef | null = null;
+  private readonly drawn = new Set<ScenarioType>();
   private seq = 0;
 
   constructor(defs: readonly ScenarioDef[], options?: SchedulerOptions) {
     this.defs = defs;
     this.firstDelaySec = options?.firstDelaySec ?? 8;
-    this.minGapSec = options?.minGapSec ?? 10;
+    this.minGapSec = options?.minGapSec;
     this.forcedScenario = options?.forcedScenario ?? null;
   }
 
@@ -53,7 +56,7 @@ export class ScenarioScheduler {
   }
 
   get completedCount(): number {
-    return this.records.filter((r) => r.outcome !== 'active').length;
+    return this.records.length - (this.activeInstance ? 1 : 0);
   }
 
   private eligibleDefs(simTime: number): ScenarioDef[] {
@@ -61,7 +64,9 @@ export class ScenarioScheduler {
       const forced = this.defs.find((d) => d.id === this.forcedScenario);
       return forced ? [forced] : [];
     }
+    if (this.drawn.size === this.defs.length) this.drawn.clear();
     const ready = this.defs.filter((def) => {
+      if (this.drawn.has(def.id)) return false;
       const prev = this.lastEndedByType.get(def.id);
       return prev === undefined || simTime - prev >= def.cooldown;
     });
@@ -85,40 +90,35 @@ export class ScenarioScheduler {
       return this.activeInstance.getTrafficOverrides(ctx.simTime);
     }
 
-    const canSchedule =
-      this.records.length === 0
-        ? ctx.simTime >= this.firstDelaySec
-        : ctx.simTime - this.lastEndedAt >= this.minGapSec;
+    const gap = this.minGapSec ?? difficultyAt(this.completedCount).minGapSec;
+    const due = this.records.length === 0 ? this.firstDelaySec : this.lastEndedAt + gap;
+    const remaining = due - ctx.simTime;
+    if (this.records.length && ctx.simTime - this.lastEndedAt < Math.min(2, gap)) return [];
+    if (this.forcedScenario && this.pending?.id !== this.forcedScenario) this.pending = null;
+    this.pending ??= ctx.rng.pick(this.eligibleDefs(ctx.simTime)) ?? null;
+    if (!this.pending) return [];
+    const def = this.pending;
+    const plan = remaining <= 1e-6 && !ctx.cargo ? def.canTrigger(ctx) : null;
+    if (!plan) return approach(ctx, def.id, remaining);
+    const incidentId = `${def.id}-${++this.seq}`;
+    onBeforeStart(incidentId);
+    const instance = plan.start(incidentId);
+    this.activeInstance = instance;
+    this.records.push(instance.incident);
+    this.drawn.add(def.id);
+    this.pending = null;
+    onStarted(instance.incident);
+    return instance.getTrafficOverrides(ctx.simTime);
+  }
 
-    if (!canSchedule || this.defs.length === 0) return [];
-
-    const candidates = this.eligibleDefs(ctx.simTime);
-    const triggerable: Array<{ def: ScenarioDef; plan: TriggerPlan }> = [];
-    for (const def of candidates) {
-      const plan = def.canTrigger(ctx);
-      if (plan !== null) triggerable.push({ def, plan });
-    }
-
-    if (triggerable.length > 0) {
-      const picked = ctx.rng.pick(triggerable)!;
-      const incidentId = `${picked.def.id}-${++this.seq}`;
-      onBeforeStart(incidentId);
-      const instance = picked.plan.start(incidentId);
-      this.activeInstance = instance;
-      this.records.push(instance.incident);
-      this.stagedForNext = false;
-      onStarted(instance.incident);
-      return instance.getTrafficOverrides(ctx.simTime);
-    }
-
-    if (!this.stagedForNext && candidates.length > 0) {
-      const toStage = ctx.rng.pick(candidates)!;
-      if (toStage.stage?.(ctx)) {
-        this.stagedForNext = true;
-      }
-    }
-
-    return [];
+  /** 重试只恢复选中的那一辆目标车和事件，不能重新抽签。 */
+  startPractice(ctx: WorldQuery, original: Incident): Incident {
+    const def = this.defs.find(d => d.id === original.type);
+    const plan = def?.canTrigger(ctx, original.targetId);
+    if (!plan) throw new Error('Invalid incident snapshot');
+    this.activeInstance = plan.start(original.id);
+    this.records.push(this.activeInstance.incident);
+    return this.activeInstance.incident;
   }
 
   onImpact(simTime: number, damageDelta: number): void {
@@ -158,7 +158,8 @@ export class ScenarioScheduler {
     this.lastEndedByType.clear();
     this.lastType = null;
     this.lastEndedAt = -Infinity;
-    this.stagedForNext = false;
+    this.pending = null;
+    this.drawn.clear();
     this.seq = 0;
   }
 }

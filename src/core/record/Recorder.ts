@@ -1,6 +1,6 @@
 import type { Damage } from '../model';
 import type { TrafficCar } from '../traffic/TrafficSystem';
-import type { VehiclePose, VehicleSpec } from '../types';
+import type { CargoPose, ControlInput, VehiclePose, VehicleSpec } from '../types';
 import { FrameRing, IncidentSnapshotStore, type ReplaySample } from './FrameRing';
 
 type ClipState = 'idle' | 'recording' | 'postRoll' | 'sealed';
@@ -41,9 +41,10 @@ export class Recorder {
     this.clip = new FrameRing({
       sampleRateHz,
       durationSec: options?.clipMaxDurationSec ?? 45,
+      preserveStart: true,
       maxActors,
     });
-    this.snapshots = new IncidentSnapshotStore(options?.maxSnapshots ?? 60);
+    this.snapshots = new IncidentSnapshotStore(options?.maxSnapshots);
     this.preRollSec = options?.preRollSec ?? 5;
     this.postRollSec = options?.postRollSec ?? 3;
   }
@@ -56,20 +57,19 @@ export class Recorder {
     damage: Damage,
     pose: VehiclePose,
     traffic: readonly TrafficCar[],
+    cargo?: CargoPose | null,
+    input?: ControlInput,
+    exact = false,
   ): void {
-    if (simTime - this.lastSampleSimTime < 1 / this.frameRing.sampleRateHz - 1e-4) {
+    if (!exact && simTime - this.lastSampleSimTime < 1 / this.frameRing.sampleRateHz - 1e-4) {
       return;
     }
     this.lastSampleSimTime = simTime;
-    this.frameRing.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic);
+    this.frameRing.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input);
 
-    if (this.clipState === 'recording') {
-      this.clip.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic);
-    } else if (this.clipState === 'postRoll') {
-      this.clip.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic);
-      if (simTime >= this.postRollUntil) {
-        this.clipState = 'sealed';
-      }
+    if (this.clipState === 'recording' || this.clipState === 'postRoll') {
+      this.clip.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input, exact);
+      if (this.clipState === 'postRoll' && simTime >= this.postRollUntil) this.clipState = 'sealed';
     }
   }
 
@@ -100,13 +100,16 @@ export class Recorder {
     pose: VehiclePose,
     traffic: readonly TrafficCar[],
     forcedCrash: boolean,
+    cargo?: CargoPose | null,
+    input?: ControlInput,
   ): void {
+    if (forcedCrash) this.frameRing.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input);
     if (this.clipState === 'recording' || this.clipState === 'postRoll') {
-      this.clip.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic);
+      this.clip.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input);
       this.clipState = 'sealed';
     } else if (this.clipState === 'idle' && forcedCrash) {
       this.clip.copyFrom(this.frameRing, simTime - this.preRollSec);
-      this.clip.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic);
+      this.clip.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input);
       this.clipState = 'sealed';
     }
   }

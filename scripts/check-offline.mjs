@@ -72,9 +72,42 @@ function walk(dir, list = []) {
 const files = walk(distDir);
 const violations = [];
 
+// 清单同时约束资源路径、文件体积、授权声明及模型内嵌引用。
+const manifestPath = path.join(distDir, 'assets/manifest.json');
+const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+const notices = {
+  'khronos-car-concept-cc-by-4': 'licenses/CC-BY-4.0.txt',
+  'vinish-flatbed-truck-cc-by-4': 'licenses/CC-BY-4.0.txt',
+  'ofl-1.1': 'assets/fonts/OFL.txt',
+  'apache-2.0': 'licenses/Apache-2.0.txt',
+  'project-internal': 'licenses/ASSETS.md',
+};
+const required = ['licenses/three-MIT.txt','licenses/xviewer-MIT.txt',...Object.values(notices)];
+for (const file of new Set(required)) {
+  if (!fs.statSync(path.join(distDir,file),{throwIfNoEntry:false})?.size) throw Error('Missing notice: ' + file);
+}
+const entries = new Set();
+for (const entry of manifest.assets) {
+  if (entries.has(entry.id) || !Object.hasOwn(notices,entry.licenseId) ||
+      !/^\.\/[\w./-]+$/.test(entry.path) || entry.path.includes('..')) throw Error('Invalid entry: ' + entry.id);
+  entries.add(entry.id);
+  const file = path.resolve(distDir,entry.path);
+  if (fs.statSync(file).size !== entry.bytes) throw Error('Wrong asset size: ' + entry.path + '. Run npm run sync:manifest.');
+  if (entry.type !== 'gltf') continue;
+  const bytes = fs.readFileSync(file);
+  if (bytes.toString('utf8',0,4) !== 'glTF' || bytes.readUInt32LE(8) !== entry.bytes) throw Error('Bad GLB: ' + entry.path);
+  const gltf = JSON.parse(bytes.toString('utf8',20,20 + bytes.readUInt32LE(12)));
+  for (const part of [...gltf.buffers, ...(gltf.images ?? [])]) {
+    if (part.uri && !part.uri.startsWith('data:')) throw Error('External GLB dependency in ' + entry.path);
+  }
+}
+
 for (const file of files) {
   const rel = path.relative(root, file).replace(/\\/g, '/');
   const content = fs.readFileSync(file, 'utf8');
+  if (content.includes('__M0_DEBUG__') || content.includes('prepareDrive') || content.includes('readDrive(')) {
+    throw Error('Test driver found in production: ' + rel);
+  }
 
   for (const forbidden of FORBIDDEN_PATTERNS) {
     const matches = content.match(forbidden);
@@ -108,4 +141,4 @@ if (violations.length > 0) {
   process.exit(1);
 }
 
-console.log(`[check-offline] 通过：已扫描 ${files.length} 个构建产物文件，未发现外部运行时资源请求。`);
+console.log(`[check-offline] 已检查 ${entries.size} 项资产、授权声明与 ${files.length} 个文本产物，未发现外部运行时资源请求。`);

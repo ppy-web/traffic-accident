@@ -47,8 +47,9 @@ export class DamageModel {
   applyUpdate(update: ImpactUpdate, massKg = 1200): DamageApplyResult {
     const rec = update.record;
     const beforeTotal = this.total;
-    const targetAmount = computeDamageAmount(rec.peakImpulse, massKg);
     const prevApplied = rec.appliedDamage;
+    // 终局碰撞只分配剩余车损，四区之和应与累计记录一致。
+    const targetAmount = Math.min(computeDamageAmount(rec.peakImpulse, massKg), prevApplied + 100 - beforeTotal);
 
     if (update.isNew) {
       this.state[rec.region] = Math.min(100, this.state[rec.region] + targetAmount);
@@ -66,7 +67,7 @@ export class DamageModel {
 
     const afterTotal = this.total;
     const severe = rec.peakImpulse / massKg >= SEVERE_IMPULSE_RATIO;
-    const totaled = afterTotal >= 100;
+    const totaled = afterTotal >= 100 - 1e-9;
     return {
       delta: Math.max(0, afterTotal - beforeTotal),
       severe,

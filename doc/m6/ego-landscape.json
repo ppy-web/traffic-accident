@@ -1,0 +1,163 @@
+{
+  "name": "ego-landscape",
+  "idleFps": 52.64,
+  "bootMs": 3384,
+  "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+  "width": 844,
+  "height": 390,
+  "emulatedTouch": true,
+  "devicePixelRatio": 3,
+  "gpu": "ANGLE (Intel, Intel(R) UHD Graphics (0x00009B41) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "initialTier": "Q1",
+  "warmup": 12,
+  "duration": 60.006,
+  "frames": 3316,
+  "fps": 55.26,
+  "p95ms": 18.5,
+  "maxMs": 36.6,
+  "tierSeconds": {
+    "Q3": 57.276,
+    "Q2": 2.729,
+    "Q1": 0,
+    "Q0": 0
+  },
+  "initial": {
+    "tier": "Q2",
+    "biome": "suburb",
+    "traffic": 38,
+    "distance": 2206,
+    "events": 8,
+    "ended": false,
+    "camera": "chase",
+    "models": true,
+    "draws": 367,
+    "triangles": 246719,
+    "dpr": 1.5
+  },
+  "last": {
+    "tier": "Q3",
+    "biome": "plain",
+    "traffic": 38,
+    "distance": 2978,
+    "events": 12,
+    "ended": false,
+    "camera": "chase",
+    "models": true,
+    "draws": 349,
+    "triangles": 297365,
+    "dpr": 2
+  },
+  "phases": [
+    {
+      "sec": -13.075,
+      "tier": "Q1",
+      "biome": "suburb",
+      "traffic": 38,
+      "distance": 2090,
+      "events": 7,
+      "ended": false,
+      "camera": "chase",
+      "models": true,
+      "draws": 264,
+      "triangles": 258735,
+      "dpr": 1
+    },
+    {
+      "sec": -7.666,
+      "tier": "Q2",
+      "biome": "suburb",
+      "traffic": 38,
+      "distance": 2160,
+      "events": 8,
+      "ended": false,
+      "camera": "chase",
+      "models": true,
+      "draws": 386,
+      "triangles": 284297,
+      "dpr": 1.5
+    },
+    {
+      "sec": 2.738,
+      "tier": "Q3",
+      "biome": "suburb",
+      "traffic": 38,
+      "distance": 2257,
+      "events": 8,
+      "ended": false,
+      "camera": "chase",
+      "models": true,
+      "draws": 405,
+      "triangles": 324252,
+      "dpr": 2
+    },
+    {
+      "sec": 8.805,
+      "tier": "Q3",
+      "biome": "plain",
+      "traffic": 38,
+      "distance": 2400,
+      "events": 9,
+      "ended": false,
+      "camera": "chase",
+      "models": true,
+      "draws": 373,
+      "triangles": 260109,
+      "dpr": 2
+    },
+    {
+      "sec": 20.026,
+      "tier": "Q3",
+      "biome": "plain",
+      "traffic": 38,
+      "distance": 2512,
+      "events": 10,
+      "ended": false,
+      "camera": "cockpit",
+      "models": true,
+      "draws": 403,
+      "triangles": 293395,
+      "dpr": 2
+    },
+    {
+      "sec": 40.018,
+      "tier": "Q3",
+      "biome": "plain",
+      "traffic": 38,
+      "distance": 2777,
+      "events": 11,
+      "ended": false,
+      "camera": "chase",
+      "models": true,
+      "draws": 323,
+      "triangles": 179409,
+      "dpr": 2
+    }
+  ],
+  "events": [
+    [
+      -13.075,
+      7
+    ],
+    [
+      -9.714,
+      8
+    ],
+    [
+      8.219,
+      9
+    ],
+    [
+      18.802,
+      10
+    ],
+    [
+      36.746,
+      11
+    ],
+    [
+      47.331,
+      12
+    ]
+  ],
+  "over80ms": []
+}

@@ -1,0 +1,156 @@
+{
+  "name": "ego-baseline",
+  "bootMs": 1551,
+  "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+  "width": 1920,
+  "height": 1080,
+  "emulatedTouch": false,
+  "devicePixelRatio": 1,
+  "gpu": "ANGLE (Intel, Intel(R) UHD Graphics (0x00009B41) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "initialTier": "Q3",
+  "warmup": 12,
+  "duration": 60.013,
+  "frames": 2888,
+  "fps": 48.12,
+  "p95ms": 35.8,
+  "maxMs": 1163.3,
+  "tierSeconds": {
+    "Q3": 60.013,
+    "Q2": 0,
+    "Q1": 0,
+    "Q0": 0
+  },
+  "initial": {
+    "tier": "Q3",
+    "biome": "suburb",
+    "traffic": 38,
+    "distance": 2195,
+    "events": 8,
+    "ended": false,
+    "camera": "chase",
+    "models": true,
+    "draws": 428,
+    "triangles": 809044,
+    "dpr": 1
+  },
+  "last": {
+    "tier": "Q3",
+    "biome": "plain",
+    "traffic": 38,
+    "distance": 2936,
+    "events": 12,
+    "ended": false,
+    "camera": "chase",
+    "models": true,
+    "draws": 385,
+    "triangles": 785056,
+    "dpr": 1
+  },
+  "phases": [
+    {
+      "sec": -12.48,
+      "tier": "Q3",
+      "biome": "suburb",
+      "traffic": 38,
+      "distance": 2091,
+      "events": 7,
+      "ended": false,
+      "camera": "chase",
+      "models": true,
+      "draws": 477,
+      "triangles": 878292,
+      "dpr": 1
+    },
+    {
+      "sec": 9.574,
+      "tier": "Q3",
+      "biome": "plain",
+      "traffic": 38,
+      "distance": 2400,
+      "events": 9,
+      "ended": false,
+      "camera": "chase",
+      "models": true,
+      "draws": 424,
+      "triangles": 771580,
+      "dpr": 1
+    },
+    {
+      "sec": 20.026,
+      "tier": "Q3",
+      "biome": "plain",
+      "traffic": 38,
+      "distance": 2500,
+      "events": 10,
+      "ended": false,
+      "camera": "cockpit",
+      "models": true,
+      "draws": 448,
+      "triangles": 787670,
+      "dpr": 1
+    },
+    {
+      "sec": 40.021,
+      "tier": "Q3",
+      "biome": "plain",
+      "traffic": 38,
+      "distance": 2778,
+      "events": 11,
+      "ended": false,
+      "camera": "chase",
+      "models": true,
+      "draws": 363,
+      "triangles": 311042,
+      "dpr": 1
+    }
+  ],
+  "events": [
+    [
+      -12.48,
+      7
+    ],
+    [
+      -8.925,
+      8
+    ],
+    [
+      9.021,
+      9
+    ],
+    [
+      19.601,
+      10
+    ],
+    [
+      37.767,
+      11
+    ],
+    [
+      48.376,
+      12
+    ]
+  ],
+  "over80ms": [
+    [
+      20.52,
+      281.9,
+      "cockpit",
+      428,
+      365132
+    ],
+    [
+      54.593,
+      1163.3,
+      "chase",
+      640,
+      1122382
+    ],
+    [
+      54.7,
+      106.3,
+      "chase",
+      635,
+      1125629
+    ]
+  ]
+}

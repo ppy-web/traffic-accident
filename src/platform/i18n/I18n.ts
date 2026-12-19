@@ -4,6 +4,13 @@ export type LocaleDict = Record<string, string>;
 
 const STORAGE_KEY = 'cd_locale_v1';
 
+function isDictionary(value: unknown): value is LocaleDict {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const required = ['startDriving', 'loadingTitle', 'loadingSub', 'errTitle', 'errBody', 'errRetry'];
+  return required.every(key => Object.hasOwn(value, key)) &&
+    Object.values(value).every(text => typeof text === 'string' && text.trim().length > 0);
+}
+
 /**
  * 站内多语言管理器（对应 doc/plan.md §7.2 & doc/architecture.md §5.13）
  * 规则：
@@ -21,12 +28,14 @@ export class I18n {
     // 启动词条随入口发布，即使语言包本身缺失也可按上次选择显示重试界面。
     this.dicts.set('zh-CN', {
       loadingTitle: '正在加载首段高速公路资源',
+      loadingSub: '资源由本站提供，声音在设备上合成。',
       errTitle: '关键资源加载失败',
       errBody: '无法加载语言包，请检查网络连接并重试。',
       errRetry: '重新加载资源',
     });
     this.dicts.set('en', {
       loadingTitle: 'Loading the highway',
+      loadingSub: 'All assets are local. Audio is synthesized on your device.',
       errTitle: 'Critical resource unavailable',
       errBody: 'Unable to load language files. Check your connection and try again.',
       errRetry: 'Retry',
@@ -43,6 +52,11 @@ export class I18n {
     if (!enRes.ok) throw new Error(`语言包加载失败: en.json (${enRes.status})`);
 
     const [zh, en] = await Promise.all([zhRes.json(), enRes.json()]);
+    // HTTP 200 也可能返回半份旧词表。两个语言包都可用后再替换内置的重试文案。
+    if (!isDictionary(zh) || !isDictionary(en) || Object.keys(zh).length !== Object.keys(en).length ||
+        Object.keys(zh).some(key => !Object.hasOwn(en, key))) {
+      throw new Error('Invalid locale data');
+    }
     this.dicts.set('zh-CN', zh);
     this.dicts.set('en', en);
     this.syncDocumentLang();

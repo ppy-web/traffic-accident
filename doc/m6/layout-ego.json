@@ -1,0 +1,112 @@
+{
+  "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+  "touch": true,
+  "models": true,
+  "sizes": [
+    [
+      320,
+      568
+    ],
+    [
+      360,
+      640
+    ],
+    [
+      375,
+      667
+    ],
+    [
+      390,
+      844
+    ],
+    [
+      568,
+      320
+    ],
+    [
+      667,
+      375
+    ],
+    [
+      844,
+      390
+    ],
+    [
+      768,
+      1024
+    ],
+    [
+      1024,
+      768
+    ]
+  ],
+  "languages": [
+    "zh-CN",
+    "en"
+  ],
+  "screens": [
+    "home",
+    "settings",
+    "controls",
+    "drive",
+    "pause",
+    "assists",
+    "result",
+    "timeline",
+    "replay",
+    "comparison",
+    "records"
+  ],
+  "cases": 198,
+  "problems": [],
+  "scrolling": [
+    [
+      "result",
+      320,
+      "zh-CN",
+      109
+    ],
+    [
+      "result",
+      320,
+      "en",
+      109
+    ],
+    [
+      "result",
+      360,
+      "zh-CN",
+      48
+    ],
+    [
+      "result",
+      360,
+      "en",
+      48
+    ],
+    [
+      "result",
+      375,
+      "zh-CN",
+      27
+    ],
+    [
+      "result",
+      375,
+      "en",
+      27
+    ],
+    [
+      "result",
+      568,
+      "zh-CN",
+      34
+    ],
+    [
+      "result",
+      568,
+      "en",
+      34
+    ]
+  ]
+}

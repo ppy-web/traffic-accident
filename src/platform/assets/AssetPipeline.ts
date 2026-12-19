@@ -1,7 +1,8 @@
 export interface AssetEntry {
   id: string;
   path: string;
-  type: 'json' | 'gltf' | 'audio' | 'texture';
+  type: 'json' | 'gltf' | 'audio' | 'texture' | 'font' | 'js' | 'wasm' | 'icon';
+  bytes: number;
   group: 'critical' | 'firstDrive' | 'deferred';
   critical: boolean;
   fallback?: string;
@@ -24,7 +25,11 @@ export class AssetPipeline {
     if (!res.ok) {
       throw new Error(`无法加载站内资源清单 manifest.json (${res.status})`);
     }
-    this.manifest = (await res.json()) as AssetManifest;
+    const manifest = (await res.json()) as AssetManifest;
+    if (manifest?.version !== 1 || !Array.isArray(manifest.assets) ||
+        manifest.assets.some(a => !a || typeof a.path !== 'string' || !a.path.startsWith('./') ||
+          new URL(a.path,document.baseURI).origin !== location.origin)) throw Error('Invalid asset manifest');
+    this.manifest = manifest;
     return this.manifest;
   }
 

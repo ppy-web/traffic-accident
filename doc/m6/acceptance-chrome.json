@@ -1,0 +1,107 @@
+[
+  {
+    "name": "desktop",
+    "channel": "chrome",
+    "version": "159.0.8154.112",
+    "viewport": {
+      "width": 1366,
+      "height": 768
+    },
+    "emulatedTouch": false,
+    "loadMs": 4763,
+    "takeoverKmh": 79,
+    "highlightMs": 6107,
+    "skipped": false,
+    "audio": {
+      "oscillators": 15,
+      "buffers": 8,
+      "peak": 0.5334261655807495
+    },
+    "seekMs": [
+      30,
+      20,
+      18,
+      16,
+      18
+    ],
+    "elapsedMs": 44129,
+    "offsite": [],
+    "errors": [],
+    "resourceCount": 18
+  },
+  {
+    "name": "portrait",
+    "channel": "chrome",
+    "version": "159.0.8154.112",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "emulatedTouch": true,
+    "loadMs": 2648,
+    "takeoverKmh": 80,
+    "highlightMs": 1721,
+    "skipped": true,
+    "audio": {
+      "oscillators": 15,
+      "buffers": 8,
+      "peak": 0.6626098155975342
+    },
+    "seekMs": [
+      158,
+      214,
+      127,
+      159,
+      117
+    ],
+    "elapsedMs": 33860,
+    "offsite": [],
+    "errors": [],
+    "resourceCount": 17
+  },
+  {
+    "name": "landscape",
+    "channel": "chrome",
+    "version": "159.0.8154.112",
+    "viewport": {
+      "width": 844,
+      "height": 390
+    },
+    "emulatedTouch": true,
+    "loadMs": 2660,
+    "takeoverKmh": 79,
+    "highlightMs": 826,
+    "skipped": true,
+    "audio": {
+      "oscillators": 15,
+      "buffers": 8,
+      "peak": 0.7581875920295715
+    },
+    "seekMs": [
+      131,
+      695,
+      157,
+      96,
+      150
+    ],
+    "elapsedMs": 35595,
+    "offsite": [],
+    "errors": [],
+    "resourceCount": 17
+  },
+  {
+    "name": "recovery",
+    "channel": "chrome",
+    "version": "159.0.8154.112",
+    "viewport": {
+      "width": 1366,
+      "height": 768
+    },
+    "emulatedTouch": false,
+    "recovery": "locale retry, failed GLBs, denied writes, auto slow motion, interrupted drive, in-memory record",
+    "elapsedMs": 26130,
+    "offsite": [],
+    "errors": [],
+    "resourceCount": 16
+  }
+]

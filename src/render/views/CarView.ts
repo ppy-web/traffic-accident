@@ -1,6 +1,9 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { GLTFAsset, Viewer } from '@xviewer.js/core';
+import { vehicleGlass } from './vehicleGlass';
 import type { ModelMode } from '../../app/UIStore';
+import { BodyDamage } from '../effects/BodyDamage';
 import type { Damage } from '../../core/Simulation';
 import type { VehiclePose } from '../../core/types';
 
@@ -19,7 +22,7 @@ export class CarView {
   private readonly fallbackGroup = new THREE.Group();
   private readonly cockpitRig = new THREE.Group();
   private readonly fallbackWheels: THREE.Group[] = [];
-  private readonly damageMarks = new Map<keyof Damage, THREE.Mesh>();
+  private readonly bodyDamage = new BodyDamage(this.cockpitRig);
   private readonly brakeMaterials: THREE.MeshStandardMaterial[] = [];
 
   private steeringWheelMesh: THREE.Object3D | null = null;
@@ -66,18 +69,8 @@ export class CarView {
     this.contact.add(shadow);
     this.root.add(this.contact);
 
-    const markMat = new THREE.MeshStandardMaterial({ color: 0x191a1b, roughness: 1, metalness: 0.1 });
-    for (const region of ['front', 'rear', 'left', 'right'] as const) {
-      const side = region === 'left' || region === 'right';
-      const mark = new THREE.Mesh(new THREE.BoxGeometry(side ? 0.035 : 1.1, 0.25, side ? 1.15 : 0.035), markMat);
-      mark.position.set(region === 'left' ? -0.93 : region === 'right' ? 0.93 : 0, 0.04,
-        region === 'front' ? -2.22 : region === 'rear' ? 2.22 : 0);
-      mark.visible = false;
-      mark.layers.enable(PLAYER_EXTERIOR_LAYER);
-      this.root.add(mark);
-      this.damageMarks.set(region, mark);
-    }
     this.buildFallbackSedan();
+    this.bodyDamage.bind(this.fallbackGroup,this.root);
     this.buildCockpitInterior();
     this.setMode('fallback');
   }
@@ -91,51 +84,11 @@ export class CarView {
   }
 
   async loadGlbModel(viewer: Viewer, url: string): Promise<boolean> {
+    // 加载外观时准备座舱材质，避免第一次按 C 才编译仪表、玻璃和内饰。
+    void viewer.compiler.add(this.cockpitRig).catch(error => console.warn('[Cockpit precompile]', error));
     try {
       const asset = await viewer.resources.load<GLTFAsset>({ url });
-      const scene = asset.scene;
-
-      // CarConcept.glb 原生车头朝 +Z，绕 Y 轴旋转 180° 对齐本项目 −Z 前进方向
-      const holder = new THREE.Group();
-      holder.add(scene);
-      holder.rotation.y = Math.PI;
-
-      // 统一等比缩放（保留车轮正圆）并对齐底盘高度，使轮胎贴地
-      const box = new THREE.Box3().setFromObject(holder, true);
-      const size = new THREE.Vector3();
-      box.getSize(size);
-
-      const targetLength = 4.4;
-      const uniformScale = size.z > 0.1 ? targetLength / size.z : 1;
-      holder.scale.setScalar(uniformScale);
-
-      // 缩放后重新计算包围盒以居中 X/Z 并将轮胎底部放至底盘下沿（−0.62 m）
-      holder.updateMatrixWorld(true);
-      const scaledBox = new THREE.Box3().setFromObject(holder, true);
-      const scaledCenter = new THREE.Vector3();
-      scaledBox.getCenter(scaledCenter);
-      holder.position.set(-scaledCenter.x, -scaledBox.min.y - 0.62, -scaledCenter.z);
-
-      holder.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
-          obj.castShadow = true;
-          obj.receiveShadow = true;
-          // 让外车身在第一人称后视镜相机中可按需过滤，默认主相机渲染层 0 + 外观层 2
-          obj.layers.enable(PLAYER_EXTERIOR_LAYER);
-
-          const lowerName = obj.name.toLowerCase();
-          if (lowerName.includes('taillight') || lowerName.includes('brake')) {
-            const mat = obj.material;
-            if (mat instanceof THREE.MeshStandardMaterial) {
-              mat.emissive.setHex(0xe51c17);
-              this.brakeMaterials.push(mat);
-            }
-          }
-        }
-      });
-
-      this.glbWrapper.clear();
-      this.glbWrapper.add(holder);
+      const holder = this.addModel(asset.scene, false);
       await viewer.compiler.add(holder);
 
       this.glbReady = true;
@@ -147,6 +100,74 @@ export class CarView {
       this.setMode('fallback');
       return false;
     }
+  }
+
+  private addModel(template: THREE.Object3D, lowDetail: boolean): THREE.Group {
+    const scene = template.clone();
+
+    // CarConcept.glb 原生车头朝 +Z，绕 Y 轴旋转 180° 对齐本项目 −Z 前进方向
+    const holder = new THREE.Group();
+    holder.add(scene);
+    holder.rotation.y = Math.PI;
+
+    // 统一等比缩放（保留车轮正圆）并对齐底盘高度，使轮胎贴地
+    const box = new THREE.Box3().setFromObject(holder, true);
+    const size = new THREE.Vector3();
+    box.getSize(size);
+
+    const targetLength = 4.4;
+    const uniformScale = size.z > 0.1 ? targetLength / size.z : 1;
+    holder.scale.setScalar(uniformScale);
+
+    // 缩放后重新计算包围盒以居中 X/Z 并将轮胎底部放至底盘下沿（−0.62 m）
+    holder.updateMatrixWorld(true);
+    const scaledBox = new THREE.Box3().setFromObject(holder, true);
+    const scaledCenter = new THREE.Vector3();
+    scaledBox.getCenter(scaledCenter);
+    holder.position.set(-scaledCenter.x, -scaledBox.min.y - 0.62, -scaledCenter.z);
+
+    holder.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        if (obj.material instanceof THREE.MeshPhysicalMaterial && obj.material.transmission > 0) {
+          obj.material = vehicleGlass();
+        }
+        if (lowDetail && obj.name.startsWith('Interior')) obj.visible = false;
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        // 让外车身在第一人称后视镜相机中可按需过滤，默认主相机渲染层 0 + 外观层 2
+        obj.layers.enable(PLAYER_EXTERIOR_LAYER);
+
+        if (/taillight|brake$/i.test(obj.name)) {
+          const mat = obj.material.clone();
+          obj.material = mat;
+          if (mat instanceof THREE.MeshStandardMaterial) {
+            mat.emissive.setHex(0xe51c17);
+          }
+        }
+      }
+    });
+
+    this.glbWrapper.add(holder);
+    this.glbWrapper.position.y = -0.115;
+    this.bodyDamage.bind(holder, this.root);
+    holder.traverse(node => {
+      if (node instanceof THREE.Mesh && /taillight|brake$/i.test(node.name) &&
+          node.material instanceof THREE.MeshStandardMaterial) this.brakeMaterials.push(node.material);
+    });
+    return holder;
+  }
+
+  /** 复用车流已加载的轻量版车模，共享贴图和几何，尾灯、车损材质独立。 */
+  addLightModel(template: THREE.Group): void {
+    if (!this.glbReady) return;
+    this.addModel(template, true).visible = false;
+  }
+
+  setDetail(reduced: boolean): void {
+    const [high, low] = this.glbWrapper.children;
+    if (!high || !low) return;
+    high.visible = !reduced;
+    low.visible = reduced;
   }
 
   setMode(mode: ModelMode): void {
@@ -172,12 +193,26 @@ export class CarView {
     }
   }
 
-  syncDamage(damage: Damage): void {
-    for (const [region, mark] of this.damageMarks) {
-      const amount = damage[region];
-      mark.visible = amount >= 1 && !this.cockpitRig.visible;
-      mark.scale.y = Math.min(2, 0.6 + amount / 20);
+  /** 在加载遮罩下提交一次座舱绘制。部分显卡要到第一次 draw 才完成程序链接。 */
+  warmCockpit(viewer: Viewer): void {
+    const renderer = viewer.renderer;
+    const scissor = renderer.getScissor(new THREE.Vector4());
+    const clipped = renderer.getScissorTest();
+    const wasCockpit = this.cockpitRig.visible;
+    try {
+      this.setCameraPerspective(true);
+      renderer.setScissor(0, 0, 2, 2);
+      renderer.setScissorTest(true);
+      renderer.render(viewer.scene, viewer.camera);
+    } finally {
+      renderer.setScissor(scissor);
+      renderer.setScissorTest(clipped);
+      this.setCameraPerspective(wasCockpit);
     }
+  }
+
+  syncDamage(damage: Damage): void {
+    this.bodyDamage.sync(damage);
   }
 
   syncPose(prev: VehiclePose, curr: VehiclePose, alpha: number): void {
@@ -338,8 +373,8 @@ export class CarView {
     });
 
     // 石墨色仪表台
-    const dash = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.34, 0.65), dashMat);
-    dash.position.set(0, 0.155, -0.82);
+    const dash = new THREE.Mesh(new RoundedBoxGeometry(1.84, 0.42, 0.71, 3, 0.065), dashMat);
+    dash.position.set(0, 0.176, -0.99);
     this.cockpitRig.add(dash);
     const trim = new THREE.MeshStandardMaterial({ color: 0x596570, metalness: 0.7, roughness: 0.32 });
     for (const side of [-1, 1]) {
@@ -350,10 +385,22 @@ export class CarView {
       this.cockpitRig.add(door, strip);
     }
     const dashStrip = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.012, 0.024), trim);
-    dashStrip.position.set(0, 0.28, -0.5);
+    dashStrip.position.set(0, 0.273, -0.636);
     this.cockpitRig.add(dashStrip);
-    const cowl = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.2, 0.22), pillarMat);
-    cowl.position.set(-0.38, 0.415, -0.8);
+    for (const x of [-0.688, 0.113, 0.69]) {
+      const width = x === 0.113 ? 0.304 : 0.14;
+      const vent = new THREE.Mesh(new RoundedBoxGeometry(width,0.067,0.024,2,0.01),pillarMat);
+      vent.position.set(x,0.319,-0.632);
+      this.cockpitRig.add(vent);
+      for (let i = -1; i<=1; i++) {
+        const slat = new THREE.Mesh(new THREE.BoxGeometry(width-0.016,0.003,0.012),trim);
+        slat.position.set(x,0.319+i*0.016,-0.621);
+        this.cockpitRig.add(slat);
+      }
+    }
+    const cowl = new THREE.Mesh(new RoundedBoxGeometry(0.423,0.22,0.27,4,0.054), pillarMat);
+    cowl.position.set(-0.38,0.45,-0.902);
+    cowl.rotation.x = -0.21;
     this.cockpitRig.add(cowl);
 
     // 左右 A 柱与顶棚横梁，形成完整前风挡框
@@ -368,18 +415,20 @@ export class CarView {
     this.cockpitRig.add(leftPillar, rightPillar, roofBeam);
 
     // 数字仪表盘屏幕（CanvasTexture 与 HUD 共享同一 speedKmh，确保方向盘上沿完全不遮挡读数）
-    const gaugeMat = new THREE.MeshBasicMaterial({ map: this.gaugeTexture });
+    const gaugeMat = new THREE.MeshBasicMaterial({ map: this.gaugeTexture, toneMapped: false });
     const gaugeMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.16), gaugeMat);
-    gaugeMesh.position.set(-0.38, 0.43, -0.666);
+    gaugeMesh.position.set(-0.38, 0.48, -0.739);
     gaugeMesh.rotation.x = -0.24;
     this.cockpitRig.add(gaugeMesh);
 
     // 方向盘（随转向角实时旋转）
     const wheelGroup = new THREE.Group();
-    wheelGroup.position.set(-0.38, 0.20, -0.47);
+    wheelGroup.position.set(-0.38, 0.278, -0.49);
     wheelGroup.rotation.x = -0.26;
 
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.018, 12, 28), dashMat);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.018, 12, 48), dashMat);
+    const seam = new THREE.Mesh(new THREE.TorusGeometry(0.151, 0.002, 5, 48),trim);
+    seam.position.z = 0.012;
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.03, 16), pillarMat);
     hub.rotation.x = Math.PI / 2;
     const spokeH = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.025, 0.02), pillarMat);
@@ -391,7 +440,14 @@ export class CarView {
     const mark = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.035, 0.035),
       new THREE.MeshBasicMaterial({ color: 0xf5d94e }));
     mark.position.y = 0.165;
-    wheelGroup.add(rim, hub, spokeH, spokeV, accent, mark);
+    wheelGroup.add(rim, seam, hub, spokeH, spokeV, accent, mark);
+    for (const side of [-1,1]) {
+      const key = new THREE.Mesh(new RoundedBoxGeometry(0.052,0.039,0.018,2,0.005),trim);
+      key.position.set(side*0.108,0,0.007);
+      const rocker = new THREE.Mesh(new THREE.BoxGeometry(0.035,0.021,0.005),pillarMat);
+      rocker.position.set(side*0.108,0,0.018);
+      wheelGroup.add(key,rocker);
+    }
     this.steeringWheelMesh = wheelGroup;
     this.cockpitRig.add(wheelGroup);
 
@@ -407,10 +463,20 @@ export class CarView {
     ctx.fillStyle = '#0e161d';
     ctx.fillRect(0, 0, w, h);
 
-    // 切角边框与顶部速度弧
+    // 外缘刻度与顶部速度弧
     ctx.strokeStyle = 'rgba(241, 248, 255, 0.35)';
     ctx.lineWidth = 2;
     ctx.strokeRect(4, 4, w - 8, h - 8);
+    for (let i=0; i<=32; i++) {
+      const a = Math.PI * (1.18 + 0.64 * i / 32);
+      ctx.lineWidth = i % 4 ? 1 : 2;
+      ctx.strokeStyle = i > 24 ? '#ff8e78' : '#83929c';
+      ctx.beginPath();
+      const outer = i % 4 ? 137 : 140;
+      ctx.moveTo(w/2 + Math.cos(a)*outer,h + 18 + Math.sin(a)*outer);
+      ctx.lineTo(w/2 + Math.cos(a)*134,h + 18 + Math.sin(a)*134);
+      ctx.stroke();
+    }
 
     const ratio = Math.min(1, speedKmh / 160);
     ctx.strokeStyle = 'rgba(255,255,255,0.14)';

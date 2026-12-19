@@ -1,7 +1,7 @@
 import type { Damage } from '../model';
 import type { PhysicsSnapshot } from '../physics/PhysicsAdapter';
 import type { TrafficCar } from '../traffic/TrafficSystem';
-import type { Quat, VehiclePose, VehicleSpec, WheelPose } from '../types';
+import type { CargoPose, ControlInput, Quat, VehiclePose, VehicleSpec, WheelPose } from '../types';
 
 /**
  * 30 Hz 回放环形缓存与险情快照仓库（对应 doc/architecture.md §5.7 & §10）
@@ -28,11 +28,13 @@ export interface ReplaySample {
   damage: Damage;
   pose: VehiclePose;
   traffic: TrafficCar[];
+  cargo: CargoPose | null;
+  input: ControlInput;
 }
 
 const FLOATS_PER_ACTOR = 10; // id, x, y, z, qx, qy, qz, qw, speedMs, flags
 const DAMAGE_FLOATS = 4; // front, rear, left, right
-const PLAYER_EXTRA_FLOATS = 3; // steerAngle, speedKmh, wheelRot
+const PLAYER_EXTRA_FLOATS = 15; // 转角、车速、轮转角、输入(3)、货物(存在标志、位置、姿态、速度)
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
@@ -112,10 +114,11 @@ export class FrameRing {
   private readonly damages: Float32Array;
   private readonly playerExtra: Float32Array;
   private readonly data: Float32Array;
+  private readonly pinned?: Uint8Array;
   private writeIndex = 0;
   private count = 0;
 
-  constructor(options?: { sampleRateHz?: number; durationSec?: number; maxActors?: number }) {
+  constructor(options?: { sampleRateHz?: number; durationSec?: number; maxActors?: number; preserveStart?: boolean }) {
     this.sampleRateHz = options?.sampleRateHz ?? 30;
     this.durationSec = options?.durationSec ?? 30;
     this.maxActors = options?.maxActors ?? 40;
@@ -128,6 +131,7 @@ export class FrameRing {
     this.damages = new Float32Array(this.capacity * DAMAGE_FLOATS);
     this.playerExtra = new Float32Array(this.capacity * PLAYER_EXTRA_FLOATS);
     this.data = new Float32Array(this.capacity * this.maxActors * FLOATS_PER_ACTOR);
+    if (options?.preserveStart && this.capacity >= 8) this.pinned = new Uint8Array(this.capacity);
   }
 
   private slotAt(logicalIndex: number): number {
@@ -141,7 +145,34 @@ export class FrameRing {
         return { slot: lastSlot, overwrite: true };
       }
     }
+    if (this.pinned && this.count === this.capacity) this.thinClip();
     return { slot: this.writeIndex, overwrite: false };
+  }
+
+  /** 极长险情只在钉住的片段中稀疏采样。保留起点、精确动作和接触帧，实时环仍按原速滚动。 */
+  private thinClip(): void {
+    const pinned = this.pinned!;
+    const stride = this.maxActors * FLOATS_PER_ACTOR;
+    // 每次将写满的连续数组原地压缩。异常连续冲击占满所有槽位时仍留出新帧空间。
+    const dense = pinned.reduce((sum,v) => sum + v,0) >= this.capacity * 0.75;
+    let write = 1;
+    let skip = true;
+    for (let read=1; read<this.capacity; read++) {
+      if (read < this.capacity - 1 && (!pinned[read] || dense)) {
+        skip = !skip;
+        if (!skip) continue;
+      }
+      this.timestamps[write] = this.timestamps[read]!;
+      this.originOffsets[write] = this.originOffsets[read]!;
+      this.distances[write] = this.distances[read]!;
+      this.actorCounts[write] = this.actorCounts[read]!;
+      pinned[write] = pinned[read]!;
+      this.damages.copyWithin(write * DAMAGE_FLOATS, read * DAMAGE_FLOATS, (read+1) * DAMAGE_FLOATS);
+      this.playerExtra.copyWithin(write * PLAYER_EXTRA_FLOATS, read * PLAYER_EXTRA_FLOATS, (read+1) * PLAYER_EXTRA_FLOATS);
+      this.data.copyWithin(write * stride, read * stride, (read+1) * stride);
+      write++;
+    }
+    this.count = this.writeIndex = write;
   }
 
   private commitWrite(overwrite: boolean): void {
@@ -160,8 +191,12 @@ export class FrameRing {
     damage: Damage,
     pose: VehiclePose,
     traffic: readonly TrafficCar[],
+    cargo?: CargoPose | null,
+    input?: ControlInput,
+    exact = false,
   ): void {
     const { slot, overwrite } = this.nextWriteSlot(simTime);
+    if (this.pinned && (!overwrite || exact)) this.pinned[slot] = Number(exact);
     const n = Math.min(1 + traffic.length, this.maxActors);
 
     this.timestamps[slot] = simTime;
@@ -179,6 +214,20 @@ export class FrameRing {
     this.playerExtra[pBase] = pose.steerAngle;
     this.playerExtra[pBase + 1] = pose.speedKmh;
     this.playerExtra[pBase + 2] = pose.wheels[0]?.rotation ?? 0;
+    this.playerExtra[pBase + 3] = input?.throttle ?? 0;
+    this.playerExtra[pBase + 4] = input?.brake ?? 0;
+    this.playerExtra[pBase + 5] = input?.steer ?? 0;
+    this.playerExtra[pBase + 6] = cargo ? 1 : 0;
+    if (cargo) {
+      this.playerExtra[pBase + 7] = cargo.x;
+      this.playerExtra[pBase + 8] = cargo.y;
+      this.playerExtra[pBase + 9] = originOffsetZ - cargo.s;
+      this.playerExtra[pBase + 10] = cargo.rotation.x;
+      this.playerExtra[pBase + 11] = cargo.rotation.y;
+      this.playerExtra[pBase + 12] = cargo.rotation.z;
+      this.playerExtra[pBase + 13] = cargo.rotation.w;
+      this.playerExtra[pBase + 14] = cargo.speed;
+    }
 
     // 槽位 0：玩家自车（id = 0）
     const base = slot * this.maxActors * FLOATS_PER_ACTOR;
@@ -200,7 +249,7 @@ export class FrameRing {
       const flags =
         (car.braking ? 1 : 0) |
         (car.direction < 0 ? 2 : 0) |
-        ((car.lane & 0x3) << 2);
+        ((car.lane & 0x3) << 2) | (car.truck ? 16 : 0) | (car.loaded ? 32 : 0);
       this.data[o] = car.id;
       this.data[o + 1] = car.x;
       this.data[o + 2] = 0;
@@ -224,7 +273,9 @@ export class FrameRing {
     const startIdx = source.lowerBound(minTime);
     for (let i = startIdx; i < source.count; i++) {
       const srcSlot = source.slotAt(i);
+      if (this.pinned && this.count === this.capacity) this.thinClip();
       const dstSlot = this.writeIndex;
+      if (this.pinned) this.pinned[dstSlot] = 0;
       this.timestamps[dstSlot] = source.timestamps[srcSlot]!;
       this.originOffsets[dstSlot] = source.originOffsets[srcSlot]!;
       this.distances[dstSlot] = source.distances[srcSlot]!;
@@ -284,10 +335,11 @@ export class FrameRing {
       t = 0;
     } else {
       const hi = this.lowerBound(time);
-      idxA = hi - 1;
       idxB = hi;
-      const tA = this.timestamps[this.slotAt(idxA)]!;
       const tB = this.timestamps[this.slotAt(idxB)]!;
+      // 车辆增减在记录帧生效。刚好命中时不能继续沿用上一帧的车辆列表。
+      idxA = time === tB ? hi : hi - 1;
+      const tA = this.timestamps[this.slotAt(idxA)]!;
       t = tB > tA ? (time - tA) / (tB - tA) : 0;
     }
 
@@ -300,11 +352,13 @@ export class FrameRing {
 
     const dA = slotA * DAMAGE_FLOATS;
     const dB = slotB * DAMAGE_FLOATS;
+    // 碰撞计损为阶跃，正常采样间隔内不得提前显示下一帧损伤。
+    const damageT = (this.pinned || this.timestamps[slotB]! - this.timestamps[slotA]! <= 0.05) && t < 1 ? 0 : t;
     const damage: Damage = {
-      front: lerp(this.damages[dA]!, this.damages[dB]!, t),
-      rear: lerp(this.damages[dA + 1]!, this.damages[dB + 1]!, t),
-      left: lerp(this.damages[dA + 2]!, this.damages[dB + 2]!, t),
-      right: lerp(this.damages[dA + 3]!, this.damages[dB + 3]!, t),
+      front: lerp(this.damages[dA]!, this.damages[dB]!, damageT),
+      rear: lerp(this.damages[dA + 1]!, this.damages[dB + 1]!, damageT),
+      left: lerp(this.damages[dA + 2]!, this.damages[dB + 2]!, damageT),
+      right: lerp(this.damages[dA + 3]!, this.damages[dB + 3]!, damageT),
     };
 
     const pA = slotA * PLAYER_EXTRA_FLOATS;
@@ -312,6 +366,22 @@ export class FrameRing {
     const steerAngle = lerp(this.playerExtra[pA]!, this.playerExtra[pB]!, t);
     const speedKmh = lerp(this.playerExtra[pA + 1]!, this.playerExtra[pB + 1]!, t);
     const wheelRot = lerp(this.playerExtra[pA + 2]!, this.playerExtra[pB + 2]!, t);
+    const e = this.playerExtra;
+    const p = t < 1 ? pA : pB;
+    const input = { throttle: e[p + 3]!, brake: e[p + 4]!, steer: e[p + 5]! };
+    let cargo: CargoPose | null = null;
+    if (e[p + 6]) {
+      const a = e[pA + 6] ? pA : pB;
+      const b = e[pB + 6] ? pB : pA;
+      cargo = {
+        x: lerp(e[a + 7]!, e[b + 7]!, t),
+        y: lerp(e[a + 8]!, e[b + 8]!, t),
+        s: lerp((a === pA ? originA : originB) - e[a + 9]!, (b === pB ? originB : originA) - e[b + 9]!, t),
+        rotation: slerpQuat(e[a + 10]!, e[a + 11]!, e[a + 12]!, e[a + 13]!,
+          e[b + 10]!, e[b + 11]!, e[b + 12]!, e[b + 13]!, t),
+        speed: lerp(e[a + 14]!, e[b + 14]!, t),
+      };
+    }
 
     const stride = this.maxActors * FLOATS_PER_ACTOR;
     const baseA = slotA * stride;
@@ -324,7 +394,7 @@ export class FrameRing {
     const playerSB = originB - this.data[baseB + 3]!;
     const playerS = lerp(playerSA, playerSB, t);
     const forwardSpeedMs = lerp(this.data[baseA + 8]!, this.data[baseB + 8]!, t);
-    const playerFlags = this.data[t < 0.5 ? baseA + 9 : baseB + 9]!;
+    const playerFlags = this.data[t < 1 ? baseA + 9 : baseB + 9]!;
     const rotation = slerpQuat(
       this.data[baseA + 4]!,
       this.data[baseA + 5]!,
@@ -399,7 +469,7 @@ export class FrameRing {
           x = lerp(xA, this.data[oB + 1]!, t);
           yaw = lerpAngle(yawA, yawB, t);
           speed = lerp(speedA, this.data[oB + 8]!, t);
-          flags = t < 0.5 ? flagsA : this.data[oB + 9]!;
+          flags = t < 1 ? flagsA : this.data[oB + 9]!;
         }
       }
 
@@ -417,6 +487,8 @@ export class FrameRing {
         cruise: speed,
         yaw,
         braking: (flags & 1) !== 0,
+        truck: (flags & 16) !== 0,
+        loaded: (flags & 32) !== 0,
         cooldown: 0,
       });
     }
@@ -428,6 +500,8 @@ export class FrameRing {
       damage,
       pose,
       traffic,
+      cargo,
+      input,
     };
   }
 
@@ -444,7 +518,7 @@ export class FrameRing {
       this.actorCounts.byteLength +
       this.damages.byteLength +
       this.playerExtra.byteLength +
-      this.data.byteLength
+      this.data.byteLength + (this.pinned?.byteLength ?? 0)
     );
   }
 
@@ -461,13 +535,16 @@ export interface IncidentSnapshotEntry {
   traffic: TrafficCar[];
   damage?: Damage;
   rngState?: number;
+  completedCount?: number;
 }
 
 export class IncidentSnapshotStore {
   private readonly entries = new Map<string, IncidentSnapshotEntry>();
   private readonly maxEntries: number;
 
-  constructor(maxEntries = 60) {
+  private bytes = 0;
+
+  constructor(maxEntries = Infinity) {
     this.maxEntries = maxEntries;
   }
 
@@ -475,9 +552,12 @@ export class IncidentSnapshotStore {
     if (this.entries.size >= this.maxEntries && !this.entries.has(entry.incidentId)) {
       const oldestKey = this.entries.keys().next().value;
       if (oldestKey !== undefined) {
+        this.bytes -= this.entries.get(oldestKey)!.physics.worldBytes.byteLength;
         this.entries.delete(oldestKey);
       }
     }
+    this.bytes -= this.entries.get(entry.incidentId)?.physics.worldBytes.byteLength ?? 0;
+    this.bytes += entry.physics.worldBytes.byteLength;
     this.entries.set(entry.incidentId, entry);
   }
 
@@ -490,14 +570,11 @@ export class IncidentSnapshotStore {
   }
 
   get totalBytes(): number {
-    let bytes = 0;
-    for (const entry of this.entries.values()) {
-      bytes += entry.physics.worldBytes.byteLength;
-    }
-    return bytes;
+    return this.bytes;
   }
 
   clear(): void {
     this.entries.clear();
+    this.bytes = 0;
   }
 }

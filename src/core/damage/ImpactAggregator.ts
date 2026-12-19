@@ -3,6 +3,7 @@ import type { Impact, ImpactTargetKind } from '../physics/PhysicsAdapter';
 
 /** 合并后的单次碰撞事件（同一对物体在合并窗口内只记一条，取峰值冲量） */
 export interface MergedImpact {
+  position?: { x: number; y: number; s: number };
   id: string;
   targetId: number;
   kind: ImpactTargetKind;
@@ -50,7 +51,7 @@ export class ImpactAggregator {
     return this.history;
   }
 
-  ingest(simTime: number, rawImpacts: readonly Impact[]): ImpactUpdate[] {
+  ingest(simTime: number, rawImpacts: readonly Impact[], originOffsetZ = 0): ImpactUpdate[] {
     // 清理已超出合并时间窗的旧接触
     for (const [targetId, rec] of this.active) {
       if (simTime - rec.lastAt > this.windowSec) {
@@ -60,6 +61,7 @@ export class ImpactAggregator {
 
     const updates: ImpactUpdate[] = [];
     for (const raw of rawImpacts) {
+      const position = raw.point && { x:raw.point.x, y:raw.point.y, s:originOffsetZ - raw.point.z };
       const existing = this.active.get(raw.id);
       if (!existing) {
         const record: MergedImpact = {
@@ -67,6 +69,7 @@ export class ImpactAggregator {
           targetId: raw.id,
           kind: raw.kind,
           actorId: raw.actorId,
+          position,
           region: raw.region,
           peakImpulse: raw.impulse,
           firstAt: simTime,
@@ -89,6 +92,7 @@ export class ImpactAggregator {
           const prevPeakImpulse = existing.peakImpulse;
           existing.peakImpulse = raw.impulse;
           existing.region = raw.region;
+          existing.position = position ?? existing.position;
           existing.cabinFactor = Math.max(existing.cabinFactor, estimateCabinFactor(raw));
           updates.push({
             record: existing,

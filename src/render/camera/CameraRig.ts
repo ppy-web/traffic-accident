@@ -39,6 +39,21 @@ export class CameraRig {
     return this.mode;
   }
 
+  highlight(root: THREE.Object3D, camera: THREE.PerspectiveCamera, progress: number,
+    region: 'left' | 'right' | 'front' | 'rear'): void {
+    const side = region === 'left' ? -1 : region === 'right' ? 1 : root.position.x < 8 ? 1 : -1;
+    const end = region === 'rear' ? 1 : -1;
+    const d = camera.aspect < 0.9 ? 9.4 : 5.7;
+    camera.position.copy(root.position);
+    camera.position.x += side * (d - progress * 0.95);
+    camera.position.z += end * (4.35 - progress * 4);
+    camera.position.y += 1.7 - progress * 0.83;
+    camera.lookAt(root.position.x, root.position.y + 0.3, root.position.z + end * 1.55);
+    camera.fov = camera.aspect < 0.9 ? 79 : 52;
+    camera.updateProjectionMatrix();
+    this.initialized = false;
+  }
+
   snap(carRoot: THREE.Object3D, camera: THREE.PerspectiveCamera, spec: VehicleSpec): void {
     this.initialized = false;
     this.blend = this.mode === 'cockpit' ? 1 : 0;

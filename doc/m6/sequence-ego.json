@@ -1,0 +1,147 @@
+{
+  "seed": 3,
+  "score": 89,
+  "grade": "A",
+  "components": [
+    34,
+    21.4,
+    15,
+    10,
+    8.2
+  ],
+  "incidents": [
+    {
+      "id": "suddenBrake-1",
+      "type": "suddenBrake",
+      "targetId": 13,
+      "start": 10.766666666666781,
+      "firstVisible": 10.766666666666781,
+      "direction": "front",
+      "biome": "plain",
+      "speedKmh": 87,
+      "damageAtStart": 0,
+      "damageDelta": 0,
+      "firstInput": 11.116666666666799,
+      "contact": null,
+      "end": 15.350000000000342,
+      "outcome": "avoided",
+      "action": "brake",
+      "reactionPoints": 10,
+      "maneuverPoints": 10
+    },
+    {
+      "id": "cutIn-2",
+      "type": "cutIn",
+      "targetId": 11,
+      "start": 27.96666666666636,
+      "firstVisible": 27.96666666666636,
+      "direction": "left",
+      "biome": "plain",
+      "speedKmh": 87,
+      "damageAtStart": 0,
+      "damageDelta": 0,
+      "firstInput": 28.333333333333005,
+      "contact": null,
+      "end": 30.21666666666623,
+      "outcome": "avoided",
+      "action": "brake",
+      "reactionPoints": 10,
+      "maneuverPoints": 10
+    },
+    {
+      "id": "fallingCargo-3",
+      "type": "fallingCargo",
+      "targetId": 3,
+      "start": 54.79999999999817,
+      "firstVisible": 54.79999999999817,
+      "direction": "front",
+      "biome": "mountain",
+      "speedKmh": 87,
+      "damageAtStart": 0,
+      "damageDelta": 15.012876586914063,
+      "firstInput": 55.16666666666482,
+      "contact": 57.41666666666469,
+      "end": 58.18333333333131,
+      "outcome": "collision",
+      "action": "brake",
+      "reactionPoints": 10,
+      "maneuverPoints": 4.5
+    }
+  ],
+  "seek": [
+    {
+      "tag": "cargo",
+      "time": 55.31613333333148,
+      "mode": "chase",
+      "playing": false,
+      "damage": 0,
+      "cargo": true,
+      "loaded": false,
+      "focus": "replay-seek"
+    },
+    {
+      "tag": "cab",
+      "time": 55.31613333333148,
+      "mode": "cockpit",
+      "playing": false,
+      "damage": 0,
+      "cargo": true,
+      "loaded": false,
+      "focus": "replay-seek"
+    },
+    {
+      "tag": "contact",
+      "time": 57.42873333333136,
+      "mode": "chase",
+      "playing": false,
+      "damage": 15.012876510620117,
+      "cargo": true,
+      "loaded": false,
+      "focus": "replay-seek"
+    },
+    {
+      "tag": "truck",
+      "time": 54.209533333331535,
+      "mode": "chase",
+      "playing": false,
+      "damage": 0,
+      "cargo": false,
+      "loaded": true,
+      "focus": "replay-seek"
+    }
+  ],
+  "practice": [
+    {
+      "type": "suddenBrake",
+      "targetId": 13,
+      "start": 10.766666666666781,
+      "practice": true,
+      "outcome": "avoided",
+      "damage": 0
+    },
+    {
+      "type": "cutIn",
+      "targetId": 11,
+      "start": 27.96666666666636,
+      "practice": true,
+      "outcome": "avoided",
+      "damage": 0
+    },
+    {
+      "type": "fallingCargo",
+      "targetId": 3,
+      "start": 54.79999999999817,
+      "practice": true,
+      "outcome": "avoided",
+      "damage": 0
+    }
+  ],
+  "originalScoreAndHistoryUnchanged": true,
+  "fresh": {
+    "damage": 0,
+    "incidents": 0,
+    "snapshots": 0,
+    "practice": false,
+    "braking": false
+  }
+}

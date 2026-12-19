@@ -1,0 +1,18 @@
+{
+  "seed": 5,
+  "seconds": 1300,
+  "distanceMeters": 16772,
+  "biomes": [
+    "plain",
+    "mountain",
+    "suburb"
+  ],
+  "originOffsetZ": 16001,
+  "traffic": 38,
+  "incidents": 89,
+  "avoided": 88,
+  "snapshots": 89,
+  "physicsSnapshotBytes": 879381,
+  "replayBufferBytes": 3830850,
+  "firstRetry": "suddenBrake-1"
+}

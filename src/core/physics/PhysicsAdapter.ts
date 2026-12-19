@@ -1,5 +1,5 @@
 import type { TrafficCar } from '../traffic/TrafficSystem';
-import type { ControlInput, VehiclePose, VehicleSpec, Vec3 } from '../types';
+import type { CargoPose, ControlInput, VehiclePose, VehicleSpec, Vec3 } from '../types';
 import type { DamageRegion } from '../model';
 
 /**
@@ -19,6 +19,7 @@ export interface PhysicsSnapshot {
   braking: boolean;
   distanceMeters: number;
   capturedAtSimTime: number;
+  cargoHandle?: number;
 }
 
 export interface Impact {
@@ -29,6 +30,8 @@ export interface Impact {
   actorId?: number;
   impulse: number;
   region: DamageRegion;
+  /** 接触解算点，使用当前浮动原点下的物理坐标。 */
+  point?: Vec3;
   /** 碰撞点相对自车局部坐标（用于估算是否靠近乘员舱） */
   localY?: number;
   localZ?: number;
@@ -40,6 +43,9 @@ export interface PhysicsAdapter {
   createRoadGround(width: number, length: number): void;
   spawnPlayerVehicle(spec: VehicleSpec, position: Vec3, initialSpeedKmh: number): void;
   syncTraffic(cars: readonly TrafficCar[], origin: number, playerS: number): void;
+  dropCargo(truck: TrafficCar, origin: number): void;
+  readCargo(origin: number): CargoPose | null;
+  removeCargo(): void;
   cruise(speedMs: number): void;
   setVehicleControls(input: ControlInput, dt: number): void;
   step(dt: number): void;

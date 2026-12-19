@@ -13,16 +13,21 @@ import {
   type SlowMode,
 } from './model';
 import type { PhysicsAdapter, PhysicsSnapshot } from './physics/PhysicsAdapter';
-import type { FrameRing, IncidentSnapshotStore, ReplaySample } from './record/FrameRing';
+import type { FrameRing, IncidentSnapshotEntry, IncidentSnapshotStore, ReplaySample } from './record/FrameRing';
 import { Recorder } from './record/Recorder';
+import { traceRisk } from './record/traceRisk';
 import { SeededRandom } from './rng/SeededRandom';
 import { ScenarioScheduler } from './scenarios/ScenarioScheduler';
 import { suddenBrakeScenario } from './scenarios/suddenBrake';
+import { cutInScenario } from './scenarios/cutIn';
+import { fallingCargoScenario } from './scenarios/fallingCargo';
+import { difficultyAt } from './scenarios/DifficultyCurve';
+import { biomeAt, type Biome } from './world/BiomeTimeline';
 import type { WorldQuery } from './scenarios/types';
 import { scoreSession } from './scoring/ScoringEngine';
 import { SimClock } from './SimClock';
 import { TrafficSystem, type TrafficCar } from './traffic/TrafficSystem';
-import { DEFAULT_SEDAN_SPEC, type ControlInput, type VehiclePose, type VehicleSpec } from './types';
+import { DEFAULT_SEDAN_SPEC, type CargoPose, type ControlInput, type VehiclePose, type VehicleSpec } from './types';
 import { getForwardLaneCenterX, HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from './world/HighwayConfig';
 
 export type {
@@ -46,6 +51,11 @@ export interface SimulationOptions {
 
 export interface SimReadonlyState {
   demo: boolean;
+  practice: boolean;
+  biome: Biome;
+  cargo: CargoPose | null;
+  slowRemaining: number;
+  avoidedCount: number;
   traffic: readonly TrafficCar[];
   simTime: number;
   realTime: number;
@@ -89,13 +99,18 @@ export class Simulation {
     ringDurationSec: 30,
     clipMaxDurationSec: 45,
     maxActors: 40,
-    maxSnapshots: 60,
     preRollSec: 5,
     postRollSec: 3,
   });
 
   private currentSeed: number;
   private demo = false;
+  private practice = false;
+  private practiceTrigger: Incident | null = null;
+  private completedBefore = 0;
+  private avoidedCount = 0;
+  private cargo: CargoPose | null = null;
+  private cargoBreakTime = Infinity;
   private input: ControlInput = { throttle: 0, brake: 0, steer: 0 };
   private distanceMeters = 0;
   private originOffsetZ = 0;
@@ -117,9 +132,8 @@ export class Simulation {
     this.spec = spec;
     this.currentSeed = (options?.seed ?? 1) >>> 0;
     this.rng = new SeededRandom(this.currentSeed);
-    this.scheduler = new ScenarioScheduler([suddenBrakeScenario], {
+    this.scheduler = new ScenarioScheduler([cutInScenario, fallingCargoScenario, suddenBrakeScenario], {
       firstDelaySec: 8,
-      minGapSec: 10,
       forcedScenario: options?.forcedScenario ?? null,
     });
     const emptyPose = this.physics.getVehiclePose();
@@ -162,6 +176,12 @@ export class Simulation {
     if (seed !== undefined) this.currentSeed = seed >>> 0;
     this.rng.setState(this.currentSeed);
     this.demo = false;
+    this.practice = false;
+    this.practiceTrigger = null;
+    this.completedBefore = 0;
+    this.avoidedCount = 0;
+    this.cargo = null;
+    this.cargoBreakTime = Infinity;
     this.damageModel.reset();
     this.impacts.reset();
     this.endResolver.reset();
@@ -214,7 +234,7 @@ export class Simulation {
     if (this.result || this.replaySample) return this.getReadonlyState();
     if (this.clock.timeScale > 0 && this.slowRemaining > 0) {
       this.slowRemaining = Math.max(0, this.slowRemaining - realDt);
-      this.clock.timeScale = this.slowRemaining > 0 ? 0.35 : 1;
+      this.clock.timeScale = 1 - 0.65 * Math.min(1, this.slowRemaining / 0.55);
     }
     this.alpha = this.clock.advance(realDt, (h) => this.fixedStep(h));
     return this.getReadonlyState();
@@ -227,16 +247,36 @@ export class Simulation {
       playerPose: pose,
       input: this.input,
       traffic: this.traffic.cars,
+      cargo: this.cargo,
       damagePct: this.damageModel.total,
       rng: this.rng,
     };
+  }
+
+  private beginIncident(incident: Incident): void {
+    if (incident.type === 'fallingCargo') {
+      const truck = this.traffic.cars.find(c => c.id === incident.targetId)!;
+      this.physics.dropCargo(truck, this.originOffsetZ);
+      this.cargoBreakTime = Infinity;
+      truck.loaded = false;
+      this.cargo = this.physics.readCargo(this.originOffsetZ);
+    }
+    if (this.slowMode === 'auto') this.activateSlowmo();
   }
 
   private fixedStep(h: number): void {
     if (this.result) return;
     this.prevPose = this.currentPose;
     const playerS = this.originOffsetZ - this.prevPose.position.z;
+    if (this.practiceTrigger) {
+      this.beginIncident(this.practiceTrigger);
+      this.practiceTrigger = null;
+    }
 
+    if (!this.demo) {
+      const difficulty = difficultyAt(this.completedBefore + this.scheduler.completedCount);
+      this.traffic.growTo(difficulty.cars, playerS, this.rng);
+    }
     const overrides = this.demo
       ? undefined
       : this.scheduler.beforeStep(
@@ -245,9 +285,7 @@ export class Simulation {
             this.captureIncidentSnapshot(incidentId);
             this.recorder.onIncidentStart(this.clock.simTime);
           },
-          () => {
-            if (this.slowMode === 'auto') this.activateSlowmo();
-          },
+          incident => this.beginIncident(incident),
         );
 
     this.traffic.step(
@@ -258,19 +296,32 @@ export class Simulation {
         speed: -this.prevPose.linearVelocity.z,
       },
       overrides,
+      this.cargo,
     );
     this.physics.syncTraffic(this.traffic.cars, this.originOffsetZ, playerS);
     this.physics.setVehicleControls(this.input, h);
     this.physics.step(h);
 
+    let exact = this.scheduler.active?.start === this.clock.simTime;
     if (!this.demo) {
-      const updates = this.impacts.ingest(this.clock.simTime, this.physics.getImpacts());
+      const updates = this.impacts.ingest(this.clock.simTime, this.physics.getImpacts(),this.originOffsetZ);
+      exact ||= updates.length > 0;
       for (const upd of updates) {
+        const side = upd.record.region;
+        upd.record.position ??= {
+          x: this.prevPose.position.x + (side === 'left' ? -0.9 : side === 'right' ? 0.9 : 0),
+          y: this.prevPose.position.y,
+          s: playerS + (side === 'front' ? 2.16 : side === 'rear' ? -2.16 : 0),
+        };
+        if (upd.record.kind === 'debris') this.cargoBreakTime = upd.record.firstAt + 0.18;
         const applied = this.damageModel.applyUpdate(upd, this.spec.massKg);
         if (upd.isNew || applied.delta > 0) {
           this.scheduler.onImpact(this.clock.simTime, applied.delta);
         }
-        if (applied.severe) this.endResolver.markSevere();
+        if (applied.severe) {
+          this.endResolver.markSevere();
+          if (this.scheduler.active) this.scheduler.active.severe = true;
+        }
         if (applied.totaled) this.endResolver.markTotaled();
       }
     }
@@ -300,9 +351,17 @@ export class Simulation {
 
     this.currentPose = nextPose;
     if (this.demo) return;
+    this.cargo = this.physics.readCargo(this.originOffsetZ);
+    if (this.cargo && (this.cargo.s < playerS - 150 || this.cargo.y < -2 || this.clock.simTime >= this.cargoBreakTime)) {
+      this.physics.removeCargo();
+      this.cargo = null;
+      exact = true;
+    }
 
     const endedIncident = this.scheduler.afterStep(h, this.buildWorldQuery(nextPose));
+    exact ||= !!endedIncident || this.scheduler.active?.firstInput === this.clock.simTime;
     if (endedIncident) {
+      if (endedIncident.outcome === 'avoided') this.avoidedCount++;
       this.recorder.onIncidentEnd(this.clock.simTime);
     }
 
@@ -314,11 +373,16 @@ export class Simulation {
       this.damageModel.damage,
       nextPose,
       this.traffic.cars,
+      this.cargo,
+      this.input,
+      exact,
     );
 
     const endReason = this.endResolver.resolve(this.damageModel.total);
     if (endReason) {
       this.endDrive(endReason);
+    } else if (this.practice && endedIncident) {
+      this.endDrive();
     }
   }
 
@@ -337,7 +401,7 @@ export class Simulation {
   }
 
   resume(): void {
-    this.clock.timeScale = this.slowRemaining > 0 ? 0.35 : 1;
+    this.clock.timeScale = 1 - 0.65 * Math.min(1, this.slowRemaining / 0.55);
   }
 
   endDrive(reason: EndReason = 'normal'): Result {
@@ -353,6 +417,8 @@ export class Simulation {
       this.currentPose,
       this.traffic.cars,
       lockedReason !== 'normal',
+      this.cargo,
+      this.input,
     );
 
     this.result = scoreSession({
@@ -364,6 +430,9 @@ export class Simulation {
       reason: lockedReason,
       massKg: this.spec.massKg,
       replayAvailable: this.recorder.hasReplay,
+      risk: !this.scheduler.history.length && lockedReason !== 'normal'
+        ? traceRisk(this.frameRing, this.spec, this.impacts.records.at(-1))
+        : undefined,
     });
     this.clock.timeScale = 0;
     return this.result;
@@ -379,6 +448,13 @@ export class Simulation {
     return this.replaySample !== null;
   }
 
+  /** 特写取终局前的实时环，独立于已封存的上一场险情。 */
+  seekHighlight(time: number): boolean {
+    if (!this.result?.severeImpact) return false;
+    this.replaySample = this.frameRing.sampleAt(time, this.spec);
+    return !!this.replaySample;
+  }
+
   exitReplay(): void {
     this.replaySample = null;
   }
@@ -392,6 +468,7 @@ export class Simulation {
       traffic: this.traffic.cars.map((car) => ({ ...car })),
       damage: this.damageModel.clone(),
       rngState: this.rng.getState(),
+      completedCount: this.scheduler.completedCount,
     });
     this.lastSnapshotId = incidentId;
     return snap;
@@ -402,13 +479,42 @@ export class Simulation {
     if (!targetId) return false;
     const entry = this.recorder.snapshots.get(targetId);
     if (!entry) return false;
+    this.restore(entry);
+    return true;
+  }
 
+  /** 独立物理世界、时钟和日志。正式结算及其全部快照保持只读。 */
+  createPractice(incidentId: string, physics: PhysicsAdapter): Simulation | null {
+    const entry = this.snapshots.get(incidentId);
+    const original = this.result?.incidents.find(i => i.id === incidentId);
+    if (!entry || !original || this.practice) return null;
+    const practice = new Simulation(physics, this.spec, { seed: this.seed });
+    practice.restore(entry);
+    practice.practice = true;
+    practice.slowMode = this.slowMode;
+    // 恢复时先展示触发前的原始车流。货物脱离与车流覆盖都从第一个驾驶步开始。
+    practice.practiceTrigger = practice.scheduler.startPractice(practice.buildWorldQuery(practice.currentPose), original);
+    return practice;
+  }
+
+  private restore(entry: IncidentSnapshotEntry): void {
     this.physics.restoreSnapshot(entry.physics, this.spec);
     this.demo = false;
+    this.practiceTrigger = null;
+    this.cargoBreakTime = Infinity;
+    this.avoidedCount = 0;
     this.clock.reset();
     this.recorder.clearRingOnly();
-    this.impacts.clearActive();
+    this.impacts.reset();
+    this.endResolver.reset();
+    this.scheduler.reset();
+    this.input = { throttle: 0, brake: 0, steer: 0 };
+    this.slowRemaining = 0;
+    this.completedBefore = entry.completedCount ?? 0;
+    this.result = null;
+    this.replaySample = null;
     this.originOffsetZ = entry.originOffsetZ;
+    this.cargo = this.physics.readCargo(this.originOffsetZ);
     this.traffic.cars.splice(
       0,
       this.traffic.cars.length,
@@ -421,7 +527,6 @@ export class Simulation {
     this.currentPose = this.physics.getVehiclePose();
     this.prevPose = this.currentPose;
     this.alpha = 1;
-    return true;
   }
 
   getReadonlyState(): SimReadonlyState {
@@ -429,8 +534,13 @@ export class Simulation {
     const damage = replay?.damage ?? this.damageModel.damage;
     return {
       demo: this.demo,
+      practice: this.practice,
+      avoidedCount: this.avoidedCount,
+      biome: biomeAt((replay?.originOffsetZ ?? this.originOffsetZ) - (replay?.pose ?? this.currentPose).position.z),
+      cargo: replay ? replay.cargo : this.cargo,
+      slowRemaining: this.slowRemaining,
       traffic: replay?.traffic ?? this.traffic.cars,
-      simTime: this.demo ? 0 : this.clock.simTime,
+      simTime: this.demo ? 0 : (replay?.time ?? this.clock.simTime),
       realTime: this.clock.realTime,
       timeScale: this.clock.timeScale,
       distanceMeters: replay?.distanceMeters ?? this.distanceMeters,

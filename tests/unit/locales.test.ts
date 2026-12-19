@@ -1,10 +1,46 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { I18n } from '../../src/platform/i18n/I18n';
 
 const root = path.resolve(import.meta.dirname, '../..');
 
 describe('站内双语词条与资源清单完整性（T01 / T03）', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('返回 200 的空文件、残缺词条或错误类型都保留内置重试文案，修复后可继续加载', async () => {
+    vi.stubGlobal('localStorage', { getItem: () => 'en' });
+    const i18n = new I18n();
+    const zh = JSON.parse(fs.readFileSync(path.join(root, 'public/locales/zh-CN.json'), 'utf8'));
+    const en = JSON.parse(fs.readFileSync(path.join(root, 'public/locales/en.json'), 'utf8'));
+    const fetchLocale = vi.fn();
+    vi.stubGlobal('fetch', fetchLocale);
+    const load = (english: unknown) => {
+      fetchLocale.mockResolvedValueOnce(Response.json(zh)).mockResolvedValueOnce(Response.json(english));
+      return i18n.loadAll();
+    };
+    const missing = { ...en };
+    delete missing.speedUnit;
+    for (const invalid of [{}, missing, { ...en, errRetry: '  ' }, { ...en, startDriving: 42 }]) {
+      await expect(load(invalid)).rejects.toThrow('Invalid locale data');
+      expect(i18n.t('errRetry')).toBe('Retry');
+      expect(i18n.t('errBody')).toContain('language files');
+      expect(i18n.t('loadingSub')).toContain('local');
+    }
+    await load(en);
+    expect(i18n.t('startDriving')).toBe(en.startDriving);
+    expect(i18n.t('errBody')).toBe(en.errBody);
+  });
+
+  it('无法读取本机设置且找不到语言包时保留中文错误提示', async () => {
+    vi.stubGlobal('localStorage', { getItem() { throw new Error('disabled'); } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
+    const i18n = new I18n();
+    await expect(i18n.loadAll()).rejects.toThrow('404');
+    expect(i18n.current).toBe('zh-CN');
+    expect(i18n.t('errRetry')).toBe('重新加载资源');
+  });
+
   it('zh-CN.json 与 en.json 键集完全对齐且无空值', () => {
     const zh = JSON.parse(
       fs.readFileSync(path.join(root, 'public/locales/zh-CN.json'), 'utf8'),
@@ -20,6 +56,8 @@ describe('站内双语词条与资源清单完整性（T01 / T03）', () => {
     for (const key of zhKeys) {
       expect(zh[key]?.trim().length, `zh-CN.${key} 不能为空`).toBeGreaterThan(0);
       expect(en[key]?.trim().length, `en.${key} 不能为空`).toBeGreaterThan(0);
+      const params = (value: string) => [...value.matchAll(/{(\w+)}/g)].map(m => m[1]).sort();
+      expect(params(en[key]!),key).toEqual(params(zh[key]!));
     }
 
     // plan §7.2: 速度单位统一 km/h

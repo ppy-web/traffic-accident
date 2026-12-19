@@ -65,9 +65,13 @@
           </div>
         </div>
 
-        <div id="hazard-warning" class="hazard-warning" hidden>▲ <span data-i18n="warnBrake"></span></div>
-        <div id="distance-hint" class="distance-hint" hidden></div>
-        <button id="touch-slowmo" class="hud-btn slowmo-button" type="button" data-i18n="slowmo" hidden></button>
+        <div class="drive-notices">
+          <div id="hazard-warning" role="status" hidden></div>
+          <div id="slowmo-state" hidden><span data-icon="slowmo"></span><span id="slowmo-text"></span><i></i></div>
+          <div id="distance-hint" hidden></div>
+        </div>
+        <div id="practice-badge" data-i18n="practiceMode" hidden></div>
+        <button id="touch-slowmo" class="hud-btn chamfer slowmo-button" type="button" data-i18n="slowmo" hidden></button>
         <!-- 底部叠层：车速/车损/里程紧贴触控区上方，竖屏双拇指触控区稳稳贴底 -->
         <div class="hud-bottom-stack">
           <footer class="hud-bottom-row">
@@ -120,9 +124,12 @@
       <div id="fallback-banner" class="fallback-banner chamfer" data-i18n="fallbackNotice"></div>
 
       <section id="pause-overlay" class="shade" hidden>
-        <div class="menu-card chamfer-box">
+        <div class="menu-card pause-card chamfer-box">
+          <div class="pause-main">
           <h2 data-i18n="pause"></h2>
-          <div class="trip"><span data-i18n="segPlains"></span><strong id="trip-km"></strong></div>
+          <div class="trip"><span id="trip-biome"></span><strong id="trip-km"></strong></div>
+          <div class="trip"><span data-i18n="damage"></span><strong id="trip-damage"></strong>
+            <span data-i18n="avoided"></span><strong id="trip-avoided"></strong></div>
           <button id="btn-resume" class="chamfer-box main-action">
             <span data-icon="play"></span><span data-i18n="continueDriving"></span>
           </button>
@@ -132,34 +139,115 @@
           </div>
           <button id="btn-end" class="chamfer-box" data-i18n="endDrive"></button>
           <button id="btn-home" class="chamfer-box" data-i18n="backHome"></button>
+          </div>
+          <div id="inline-settings"></div>
         </div>
       </section>
 
-      <section id="result-overlay" class="shade" hidden>
-        <div class="menu-card result-card chamfer-box">
-          <h2 id="result-title"></h2>
-          <div class="result-stats"><span data-i18n="distance"></span><strong id="result-distance"></strong><span data-i18n="damage"></span><strong id="result-damage"></strong></div>
-          <div id="result-scored" hidden><div class="result-score"><strong id="result-score"></strong><span id="result-grade"></span></div><div id="result-components"></div><p id="result-incident"></p></div>
-          <p id="result-unscored" data-i18n="unscoredNote"></p>
-          <button id="btn-replay" class="chamfer-box" data-i18n="replayLast"></button>
-          <button id="btn-restart" class="chamfer-box main-action" data-i18n="restartDrive"></button>
-          <button id="btn-result-home" class="chamfer-box" data-i18n="backHome"></button>
+      <section id="highlight" hidden>
+        <div class="crash-badge"><span data-icon="warning"></span><span data-i18n="crashTag"></span></div>
+        <button id="btn-skip" class="chamfer-box" data-i18n="skipHighlight"></button>
+      </section>
+
+      <section id="result-overlay" hidden>
+        <div class="report">
+          <header class="report-header">
+            <h2 id="result-title"></h2>
+            <span id="result-reason"></span>
+            <button class="chamfer-box language" data-language><span data-icon="globe"></span><span data-i18n="langSwitch"></span></button>
+          </header>
+          <div class="result-layout">
+            <section class="car-details">
+              <div class="result-stats">
+                <div><span data-i18n="distance"></span><strong id="result-distance"></strong></div>
+                <div><span data-i18n="damage"></span><strong id="result-damage"></strong></div>
+                <div id="avoided-stat"><span data-i18n="avoided"></span><strong id="result-avoided"></strong></div>
+              </div>
+              <div id="showroom" tabindex="0" aria-labelledby="drag-caption">
+                <span class="drag-label"><span data-icon="rotate360"></span><span id="drag-caption"></span></span>
+                <span class="pin" id="pin-front" hidden></span><span class="pin" id="pin-rear" hidden></span>
+                <span class="pin" id="pin-left" hidden></span><span class="pin" id="pin-right" hidden></span>
+              </div>
+              <div id="damage-zones"></div>
+            </section>
+            <section id="result-scored">
+              <div class="score-heading">
+                <div><span data-i18n="totalScore"></span><div><strong id="result-score"></strong><small> / 100</small></div></div>
+                <span id="result-grade"></span>
+              </div>
+              <div id="result-components"></div>
+            </section>
+            <p id="result-unscored" data-i18n="unscoredNote" hidden></p>
+          </div>
+          <p id="result-incident"></p>
+          <footer class="result-actions">
+            <button id="btn-timeline" class="chamfer-box" data-i18n="expandTimeline"></button>
+            <button id="btn-replay" class="chamfer-box"><span data-icon="replay"></span><span id="replay-label"></span></button>
+            <button id="btn-result-home" class="chamfer-box" data-i18n="backHome"></button>
+            <button id="btn-restart" class="chamfer-box main-action" data-i18n="restartDrive"></button>
+          </footer>
         </div>
       </section>
-      <section id="replay-bar" class="replay-bar" hidden>
-        <span data-i18n="replayBadge"></span><button id="btn-replay-play" class="chamfer-box" type="button"></button>
-        <input id="replay-seek" type="range" min="0" max="1" step="0.001" aria-label="Replay progress">
-        <span id="replay-time"></span><button id="btn-replay-view" class="chamfer-box" data-i18n="switchView"></button>
-        <button id="btn-replay-exit" class="chamfer-box" data-i18n="exitReplay"></button>
+
+      <dialog id="timeline" aria-labelledby="timeline-title">
+        <header class="report-header">
+          <h2 id="timeline-title" data-i18n="timelineTitle"></h2>
+          <button class="chamfer-box language" data-language><span data-icon="globe"></span><span data-i18n="langSwitch"></span></button>
+          <button class="chamfer-box" id="btn-close-timeline" data-i18n="backResult"></button>
+        </header>
+        <div id="timeline-events"></div>
+      </dialog>
+
+      <section class="shade" id="practice-result" hidden>
+        <div class="menu-card chamfer-box">
+          <header class="report-header">
+            <h2 data-i18n="retryResultTitle"></h2>
+            <button class="chamfer-box language" data-language><span data-icon="globe"></span><span data-i18n="langSwitch"></span></button>
+          </header>
+          <div id="practice-comparison"></div>
+          <p data-i18n="retryBadge"></p>
+          <div class="menu-row">
+            <button class="chamfer-box" id="btn-practice-exit" data-i18n="backResult"></button>
+            <button class="chamfer-box main-action" id="btn-practice-again" data-i18n="tryAgain"></button>
+          </div>
+        </div>
+      </section>
+
+      <section id="replay-bar" hidden>
+        <header>
+          <div class="replay-stats"><span id="replay-badge"></span><strong id="replay-speed"></strong>
+            <span><span data-i18n="damage"></span> <b id="replay-damage"></b></span></div>
+          <button id="btn-replay-exit" class="chamfer-box" data-i18n="exitReplay"></button>
+        </header>
+        <div class="player">
+          <div class="seek-wrap">
+            <div id="replay-ticks" aria-hidden="true"></div>
+            <input id="replay-seek" type="range" min="0" max="1" step="0.001" aria-labelledby="replay-badge">
+          </div>
+          <div id="replay-markers"></div>
+          <div class="player-controls">
+            <button id="btn-replay-play" class="chamfer-box" type="button"></button>
+            <span id="replay-time"></span>
+            <select id="replay-rate" aria-labelledby="replay-rate-label">
+              <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1">1×</option>
+            </select>
+            <span id="replay-rate-label" data-i18n="replaySpeed" hidden></span>
+            <button id="btn-replay-view" class="chamfer-box" data-i18n="switchView"></button>
+            <button class="chamfer-box language" data-language><span data-i18n="langSwitch"></span></button>
+          </div>
+        </div>
       </section>
       <dialog id="menu" aria-labelledby="menu-title">
         <div class="menu-card chamfer-box">
-          <h2 id="menu-title"></h2>
+          <header class="menu-heading">
+            <h2 id="menu-title"></h2>
+            <button class="chamfer-box language" data-language><span data-icon="globe"></span><span data-i18n="langSwitch"></span></button>
+          </header>
           <section id="settings" hidden>
             <div class="trip"><span data-i18n="languageTitle"></span>
-              <button class="chamfer-box" data-language><span data-icon="globe"></span><span data-i18n="langSwitch"></span></button>
+              <button class="chamfer-box language" data-language><span data-icon="globe"></span><span data-i18n="langSwitch"></span></button>
             </div>
-            <p data-i18n="languageDesc"></p>
+            <p data-i18n="hazardWarningDesc"></p>
             <label class="setting-row"><span data-i18n="hazardWarningTitle"></span><input id="setting-warning" type="checkbox" checked></label>
             <label class="setting-row"><span data-i18n="distanceHintTitle"></span><input id="setting-distance" type="checkbox"></label>
             <label class="setting-row"><span data-i18n="laneAssistTitle"></span><input id="setting-lane" type="checkbox"></label>
@@ -176,7 +264,16 @@
             </dl>
             <p data-i18n="mobileTip"></p>
           </section>
-          <section id="records" hidden><p data-i18n="freeDriveRecords"></p></section>
+          <section id="records" hidden>
+            <p id="records-warn" data-i18n="storageWarn" hidden></p>
+            <p id="records-empty" data-i18n="recordsEmpty"></p>
+            <div id="records-content" hidden>
+              <h3 data-i18n="personalBests"></h3>
+              <div class="result-stats" id="records-bests"></div>
+              <h3 data-i18n="last10Title"></h3>
+              <div id="records-list"></div>
+            </div>
+          </section>
           <button class="chamfer-box main-action" id="btn-close" data-i18n="back"></button>
         </div>
       </dialog>
@@ -184,11 +281,11 @@
       <!-- 资源预载覆盖层 -->
       <section id="loading-overlay" class="overlay-screen">
         <div class="loading-card chamfer">
-          <div class="title-bilingual">
+          <h1 class="title-bilingual">
             <span class="brand-slashes"><i></i><i></i></span>
             <span class="zh">临界车距</span>
             <span class="en">Critical Distance</span>
-          </div>
+          </h1>
           <p data-i18n="loadingTitle">正在加载首段高速公路资源</p>
           <div class="loading-bar-track">
             <div id="loading-bar-fill" class="loading-bar-fill"></div>
@@ -203,10 +300,10 @@
       <!-- 关键模块失败重试覆盖层 -->
       <section id="error-overlay" class="overlay-screen hidden">
         <div class="loading-card chamfer">
-          <div class="title-bilingual">
+          <h1 class="title-bilingual">
             <span class="zh">临界车距</span>
             <span class="en">Critical Distance</span>
-          </div>
+          </h1>
           <h2 style="color: var(--accent-red); font-size: 18px" data-i18n="errTitle">
             关键资源加载失败
           </h2>

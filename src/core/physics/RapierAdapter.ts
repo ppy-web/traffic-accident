@@ -1,4 +1,5 @@
-import { TRAFFIC_LENGTH, TRAFFIC_WIDTH, type TrafficCar } from '../traffic/TrafficSystem';
+import { TRUCK_LENGTH, vehicleLength, vehicleWidth, type TrafficCar } from '../traffic/TrafficSystem';
+import { CARGO_EDGE, type CargoPose } from '../types';
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../world/HighwayConfig';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { ControlInput, VehiclePose, VehicleSpec, Vec3, WheelPose } from '../types';
@@ -19,6 +20,7 @@ export class RapierAdapter implements PhysicsAdapter {
   private world: RAPIER.World | null = null;
   private groundBody: RAPIER.RigidBody | null = null;
   private chassisBody: RAPIER.RigidBody | null = null;
+  private cargoBody: RAPIER.RigidBody | null = null;
   private vehicle: RAPIER.DynamicRayCastVehicleController | null = null;
   private spec: VehicleSpec | null = null;
 
@@ -65,6 +67,7 @@ export class RapierAdapter implements PhysicsAdapter {
   spawnPlayerVehicle(spec: VehicleSpec, position: Vec3, initialSpeedKmh: number): void {
     const world = this.requireWorld();
     this.spec = spec;
+    this.removeCargo();
     for (const body of this.traffic.values()) world.removeRigidBody(body);
     this.traffic.clear();
     this.colliderToTrafficId.clear();
@@ -229,6 +232,31 @@ export class RapierAdapter implements PhysicsAdapter {
     this.chassisBody?.setLinvel({ x: 0, y: 0, z: -speedMs }, true);
   }
 
+  dropCargo(truck: TrafficCar, origin: number): void {
+    this.removeCargo();
+    const world = this.requireWorld();
+    const r = CARGO_EDGE / 2;
+    const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(truck.x, 1.65 + r, origin - truck.s + TRUCK_LENGTH / 2 + r + 0.02)
+      .setLinvel(0.25, -0.35, -truck.speed * 0.67)
+      .setAngvel({ x: 2.5, y: 0.32, z: -0.17 })
+      .setLinearDamping(0.26).setAngularDamping(0.8).setCcdEnabled(true));
+    world.createCollider(RAPIER.ColliderDesc.cuboid(r, r, r)
+      .setMass(360).setFriction(0.85).setRestitution(0.14), body);
+    this.cargoBody = body;
+  }
+
+  readCargo(origin: number): CargoPose | null {
+    if (!this.cargoBody) return null;
+    const { x, y, z } = this.cargoBody.translation();
+    return { x, y, s: origin - z, rotation: this.cargoBody.rotation(), speed: -this.cargoBody.linvel().z };
+  }
+
+  removeCargo(): void {
+    if (this.cargoBody) this.requireWorld().removeRigidBody(this.cargoBody);
+    this.cargoBody = null;
+  }
+
   syncTraffic(cars: readonly TrafficCar[], origin: number, playerS: number): void {
     const world = this.requireWorld();
     for (const car of cars) {
@@ -245,13 +273,14 @@ export class RapierAdapter implements PhysicsAdapter {
         continue;
       }
       if (!body) {
+        const y = car.truck ? 1.38 : 0.72;
         body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()
-          .setTranslation(car.prevX, 0.72, origin - car.prevS));
-        const col = world.createCollider(RAPIER.ColliderDesc.cuboid(TRAFFIC_WIDTH / 2, 0.52, TRAFFIC_LENGTH / 2), body);
+          .setTranslation(car.prevX, y, origin - car.prevS));
+        const col = world.createCollider(RAPIER.ColliderDesc.cuboid(vehicleWidth(car) / 2, y - 0.2, vehicleLength(car) / 2), body);
         this.colliderToTrafficId.set(col.handle, car.id);
         this.traffic.set(car.id, body);
       }
-      body.setNextKinematicTranslation({ x: car.x, y: 0.72, z: origin - car.s });
+      body.setNextKinematicTranslation({ x: car.x, y: car.truck ? 1.38 : 0.72, z: origin - car.s });
       body.setNextKinematicRotation({ x: 0, y: Math.sin(car.yaw / 2), z: 0, w: Math.cos(car.yaw / 2) });
     }
   }
@@ -267,6 +296,8 @@ export class RapierAdapter implements PhysicsAdapter {
       let impulse = 0;
       let maxPointImpulse = -1;
       let point: { x: number; y: number; z: number } | null = null;
+      let worldPoint: Vec3 | undefined;
+      let sideContact: boolean | undefined;
       world.contactPair(collider, other, (manifold, flipped) => {
         for (let i = 0; i < manifold.numContacts(); i++) {
           const ci = manifold.contactImpulse(i);
@@ -274,20 +305,26 @@ export class RapierAdapter implements PhysicsAdapter {
           if (ci > maxPointImpulse) {
             maxPointImpulse = ci;
             point = flipped ? manifold.localContactPoint2(i) : manifold.localContactPoint1(i);
+            const normal = flipped ? manifold.localNormal2() : manifold.localNormal1();
+            sideContact = Math.abs(normal.x) > Math.abs(normal.z);
+            if (manifold.numSolverContacts() > 0) {
+              const contact = manifold.solverContactPoint(Math.min(i,manifold.numSolverContacts() - 1));
+              if (contact) worldPoint = { x: contact.x, y: contact.y, z: contact.z };
+            }
           }
         }
       });
       if (impulse <= 100) return;
       const p = point as { x: number; y: number; z: number } | null;
-      const region = !p || Math.abs(p.z) / 2.2 >= Math.abs(p.x) / 0.9
+      const region = !p || !sideContact
         ? (p && p.z > 0 ? 'rear' : 'front') : (p.x < 0 ? 'left' : 'right');
       const actorId = this.colliderToTrafficId.get(other.handle);
       const kind: ImpactTargetKind = actorId !== undefined
         ? 'traffic'
         : this.guardrailHandles.has(other.handle)
           ? 'guardrail'
-          : 'unknown';
-      impacts.push({ id: other.handle, kind, actorId, impulse, region, localY: p?.y, localZ: p?.z });
+          : other.handle === this.cargoBody?.collider(0).handle ? 'debris' : 'unknown';
+      impacts.push({ id: other.handle, kind, actorId, impulse, region, point: worldPoint, localY: p?.y, localZ: p?.z });
     });
     return impacts;
   }
@@ -363,6 +400,7 @@ export class RapierAdapter implements PhysicsAdapter {
     }
     return {
       worldBytes: world.takeSnapshot(),
+      cargoHandle: this.cargoBody?.handle,
       trafficHandles: Array.from(this.traffic, ([id, body]) => [id, body.handle]),
       braking: this.currentBraking,
       chassisHandle: this.chassisBody.handle,
@@ -380,6 +418,7 @@ export class RapierAdapter implements PhysicsAdapter {
 
     const restored = RAPIER.World.restoreSnapshot(snapshot.worldBytes);
     this.world = restored;
+    if (snapshot.cargoHandle !== undefined) this.cargoBody = restored.getRigidBody(snapshot.cargoHandle);
     this.spec = spec;
     this.currentSteerAngle = snapshot.steerAngle;
     this.currentBraking = snapshot.braking;
@@ -425,6 +464,7 @@ export class RapierAdapter implements PhysicsAdapter {
     this.colliderToTrafficId.clear();
     this.guardrailHandles.clear();
     this.world = null;
+    this.cargoBody = null;
     this.vehicle = null;
     this.chassisBody = null;
     this.groundBody = null;

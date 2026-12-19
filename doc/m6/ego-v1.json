@@ -1,0 +1,135 @@
+{
+  "name": "ego-v1",
+  "idleFps": 36.39,
+  "bootMs": 4587,
+  "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+  "width": 1920,
+  "height": 1080,
+  "emulatedTouch": false,
+  "devicePixelRatio": 1,
+  "gpu": "ANGLE (Intel, Intel(R) UHD Graphics (0x00009B41) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "initialTier": "Q3",
+  "warmup": 12,
+  "duration": 60.007,
+  "frames": 2538,
+  "fps": 42.3,
+  "p95ms": 41.4,
+  "maxMs": 76.5,
+  "tierSeconds": {
+    "Q3": 60.007,
+    "Q2": 0,
+    "Q1": 0,
+    "Q0": 0
+  },
+  "initial": {
+    "tier": "Q3",
+    "biome": "suburb",
+    "traffic": 38,
+    "distance": 2206,
+    "events": 8,
+    "ended": false,
+    "camera": "chase",
+    "models": true,
+    "draws": 449,
+    "triangles": 824882,
+    "dpr": 1
+  },
+  "last": {
+    "tier": "Q3",
+    "biome": "plain",
+    "traffic": 38,
+    "distance": 2976,
+    "events": 12,
+    "ended": false,
+    "camera": "chase",
+    "models": true,
+    "draws": 392,
+    "triangles": 789828,
+    "dpr": 1
+  },
+  "phases": [
+    {
+      "sec": -13.148,
+      "tier": "Q3",
+      "biome": "suburb",
+      "traffic": 38,
+      "distance": 2090,
+      "events": 7,
+      "ended": false,
+      "camera": "chase",
+      "models": true,
+      "draws": 520,
+      "triangles": 934588,
+      "dpr": 1
+    },
+    {
+      "sec": 8.907,
+      "tier": "Q3",
+      "biome": "plain",
+      "traffic": 38,
+      "distance": 2401,
+      "events": 9,
+      "ended": false,
+      "camera": "chase",
+      "models": true,
+      "draws": 425,
+      "triangles": 772916,
+      "dpr": 1
+    },
+    {
+      "sec": 20.046,
+      "tier": "Q3",
+      "biome": "plain",
+      "traffic": 38,
+      "distance": 2508,
+      "events": 10,
+      "ended": false,
+      "camera": "cockpit",
+      "models": true,
+      "draws": 448,
+      "triangles": 783774,
+      "dpr": 1
+    },
+    {
+      "sec": 40.032,
+      "tier": "Q3",
+      "biome": "plain",
+      "traffic": 38,
+      "distance": 2771,
+      "events": 11,
+      "ended": false,
+      "camera": "chase",
+      "models": true,
+      "draws": 364,
+      "triangles": 309182,
+      "dpr": 1
+    }
+  ],
+  "events": [
+    [
+      -13.148,
+      7
+    ],
+    [
+      -9.697,
+      8
+    ],
+    [
+      8.025,
+      9
+    ],
+    [
+      18.609,
+      10
+    ],
+    [
+      36.559,
+      11
+    ],
+    [
+      47.157,
+      12
+    ]
+  ],
+  "over80ms": []
+}

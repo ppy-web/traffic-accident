@@ -1,0 +1,65 @@
+# 临界车距 · Critical Distance
+
+一款可部署在静态站点的高速公路驾驶游戏。你将以 80 km/h 接管车辆，在持续变化的车流中应对前车急刹、旁车加塞和货车掉落货物。结束后可以查看车损、回放最后一次险情，或从本局任意一次险情的起点重新练习。
+
+## 本地运行
+
+开发环境使用 Node.js 24 和 npm 11。安装依赖后启动 Vite。
+
+```sh
+npm ci
+npm run dev
+```
+
+浏览器打开终端显示的本地地址。需要 WebGL 2、WebAssembly 和 ES Modules。手机可在同一可信局域网内访问 `npm run dev:lan` 输出的网络地址。
+
+| 操作 | 键盘 | 触屏 |
+| --- | --- | --- |
+| 油门、制动 | W / S 或 ↑ / ↓ | 右侧踏板 |
+| 转向 | A / D 或 ← / → | 左侧方向键，可滑动切换 |
+| 切换跟车与驾驶舱视角 | C | 视角按钮 |
+| 暂停、继续 | Esc | 暂停、继续按钮 |
+| 手动慢动作 | 空格 | 选择手动模式后点慢动作按钮 |
+
+在首页或暂停时切换语言。暂停时可以调节预警、车距提示、车道辅助线与慢动作。首次险情前主动结束只显示里程和车损。计分后，打开复盘时间轴即可选择某次险情重试。练习成绩独立，原局分数保持不变。浏览器本机保留最近 10 局摘要和三项个人纪录。完整回放和重试只保留在当前对局内。
+
+电脑默认画质优先，以 30 FPS 为调节目标，不限制最高帧率。只有持续负载较高时才逐级降低画质。物理模拟按固定 1/60 秒步长运行。
+
+## 构建与部署
+
+```sh
+npm run package
+npm run preview
+```
+
+将 `output/critical-distance-v1.zip` 解压至静态 HTTP(S) 目录，或直接发布 `dist/` 的全部内容。支持子目录部署。保留资源、解码器及授权文件的相对路径。浏览器会限制通过 `file://` 启动，解压后的 [README.txt](public/README.txt) 提供本地 HTTP 服务命令。
+
+仅构建时运行 `npm run build`。真机联调可在构建后运行 `npm run preview:lan`，默认端口 4173。游戏运行时的资源全部由同一站点提供。更改模型、语言包等资源后用 `npm run sync:manifest` 更新清单，更新本地解码器时先运行 `npm run sync:vendor`。
+
+## 复现与验收
+
+- `?seed=5` 固定随机种子。复现时保持相同的接管时间和控制输入。附加 `&scenario=A`、`B` 或 `C` 可限定险情类型，调度仍检查速度、间距与周围车流。
+- `?perf=1` 显示性能面板。预热后开始采样，连续行驶至少 60 秒再停止，可查看平均帧率、P95 帧耗时和画质变化。切换设备和浏览器时分别记录。
+
+| 命令 | 检查内容 |
+| --- | --- |
+| `npm run typecheck`、`npm run lint`、`npm test` | 类型、代码规范和单元测试 |
+| `npm run test:long` | 固定种子长局、首个险情恢复与新局重置 |
+| `npm run test:seeds` | 64 个种子的三轮 A/B/C 调度、576 次独立重试与原局数据隔离 |
+| `npm run test:sequence` | 浏览器中依次触发 A、B、C，回放、重试并核对原成绩 |
+| `npm run test:layout` | 9 种手机与平板尺寸 × 中英文 × 11 个状态，共 198 组。覆盖首页、设置、操作说明、驾驶、暂停、多条辅助提示同时出现、结算、时间轴、回放、练习对比和历史 |
+| `npm run test:e2e` | 生产构建的子目录离线资源、双语、桌面、触屏与故障恢复 |
+| `npm run test:perf` | 逐个采集 Chrome、Edge、移动竖屏和横屏模拟的帧时间 |
+| `npm run check:offline` | 核对已有构建的资源清单、本地路径与授权声明 |
+
+机器负载较高时，可用 `npm test -- --maxWorkers=1` 串行运行各测试文件。长局和多种子回归直接运行 Rapier 物理模拟。
+
+仓库的浏览器测试脚本使用 Playwright 调用本机 Chrome，完整性能测试还需要 Edge。可用 `npm run test:perf -- chrome` 单测一个环境。截图和原始指标输出至 `output/qa/`。移动视口模拟无法验证真机 GPU、温控或 Safari 行为。
+
+## 项目资料
+
+- [首版范围与 T01–T17 验收用例](doc/plan.md) · [架构设计](doc/architecture.md)
+- [M0](doc/m0-report.md) · [M1](doc/m1-report.md) · [M2](doc/m2-report.md) · [M3–M6 交付与实测结果](doc/m3-m6-report.md)
+- [素材来源与授权](public/licenses/ASSETS.md) · [运行时资源清单](public/assets/manifest.json)
+
+本作的避险评分与碰撞反馈仅供游戏体验。

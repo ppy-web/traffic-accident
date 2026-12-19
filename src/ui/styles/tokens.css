@@ -38,7 +38,7 @@
   --accent-green: #8ddbbb;
 
   --font-display: 'Chakra Petch', 'Bahnschrift', 'Segoe UI', sans-serif;
-  --font-sans: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei UI', 'Segoe UI', sans-serif;
+  --font-sans: system-ui, 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
   --font-mono: 'Consolas', 'JetBrains Mono', ui-monospace, monospace;
 
   --chamfer-sm: 8px;

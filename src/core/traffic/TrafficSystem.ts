@@ -1,12 +1,14 @@
 import type { SeededRandom } from '../rng/SeededRandom';
+import type { CargoPose } from '../types';
 import type { TrafficOverride } from '../scenarios/types';
 import { getForwardLaneCenterX, getOppositeLaneCenterX } from '../world/HighwayConfig';
 
-type Lane = 0 | 1 | 2;
+export type Lane = 0 | 1 | 2;
 interface RoadUser {
   s: number;
   x: number;
   speed: number;
+  truck?: boolean;
 }
 
 export interface TrafficCar extends RoadUser {
@@ -19,10 +21,15 @@ export interface TrafficCar extends RoadUser {
   yaw: number;
   braking: boolean;
   cooldown: number;
+  loaded?: boolean;
 }
 
 export const TRAFFIC_LENGTH = 4.4;
 export const TRAFFIC_WIDTH = 1.82;
+export const TRUCK_LENGTH = 8.17;
+export const TRUCK_WIDTH = 2.34;
+export const vehicleLength = (car: RoadUser) => car.truck ? TRUCK_LENGTH : TRAFFIC_LENGTH;
+export const vehicleWidth = (car: RoadUser) => car.truck ? TRUCK_WIDTH : TRAFFIC_WIDTH;
 const LANES: Lane[] = [0, 1, 2];
 const BACK = 340;
 const FRONT = 520;
@@ -32,7 +39,7 @@ function acceleration(car: TrafficCar, leader?: RoadUser): number {
   const v = car.speed;
   let penalty = 0;
   if (leader) {
-    const gap = Math.max(0.1, (leader.s - car.s) * car.direction - TRAFFIC_LENGTH);
+    const gap = Math.max(0.1, (leader.s - car.s) * car.direction - (vehicleLength(car) + vehicleLength(leader)) / 2);
     const desired = 2.5 + Math.max(0, v * 1.35 + v * (v - leader.speed) / (2 * Math.sqrt(2 * 3)));
     penalty = (desired / gap) ** 2;
   }
@@ -45,12 +52,13 @@ export class TrafficSystem {
 
   reset(rng?: SeededRandom): void {
     this.cars.length = 0;
-    const add = (lane: Lane, s: number, kmh: number, direction: 1 | -1) => {
+    const add = (lane: Lane, s: number, kmh: number, direction: 1 | -1, truck: boolean) => {
       const x = direction === 1 ? getForwardLaneCenterX(lane) : getOppositeLaneCenterX(lane);
       const speed = kmh / 3.6;
       this.cars.push({
         id: this.cars.length + 1, lane, direction, s, x, prevS: s, prevX: x,
         speed, cruise: speed, yaw: direction === 1 ? 0 : Math.PI, braking: false, cooldown: 0,
+        truck, loaded: truck,
       });
     };
     for (const lane of LANES) {
@@ -70,11 +78,30 @@ export class TrafficSystem {
             forwardS = forwardS < 0 ? -18 : 18;
           }
         }
-        add(lane, forwardS, speed, 1);
+        add(lane, forwardS, speed, 1, i === (lane === 1 ? 1 : 2));
         const oppS = 52 + lane * 67 + i * 159 + (rng ? rng.range(-18, 18) : 0);
         const oppSpeed = 114 - lane * 14 + (rng ? rng.range(-4, 4) : 0);
-        add(lane, oppS, oppSpeed, -1);
+        add(lane, oppS, oppSpeed, -1, lane === 2 && i === 0);
       }
+    }
+  }
+
+  /** 新增的车只从视距外加入，每级各增加一辆同向车和对向车。 */
+  growTo(count: number, playerS: number, rng: SeededRandom): void {
+    while (this.cars.length < count) {
+      const id = this.cars.length + 1;
+      const direction = id % 2 === 0 ? -1 : 1;
+      const lane = rng.pick(LANES)!;
+      const x = direction * getForwardLaneCenterX(lane);
+      const behind = direction === 1 && id % 4 === 1;
+      let s = playerS + (behind ? -350 : 365);
+      while (this.cars.some(c => Math.abs(c.x - x) < 2 && Math.abs(c.s - s) < 50)) {
+        s += behind ? -55 : 55;
+      }
+      const truck = !behind && id % 5 === 0;
+      const speed = behind ? rng.range(30, 34) : rng.range(21, truck ? 25 : 30);
+      this.cars.push({ id, lane, direction, s, x, prevS: s, prevX: x, speed, cruise: speed,
+        truck, loaded: truck, yaw: direction === 1 ? 0 : Math.PI, braking: false, cooldown: 0 });
     }
   }
 
@@ -117,7 +144,7 @@ export class TrafficSystem {
     }
   }
 
-  step(h: number, player: RoadUser, brakingOrOverrides?: number | readonly TrafficOverride[]): void {
+  step(h: number, player: RoadUser, brakingOrOverrides?: number | readonly TrafficOverride[], cargo?: CargoPose | null): void {
     const overrides = typeof brakingOrOverrides === 'number'
       ? [{ id: brakingOrOverrides, braking: true, brakeDecel: -7 }]
       : brakingOrOverrides;
@@ -129,14 +156,22 @@ export class TrafficSystem {
       if (override?.targetLane !== undefined) {
         car.lane = override.targetLane;
       }
-      const leader = this.leader(car, car.x, player);
-      const a = override?.braking ? (override.brakeDecel ?? -7) : acceleration(car, leader);
+      let leader = this.leader(car, car.x, player);
+      if (cargo && car.direction > 0 && cargo.s > car.s && Math.abs(cargo.x - car.x) < 1.9 &&
+          (!leader || cargo.s < leader.s)) leader = cargo;
+      let a = acceleration(car, leader);
+      if (override?.approachSpeed !== undefined) {
+        const desired = Math.max(-3.8, Math.min(3.2, (override.approachSpeed - car.speed) * 1.6));
+        a = leader ? Math.min(desired, acceleration({ ...car, cruise: 42 }, leader)) : desired;
+      }
+      if (override?.braking) a = Math.min(a, override.brakeDecel ?? -7);
       if (!override) this.chooseLane(car, player, a);
       car.braking = a < -0.8;
       car.speed = Math.max(0, car.speed + a * h);
       car.s += car.direction * car.speed * h;
       const target = car.direction * getForwardLaneCenterX(car.lane);
-      const lateral = Math.max(-1.6, Math.min(1.6, (target - car.x) * 2));
+      const limit = override?.lateralSpeed ?? 1.6;
+      const lateral = Math.max(-limit, Math.min(limit, (target - car.x) * (override?.lateralSpeed ? 4 : 2)));
       car.x += lateral * h;
       car.yaw = car.direction < 0 ? Math.PI : -Math.atan2(lateral, Math.max(5, car.speed));
 
@@ -153,6 +188,7 @@ export class TrafficSystem {
         car.prevS = car.s = s;
         car.prevX = car.x = target;
         car.speed = car.cruise;
+        car.loaded = car.truck;
       }
     }
   }

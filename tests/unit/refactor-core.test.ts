@@ -169,6 +169,18 @@ describe('评分引擎与等级边界（T11）', () => {
 });
 
 describe('单份 FrameRing 插值、跨浮动原点与 Recorder 前后摇', () => {
+  it('拖到中间关键帧时使用该帧的车辆列表，前一帧已移除的车不会残留', () => {
+    const ring = new FrameRing({ sampleRateHz: 1, durationSec: 3, maxActors: 5 });
+    for (const [time, ids] of [[1], [1], [2, 3], [3]].entries()) {
+      ring.pushState(time, 0, time * 20, emptyDamage(), makePose(0, -time * 20),
+        ids.map(id => makeCar(id, id * 10 + time * 20)));
+    }
+    const actorsAt = (time: number) => ring.sampleAt(time, DEFAULT_SEDAN_SPEC)?.traffic.map(car => car.id);
+    expect(actorsAt(1.99)).toEqual([1]);
+    expect(actorsAt(2)).toEqual([2, 3]);
+    expect(actorsAt(3)).toEqual([3]);
+  });
+
   it('二分查找插值能平滑跨过浮动原点平移，并对雾外瞬移回收车直接切换', () => {
     const ring = new FrameRing({ sampleRateHz: 30, durationSec: 2, maxActors: 8 });
     // 第 1 帧：origin = 0, playerS = 1999 (local z = -1999)

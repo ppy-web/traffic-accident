@@ -2,11 +2,7 @@ import type { AppCommands, HudSnapshot, UIStore } from '../app/UIStore';
 import type { I18n } from '../platform/i18n/I18n';
 import { iconMarkup } from './icons';
 
-function element(id: string): HTMLElement {
-  const node = document.getElementById(id);
-  if (!node) throw new Error(id);
-  return node;
-}
+import { element, ReviewScreens, segments } from './ReviewScreens';
 
 export class GameHud {
   private readonly home = element('home');
@@ -17,29 +13,24 @@ export class GameHud {
   private readonly distance = element('hud-dist-val');
   private readonly damage = element('hud-damage-val');
   private readonly view = element('view-btn-label');
-  private warnedIncident: string | null = null;
-  private audio: AudioContext | null = null;
-  private readonly pointers = new Map<number, HTMLElement>();
+  private readonly reviews: ReviewScreens;
+  private readonly widePause = matchMedia('(min-width: 940px) and (min-height: 560px)');
+  private readonly pointers = new Map<number, { button: HTMLElement; key: Parameters<AppCommands['setTouchButton']>[0] }>();
 
   constructor(store: UIStore, private readonly i18n: I18n, private readonly commands: AppCommands) {
+    this.reviews = new ReviewScreens(i18n,commands);
     this.injectIcons();
-    for (const key of ['loadingTitle', 'errTitle', 'errRetry']) {
+    this.widePause.addEventListener('change', () => this.render(store.snapshot));
+    for (const key of ['loadingTitle', 'loadingSub', 'errTitle', 'errRetry']) {
       document.querySelector<HTMLElement>('[data-i18n="' + key + '"]')!.textContent = i18n.t(key);
     }
     const click = (id: string, run: () => void) => element(id).addEventListener('click', run);
-    click('btn-start', () => { this.initAudio(); commands.startDrive(); });
+    click('btn-start', commands.startDrive);
     click('btn-pause', commands.togglePause);
     click('btn-resume', commands.togglePause);
-    click('btn-home', commands.backHome);
+    click('btn-home', () => store.snapshot.practiceOriginal ? commands.exitPractice() : commands.backHome());
     click('btn-end', commands.endDrive);
-    click('btn-restart', commands.restart);
-    click('btn-result-home', commands.backHome);
-    click('btn-replay', commands.startReplay);
-    click('btn-replay-exit', commands.exitReplay);
-    click('btn-replay-view', commands.toggleView);
-    click('btn-replay-play', commands.toggleReplay);
     click('touch-slowmo', commands.slowmo);
-    (element('replay-seek') as HTMLInputElement).addEventListener('input', e => commands.seekReplay(Number((e.target as HTMLInputElement).value)));
     for (const [id, key] of [['setting-warning', 'warning'], ['setting-distance', 'distanceHint'], ['setting-lane', 'laneAssist']] as const) {
       (element(id) as HTMLInputElement).addEventListener('change', e => commands.setAssist(key, (e.target as HTMLInputElement).checked));
     }
@@ -47,10 +38,12 @@ export class GameHud {
     click('btn-view', commands.toggleView);
     click('btn-retry-load', commands.retryBoot);
     click('btn-close', () => this.menu.close());
+    this.menu.addEventListener('close', () => this.render(store.snapshot));
     document.querySelectorAll('[data-language]').forEach(btn => btn.addEventListener('click', commands.toggleLanguage));
     document.querySelectorAll<HTMLElement>('[data-panel]').forEach(btn => {
       btn.addEventListener('click', () => {
         const panel = btn.dataset.panel!;
+        this.menu.classList.toggle('records-menu', panel === 'records');
         element('menu-title').dataset.i18n = panel;
         element('menu-title').textContent = i18n.t(panel);
         this.menu.querySelectorAll('section').forEach(el => el.hidden = el.id !== panel);
@@ -90,29 +83,48 @@ export class GameHud {
       this.home.inert = true;
       window.setTimeout(() => { if (this.home.inert) this.home.hidden = true; }, 280);
     }
+    this.reviews.render(snap);
     this.hud.hidden = snap.home || (!!snap.result && !snap.replay);
+    this.hud.classList.toggle('replaying',snap.replay);
     this.hud.inert = snap.paused || snap.replay;
-    element('result-overlay').hidden = !snap.result || snap.replay;
-    element('replay-bar').hidden = !snap.replay;
+    const inline = snap.paused && this.widePause.matches;
+    const settings = element('settings');
+    if (inline && settings.parentElement !== element('inline-settings') && !this.menu.open) {
+      element('inline-settings').append(settings);
+      settings.hidden = false;
+    } else if (!inline && settings.parentElement === element('inline-settings')) {
+      element('controls').before(settings);
+      settings.hidden = true;
+    }
     (element('setting-warning') as HTMLInputElement).checked = snap.warning;
     (element('setting-distance') as HTMLInputElement).checked = snap.distanceHint;
     (element('setting-lane') as HTMLInputElement).checked = snap.laneAssist;
     (element('setting-slowmo') as HTMLSelectElement).value = snap.slowMode;
     element('touch-slowmo').hidden = snap.slowMode !== 'manual' || snap.replay;
     const warning = !!snap.incident && snap.incident.outcome === 'active' && snap.warning && !snap.result;
-    element('hazard-warning').hidden = !warning;
-    if (!snap.incident) this.warnedIncident = null;
-    if (warning && this.warnedIncident !== snap.incident?.id) { this.warnedIncident = snap.incident!.id; this.playWarning(); }
+    const risk = element('hazard-warning');
+    risk.hidden = !warning;
+    if (warning) {
+      const event = snap.incident!;
+      const side = event.direction;
+      const key = event.type === 'fallingCargo' ? 'warnCargo' : event.type === 'suddenBrake' ?
+        'warnBrake' : side === 'left' ? 'warnCutIn' : 'warnCutInRight';
+      const message = (side === 'left' ? '◀  ' : side === 'right' ? '▶  ' : '▲  ') + this.i18n.t(key);
+      if (risk.textContent !== message) risk.textContent = message;
+    }
+    element('practice-badge').hidden = !snap.practiceOriginal || !!snap.result;
+    const slow = element('slowmo-state');
+    slow.hidden = snap.slowRemaining <= 0 || snap.paused || !!snap.result;
+    if (!slow.hidden) {
+      element('slowmo-text').textContent = this.i18n.t('slowmoActive',{ scale: snap.timeScale.toFixed(2) });
+      slow.style.setProperty('--remaining',snap.slowRemaining / 3 * 100 + '%');
+    }
     const hint = element('distance-hint');
     hint.hidden = !snap.distanceHint || snap.gapMeters === null || !!snap.result;
     if (!hint.hidden) hint.textContent = this.i18n.t(snap.gapMeters! < Math.max(10, snap.speedKmh / 3.6 * 1.5) ? 'distDanger' : 'distSafe', { meters: Math.round(snap.gapMeters!) });
-    (element('replay-seek') as HTMLInputElement).value = String(snap.replayProgress);
-    element('replay-time').textContent = snap.replaySeconds.toFixed(1) + ' s';
-    element('btn-replay-play').textContent = this.i18n.t(snap.replayPlaying ? 'pause' : 'continueDriving');
-    this.renderResult(snap);
     this.pause.hidden = !snap.paused;
-    if (snap.paused || snap.home) this.resetPointers();
-    element('fallback-banner').classList.toggle('visible', snap.modelMode === 'fallback' && !snap.paused);
+    if (snap.paused || snap.home || snap.result) this.resetPointers();
+    element('fallback-banner').classList.toggle('visible', (!snap.glbLoaded || snap.modelMode === 'fallback') && !snap.paused && !snap.result);
     const cockpit = snap.cameraMode === 'cockpit';
     element('hud-speed-box').classList.toggle('is-hidden', cockpit);
     const update = (el: HTMLElement, text: string) => {
@@ -123,54 +135,22 @@ export class GameHud {
     update(this.distance, snap.distanceKm.toFixed(2) + ' km');
     update(this.damage, snap.damagePct + '%');
     (document.querySelector('.hud-bar-fill') as HTMLElement).style.width = snap.damagePct + '%';
-    if (snap.paused) update(element('trip-km'), this.distance.textContent!);
-  }
-
-  private initAudio(): void {
-    try { this.audio ??= new AudioContext(); void this.audio.resume(); } catch { /* visual warning remains available */ }
-  }
-
-  private playWarning(): void {
-    if (!this.audio || this.audio.state !== 'running') return;
-    const osc = this.audio.createOscillator();
-    const gain = this.audio.createGain();
-    osc.frequency.value = 880;
-    gain.gain.setValueAtTime(0.08, this.audio.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, this.audio.currentTime + 0.18);
-    osc.connect(gain).connect(this.audio.destination);
-    osc.start(); osc.stop(this.audio.currentTime + 0.18);
-  }
-
-  private renderResult(snap: HudSnapshot): void {
-    const result = snap.result;
-    if (!result) return;
-    const scored = result.score !== null;
-    element('result-title').textContent = this.i18n.t(scored ? 'resultTitle' : 'resultUnscoredTitle');
-    element('result-distance').textContent = (result.distanceMeters / 1000).toFixed(2) + ' km';
-    element('result-damage').textContent = Math.round(result.damagePct) + '%';
-    element('result-scored').hidden = !scored;
-    element('result-unscored').hidden = scored;
-    element('btn-replay').hidden = !result.replayAvailable;
-    if (!scored) return;
-    const score = result.score!;
-    const grade = result.grade ?? 'D';
-    element('result-score').textContent = String(score);
-    element('result-grade').textContent = grade + ' · ' + this.i18n.t('grade' + grade);
-    const keys = ['scoreCar', 'scoreOccupant', 'scoreOthers', 'scoreReaction', 'scoreManeuver'];
-    element('result-components').replaceChildren(...keys.map((key, index) => {
-      const row = document.createElement('div');
-      row.className = 'result-component';
-      const label = document.createElement('span'); label.textContent = this.i18n.t(key);
-      const value = document.createElement('strong'); value.textContent = result.components[index]!.toFixed(1);
-      row.append(label, value); return row;
-    }));
-    const event = result.incident;
-    element('result-incident').textContent = event ? this.i18n.t('incA') + ' · ' + this.i18n.t(event.outcome === 'avoided' ? 'outcomeAvoided' : event.outcome === 'collision' ? (result.reason === 'normal' ? 'outcomeMinor' : 'outcomeSevere') : 'outcomeInterrupted') +
-      (event.firstInput === null ? '' : ' · ' + (event.firstInput - (event.firstVisible ?? event.start)).toFixed(1) + ' s') : '';
+    this.damage.classList.toggle('negative', snap.damagePct > 0);
+    if (snap.paused) {
+      update(element('trip-km'), this.distance.textContent!);
+      update(element('trip-biome'),this.i18n.t(segments[snap.biome]));
+      update(element('trip-damage'),snap.damagePct + '%');
+      update(element('trip-avoided'),String(snap.avoidedCount));
+      update(element('btn-home'),this.i18n.t(snap.practiceOriginal ? 'backResult' : 'backHome'));
+      update(element('btn-end'),this.i18n.t(snap.practiceOriginal ? 'endPractice' : 'endDrive'));
+    }
   }
 
   private resetPointers(): void {
-    for (const btn of this.pointers.values()) btn.classList.remove('is-pressed');
+    for (const {button, key} of this.pointers.values()) {
+      button.classList.remove('is-pressed');
+      this.commands.setTouchButton(key,false);
+    }
     this.pointers.clear();
   }
 
@@ -182,25 +162,39 @@ export class GameHud {
       { id: '#touch-gas', key: 'throttle' },
     ];
 
-    for (const item of map) {
-      const btn = document.querySelector<HTMLElement>(item.id);
-      if (!btn) continue;
-
-      const setPressed = (pressed: boolean) => {
-        btn.classList.toggle('is-pressed', pressed);
-        this.commands.setTouchButton(item.key, pressed);
-      };
-
+    const controls = map.map(item => ({ key: item.key, button: document.querySelector<HTMLElement>(item.id)! }));
+    const release = (e: PointerEvent) => {
+      const held = this.pointers.get(e.pointerId);
+      if (!held) return;
+      this.pointers.delete(e.pointerId);
+      if ([...this.pointers.values()].includes(held)) return;
+      held.button.classList.remove('is-pressed');
+      this.commands.setTouchButton(held.key, false);
+    };
+    const press = (e: PointerEvent, item: typeof controls[number]) => {
+      this.pointers.set(e.pointerId, item);
+      item.button.classList.add('is-pressed');
+      this.commands.setTouchButton(item.key, true);
+    };
+    for (const control of controls) {
+      const btn = control.button;
+      // 指针事件负责驾驶。手指抬起时原按钮可能已被特写或结算替换，
+      // 禁止浏览器再向同一坐标合成一次点击，避免误跳过特写或重开。
+      btn.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
       btn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         btn.setPointerCapture(e.pointerId);
-        this.pointers.set(e.pointerId, btn);
-        setPressed(true);
+        press(e,control);
       });
-      const release = (e: PointerEvent) => {
-        if (!this.pointers.delete(e.pointerId)) return;
-        if (![...this.pointers.values()].includes(btn)) setPressed(false);
-      };
+      // 捕获原指针，在两枚方向键之间滑动时保留另一根手指的踏板输入。
+      btn.addEventListener('pointermove', e => {
+        const held = this.pointers.get(e.pointerId);
+        if (!held || (held.key !== 'left' && held.key !== 'right')) return;
+        const other = controls.find(c => c.key === (held.key === 'left' ? 'right' : 'left'))!;
+        if (!other.button.contains(document.elementFromPoint(e.clientX,e.clientY))) return;
+        release(e);
+        press(e,other);
+      });
       btn.addEventListener('pointerup', release);
       btn.addEventListener('pointercancel', release);
       btn.addEventListener('lostpointercapture', release);

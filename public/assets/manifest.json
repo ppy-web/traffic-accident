@@ -7,7 +7,8 @@
       "type": "json",
       "group": "critical",
       "critical": true,
-      "licenseId": "project-internal"
+      "licenseId": "project-internal",
+      "bytes": 8276
     },
     {
       "id": "locale-en",
@@ -15,7 +16,8 @@
       "type": "json",
       "group": "critical",
       "critical": true,
-      "licenseId": "project-internal"
+      "licenseId": "project-internal",
+      "bytes": 8188
     },
     {
       "id": "player-sedan",
@@ -24,7 +26,8 @@
       "group": "firstDrive",
       "critical": false,
       "fallback": "procedural-sedan",
-      "licenseId": "khronos-car-concept-cc-by-4"
+      "licenseId": "khronos-car-concept-cc-by-4",
+      "bytes": 1353860
     },
     {
       "id": "player-sedan-mobile",
@@ -33,7 +36,8 @@
       "group": "firstDrive",
       "critical": false,
       "fallback": "procedural-sedan",
-      "licenseId": "khronos-car-concept-cc-by-4"
+      "licenseId": "khronos-car-concept-cc-by-4",
+      "bytes": 628680
     },
     {
       "id": "traffic-truck",
@@ -42,7 +46,8 @@
       "group": "firstDrive",
       "critical": false,
       "fallback": "procedural-truck",
-      "licenseId": "vinish-flatbed-truck-cc-by-4"
+      "licenseId": "vinish-flatbed-truck-cc-by-4",
+      "bytes": 869328
     },
     {
       "id": "traffic-truck-mobile",
@@ -51,7 +56,88 @@
       "group": "firstDrive",
       "critical": false,
       "fallback": "procedural-truck",
-      "licenseId": "vinish-flatbed-truck-cc-by-4"
+      "licenseId": "vinish-flatbed-truck-cc-by-4",
+      "bytes": 295872
+    },
+    {
+      "id": "font-bold-italic",
+      "path": "./assets/fonts/ChakraPetch-BoldItalic.ttf",
+      "type": "font",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "system-ui",
+      "licenseId": "ofl-1.1",
+      "bytes": 80828
+    },
+    {
+      "id": "font-semibold",
+      "path": "./assets/fonts/ChakraPetch-SemiBold.ttf",
+      "type": "font",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "system-ui",
+      "licenseId": "ofl-1.1",
+      "bytes": 78604
+    },
+    {
+      "id": "favicon",
+      "path": "./favicon.svg",
+      "type": "icon",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "browser-default",
+      "licenseId": "project-internal",
+      "bytes": 186
+    },
+    {
+      "id": "draco-decoder-js",
+      "path": "./vendor/draco/draco_decoder.js",
+      "type": "js",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "procedural-vehicles",
+      "licenseId": "apache-2.0",
+      "bytes": 512465
+    },
+    {
+      "id": "draco-wasm-wrapper-js",
+      "path": "./vendor/draco/draco_wasm_wrapper.js",
+      "type": "js",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "procedural-vehicles",
+      "licenseId": "apache-2.0",
+      "bytes": 58456
+    },
+    {
+      "id": "draco-decoder-wasm",
+      "path": "./vendor/draco/draco_decoder.wasm",
+      "type": "wasm",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "procedural-vehicles",
+      "licenseId": "apache-2.0",
+      "bytes": 192420
+    },
+    {
+      "id": "basis-transcoder-js",
+      "path": "./vendor/basis/basis_transcoder.js",
+      "type": "js",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "procedural-vehicles",
+      "licenseId": "apache-2.0",
+      "bytes": 57529
+    },
+    {
+      "id": "basis-transcoder-wasm",
+      "path": "./vendor/basis/basis_transcoder.wasm",
+      "type": "wasm",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "procedural-vehicles",
+      "licenseId": "apache-2.0",
+      "bytes": 527333
     }
   ]
 }

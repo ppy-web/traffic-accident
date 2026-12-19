@@ -116,12 +116,36 @@ export class MirrorSystem {
     this.slots = slots;
   }
 
+  /** 镜面使用线性离屏目标。加载期间先用中央镜绘制车模，三面镜共用这批材质程序。 */
+  prepareTraffic(models: THREE.Object3D): void {
+    const { renderer, scene } = this.viewer;
+    const mirror = this.channels[0]!;
+    const previous = renderer.getRenderTarget();
+    const hidden = models.children.filter(model => !model.visible);
+    const updateShadows = renderer.shadowMap.autoUpdate;
+    try {
+      for (const model of hidden) model.visible = true;
+      mirror.camera.position.set(0, 2, 14);
+      mirror.camera.lookAt(0, 1, 0);
+      renderer.shadowMap.autoUpdate = false;
+      renderer.setRenderTarget(mirror.target);
+      renderer.render(scene, mirror.camera);
+    } finally {
+      renderer.setRenderTarget(previous);
+      renderer.shadowMap.autoUpdate = updateShadows;
+      for (const model of hidden) model.visible = false;
+    }
+  }
+
   applyQuality(preset: QualityPreset): void {
     this.sideInterval = preset.sideMirrorInterval;
+    this.frameCounter = 0;
     for (const ch of this.channels) {
       const w = ch.key === 'center' ? preset.mirrorWidthCenter : preset.mirrorWidthSide;
       const h = ch.key === 'center' ? preset.mirrorHeightCenter : preset.mirrorHeightSide;
       ch.target.setSize(w, h);
+      if (preset.sceneryDetail >= 0.6) ch.camera.layers.enable(3);
+      else ch.camera.layers.disable(3);
       ch.camera.far = preset.farClip * 0.65;
       ch.camera.updateProjectionMatrix();
     }
@@ -151,7 +175,7 @@ export class MirrorSystem {
 
       // 低画质档位下左右侧镜隔帧轮流更新，中央镜始终每帧刷新
       const shouldUpdateTarget =
-        ch.key === 'center' ||
+        this.frameCounter === 1 || ch.key === 'center' ||
         this.sideInterval <= 1 ||
         this.frameCounter % this.sideInterval === (ch.key === 'left' ? 0 : 1);
 

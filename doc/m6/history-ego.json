@@ -1,0 +1,37 @@
+{
+  "seed": 5,
+  "scores": [
+    100,
+    91,
+    91,
+    91,
+    91,
+    91,
+    91,
+    91,
+    91,
+    91,
+    91
+  ],
+  "best": {
+    "score": 100,
+    "distanceMeters": 1134.578125,
+    "avoided": 2
+  },
+  "afterReload": [
+    11,
+    10,
+    9,
+    8,
+    7,
+    6,
+    5,
+    4,
+    3,
+    2
+  ],
+  "rows": 10,
+  "labelsA": "最高总分\n100\n最远行驶里程\n1.13 km\n最多成功避险\n2",
+  "labelsB": "Best total score\n100\nLongest distance\n1.13 km\nMost avoided\n2",
+  "unchangedAfterSwitch": true
+}

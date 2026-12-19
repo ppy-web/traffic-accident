@@ -14,6 +14,16 @@ export interface Quat {
   w: number;
 }
 
+export const CARGO_EDGE = 1.25;
+export interface CargoPose {
+  x: number;
+  y: number;
+  /** 全局沿路坐标 */
+  s: number;
+  rotation: Quat;
+  speed: number;
+}
+
 export interface WheelPose {
   /** 车轮中心相对于车身局部坐标的位置 */
   localPosition: Vec3;

@@ -1,14 +1,15 @@
 import type { Incident, ScenarioType } from '../model';
 import type { SeededRandom } from '../rng/SeededRandom';
-import type { TrafficCar } from '../traffic/TrafficSystem';
-import type { ControlInput, VehiclePose } from '../types';
+import type { Lane, TrafficCar } from '../traffic/TrafficSystem';
+import type { CargoPose, ControlInput, VehiclePose } from '../types';
 
-/** 险情脚本对指定交通车的临时接管指令 */
 export interface TrafficOverride {
   id: number;
   braking?: boolean;
   brakeDecel?: number;
-  targetLane?: 0 | 1 | 2;
+  targetLane?: Lane;
+  approachSpeed?: number;
+  lateralSpeed?: number;
 }
 
 export interface WorldQuery {
@@ -17,6 +18,7 @@ export interface WorldQuery {
   playerPose: VehiclePose;
   input: ControlInput;
   traffic: readonly TrafficCar[];
+  cargo?: CargoPose | null;
   damagePct: number;
   rng: SeededRandom;
 }
@@ -35,10 +37,6 @@ export interface TriggerPlan {
 
 export interface ScenarioDef {
   readonly id: ScenarioType;
-  /** 同类险情最小间隔（模拟时间 s） */
   readonly cooldown: number;
-  /** 检查当前车速、车道与周边车辆是否满足自然触发条件 */
-  canTrigger(ctx: WorldQuery): TriggerPlan | null;
-  /** 车流稀疏时，尝试从雾外自然引入目标车；返回是否成功引入 */
-  stage?(ctx: WorldQuery): boolean;
+  canTrigger(ctx: WorldQuery, targetId?: number): TriggerPlan | null;
 }

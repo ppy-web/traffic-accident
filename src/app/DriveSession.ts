@@ -1,0 +1,205 @@
+import type { Simulation, SimReadonlyState, Result } from '../core/Simulation';
+import type { SlowMode } from '../core/model';
+import type { PhysicsAdapter } from '../core/physics/PhysicsAdapter';
+import type { AudioEngine } from '../platform/audio/AudioEngine';
+import type { InputSystem } from '../platform/input/InputSystem';
+import type { CameraRig } from '../render/camera/CameraRig';
+import { RecordsStore } from '../platform/storage/RecordsStore';
+import type { UIStore } from './UIStore';
+
+/** 串联正式驾驶、只读回放和可丢弃的练习会话。结算入口统一在 finish。 */
+export class DriveSession {
+  private official!: Simulation;
+  private practice?: Simulation;
+  private makePhysics!: () => PhysicsAdapter;
+  private readonly records = new RecordsStore();
+  private driveId = '';
+  private highlightEnd = 0;
+  private highlightTime = 0;
+  private highlightStart = 0;
+
+  constructor(private readonly store: UIStore, private readonly input: InputSystem,
+    private readonly camera: CameraRig, private readonly audio: AudioEngine,
+    private readonly nextSeed: () => number) {
+    this.store.patch({ records: this.records.snapshot, storageAvailable: this.records.available });
+  }
+
+  attach(sim: Simulation, makePhysics: () => PhysicsAdapter): void {
+    this.official = sim;
+    this.makePhysics = makePhysics;
+  }
+
+  get current(): Simulation { return this.practice ?? this.official; }
+
+  setSlowMode(value: SlowMode): void {
+    this.official?.setSlowMode(value);
+    this.practice?.setSlowMode(value);
+  }
+
+  private reset(home: boolean, takeover: boolean): void {
+    this.input.clear();
+    this.audio.reset();
+    this.practice?.dispose();
+    this.practice = undefined;
+    this.camera.setMode('chase');
+    if (home) this.official.startDemo(this.nextSeed());
+    else {
+      this.driveId = Date.now() + '-' + Math.random().toString(36).slice(2);
+      this.audio.unlock();
+      if (takeover) this.official.takeOver();
+      else this.official.resetDrive(80, this.nextSeed());
+    }
+    this.store.patch({ home, paused: false, result: null, incident: null, practiceOriginal: null,
+      replay: false, replayPlaying: false, highlight: false, cameraMode: 'chase', speedKmh: 80,
+      distanceKm: 0, damagePct: 0, avoidedCount: 0, slowRemaining: 0, gapMeters: null });
+  }
+
+  start = (): void => {
+    if (this.official && this.store.snapshot.home && !this.store.snapshot.loading) this.reset(false, true);
+  };
+
+  restart = (): void => { if (this.official && !this.practice) this.reset(false, false); };
+  home = (): void => { if (this.official && !this.practice) this.reset(true, false); };
+
+  end = (): void => {
+    if (!this.current || this.store.snapshot.home || this.store.snapshot.result) return;
+    this.finish(this.current.endDrive());
+  };
+
+  private finish(result: Result): void {
+    if (this.store.snapshot.result) return;
+    this.input.clear();
+    this.audio.reset();
+    const range = this.current.frameRing.getRange();
+    const highlight = !!range && result.severeImpact && !this.practice;
+    if (range && highlight) {
+      this.highlightEnd = range.end;
+      this.highlightStart = this.highlightTime = Math.max(range.start, range.end - 1.35);
+      this.current.seekHighlight(this.highlightTime);
+    }
+    this.records.finish(this.driveId, result, this.practice ? 'practice' : 'official');
+    this.store.patch({ paused: false, result, highlight, incident: result.incident,
+      damagePct: Math.round(result.damagePct), distanceKm: result.distanceMeters / 1000,
+      records: this.records.snapshot, storageAvailable: this.records.available });
+  }
+
+  toggleView = (): void => {
+    const s = this.store.snapshot;
+    if (s.home || s.paused || (s.result && !s.replay)) return;
+    this.store.patch({ cameraMode: this.camera.toggleMode() });
+  };
+
+  togglePause = (): void => {
+    const s = this.store.snapshot;
+    if (s.highlight) return this.skipHighlight();
+    if (s.replay) return this.exitReplay();
+    if (!this.current || s.home || s.result || document.querySelector('dialog[open]')) return;
+    this.input.clear();
+    if (s.paused) {
+      this.audio.unlock();
+      this.current.resume();
+    } else {
+      this.current.clock.timeScale = 0;
+      this.audio.pause();
+    }
+    const state = this.current.getReadonlyState();
+    this.store.patch({ paused: !s.paused, distanceKm: state.distanceMeters / 1000,
+      biome: state.biome, avoidedCount: state.avoidedCount, damagePct: Math.round(state.damagePct) });
+  };
+
+  skipHighlight = (): void => {
+    if (!this.store.snapshot.highlight) return;
+    this.official.exitReplay();
+    this.store.patch({ highlight: false });
+  };
+
+  get highlightProgress(): number {
+    return (this.highlightTime - this.highlightStart) / (this.highlightEnd - this.highlightStart + 0.38);
+  }
+
+  get impactTail(): number { return Math.max(0, this.highlightTime - this.highlightEnd); }
+
+  startReplay = (): void => {
+    const range = this.official.getReplayRange();
+    if (!range || this.practice || this.store.snapshot.highlight || !this.store.snapshot.result) return;
+    this.camera.setMode('chase');
+    this.official.seekReplay(range.start);
+    this.store.patch({ replay: true, replayPlaying: true, replayRate: 1, replayStart: range.start,
+      replayProgress: 0, replaySeconds: 0, cameraMode: 'chase', replayDuration: range.end - range.start });
+  };
+
+  exitReplay = (): void => {
+    if (!this.store.snapshot.replay) return;
+    this.official.exitReplay();
+    this.store.patch({ replay: false, replayPlaying: false });
+  };
+
+  toggleReplay = (): void => {
+    const s = this.store.snapshot;
+    if (!s.replay) return;
+    if (!s.replayPlaying && s.replayProgress >= 1) this.seekReplay(0);
+    this.store.patch({ replayPlaying: !s.replayPlaying });
+  };
+
+  seekReplay = (progress: number): void => {
+    const s = this.store.snapshot;
+    if (!s.replay || !Number.isFinite(progress)) return;
+    const value = Math.max(0, Math.min(1,progress));
+    const seconds = value * s.replayDuration;
+    this.official.seekReplay(s.replayStart + seconds);
+    this.store.patch({ replayProgress: value, replaySeconds: seconds, replayPlaying: value < 1 && s.replayPlaying });
+  };
+
+  setReplayRate = (rate: number): void => {
+    if ([0.25,0.5,1].includes(rate)) this.store.patch({ replayRate: rate });
+  };
+
+  retry = (id: string): void => {
+    const original = this.official.getReadonlyState().result?.incidents.find(i => i.id === id);
+    if (!original || !this.store.snapshot.result || this.store.snapshot.replay || this.store.snapshot.highlight) return;
+    const next = this.official.createPractice(id, this.makePhysics());
+    if (!next) return;
+    this.practice?.dispose();
+    this.practice = next;
+    this.input.clear();
+    this.camera.setMode('chase');
+    this.audio.reset();
+    this.audio.unlock();
+    const state = next.getReadonlyState();
+    this.store.patch({ practiceOriginal: original, result: null, paused: false, replay: false,
+      cameraMode: 'chase', incident: state.incident, damagePct: Math.round(state.damagePct),
+      speedKmh: Math.round(state.pose.speedKmh), distanceKm: state.distanceMeters / 1000 });
+  };
+
+  exitPractice = (): void => {
+    if (!this.practice) return;
+    this.input.clear();
+    this.audio.reset();
+    this.practice.dispose();
+    this.practice = undefined;
+    const state = this.official.getReadonlyState();
+    this.store.patch({ practiceOriginal: null, result: state.result, paused: false, incident: state.incident,
+      damagePct: Math.round(state.damagePct), distanceKm: state.distanceMeters / 1000 });
+  };
+
+  update(dt: number, throttle: number): SimReadonlyState {
+    const s = this.store.snapshot;
+    if (s.highlight) {
+      this.highlightTime += dt * 0.37;
+      if (this.highlightTime >= this.highlightEnd + 0.38) this.skipHighlight();
+      else this.official.seekHighlight(Math.min(this.highlightTime, this.highlightEnd));
+    } else if (s.replay && s.replayPlaying) {
+      this.seekReplay(s.replayProgress + dt * s.replayRate / Math.max(s.replayDuration, 0.001));
+    }
+    const state = this.current.update(dt);
+    if (!s.home && !s.result && !s.paused) {
+      this.audio.update(state, s.warning, throttle);
+      if (state.result) {
+        this.finish(state.result);
+        return this.current.getReadonlyState();
+      }
+    }
+    return state;
+  }
+
+}

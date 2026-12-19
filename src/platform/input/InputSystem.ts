@@ -31,7 +31,13 @@ export class InputSystem {
   };
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
-    if (e.target instanceof Element && e.target.closest('dialog')) return;
+    if (e.target instanceof Element) {
+      if (e.target.closest('dialog')) return;
+      // 保留滑块的方向键和菜单按钮的空格行为。拖完回放进度仍可用 C 切镜。
+      const replayView = e.code === 'KeyC' && e.target.matches('#replay-seek');
+      if (!replayView && e.code !== 'Escape' && e.target.closest('input,select,#showroom')) return;
+      if (e.code === 'Space' && e.target.closest('button') && !e.target.closest('.hud-layer')) return;
+    }
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
       e.preventDefault();
     }
@@ -71,6 +77,7 @@ export class InputSystem {
   }
 
   setTouchButton(button: 'left' | 'right' | 'throttle' | 'brake', pressed: boolean): void {
+    if (pressed && (button === 'left' || button === 'right')) this.taps.delete(button === 'left' ? 'right' : 'left');
     if (pressed) this.taps.set(button, performance.now() + 75);
     this.touchState[button] = pressed;
   }

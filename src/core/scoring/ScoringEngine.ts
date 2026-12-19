@@ -1,6 +1,7 @@
 import type { MergedImpact } from '../damage/ImpactAggregator';
-import type { Damage, EndReason, Incident, Result, ScoreDeduction } from '../model';
+import type { CollisionRisk, Damage, EndReason, Incident, Result, ScoreDeduction } from '../model';
 import { scoreToGrade } from './grades';
+import { SEVERE_IMPULSE_RATIO } from '../damage/DamageModel';
 
 export interface ScoreInput {
   distanceMeters: number;
@@ -11,12 +12,13 @@ export interface ScoreInput {
   reason: EndReason;
   massKg?: number;
   replayAvailable: boolean;
+  risk?: CollisionRisk;
 }
 
 const clamp = (v: number, min: number, max: number): number => Math.max(min, Math.min(max, v));
 const round1 = (v: number): number => Math.round(v * 10) / 10;
 
-function scoreIncidentReaction(inc: Incident): number {
+function scoreIncidentReaction(inc: Pick<Incident, 'firstVisible' | 'firstInput' | 'start' | 'outcome'>): number {
   const base = inc.firstVisible ?? inc.start;
   if (inc.firstInput === null) {
     if (inc.outcome === 'avoided') return 7;
@@ -24,7 +26,7 @@ function scoreIncidentReaction(inc: Incident): number {
     return 0;
   }
   const rt = Math.max(0, inc.firstInput - base);
-  // 0.5 秒内为宽限期，超出后每秒扣 3 分（待试玩校准的原型参数）
+  // 只计模拟秒，排除暂停、特写和回放。
   return clamp(10 - Math.max(0, rt - 0.5) * 3, 0, 10);
 }
 
@@ -45,6 +47,7 @@ export function scoreSession(input: ScoreInput): Result {
   const avoidedCount = incidents.filter((inc) => inc.outcome === 'avoided').length;
   const damagePct = clamp(input.damagePct, 0, 100);
   const scored = incidents.length > 0 || input.reason !== 'normal';
+  const collision = { collisionCount: input.impacts.length, lastImpact: input.impacts.at(-1)?.kind ?? null };
 
   if (!scored) {
     return {
@@ -58,6 +61,8 @@ export function scoreSession(input: ScoreInput): Result {
       components: [],
       deductions: [],
       reason: input.reason,
+      severeImpact: false,
+      ...collision,
       avoidedCount: 0,
       replayAvailable: input.replayAvailable,
     };
@@ -79,18 +84,22 @@ export function scoreSession(input: ScoreInput): Result {
     .reduce((sum, imp) => sum + 3 + (imp.peakImpulse / massKg) * 1.2, 0);
   const others = clamp(15 - othersPenalty, 0, 15);
 
+  for (const incident of incidents) {
+    incident.reactionPoints = round1(scoreIncidentReaction(incident));
+    incident.maneuverPoints = round1(scoreIncidentManeuver(incident));
+  }
   // 4. 紧急反应（10 分）：逐险情求平均
   const reaction = incidents.length
-    ? incidents.reduce((sum, inc) => sum + scoreIncidentReaction(inc), 0) / incidents.length
-    : 0;
+    ? incidents.reduce((sum, inc) => sum + inc.reactionPoints!, 0) / incidents.length
+    : input.risk ? scoreIncidentReaction({ ...input.risk, start: input.risk.firstVisible, outcome: 'collision' }) : 0;
 
   // 5. 操作合理性（10 分）：逐险情求平均
   const maneuver = incidents.length
-    ? incidents.reduce((sum, inc) => sum + scoreIncidentManeuver(inc), 0) / incidents.length
+    ? incidents.reduce((sum, inc) => sum + inc.maneuverPoints!, 0) / incidents.length
     : clamp(6 - damagePct * 0.1, 0, 10);
 
   const components = [car, occupant, others, reaction, maneuver].map(round1);
-  const total = clamp(Math.round(car + occupant + others + reaction + maneuver), 0, 100);
+  const total = clamp(Math.round(round1(components.reduce((sum, value) => sum + value, 0))), 0, 100);
   const grade = scoreToGrade(total);
 
   const deductions: ScoreDeduction[] = [];
@@ -111,6 +120,9 @@ export function scoreSession(input: ScoreInput): Result {
     components,
     deductions,
     reason: input.reason,
+    severeImpact: input.reason === 'severe' || input.impacts.some(i => i.peakImpulse / massKg >= SEVERE_IMPULSE_RATIO),
+    ...collision,
+    risk: input.risk,
     avoidedCount,
     replayAvailable: input.replayAvailable,
   };

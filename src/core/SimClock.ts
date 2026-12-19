@@ -22,7 +22,7 @@ export class SimClock {
     this.accumulator += Math.min(safeDt, this.maxFrameDt) * this.timeScale;
     let subSteps = 0;
     const epsilon = 1e-9;
-    while (this.accumulator + epsilon >= this.step && subSteps < this.maxSubSteps) {
+    while (this.timeScale > 0 && this.accumulator + epsilon >= this.step && subSteps < this.maxSubSteps) {
       stepFn(this.step);
       this.accumulator = Math.max(0, this.accumulator - this.step);
       this.simTime += this.step;
@@ -34,7 +34,7 @@ export class SimClock {
       this.accumulator = this.step * 0.5;
     }
 
-    return this.accumulator / this.step;
+    return Math.min(1, this.accumulator / this.step);
   }
 
   reset(): void {

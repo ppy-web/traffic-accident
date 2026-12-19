@@ -1,4 +1,7 @@
 import type { Incident, Result, SlowMode } from '../core/Simulation';
+import type { Biome } from '../core/world/BiomeTimeline';
+import type { Records } from '../platform/storage/RecordsStore';
+export type { Incident, Result, Biome };
 export type CameraMode = 'chase' | 'cockpit';
 export type QualityTier = 'Q3' | 'Q2' | 'Q1' | 'Q0';
 export type ModelMode = 'glb' | 'fallback';
@@ -25,10 +28,21 @@ export interface HudSnapshot {
   paused: boolean;
   result: Result | null;
   incident: Incident | null;
+  biome: Biome;
+  avoidedCount: number;
+  slowRemaining: number;
+  timeScale: number;
+  practiceOriginal: Incident | null;
+  highlight: boolean;
+  records: Records | null;
+  storageAvailable: boolean;
   replay: boolean;
   replayPlaying: boolean;
   replayProgress: number;
   replaySeconds: number;
+  replayStart: number;
+  replayDuration: number;
+  replayRate: number;
   warning: boolean;
   distanceHint: boolean;
   laneAssist: boolean;
@@ -49,6 +63,10 @@ export interface AppCommands {
   exitReplay(): void;
   toggleReplay(): void;
   seekReplay(progress: number): void;
+  setReplayRate(rate: number): void;
+  skipHighlight(): void;
+  retryIncident(id: string): void;
+  exitPractice(): void;
   setAssist(key: 'warning' | 'distanceHint' | 'laneAssist', value: boolean): void;
   setSlowMode(value: SlowMode): void;
   slowmo(): void;
@@ -80,6 +98,9 @@ export class UIStore {
     home: true,
     paused: false,
     result: null, incident: null, replay: false, replayPlaying: false, replayProgress: 0, replaySeconds: 0,
+    replayStart: 0, replayDuration: 0, replayRate: 1,
+    biome: 'plain', avoidedCount: 0, slowRemaining: 0, timeScale: 1,
+    practiceOriginal: null, highlight: false, records: null, storageAvailable: true,
     warning: true, distanceHint: false, laneAssist: false, slowMode: 'auto', gapMeters: null,
   };
 

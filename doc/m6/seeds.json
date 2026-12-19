@@ -1,0 +1,15 @@
+{
+  "firstSeed": 1,
+  "lastSeed": 64,
+  "incidentsPerDrive": 9,
+  "counts": {
+    "suddenBrake": 192,
+    "cutIn": 192,
+    "fallingCargo": 192
+  },
+  "retries": 576,
+  "ninthStartSeconds": {
+    "min": 138.92,
+    "max": 181.05
+  }
+}

@@ -1,4 +1,5 @@
 import type { HudSnapshot, QualityTier, UIStore } from '../app/UIStore';
+import type { I18n } from '../platform/i18n/I18n';
 
 /**
  * 轻量性能监控浮层（仅在 URL 携带 ?perf=1 时挂载，对应 architecture.md §9）
@@ -12,14 +13,17 @@ export class PerfOverlay {
   private sampling = false;
   private sampleStart = 0;
   private readonly sampleDurationMs = 60_000;
-  private fpsSamples: number[] = [];
-  private p95Samples: number[] = [];
+  private frameTimes: number[] = [];
+  private previous = 0;
+  private raf = 0;
+  private label = 'perfStart';
+  private summary = '';
   private tierHistory: string[] = [];
   private lastTier: QualityTier | null = null;
   private lastSnap: HudSnapshot;
   private lastReport: string | null = null;
 
-  constructor(store: UIStore, private readonly seed: number) {
+  constructor(store: UIStore, private readonly i18n: I18n, private readonly seed: () => number) {
     this.lastSnap = store.snapshot;
     this.root = document.createElement('div');
     this.root.id = 'perf-overlay';
@@ -59,7 +63,7 @@ export class PerfOverlay {
     this.line = document.createElement('div');
     this.btn = document.createElement('button');
     this.btn.type = 'button';
-    this.btn.textContent = '开始 60s 采样';
+    this.btn.textContent = i18n.t('perfStart');
     Object.assign(this.btn.style, {
       marginTop: '4px',
       padding: '2px 8px',
@@ -76,6 +80,10 @@ export class PerfOverlay {
     document.body.appendChild(this.root);
 
     store.subscribe((snap) => this.update(snap));
+    i18n.onChange(() => this.update(this.lastSnap));
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.sampling) this.finishSample();
+    });
   }
 
   setBootMs(ms: number): void {
@@ -84,104 +92,99 @@ export class PerfOverlay {
   }
 
   private onButtonClick(): void {
-    if (this.sampling) {
-      this.finishSample();
-      return;
-    }
-    if (this.lastReport && this.btn.dataset.mode === 'copy') {
+    if (this.sampling) return this.finishSample();
+    if (this.lastReport && this.label === 'perfCopy') {
       void this.copyReport(this.lastReport);
       return;
     }
+    this.root.querySelector('pre')?.remove();
     this.sampling = true;
+    this.summary = '';
     this.lastReport = null;
     this.sampleStart = performance.now();
-    this.fpsSamples = [];
-    this.p95Samples = [];
+    this.previous = 0;
+    this.frameTimes = [];
     this.lastTier = this.lastSnap.qualityTier;
-    this.tierHistory = [`0s:${this.lastTier}`];
-    this.btn.dataset.mode = 'stop';
-    this.btn.textContent = '采样中 0/60s（点击结束）';
+    this.tierHistory = ['0s ' + this.lastTier];
+    this.label = 'perfRunning';
+    this.update(this.lastSnap);
+    this.raf = requestAnimationFrame(this.frame);
   }
+
+  /** 从每一帧的实际时间间隔计算 P95，不能再对 HUD 窗口内的百分位求百分位。 */
+  private readonly frame = (now: number): void => {
+    if (!this.sampling) return;
+    if (this.previous) this.frameTimes.push(now - this.previous);
+    else this.sampleStart = now;
+    this.previous = now;
+    if (now - this.sampleStart >= this.sampleDurationMs) this.finishSample();
+    else this.raf = requestAnimationFrame(this.frame);
+  };
 
   private finishSample(): void {
     this.sampling = false;
-    const elapsedSec = Math.round((performance.now() - this.sampleStart) / 1000);
-    const avgFps = this.fpsSamples.length
-      ? this.fpsSamples.reduce((a, b) => a + b, 0) / this.fpsSamples.length
-      : this.lastSnap.fps;
-    const minFps = this.fpsSamples.length ? Math.min(...this.fpsSamples) : this.lastSnap.fps;
-    const sortedP95 = [...this.p95Samples].sort((a, b) => a - b);
-    const p95Ms = sortedP95.length
-      ? sortedP95[Math.min(sortedP95.length - 1, Math.floor(sortedP95.length * 0.95))]!
-      : this.lastSnap.p95Ms;
-
+    cancelAnimationFrame(this.raf);
+    const times = this.frameTimes;
+    if (!times.length) {
+      this.label = 'perfStart';
+      this.update(this.lastSnap);
+      return;
+    }
+    const duration = times.reduce((a,b) => a+b,0);
+    times.sort((a,b) => a-b);
+    const avgFps = +(times.length * 1000 / duration).toFixed(2);
+    const p95Ms = +times[Math.ceil(times.length * 0.95) - 1]!.toFixed(2);
     const report = {
       ua: navigator.userAgent,
-      viewport: `${window.innerWidth}x${window.innerHeight}`,
-      dpr: Number((window.devicePixelRatio || 1).toFixed(2)),
+      viewport: window.innerWidth + 'x' + window.innerHeight,
+      dpr: window.devicePixelRatio || 1,
       model: this.lastSnap.modelMode,
-      seed: this.seed,
+      seed: this.seed(),
       bootMs: this.bootMs,
-      durationSec: elapsedSec,
-      avgFps: Number(avgFps.toFixed(1)),
-      minFps: Number(minFps.toFixed(1)),
-      p95Ms: Number(p95Ms.toFixed(1)),
-      tiers: this.tierHistory.join(' -> '),
+      durationSec: +(duration / 1000).toFixed(3),
+      frames: times.length, avgFps, p95Ms, maxMs: +times.at(-1)!.toFixed(2),
+      tiers: this.tierHistory,
       ringMb: this.lastSnap.ringMb,
       snapshotKb: this.lastSnap.snapshotKb,
     };
     this.lastReport = JSON.stringify(report, null, 2);
-    this.btn.dataset.mode = 'copy';
-    this.btn.textContent = '复制报告';
-    void this.copyReport(this.lastReport);
+    this.summary = '\n' + report.durationSec + ' s · ' + avgFps + ' FPS · P95 ' + p95Ms + ' ms';
+    this.label = 'perfCopy';
+    this.update(this.lastSnap);
   }
 
   private async copyReport(text: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(text);
-      this.btn.textContent = '已复制（点此再测）';
-      this.btn.dataset.mode = 'idle';
+      this.label = 'perfCopied';
     } catch {
-      this.btn.textContent = '请长按下方 JSON 复制';
-      this.btn.dataset.mode = 'idle';
-      let pre = this.root.querySelector('pre');
-      if (!pre) {
-        pre = document.createElement('pre');
-        Object.assign(pre.style, {
-          margin: '4px 0 0',
-          maxHeight: '140px',
-          overflow: 'auto',
-          fontSize: '10px',
-          whiteSpace: 'pre-wrap',
-        });
-        this.root.appendChild(pre);
-      }
+      this.label = 'perfManual';
+      const pre = document.createElement('pre');
+      Object.assign(pre.style, {
+        margin: '4px 0 0', maxHeight:'140px', overflow:'auto', fontSize:'11px', whiteSpace:'pre-wrap',
+        userSelect: 'text', webkitUserSelect: 'text', webkitTouchCallout: 'default', touchAction: 'pan-y',
+      });
       pre.textContent = text;
+      this.root.appendChild(pre);
     }
+    this.update(this.lastSnap);
   }
 
   private update(snap: HudSnapshot): void {
     this.lastSnap = snap;
-    if (this.sampling && snap.fps > 0) {
-      const elapsed = performance.now() - this.sampleStart;
-      this.fpsSamples.push(snap.fps);
-      this.p95Samples.push(snap.p95Ms);
-      if (snap.qualityTier !== this.lastTier) {
-        this.lastTier = snap.qualityTier;
-        this.tierHistory.push(`${Math.round(elapsed / 1000)}s:${this.lastTier}`);
-      }
-      if (elapsed >= this.sampleDurationMs) {
-        this.finishSample();
-      } else {
-        this.btn.textContent = `采样中 ${Math.floor(elapsed / 1000)}/60s（点击结束）`;
-      }
+    this.root.hidden = snap.loading || !!snap.errorModule;
+    if (this.root.hidden) return;
+    const elapsed = Math.max(0,Math.floor((performance.now() - this.sampleStart) / 1000));
+    if (this.sampling && snap.qualityTier !== this.lastTier) {
+      this.lastTier = snap.qualityTier;
+      this.tierHistory.push(elapsed + 's ' + this.lastTier);
     }
-
+    this.btn.textContent = this.i18n.t(this.label, { elapsed });
     const dpr = (window.devicePixelRatio || 1).toFixed(2);
-    const boot = this.bootMs === null ? '…' : `${this.bootMs} ms`;
     this.line.textContent =
-      `FPS ${snap.fps} | P95 ${snap.p95Ms} ms | ${snap.qualityTier} | ${snap.modelMode}\n` +
-      `启动 ${boot} | ${window.innerWidth}×${window.innerHeight}@${dpr} | 缓存 ${snap.ringMb} MB`;
-    this.line.style.whiteSpace = 'pre';
+      'FPS ' + snap.fps + ' | P95 ' + snap.p95Ms + ' ms | ' + snap.qualityTier + ' | ' + snap.modelMode + '\n' +
+      this.i18n.t('perfBoot') + ' ' + (this.bootMs ?? '…') + ' ms | ' + window.innerWidth + '×' + window.innerHeight +
+      '@' + dpr + ' | ' + snap.ringMb + ' MiB' + this.summary;
+    this.line.style.whiteSpace = 'pre-wrap';
   }
 }

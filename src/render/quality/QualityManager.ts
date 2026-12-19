@@ -5,6 +5,9 @@ export interface QualityPreset {
   tier: QualityTier;
   maxDpr: number;
   shadowsEnabled: boolean;
+  shadowSize: number;
+  sceneryDetail: number;
+  trafficModelRange: number;
   mirrorWidthCenter: number;
   mirrorHeightCenter: number;
   mirrorWidthSide: number;
@@ -19,6 +22,7 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     tier: 'Q3',
     maxDpr: 2.0,
     shadowsEnabled: true,
+    shadowSize: 2048, sceneryDetail: 1, trafficModelRange: 62,
     mirrorWidthCenter: 320,
     mirrorHeightCenter: 100,
     mirrorWidthSide: 220,
@@ -30,6 +34,7 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     tier: 'Q2',
     maxDpr: 1.5,
     shadowsEnabled: true,
+    shadowSize: 1024, sceneryDetail: 0.7, trafficModelRange: 48,
     mirrorWidthCenter: 256,
     mirrorHeightCenter: 80,
     mirrorWidthSide: 176,
@@ -40,7 +45,8 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
   Q1: {
     tier: 'Q1',
     maxDpr: 1.0,
-    shadowsEnabled: false,
+    shadowsEnabled: true,
+    shadowSize: 512, sceneryDetail: 0.4, trafficModelRange: 28,
     mirrorWidthCenter: 200,
     mirrorHeightCenter: 64,
     mirrorWidthSide: 144,
@@ -52,6 +58,7 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     tier: 'Q0',
     maxDpr: 0.75,
     shadowsEnabled: false,
+    shadowSize: 512, sceneryDetail: 0.2, trafficModelRange: 18,
     mirrorWidthCenter: 160,
     mirrorHeightCenter: 52,
     mirrorWidthSide: 112,
@@ -63,6 +70,12 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
 
 const TIER_ORDER: QualityTier[] = ['Q0', 'Q1', 'Q2', 'Q3'];
 
+// 画质优先。30 FPS 是渲染预算，物理时钟另按 60 Hz 推进。
+export const TARGET_FPS = 30;
+const DOWN_FPS = TARGET_FPS - 2;
+const UP_FPS = TARGET_FPS + 8;
+const MONITOR_BIAS = 3; // 300 ms 窗口中包含首帧，计数约多 3 FPS。
+
 /**
  * 自适应画质与性能统计（对应 doc/plan.md §10 & doc/architecture.md §5.15）
  * 只调整渲染开销，绝不干预核心模拟、物理步长或车流数量。
@@ -71,15 +84,23 @@ export class QualityManager {
   readonly isMobile: boolean;
   private currentTier: QualityTier;
   private lastSwitchAt = 0;
+  private lastIncreaseAt = -Infinity;
+  private holdUntil = 0;
+  private nextSample = 0;
+  private sampleSum = 0;
+  private tierSampleCount = 0;
+  private tierElapsedMs = 0;
+  private overloaded = false;
+  private p95Ms = 0;
   private readonly frameSamplesMs: number[] = [];
   private readonly maxSamples = 180;
   private readonly listeners = new Set<(preset: QualityPreset) => void>();
 
-  constructor() {
-    this.isMobile =
+  constructor(mobile?: boolean) {
+    this.isMobile = mobile ?? (
       typeof navigator !== 'undefined' &&
       (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
-        (typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches));
+        (typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches)));
     this.currentTier = this.isMobile ? 'Q1' : 'Q3';
   }
 
@@ -88,48 +109,55 @@ export class QualityManager {
   }
 
   get targetBounds(): (refreshrate: number) => [number, number] {
-    return () => (this.isMobile ? [26, 31] : [50, 60]);
+    return () => [DOWN_FPS + MONITOR_BIAS, UP_FPS + MONITOR_BIAS];
+  }
+
+  /** 分散的慢帧也要计入负载。只基于当前档位的完整观察窗做决定。 */
+  get sustainedOverload(): boolean {
+    return this.overloaded;
   }
 
   recordFrame(realDtSec: number): { fps: number; p95Ms: number } {
     const ms = Math.max(1, Math.min(250, realDtSec * 1000));
-    this.frameSamplesMs.push(ms);
-    if (this.frameSamplesMs.length > this.maxSamples) {
-      this.frameSamplesMs.shift();
+    // 统计保留长帧，切档判断则限制单次加载、切视角等尖峰的权重。
+    this.tierSampleCount++;
+    this.tierElapsedMs += Math.min(80, ms);
+    this.overloaded = false;
+    if (this.tierElapsedMs >= 3000) {
+      this.overloaded = this.tierSampleCount * 1000 < DOWN_FPS * this.tierElapsedMs;
+      this.tierElapsedMs = this.tierSampleCount = 0;
     }
-
+    this.sampleSum += ms - (this.frameSamplesMs[this.nextSample] ?? 0);
+    this.frameSamplesMs[this.nextSample] = ms;
+    this.nextSample = (this.nextSample + 1) % this.maxSamples;
     const n = this.frameSamplesMs.length;
-    let sum = 0;
-    for (let i = 0; i < n; i++) sum += this.frameSamplesMs[i]!;
-    const avgMs = sum / n;
-    const fps = avgMs > 0 ? 1000 / avgMs : 0;
-
-    const sorted = [...this.frameSamplesMs].sort((a, b) => a - b);
-    const p95Idx = Math.min(n - 1, Math.floor(n * 0.95));
-    const p95Ms = sorted[p95Idx] ?? avgMs;
-
-    return { fps, p95Ms };
+    if (n < 12 || this.nextSample % 12 === 0) {
+      this.p95Ms = [...this.frameSamplesMs].sort((a,b) => a-b)[Math.ceil(n * 0.95) - 1]!;
+    }
+    return { fps: 1000 * n / this.sampleSum, p95Ms: this.p95Ms };
   }
 
-  /** 根据 xviewer PerformanceMonitor 的 0..1 因子自适应升降档（两次切换至少间隔 3 秒） */
-  applyMonitorFactor(factor: number, viewer: Viewer): void {
-    const now = performance.now();
-    if (now - this.lastSwitchAt < 3000) return;
-
-    const idx = Math.max(0, Math.min(3, Math.round(factor * 3)));
-    const nextTier = TIER_ORDER[idx] ?? this.currentTier;
-    if (nextTier === this.currentTier) return;
-
-    this.currentTier = nextTier;
+  /** 接收 PerformanceMonitor 完整观测窗口的方向信号。升档后立即过载时延长观察期。 */
+  observe(direction: -1 | 1, now = performance.now()): boolean {
+    if (now - this.lastSwitchAt < 3000) return false;
+    if (direction > 0 && (now < this.holdUntil || now - this.lastSwitchAt < 8000)) return false;
+    const next = TIER_ORDER[TIER_ORDER.indexOf(this.currentTier) + direction];
+    if (!next) return false;
+    if (direction < 0 && now - this.lastIncreaseAt < 15_000) this.holdUntil = now + 60_000;
+    if (direction > 0) this.lastIncreaseAt = now;
     this.lastSwitchAt = now;
-    this.applyToViewer(viewer);
+    this.currentTier = next;
+    this.tierElapsedMs = this.tierSampleCount = 0;
+    this.overloaded = false;
+    return true;
   }
 
   applyToViewer(viewer: Viewer): void {
     const p = this.preset;
     const dpr = Math.min(window.devicePixelRatio || 1, p.maxDpr);
     viewer.renderer.setPixelRatio(dpr);
-    viewer.renderer.shadowMap.enabled = p.shadowsEnabled;
+    // 阴影贴图使用同一着色器变体，Q0 停止整次深度绘制，避免切档编译阻塞。
+    viewer.renderer.shadowMap.autoUpdate = p.shadowsEnabled;
 
     for (const listener of this.listeners) {
       listener(p);

@@ -1,8 +1,11 @@
 /// <reference types="vite/client" />
+import { DriveSession } from './app/DriveSession';
+import { AudioEngine } from './platform/audio/AudioEngine';
 import { TrafficView } from './render/views/TrafficView';
 import './ui/styles/tokens.css';
 import './ui/styles/hud.css';
 import './ui/styles/screens.css';
+import './ui/styles/review.css';
 
 import * as THREE from 'three';
 import { Orientation, PerformanceMonitor, Viewer } from '@xviewer.js/core';
@@ -24,6 +27,7 @@ import {
 import { MirrorSystem } from './render/mirrors/MirrorSystem';
 import { QualityManager } from './render/quality/QualityManager';
 import { CarView } from './render/views/CarView';
+import { makeDaylight } from './render/views/Daylight';
 import { HighwayView, HIGHWAY_FOG_END } from './render/views/HighwayView';
 import { GameHud } from './ui/GameHud';
 import { PerfOverlay } from './ui/PerfOverlay';
@@ -64,7 +68,6 @@ declare global {
 }
 
 async function bootstrap(): Promise<void> {
-  const bootStart = performance.now();
   const params = new URLSearchParams(window.location.search);
   const fixedSeed = parseSeedParam(params.get('seed'));
   const forcedScenario = parseScenarioParam(params.get('scenario'));
@@ -78,16 +81,11 @@ async function bootstrap(): Promise<void> {
   const input = new InputSystem();
   const quality = new QualityManager();
   const cameraRig = new CameraRig();
-  const carView = new CarView();
-  const roadView = new HighwayView();
-  const trafficView = new TrafficView();
-  const perfOverlay = perfEnabled ? new PerfOverlay(uiStore, initialSeed) : null;
 
-  let sim: Simulation | null = null;
+  const session = new DriveSession(uiStore, input, cameraRig, new AudioEngine(), nextSeed);
+  const perfOverlay = perfEnabled ? new PerfOverlay(uiStore,i18n,() => session.current?.seed ?? initialSeed) : null;
   let viewer: Viewer | null = null;
   let mirrors: MirrorSystem | null = null;
-  let replayTime = 0;
-  let replayPlaying = false;
   try {
     const saved = JSON.parse(localStorage.getItem('cd_assists_v1') ?? '{}');
     uiStore.patch({ warning: saved.warning !== false, distanceHint: saved.distanceHint === true,
@@ -100,74 +98,33 @@ async function bootstrap(): Promise<void> {
       localStorage.setItem('cd_assists_v1', JSON.stringify({ warning, distanceHint, laneAssist, slowMode }));
     } catch { /* storage is optional */ }
   };
-  const seekReplay = (progress: number) => {
-    const range = sim?.getReplayRange();
-    if (!sim || !range) return;
-    replayTime = range.start + Math.max(0, Math.min(1, progress)) * (range.end - range.start);
-    sim.seekReplay(replayTime);
-    uiStore.patch({ replayProgress: (replayTime - range.start) / (range.end - range.start || 1), replaySeconds: replayTime - range.start });
-  };
   const commands: AppCommands = {
     retryBoot: () => window.location.reload(),
-    startDrive: () => {
-      if (!sim || !uiStore.snapshot.home || uiStore.snapshot.loading) return;
-      input.clear();
-      sim.takeOver();
-      uiStore.patch({ home: false, paused: false, result: null, incident: null, replay: false, speedKmh: 80, distanceKm: 0, damagePct: 0 });
-    },
-    backHome: () => {
-      if (!sim) return;
-      input.clear();
-      replayPlaying = false;
-      sim.startDemo(nextSeed());
-      cameraRig.setMode('chase');
-      if (viewer?.camera instanceof THREE.PerspectiveCamera) {
-        const state = sim.getReadonlyState();
-        carView.syncPose(state.prevPose, state.pose, 1);
-        cameraRig.snap(carView.root, viewer.camera, sim.spec);
-      }
-      carView.setCameraPerspective(false);
-      uiStore.patch({ home: true, paused: false, result: null, incident: null, replay: false, cameraMode: 'chase', distanceKm: 0, speedKmh: 80, damagePct: 0 });
-    },
-    endDrive: () => {
-      if (!sim || uiStore.snapshot.home || uiStore.snapshot.result) return;
-      input.clear();
-      const result = sim.endDrive();
-      uiStore.patch({ paused: false, result });
-    },
-    restart: () => {
-      if (!sim) return;
-      input.clear(); replayPlaying = false;
-      sim.resetDrive(80, nextSeed());
-      cameraRig.setMode('chase');
-      uiStore.patch({ home: false, paused: false, result: null, incident: null, replay: false,
-        cameraMode: 'chase', speedKmh: 80, distanceKm: 0, damagePct: 0 });
-    },
-    startReplay: () => {
-      if (!sim?.getReplayRange()) return;
-      replayPlaying = true;
-      seekReplay(0);
-      uiStore.patch({ replay: true, replayPlaying: true });
-    },
-    exitReplay: () => { replayPlaying = false; sim?.exitReplay(); uiStore.patch({ replay: false, replayPlaying: false }); },
-    toggleReplay: () => { replayPlaying = !replayPlaying; uiStore.patch({ replayPlaying }); },
-    seekReplay,
-    setAssist: (key, value) => { uiStore.patch({ [key]: value }); saveAssists(); },
-    setSlowMode: value => { sim?.setSlowMode(value); uiStore.patch({ slowMode: value }); saveAssists(); },
-    slowmo: () => { if (sim && !uiStore.snapshot.paused && !uiStore.snapshot.result && uiStore.snapshot.slowMode === 'manual') sim.activateSlowmo(); },
-    toggleView: () => {
-      if (uiStore.snapshot.home || uiStore.snapshot.paused || (uiStore.snapshot.result && !uiStore.snapshot.replay)) return;
-      const next = cameraRig.toggleMode();
-      uiStore.patch({ cameraMode: next });
-    },
-    togglePause: () => {
-      if (!sim || uiStore.snapshot.home || uiStore.snapshot.result) return;
-      input.clear();
-      const paused = !uiStore.snapshot.paused;
-      if (paused) sim.clock.timeScale = 0; else sim.resume();
-      uiStore.patch({ paused, distanceKm: sim.getReadonlyState().distanceMeters / 1000 });
-    },
+    startDrive: session.start,
+    backHome: session.home,
+    endDrive: session.end,
+    restart: session.restart,
+    startReplay: session.startReplay,
+    exitReplay: session.exitReplay,
+    toggleReplay: session.toggleReplay,
+    seekReplay: session.seekReplay,
+    setReplayRate: session.setReplayRate,
+    skipHighlight: session.skipHighlight,
+    retryIncident: session.retry,
+    exitPractice: session.exitPractice,
+    toggleView: session.toggleView,
+    togglePause: session.togglePause,
     toggleLanguage: () => i18n.toggle(),
+    setAssist: (key, value) => { uiStore.patch({ [key]: value }); saveAssists(); },
+    setSlowMode: value => {
+      session.setSlowMode(value);
+      uiStore.patch({ slowMode: value });
+      saveAssists();
+    },
+    slowmo: () => {
+      const s = uiStore.snapshot;
+      if (!s.paused && !s.result && s.slowMode === 'manual') session.current?.activateSlowmo();
+    },
     setTouchButton: (button, pressed) => {
       input.setTouchButton(button, pressed);
     },
@@ -191,19 +148,23 @@ async function bootstrap(): Promise<void> {
       forcedScenario,
     });
     activeSim.slowMode = uiStore.snapshot.slowMode;
-    sim = activeSim;
+    session.attach(activeSim, () => new RapierAdapter());
     await activeSim.init(80);
     activeSim.startDemo(initialSeed);
 
     // 3. 初始化 xviewer.js（显式锁定站内 Draco / Basis 解码器路径，Orientation.AUTO 不强制旋转）
     uiStore.patch({ loadingProgress: 0.62, loadingStatus: 'loadStep2' });
+    // 车内仪表与道路贴图也需要 Canvas。初始化失败时沿用双语重试界面。
+    const carView = new CarView();
+    const roadView = new HighwayView();
+    const trafficView = new TrafficView();
     const canvas = document.getElementById('canvas') as HTMLCanvasElement;
     viewer = new Viewer({
       canvas,
       orientation: Orientation.AUTO,
       maxDPR: quality.preset.maxDpr,
       shadows: quality.preset.shadowsEnabled,
-      antialias: true,
+      antialias: !quality.isMobile,
       powerPreference: 'high-performance',
       colorSpace: THREE.SRGBColorSpace,
       toneMapping: THREE.ACESFilmicToneMapping,
@@ -218,18 +179,11 @@ async function bootstrap(): Promise<void> {
       },
     });
 
-    // 4. 构建清爽阴天/晴朗中国高速昼间光照与天空雾效
-    const sky = document.createElement('canvas');
-    sky.width = 1;
-    sky.height = 256;
-    const skyCtx = sky.getContext('2d')!;
-    const gradient = skyCtx.createLinearGradient(0, 0, 0, 256);
-    gradient.addColorStop(0, '#6094bc');
-    gradient.addColorStop(0.39, '#bcd1dc');
-    gradient.addColorStop(1, '#9cb6c2');
-    skyCtx.fillStyle = gradient;
-    skyCtx.fillRect(0, 0, 1, 256);
-    const skyTexture = new THREE.CanvasTexture(sky);
+    viewer.renderer.shadowMap.type = THREE.PCFShadowMap;
+    viewer.camera.layers.enable(3);
+
+    // 4. 日间光照与相机方向一致的天空、环境反射
+    const skyTexture = makeDaylight();
     skyTexture.colorSpace = THREE.SRGBColorSpace;
     viewer.scene.background = skyTexture;
     viewer.scene.fog = new THREE.Fog(0xbcd1dc, 65, HIGHWAY_FOG_END);
@@ -252,56 +206,75 @@ async function bootstrap(): Promise<void> {
     viewer.scene.add(sunLight);
     viewer.scene.add(sunLight.target);
 
-    // 搭建环境高光反射（本地程序生成简版 PMREM，不访问外部 HDR）
     const pmrem = new THREE.PMREMGenerator(viewer.renderer);
-    const envScene = new THREE.Scene();
-    envScene.background = new THREE.Color(0x9cb7cc);
-    envScene.add(new THREE.HemisphereLight(0xffffff, 0x38434a, 2.2));
-    viewer.scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+    viewer.scene.environment = pmrem.fromEquirectangular(skyTexture).texture;
     pmrem.dispose();
-
-    viewer.scene.add(roadView.root, trafficView.root);
-    viewer.scene.add(carView.root);
 
     // 5. 加载站内 Draco 压缩写实车模（失败自动降级本地简模，不阻塞开玩）
     uiStore.patch({ loadingProgress: 0.82, loadingStatus: 'loadStep1' });
     const sedanEntry = assets.getEntry(quality.isMobile ? 'player-sedan-mobile' : 'player-sedan');
-    const glbLoaded = await carView.loadGlbModel(
-      viewer,
-      sedanEntry?.path ?? './assets/models/player-sedan-draco.glb',
-    );
+    const truckEntry = assets.getEntry(quality.isMobile ? 'traffic-truck-mobile' : 'traffic-truck');
+    const [glbLoaded, trafficLoaded] = await Promise.all([
+      carView.loadGlbModel(viewer, sedanEntry?.path ?? './assets/models/player-sedan-draco.glb'),
+      trafficView.models.load(viewer, truckEntry?.path ?? './assets/models/traffic-truck-mobile.glb',
+        assets.getEntry('player-sedan-mobile')?.path ?? './assets/models/player-sedan-mobile.glb'),
+    ]);
     uiStore.patch({
-      glbLoaded,
+      glbLoaded: glbLoaded && trafficLoaded,
       modelMode: carView.currentMode,
     });
+
+    if (!quality.isMobile && trafficView.models.sedanTemplate) {
+      carView.addLightModel(trafficView.models.sedanTemplate);
+    }
 
     // 6. 装配三面实时后视镜与画质联动
     mirrors = new MirrorSystem(viewer, quality.preset);
     mirrors.bindSlots(hud.getMirrorElements());
     quality.onChange((preset) => {
       mirrors?.applyQuality(preset);
+      roadView.detail = preset.sceneryDetail;
+      trafficView.models.detailRange = preset.trafficModelRange;
+      carView.setDetail(preset.tier === 'Q1' || preset.tier === 'Q0');
+      sunLight.shadow.intensity = preset.shadowsEnabled ? 1 : 0;
+      if (sunLight.shadow.mapSize.x !== preset.shadowSize) {
+        sunLight.shadow.map?.dispose();
+        sunLight.shadow.map = null;
+        sunLight.shadow.mapSize.set(preset.shadowSize,preset.shadowSize);
+      }
       if (viewer?.camera instanceof THREE.PerspectiveCamera) {
         viewer.camera.far = preset.farClip;
         viewer.camera.updateProjectionMatrix();
       }
     });
 
+    quality.applyToViewer(viewer);
+    viewer.scene.add(trafficView.root);
+    mirrors.prepareTraffic(trafficView.models.root);
+
     // 7. 对齐首帧姿态并按 architecture.md §3.2 的固定顺序挂载 xviewer 组件
     const initialState = activeSim.getReadonlyState();
+    viewer.scene.add(carView.root);
     carView.syncPose(initialState.prevPose, initialState.pose, 1);
-    roadView.update(carView.root.position.z, 0);
     if (viewer.camera instanceof THREE.PerspectiveCamera) {
       cameraRig.snap(carView.root, viewer.camera, activeSim.spec);
     }
+    carView.warmCockpit(viewer);
+    viewer.scene.add(roadView.root);
+    roadView.update(carView.root.position.z, 0);
 
     input.attach(window);
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && !uiStore.snapshot.home && !uiStore.snapshot.paused) commands.togglePause();
+      if (!document.hidden) return;
+      const s = uiStore.snapshot;
+      if (s.replay && s.replayPlaying) commands.toggleReplay();
+      if (!s.home && !s.paused && !s.result) commands.togglePause();
     });
 
     const ctx: PipelineContext = {
       input,
-      sim: activeSim,
+      session,
+      get sim() { return session.current; },
       carView,
       roadView,
       trafficView,
@@ -319,15 +292,6 @@ async function bootstrap(): Promise<void> {
       onToggleView: commands.toggleView,
       onTogglePause: commands.togglePause,
       onSlowmo: commands.slowmo,
-      updateReplay: dt => {
-        if (!uiStore.snapshot.replay || !replayPlaying) return;
-        const range = activeSim.getReplayRange();
-        if (!range) return;
-        replayTime = Math.min(range.end, replayTime + dt);
-        activeSim.seekReplay(replayTime);
-        if (replayTime >= range.end) replayPlaying = false;
-        uiStore.patch({ replayPlaying, replayProgress: (replayTime - range.start) / (range.end - range.start || 1), replaySeconds: replayTime - range.start });
-      },
     };
 
     viewer.add(new InputComponent(ctx));
@@ -335,22 +299,32 @@ async function bootstrap(): Promise<void> {
     viewer.add(new PresenterComponent(ctx));
     viewer.add(new CameraRigComponent(ctx));
     viewer.add(new MirrorComponent(ctx));
+    const adjustQuality = (direction: -1 | 1) => {
+      const screen = uiStore.snapshot;
+      if (!viewer || screen.paused || screen.result || screen.loading || document.hidden) return;
+      if (quality.observe(direction)) quality.applyToViewer(viewer);
+    };
     viewer.add(
       new PerformanceMonitor({
         bounds: quality.targetBounds,
-        onChange: (monitor) => {
-          if (viewer) quality.applyMonitorFactor(monitor.factor, viewer);
-        },
+        iterations: 8,
+        ms: 300,
+        onDecline: () => adjustQuality(-1),
+        onIncline: () => adjustQuality(1),
       }),
     );
 
+    if (import.meta.env.MODE === 'benchmark') {
+      const { installBenchmark } = await import('../tests/e2e/benchmarkDriver');
+      installBenchmark(ctx, viewer);
+    }
     viewer.start();
-    perfOverlay?.setBootMs(performance.now() - bootStart);
+    perfOverlay?.setBootMs(performance.now());
     uiStore.patch({ loading: false, loadingProgress: 1, loadingStatus: 'loadReady' });
 
     // 暴露轻量调试句柄供自动化验收检查组件执行顺序、快照与画质指标
     if (import.meta.env.DEV) window.__M0_DEBUG__ = {
-      getSimulation: () => activeSim.getReadonlyState(),
+      getSimulation: () => session.current.getReadonlyState(),
       getSeed: () => activeSim.seed,
       setSeed: (seed: number) => activeSim.setSeed(seed),
       setForcedScenario: (scenario: ScenarioType | null) => activeSim.setForcedScenario(scenario),
@@ -371,6 +345,7 @@ async function bootstrap(): Promise<void> {
         uiStore.patch({ modelMode: carView.currentMode });
       },
       advanceForTest: (seconds, controls, untilIncident = false) => {
+        const activeSim = session.current;
         activeSim.setInput(controls);
         for (let i = 0; i < seconds * 60; i++) {
           activeSim.update(1 / 60);
