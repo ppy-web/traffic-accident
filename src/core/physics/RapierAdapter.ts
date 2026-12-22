@@ -1,4 +1,4 @@
-import { TRUCK_LENGTH, vehicleLength, vehicleWidth, type TrafficCar } from '../traffic/TrafficSystem';
+import { TRUCK_LENGTH, vehicleHeight, vehicleLength, vehicleWidth, type TrafficCar } from '../traffic/TrafficSystem';
 import { CARGO_EDGE, type CargoPose } from '../types';
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../world/HighwayConfig';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -301,12 +301,14 @@ export class RapierAdapter implements PhysicsAdapter {
     this.cargoBody = null;
   }
 
-  syncTraffic(cars: readonly TrafficCar[], origin: number, playerS: number): void {
+  syncTraffic(cars: readonly TrafficCar[], origin: number, playerS: number, softRogue = false): void {
     const world = this.requireWorld();
+    const syncRange = Math.max(150, Math.abs(this.computeForwardSpeedMs()) * 3.5);
     for (const car of cars) {
       if (car.direction < 0) continue;
       let body = this.traffic.get(car.id);
-      if (Math.abs(car.s - playerS) > 150) {
+      const skipBody = !!car.smashed || (softRogue && !!car.rogue) || Math.abs(car.s - playerS) > syncRange;
+      if (skipBody) {
         if (body) {
           for (let i = 0; i < body.numColliders(); i++) {
             this.colliderToTrafficId.delete(body.collider(i).handle);
@@ -316,15 +318,15 @@ export class RapierAdapter implements PhysicsAdapter {
         }
         continue;
       }
+      const halfH = vehicleHeight(car) / 2;
       if (!body) {
-        const y = car.truck ? 1.38 : 0.72;
         body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()
-          .setTranslation(car.prevX, y, origin - car.prevS));
-        const col = world.createCollider(RAPIER.ColliderDesc.cuboid(vehicleWidth(car) / 2, y - 0.2, vehicleLength(car) / 2), body);
+          .setTranslation(car.prevX, halfH, origin - car.prevS));
+        const col = world.createCollider(RAPIER.ColliderDesc.cuboid(vehicleWidth(car) / 2, Math.max(0.3, halfH - 0.16), vehicleLength(car) / 2), body);
         this.colliderToTrafficId.set(col.handle, car.id);
         this.traffic.set(car.id, body);
       }
-      body.setNextKinematicTranslation({ x: car.x, y: car.truck ? 1.38 : 0.72, z: origin - car.s });
+      body.setNextKinematicTranslation({ x: car.x, y: halfH, z: origin - car.s });
       body.setNextKinematicRotation({ x: 0, y: Math.sin(car.yaw / 2), z: 0, w: Math.cos(car.yaw / 2) });
     }
   }

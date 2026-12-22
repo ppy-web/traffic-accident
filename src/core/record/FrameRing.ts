@@ -1,6 +1,7 @@
 import type { Damage } from '../model';
 import type { PhysicsSnapshot } from '../physics/PhysicsAdapter';
-import type { TrafficCar } from '../traffic/TrafficSystem';
+import { indexToKind, kindToIndex } from '../traffic/VehicleKinds';
+import type { Lane, TrafficCar } from '../traffic/TrafficSystem';
 import type { CargoPose, ControlInput, Quat, VehiclePose, VehicleSpec, WheelPose } from '../types';
 
 /**
@@ -269,14 +270,22 @@ export class FrameRing {
       const flags =
         (car.braking ? 1 : 0) |
         (car.direction < 0 ? 2 : 0) |
-        ((car.lane & 0x3) << 2) | (car.truck ? 16 : 0) | (car.loaded ? 32 : 0);
+        ((car.lane & 0x3) << 2) |
+        (car.truck ? 16 : 0) |
+        (car.loaded ? 32 : 0) |
+        ((kindToIndex(car.kind ?? (car.truck ? 'truck' : 'sedan')) & 0x7) << 6) |
+        (car.hazardLights ? 512 : 0) |
+        (car.reversing ? 1024 : 0) |
+        (car.wrongWay ? 2048 : 0) |
+        (car.rogue ? 4096 : 0) |
+        (car.smashed ? 8192 : 0);
       this.data[o] = car.id;
       this.data[o + 1] = car.x;
-      this.data[o + 2] = 0;
+      this.data[o + 2] = car.launchY ?? 0;
       this.data[o + 3] = originOffsetZ - car.s;
-      this.data[o + 4] = 0;
+      this.data[o + 4] = car.launchPitch ?? 0;
       this.data[o + 5] = Math.sin(car.yaw * 0.5);
-      this.data[o + 6] = 0;
+      this.data[o + 6] = car.launchRoll ?? 0;
       this.data[o + 7] = Math.cos(car.yaw * 0.5);
       this.data[o + 8] = car.speed;
       this.data[o + 9] = flags;
@@ -461,12 +470,18 @@ export class FrameRing {
 
       const sA = originA - this.data[oA + 3]!;
       const xA = this.data[oA + 1]!;
+      const yA = this.data[oA + 2]!;
+      const pitchA = this.data[oA + 4]!;
+      const rollA = this.data[oA + 6]!;
       const yawA = 2 * Math.atan2(this.data[oA + 5]!, this.data[oA + 7]!);
       const speedA = this.data[oA + 8]!;
       const flagsA = this.data[oA + 9]!;
 
       let s = sA;
       let x = xA;
+      let launchY = yA;
+      let launchPitch = pitchA;
+      let launchRoll = rollA;
       let yaw = yawA;
       let speed = speedA;
       let flags = flagsA;
@@ -478,6 +493,9 @@ export class FrameRing {
           if (t >= 0.5) {
             s = sB;
             x = this.data[oB + 1]!;
+            launchY = this.data[oB + 2]!;
+            launchPitch = this.data[oB + 4]!;
+            launchRoll = this.data[oB + 6]!;
             yaw = 2 * Math.atan2(this.data[oB + 5]!, this.data[oB + 7]!);
             speed = this.data[oB + 8]!;
             flags = this.data[oB + 9]!;
@@ -486,6 +504,9 @@ export class FrameRing {
           const yawB = 2 * Math.atan2(this.data[oB + 5]!, this.data[oB + 7]!);
           s = lerp(sA, sB, t);
           x = lerp(xA, this.data[oB + 1]!, t);
+          launchY = lerp(yA, this.data[oB + 2]!, t);
+          launchPitch = lerp(pitchA, this.data[oB + 4]!, t);
+          launchRoll = lerp(rollA, this.data[oB + 6]!, t);
           yaw = lerpAngle(yawA, yawB, t);
           speed = lerp(speedA, this.data[oB + 8]!, t);
           flags = t < 1 ? flagsA : this.data[oB + 9]!;
@@ -493,10 +514,12 @@ export class FrameRing {
       }
 
       const direction: 1 | -1 = (flags & 2) !== 0 ? -1 : 1;
-      const lane = ((flags >> 2) & 0x3) as 0 | 1 | 2;
+      const lane = ((flags >> 2) & 0x3) as Lane;
+      const kind = indexToKind((flags >> 6) & 0x7);
+      const isTruck = (flags & 16) !== 0 || kind === 'truck';
       traffic.push({
         id,
-        lane: lane > 2 ? 1 : lane,
+        lane,
         direction,
         s,
         prevS: s,
@@ -506,8 +529,17 @@ export class FrameRing {
         cruise: speed,
         yaw,
         braking: (flags & 1) !== 0,
-        truck: (flags & 16) !== 0,
+        truck: isTruck,
         loaded: (flags & 32) !== 0,
+        kind,
+        hazardLights: (flags & 512) !== 0,
+        reversing: (flags & 1024) !== 0,
+        wrongWay: (flags & 2048) !== 0,
+        rogue: (flags & 4096) !== 0,
+        smashed: (flags & 8192) !== 0,
+        launchY,
+        launchPitch,
+        launchRoll,
         cooldown: 0,
       });
     }

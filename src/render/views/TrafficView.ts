@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { TRAFFIC_LENGTH, TRAFFIC_WIDTH, vehicleLength, type TrafficCar } from '../../core/traffic/TrafficSystem';
+import { TRAFFIC_LENGTH, TRAFFIC_WIDTH, vehicleHeight, vehicleKind, vehicleLength, vehicleWidth, type TrafficCar } from '../../core/traffic/TrafficSystem';
 import type { CargoPose } from '../../core/types';
+import { ExtraTrafficMeshes } from './ExtraTrafficMeshes';
 import { TrafficModels } from './TrafficModels';
 
 const PAINT = [0x9caeba, 0x2e4758, 0xb64132, 0xe2e5e4, 0x264663, 0x404649, 0xb3a390];
-const capacity = 39;
+const capacity = 48;
 
 /** 与车辆运动共用插值位置。阴影合成一次绘制，镜中和关闭阴影贴图时都能判断车距。 */
 function contactShadows() {
@@ -87,6 +88,7 @@ function detail(geo: THREE.BufferGeometry, color: number): THREE.BufferGeometry 
 export class TrafficView {
   readonly root = new THREE.Group();
   readonly models = new TrafficModels();
+  private readonly extras = new ExtraTrafficMeshes();
   private readonly batches: THREE.InstancedMesh[];
   private readonly dummy = new THREE.Object3D();
   private readonly glow = brakeLights();
@@ -96,7 +98,7 @@ export class TrafficView {
   private readonly color = new THREE.Color();
 
   constructor() {
-    this.root.add(this.models.root,this.glow,this.shadows);
+    this.root.add(this.models.root, this.extras.root, this.glow, this.shadows);
     const w = TRAFFIC_WIDTH / 2;
     const z = TRAFFIC_LENGTH / 2;
     const paint = mergeGeometries([
@@ -142,10 +144,12 @@ export class TrafficView {
     }
   }
 
-  update(cars: readonly TrafficCar[], origin: number, alpha: number, playerS: number, cargo: CargoPose | null): void {
+  update(cars: readonly TrafficCar[], origin: number, alpha: number, playerS: number, cargo: CargoPose | null, viewRange = 325, simTime = 0): void {
     this.models.begin(cargo, origin);
+    this.extras.begin();
     this.glow.count = 0;
     this.shadows.count = 0;
+    const blinkOn = Math.floor(simTime * 3.2) % 2 === 0;
     if (cargo) {
       this.shadow.position.set(cargo.x,0.019,origin - cargo.s);
       this.shadow.rotation.y = 0;
@@ -156,38 +160,62 @@ export class TrafficView {
     }
     let i = 0;
     for (const car of cars) {
-      if (Math.abs(car.s - playerS) > 325) continue;
-      this.dummy.position.set(THREE.MathUtils.lerp(car.prevX, car.x, alpha), 0,
-        origin - THREE.MathUtils.lerp(car.prevS, car.s, alpha));
-      this.dummy.rotation.y = car.yaw;
-      if (Math.abs(car.s - playerS) < 150) {
-        this.shadow.position.copy(this.dummy.position);
-        this.shadow.position.y = 0.018;
+      if (Math.abs(car.s - playerS) > viewRange) continue;
+      const kind = vehicleKind(car);
+      const len = vehicleLength(car);
+      const wid = vehicleWidth(car);
+      const hei = vehicleHeight(car);
+      const liftY = car.launchY ?? 0;
+      this.dummy.position.set(
+        THREE.MathUtils.lerp(car.prevX, car.x, alpha),
+        liftY,
+        origin - THREE.MathUtils.lerp(car.prevS, car.s, alpha),
+      );
+      this.dummy.rotation.set(car.launchPitch ?? 0, car.yaw, car.launchRoll ?? 0, 'YXZ');
+      if (Math.abs(car.s - playerS) < 150 && liftY < 4 && this.shadows.count < capacity) {
+        this.shadow.position.set(this.dummy.position.x, 0.018, this.dummy.position.z);
         this.shadow.rotation.y = car.yaw;
-        this.shadow.scale.set(car.truck ? 3.5 : 2.8, 1, vehicleLength(car) * 1.32);
+        const spread = Math.max(0.4, 1 - liftY * 0.16);
+        this.shadow.scale.set(wid * 1.48 * spread, 1, len * 1.28 * spread);
         this.shadow.updateMatrix();
         this.shadows.setMatrixAt(this.shadows.count++, this.shadow.matrix);
       }
-      if (car.braking && car.direction > 0 && Math.abs(car.s - playerS) < 105) {
+      if (car.braking && car.direction > 0 && !car.wrongWay && !car.smashed && Math.abs(car.s - playerS) < 105 && this.glow.count + 2 <= capacity * 2) {
         const gap = car.s - playerS;
         this.lamp.rotation.y = car.yaw;
         const size = 1 + Math.max(0,gap - 12) * 0.009;
         this.lamp.scale.set(size,size,1);
         for (const side of [-1,1]) {
-          this.lamp.position.set((car.truck ? 0.76 : 0.6) * side,car.truck ? 0.7 : 0.87,
-            vehicleLength(car)/2 + 0.13).applyQuaternion(this.dummy.quaternion).add(this.dummy.position);
+          this.lamp.position.set((wid * 0.34) * side, Math.min(1.0, hei * 0.54),
+            len / 2 + 0.13).applyQuaternion(this.dummy.quaternion).add(this.dummy.position);
           this.lamp.updateMatrix();
           this.glow.setMatrixAt(this.glow.count++,this.lamp.matrix);
         }
       }
+      // 渲染双闪、逆行远光、倒车白灯等高辨识信号
+      if ((car.hazardLights || car.wrongWay || car.reversing) && !car.smashed && Math.abs(car.s - playerS) < 260) {
+        this.extras.addSignals(this.dummy, wid / 2, len / 2, hei, {
+          hazard: car.hazardLights,
+          wrongWay: car.wrongWay,
+          reversing: car.reversing,
+          blinkOn,
+        });
+      }
+      if (kind !== 'sedan' && kind !== 'truck') {
+        this.dummy.updateMatrix();
+        this.extras.addVehicle(kind, this.dummy.matrix);
+        continue;
+      }
       const paint = PAINT[car.id % PAINT.length]!;
-      if (this.models.show(car, this.dummy, car.s - playerS, paint, origin)) continue;
+      if (!car.smashed && this.models.show(car, this.dummy, car.s - playerS, paint, origin)) continue;
+      if (i >= capacity) continue;
       this.dummy.updateMatrix();
       for (const batch of this.batches) batch.setMatrixAt(i, this.dummy.matrix);
       this.batches[0]!.setColorAt(i, this.color.setHex(paint));
       this.batches[2]!.setColorAt(i, this.color.setHex(car.braking ? 0xff3030 : 0x97171c));
       i++;
     }
+    this.extras.commit();
     this.glow.instanceMatrix.needsUpdate = true;
     this.shadows.instanceMatrix.needsUpdate = true;
     for (const batch of this.batches) {

@@ -221,7 +221,7 @@ export class TrafficModels {
       const t = this.trucks[this.truckCount++]!;
       t.root.visible = true;
       t.root.position.copy(pose.position);
-      t.root.rotation.y = car.yaw;
+      t.root.rotation.copy(pose.rotation);
       t.body.visible = !detail;
       t.load.visible = !!car.loaded;
       t.lights.color.setHex(car.braking ? 0xff3228 : 0x9d1b13);
@@ -232,7 +232,7 @@ export class TrafficModels {
       detail.root.visible = true;
       detail.root.position.copy(pose.position);
       detail.root.position.y += 0.01;
-      detail.root.rotation.y = car.yaw;
+      detail.root.rotation.copy(pose.rotation);
       if (detail.plate) detail.plate.map = this.plates[car.id%this.plates.length]!;
       const roll = (pose.position.z - origin) / 0.304;
       for (let i = 0; i < detail.wheels.length; i++) rollWheel(detail.wheels[i]!,i,roll,0);

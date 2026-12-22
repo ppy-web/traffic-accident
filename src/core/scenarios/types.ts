@@ -8,8 +8,15 @@ export interface TrafficOverride {
   braking?: boolean;
   brakeDecel?: number;
   targetLane?: Lane;
+  targetX?: number;
   approachSpeed?: number;
   lateralSpeed?: number;
+  hazardLights?: boolean;
+  reversing?: boolean;
+  wrongWay?: boolean;
+  rogue?: boolean;
+  wobbleAmp?: number;
+  wobbleFreq?: number;
 }
 
 export interface WorldQuery {

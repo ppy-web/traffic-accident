@@ -42,7 +42,7 @@ export interface PhysicsAdapter {
   init(): Promise<void>;
   createRoadGround(width: number, length: number): void;
   spawnPlayerVehicle(spec: VehicleSpec, position: Vec3, initialSpeedKmh: number): void;
-  syncTraffic(cars: readonly TrafficCar[], origin: number, playerS: number): void;
+  syncTraffic(cars: readonly TrafficCar[], origin: number, playerS: number, softRogue?: boolean): void;
   dropCargo(truck: TrafficCar, origin: number): void;
   readCargo(origin: number): CargoPose | null;
   removeCargo(): void;
