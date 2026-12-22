@@ -73,6 +73,7 @@ export class CameraRig {
     dt: number,
     home = false,
     eye?: THREE.Vector3,
+    reducedMotion = false,
   ): void {
     const targetBlend = this.mode === 'cockpit' ? 1 : 0;
     const step = dt / this.transitionSec;
@@ -85,17 +86,18 @@ export class CameraRig {
     // 平滑 S 曲线
     const smoothT = this.blend * this.blend * (3 - 2 * this.blend);
     const speedRatio = Math.min(1, Math.max(0, (speedKmh - 40) / 120));
+    const hyperRatio = Math.min(1, Math.max(0, (speedKmh - 120) / 129)) * (reducedMotion ? 0.35 : 1);
 
-    // 第三人称目标位置与观察点
+    // 第三人称目标位置与观察点（高速时微压低机位、微后拉，强化贴地疾驰感）
     const portrait = camera.aspect < 0.85;
     this.demo = THREE.MathUtils.damp(this.demo,home ? 1 : 0,7.5,dt);
     const demo = this.demo;
     const angle = demo * (portrait ? 0.205 : 0.54);
-    const radius = THREE.MathUtils.lerp(spec.chaseCameraOffset.z + speedRatio * 1.3,portrait ? 8.52 : 8.12,demo) +
+    const radius = THREE.MathUtils.lerp(spec.chaseCameraOffset.z + speedRatio * 1.15 + hyperRatio * 0.55,portrait ? 8.52 : 8.12,demo) +
       (portrait ? 1.35 : 0);
     this.tmpOffset.set(
       spec.chaseCameraOffset.x + Math.sin(angle)*radius,
-      THREE.MathUtils.lerp(spec.chaseCameraOffset.y - 0.23 + speedRatio * 0.21,1.56,demo),
+      THREE.MathUtils.lerp(spec.chaseCameraOffset.y - 0.23 + speedRatio * 0.16 - hyperRatio * 0.14,1.56,demo),
       Math.cos(angle)*radius,
     );
     this.tmpOffset.applyQuaternion(carRoot.quaternion);
@@ -108,7 +110,7 @@ export class CameraRig {
     }
 
     // 演示使用后侧视角，接管后逐渐将视线移向前方路面。
-    const ahead = THREE.MathUtils.lerp(14 + speedRatio * 5,0.5,demo);
+    const ahead = THREE.MathUtils.lerp(14 + speedRatio * 5 + hyperRatio * 4,0.5,demo);
     this.chaseLook.set(-Math.sin(angle)*ahead,
       THREE.MathUtils.lerp(portrait ? -0.76 : -0.28,portrait ? 1.35 : 1.08,demo),-Math.cos(angle)*ahead);
     this.chaseLook.applyQuaternion(carRoot.quaternion).add(carRoot.position);
@@ -129,8 +131,8 @@ export class CameraRig {
     camera.position.copy(this.desiredPos);
     camera.lookAt(this.desiredLook);
 
-    const exteriorFov = THREE.MathUtils.lerp(53 + speedRatio * 6,portrait ? 54 : 43.5,demo);
-    const targetFov = THREE.MathUtils.lerp(exteriorFov, 62 + speedRatio * 5, smoothT);
+    const exteriorFov = THREE.MathUtils.lerp(53 + speedRatio * 6 + hyperRatio * 11,portrait ? 54 : 43.5,demo);
+    const targetFov = THREE.MathUtils.lerp(exteriorFov, 62 + speedRatio * 3.5 + hyperRatio * 4.5, smoothT);
     if (Math.abs(camera.fov - targetFov) > 0.05) {
       camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-8 * dt));
       camera.updateProjectionMatrix();

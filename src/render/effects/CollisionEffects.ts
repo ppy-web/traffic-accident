@@ -2,25 +2,110 @@ import * as THREE from 'three';
 import type { SimReadonlyState, MergedImpact } from '../../core/Simulation';
 import { SeededRandom } from '../../core/rng/SeededRandom';
 
-/** 以记录时间求碎片的抛物线位置。快进、回拖、暂停都不累计额外状态。 */
+const SMOKE_COUNT = 12;
+
+/**
+ * 碰撞碎片与街机“正义执行”爆炸特效：
+ * - 普通碰撞：金属/玻璃/木箱碎片抛物线
+ * - 街机撞飞违规目标：白热闪核 + 膨胀火球 + 地面冲击波环 + 升腾浓烟 + 炽热火花与碎片
+ * 所有状态均由 (simTime - 触发时刻) 确定性算出，回放、倒拖、慢动作完全同步。
+ */
 export class CollisionEffects {
-  readonly root = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(0.075),
-    new THREE.MeshStandardMaterial({ roughness: 0.33, metalness: 0.52 }), 54);
+  readonly root = new THREE.Group();
+  private readonly shards: THREE.InstancedMesh;
+  private readonly flash: THREE.Mesh;
+  private readonly fireball: THREE.Mesh;
+  private readonly ring: THREE.Mesh;
+  private readonly smoke: THREE.InstancedMesh;
   private readonly dummy = new THREE.Object3D();
   private readonly color = new THREE.Color();
   private readonly rng = new SeededRandom();
   private age = 2;
   private hit?: MergedImpact;
+  private smashBurst = false;
+  private smashScale = 1;
   count = 54;
 
   constructor() {
-    this.root.frustumCulled = false;
-    this.root.visible = false;
+    this.shards = new THREE.InstancedMesh(
+      new THREE.TetrahedronGeometry(0.08),
+      new THREE.MeshStandardMaterial({ roughness: 0.3, metalness: 0.45 }),
+      54,
+    );
+    this.shards.frustumCulled = false;
+    this.shards.visible = false;
+
+    // 爆炸白热中心闪光球
+    this.flash = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.9, 1),
+      new THREE.MeshBasicMaterial({
+        color: 0xfff8cc,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    this.flash.visible = false;
+
+    // 橙红主火球
+    this.fireball = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(1.15, 2),
+      new THREE.MeshBasicMaterial({
+        color: 0xff6218,
+        transparent: true,
+        opacity: 0.88,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    this.fireball.visible = false;
+
+    // 扩散冲击波火环
+    this.ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.65, 1.0, 28),
+      new THREE.MeshBasicMaterial({
+        color: 0xffc94d,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    this.ring.rotation.x = -Math.PI / 2;
+    this.ring.visible = false;
+
+    // 升腾黑灰爆炸烟团
+    this.smoke = new THREE.InstancedMesh(
+      new THREE.IcosahedronGeometry(0.65, 1),
+      new THREE.MeshLambertMaterial({ color: 0x2b2d30, transparent: true, opacity: 0.65, depthWrite: false }),
+      SMOKE_COUNT,
+    );
+    this.smoke.frustumCulled = false;
+    this.smoke.visible = false;
+
+    this.root.add(this.shards, this.smoke, this.fireball, this.flash, this.ring);
   }
 
   update(state: SimReadonlyState, tail: number): void {
-    this.root.visible = false;
+    this.shards.visible = false;
+    this.flash.visible = false;
+    this.fireball.visible = false;
+    this.ring.visible = false;
+    this.smoke.visible = false;
     this.hit = undefined;
+    this.smashBurst = false;
+
+    let originPos: { x: number; y: number; s: number } | undefined;
+    let power = 0.7;
+    let seedTime = 0;
+    let wood = false;
+    let explosive = false;
+
     for (let i = state.impacts.length - 1; i >= 0; i--) {
       const hit = state.impacts[i]!;
       const t = state.simTime - hit.firstAt + tail;
@@ -28,38 +113,119 @@ export class CollisionEffects {
       if (t < 0 || !hit.position) continue;
       this.age = t;
       this.hit = hit;
+      originPos = hit.position;
+      power = Math.min(1, 0.24 + hit.peakImpulse / 16500);
+      seedTime = hit.firstAt;
+      wood = hit.kind === 'debris';
       break;
     }
-    const hit = this.hit;
-    if (!hit?.position) return;
-    const t = this.age;
-    const power = Math.min(1,0.24 + hit.peakImpulse / 16500);
-    const wood = hit.kind === 'debris';
-    const colors = wood ? [0x754523,0xb57635,0xf9b660] : [0x1e2933,0xd4edf5,0x87241e,0x6c787c,0x111518];
-    this.root.count = Math.round(this.count * power);
-    this.rng.setState(Math.floor(hit.firstAt * 100) + 1);
-    for (let i = 0; i < this.root.count; i++) {
-      const vx = this.rng.range(-7.3,7.3) * power;
-      const vy = this.rng.range(0.4,5.5) * power;
-      const vz = this.rng.range(-7,4) * power;
-      const y = hit.position.y + vy * t - 4.905 * t * t;
-      this.dummy.position.set(hit.position.x + vx * t,Math.max(0.04,y),
-        state.originOffsetZ - hit.position.s + vz * t);
-      this.dummy.rotation.set(vx * t,vy * t * 4,vz * t * 3);
-      this.dummy.scale.set(wood ? 2.5 : 1.3,0.35,this.rng.range(0.4,2.3))
-        .multiplyScalar(Math.min(1, (1.35 - t) * 3));
-      this.dummy.updateMatrix();
-      this.root.setMatrixAt(i,this.dummy.matrix);
-      this.root.setColorAt(i,this.color.setHex(colors[i % colors.length]!));
+
+    if (!originPos && state.lastSmash) {
+      const t = state.simTime - state.lastSmash.at;
+      if (t >= 0 && t <= 1.45) {
+        this.age = t;
+        this.smashBurst = true;
+        explosive = state.lastSmash.explosive;
+        this.smashScale = state.lastSmash.scale;
+        originPos = { x: state.lastSmash.x, y: state.lastSmash.y, s: state.lastSmash.s };
+        power = 1.0;
+        seedTime = state.lastSmash.at;
+      }
     }
-    this.root.visible = true;
-    this.root.instanceMatrix.needsUpdate = true;
-    this.root.instanceColor!.needsUpdate = true;
+
+    if (!originPos) return;
+    const t = this.age;
+    const worldZ = state.originOffsetZ - originPos.s;
+
+    // 1. 炽热碎片与火花抛射
+    const colors = this.smashBurst
+      ? [0xfff275, 0xff8c1a, 0xff3b1f, 0xffd040, 0x262628]
+      : wood
+        ? [0x754523, 0xb57635, 0xf9b660]
+        : [0x1e2933, 0xd4edf5, 0x87241e, 0x6c787c, 0x111518];
+    this.shards.count = Math.round(this.count * power);
+    this.rng.setState(Math.floor(seedTime * 100) + 1);
+    const burstMul = this.smashBurst ? 1.45 * this.smashScale : 1;
+    for (let i = 0; i < this.shards.count; i++) {
+      const vx = this.rng.range(-8.5, 8.5) * power * burstMul;
+      const vy = this.rng.range(1.2, this.smashBurst ? 11.5 : 5.5) * power * burstMul;
+      const vz = this.rng.range(-8.5, 5.5) * power * burstMul;
+      const y = originPos.y + vy * t - 5.4 * t * t;
+      this.dummy.position.set(originPos.x + vx * t, Math.max(0.05, y), worldZ + vz * t);
+      this.dummy.rotation.set(vx * t * 1.4, vy * t * 4, vz * t * 3);
+      this.dummy.scale
+        .set(wood ? 2.5 : this.smashBurst ? 2.1 : 1.3, 0.42, this.rng.range(0.5, 2.6))
+        .multiplyScalar(Math.min(1, (1.45 - t) * 2.5));
+      this.dummy.updateMatrix();
+      this.shards.setMatrixAt(i, this.dummy.matrix);
+      this.shards.setColorAt(i, this.color.setHex(colors[i % colors.length]!));
+    }
+    this.shards.visible = true;
+    this.shards.instanceMatrix.needsUpdate = true;
+    this.shards.instanceColor!.needsUpdate = true;
+
+    // 2. 街机正义执行爆炸：闪光核 + 膨胀火球 + 扩散冲击波 + 升腾烟云
+    if (this.smashBurst && explosive) {
+      const sc = this.smashScale;
+      if (t < 0.28) {
+        const p = t / 0.28;
+        this.flash.visible = true;
+        this.flash.position.set(originPos.x, originPos.y + 0.4 + p * 0.8, worldZ);
+        this.flash.scale.setScalar((0.7 + p * 2.8) * sc);
+        (this.flash.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.95;
+      }
+      if (t < 0.65) {
+        const p = t / 0.65;
+        const ease = 1 - (1 - p) * (1 - p);
+        this.fireball.visible = true;
+        this.fireball.position.set(originPos.x, originPos.y + 0.5 + ease * 2.4, worldZ);
+        this.fireball.rotation.set(t * 2.4, t * 3.1, 0);
+        this.fireball.scale.setScalar((0.9 + ease * 3.4) * sc);
+        const fMat = this.fireball.material as THREE.MeshBasicMaterial;
+        fMat.color.setHex(p < 0.35 ? 0xff9a24 : 0xff3b14);
+        fMat.opacity = Math.max(0, (1 - p) * 0.86);
+      }
+      if (t < 0.55) {
+        const p = t / 0.55;
+        const ease = 1 - (1 - p) * (1 - p);
+        this.ring.visible = true;
+        this.ring.position.set(originPos.x, Math.max(0.22, originPos.y), worldZ);
+        // 空中爆炸时让冲击波微微面向玩家，高空爆破更醒目
+        this.ring.rotation.x = originPos.y > 1.8 ? -Math.PI * 0.28 : -Math.PI / 2;
+        this.ring.scale.setScalar((1.0 + ease * 7.8) * sc);
+        (this.ring.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.88;
+      }
+      if (t < 1.45) {
+        const p = t / 1.45;
+        const sMat = this.smoke.material as THREE.MeshLambertMaterial;
+        sMat.opacity = Math.max(0, (1 - p) * 0.58);
+        this.smoke.count = SMOKE_COUNT;
+        for (let i = 0; i < SMOKE_COUNT; i++) {
+          const ang = (i / SMOKE_COUNT) * Math.PI * 2 + seedTime;
+          const rad = (0.4 + p * 3.2) * sc * (0.65 + (i % 3) * 0.25);
+          const rise = (0.8 + p * (4.2 + (i % 4) * 1.1)) * sc;
+          this.dummy.position.set(originPos.x + Math.cos(ang) * rad, originPos.y + rise, worldZ + Math.sin(ang) * rad);
+          this.dummy.rotation.set(i + t, i * 0.7 - t, 0);
+          this.dummy.scale.setScalar((0.6 + p * 2.3) * sc);
+          this.dummy.updateMatrix();
+          this.smoke.setMatrixAt(i, this.dummy.matrix);
+        }
+        this.smoke.visible = true;
+        this.smoke.instanceMatrix.needsUpdate = true;
+      }
+    }
   }
 
   shake(camera: THREE.PerspectiveCamera): void {
+    if (this.smashBurst && this.age <= 0.34) {
+      const amp = (1 - this.age / 0.34) ** 2 * Math.min(1.3, this.smashScale);
+      camera.translateX(Math.cos(this.age * 96) * amp * 0.048);
+      camera.translateY(Math.sin(this.age * 78) * amp * 0.062);
+      camera.rotateZ(Math.cos(this.age * 88) * amp * 0.018);
+      return;
+    }
     if (!this.hit || this.age > 0.46) return;
-    const amp = Math.min(1,this.hit.peakImpulse / 9800) * (1 - this.age / 0.46) ** 2;
+    const amp = Math.min(1, this.hit.peakImpulse / 9800) * (1 - this.age / 0.46) ** 2;
     camera.translateX(Math.cos(this.age * 119) * amp * 0.083);
     camera.translateY(Math.sin(this.age * 93) * amp * 0.09);
     camera.rotateZ(Math.cos(this.age * 107) * amp * 0.026);

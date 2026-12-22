@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { biomeAt, BIOME_LENGTH, BIOMES } from '../../core/world/BiomeTimeline';
 import { HIGHWAY_SPEC } from '../../core/world/HighwayConfig';
-import { HIGHWAY_FOG_END, type Landscape } from './Landscape';
+import { HIGHWAY_FOG_END, HIGHWAY_FOG_MAX, type Landscape } from './Landscape';
 import { pavement, roadSurface } from './Pavement';
 import { barriers, overheadSigns } from './RoadFurniture';
 import { Scenery, bridgeAt, tunnelAt } from './Scenery';
@@ -9,7 +9,8 @@ import { Terrain } from './Terrain';
 
 const {chunkLength,chunksAhead,chunksBehind} = HIGHWAY_SPEC;
 const period = BIOMES.length * BIOME_LENGTH / chunkLength;
-const visibility = HIGHWAY_FOG_END + chunkLength/2 + 15;
+const visibilityBase = HIGHWAY_FOG_END + chunkLength/2 + 15;
+const visibilityMax = HIGHWAY_FOG_MAX + chunkLength/2 + 15;
 
 /** 使用绝对里程索引分段。景观循环长于前后可见范围，原点平移和回放均可复用同一组静态网格。 */
 export class HighwayView {
@@ -39,8 +40,10 @@ export class HighwayView {
     this.mirrorRoad.layers.set(4);
   }
 
-  update(playerZ: number, origin: number): void {
+  update(playerZ: number, origin: number, speedKmh = 80): void {
     const current = Math.floor((origin-playerZ)/chunkLength);
+    const speedFactor = THREE.MathUtils.clamp((speedKmh - 120) / 129, 0, 1);
+    const visibility = visibilityBase + speedFactor * (visibilityMax - visibilityBase);
     for (const child of this.root.children) child.visible = false;
     for (let i=-chunksBehind;i<=chunksAhead;i++) {
       const index = current+i;

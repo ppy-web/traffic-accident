@@ -4,6 +4,7 @@ import { makeDaylight } from './Daylight';
 const textures = ['day-sky','country-light','asphalt','asphalt-normal','embankment','roadside-trees'] as const;
 export type Landscape = Partial<Record<typeof textures[number],THREE.Texture>>;
 export const HIGHWAY_FOG_END = 320;
+export const HIGHWAY_FOG_MAX = 460;
 const haze = 0xc7d8e1;
 
 /** 各张贴图独立降级。只接收启动模块从站内清单解析的路径。 */
@@ -83,7 +84,8 @@ export function daylight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, maps
   } else {
     scene.background = lightMap;
   }
-  scene.fog = new THREE.Fog(haze,53,HIGHWAY_FOG_END);
+  const fog = new THREE.Fog(haze, 53, HIGHWAY_FOG_END);
+  scene.fog = fog;
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromEquirectangular(lightMap).texture;
   pmrem.dispose();
@@ -105,7 +107,7 @@ export function daylight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, maps
   const offset = new THREE.Vector3(38.2,48,27.8);
   const right = new THREE.Vector3(offset.z,0,-offset.x).normalize();
   const up = new THREE.Vector3().crossVectors(offset,right).normalize();
-  function update(position: THREE.Vector3, cover: number, s: number) {
+  function update(position: THREE.Vector3, cover: number, s: number, speedKmh = 80, maxFar = HIGHWAY_FOG_MAX) {
     const center = sun.target.position.set(position.x,0,position.z-11);
     const unit = size/shadow.mapSize.width;
     for (const axis of [right,up]) {
@@ -118,7 +120,11 @@ export function daylight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, maps
     sun.intensity = 3.15 * (1-cover*0.86);
     ambient.intensity = 0.91 + cover*(0.11+0.12*Math.cos(s*Math.PI/5));
     scene.environmentIntensity = 1.12 * (1-cover*0.57);
+    const speedFactor = THREE.MathUtils.clamp((speedKmh - 120) / 129, 0, 1);
+    const targetFar = Math.min(maxFar, HIGHWAY_FOG_END + speedFactor * (HIGHWAY_FOG_MAX - HIGHWAY_FOG_END));
+    fog.far = THREE.MathUtils.lerp(fog.far, targetFar, 0.12);
+    fog.near = 53 + speedFactor * 22;
   }
   update(new THREE.Vector3(),0,0);
-  return {sun,update};
+  return {sun,fog,update};
 }

@@ -40,10 +40,17 @@ export function barriers(): THREE.Group {
       for (let j=0;j<length/4;j++) {
         const z = -length/2+j*4+2;
         posts.box(frame,x-dir*0.155,0.452,z,0.156,0.87,0.16);
-        if (j%2) continue;
-        posts.box(0x323c3c,x-dir*0.12,0.912,z,0.15,0.19,0.055);
-        studs.box(inside ? 0xffb83c : 0xf3f6ed,x-dir*0.12,0.921,z,0.102,0.112,0.062);
-        studs.box(inside ? 0xe9b146 : 0xf2eee3,x+dir*0.45,0.026,z,0.091,0.028,0.085);
+        // 加密反光道钉与轮廓标（每 4 m），高速飞驰时提供强烈光学流速参照
+        studs.box(inside ? 0xe9b146 : 0xf2eee3,x+dir*0.45,0.026,z,0.095,0.03,0.095);
+        if (j%2 === 0) {
+          posts.box(0x323c3c,x-dir*0.12,0.912,z,0.15,0.19,0.055);
+          studs.box(inside ? 0xffb83c : 0xf3f6ed,x-dir*0.12,0.921,z,0.106,0.116,0.064);
+        }
+        // 外侧每 16 m 加立百米里程/轮廓标柱，增强近景刷过节奏
+        if (!inside && j%4 === 0) {
+          posts.box(0xeef2f4,x-dir*0.46,0.56,z,0.13,1.12,0.06);
+          studs.box(0x1f9f65,x-dir*0.46,0.94,z,0.135,0.22,0.07);
+        }
       }
     }
   }
