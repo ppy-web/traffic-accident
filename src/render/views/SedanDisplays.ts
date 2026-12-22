@@ -48,19 +48,22 @@ export class SedanDisplays {
       g.lineWidth = stroke;
       g.stroke();
     };
-    const angle = (v:number) => 1.5*Math.PI + (v / 180 - 0.5) * 1.84;
-    drawArc(angle(0),angle(180),312,10,'#2b3743');
-    drawArc(angle(0),angle(Math.min(180,speed)),312,10,speed > 120 ? '#ff685c' : gold);
-    for (let i = 0; i <= 180; i += 5) {
+    const maxScale = 260;
+    const angle = (v: number) => 1.5 * Math.PI + (v / maxScale - 0.5) * 1.92;
+    drawArc(angle(0), angle(maxScale), 312, 10, '#2b3743');
+    const arcColor = speed >= 220 ? '#ff3c46' : speed > 160 ? '#ff7c3a' : gold;
+    drawArc(angle(0), angle(Math.min(maxScale, speed)), 312, 10, arcColor);
+    for (let i = 0; i <= maxScale; i += 10) {
       const a = angle(i);
-      const primary = i % 30 === 0;
-      drawArc(a-0.003,a+0.003,297,primary ? 15 : 6,i > 120 ? '#fd796a' : dim);
-      if (primary) label(''+i,312+Math.cos(a)*271,345+Math.sin(a)*271,18,dim);
+      const primary = i % 40 === 0;
+      drawArc(a - 0.003, a + 0.003, 297, primary ? 15 : 6, i >= 200 ? '#ff5b54' : i > 140 ? '#fd9260' : dim);
+      if (primary) label('' + i, 312 + Math.cos(a) * 271, 345 + Math.sin(a) * 271, 18, i >= 200 ? '#ff8b80' : dim);
     }
-    label(''+speed,312,130,102,white,true);
-    label('km/h',166,158,23,dim);
-    label('D',86,85,37,white);
-    label('G2',535,97,28,'#7accad');
+    label('' + speed, 312, 130, 102, speed >= 240 ? '#ffe169' : white, true);
+    label('km/h', 166, 158, 23, dim);
+    const gear = 1 + [38, 76, 118, 162, 208].filter(limit => speed > limit).length;
+    label('D' + gear, 86, 85, 34, speed >= 200 ? '#ff8b60' : white);
+    label('G2', 535, 97, 28, '#7accad');
     if (braking) {
       g.strokeStyle = '#ff5448';
       g.lineWidth = 5;

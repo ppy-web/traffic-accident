@@ -58,8 +58,8 @@ export class RapierAdapter implements PhysicsAdapter {
     // 固定路面覆盖整个浮动原点窗口，护栏与路面共用一个静态刚体。
     this.guardrailHandles.clear();
     for (const x of [HIGHWAY_SPEC.medianWidth / 2 - 0.1, TOTAL_ROAD_WIDTH / 2 + 0.1]) {
-      const rail = world.createCollider(RAPIER.ColliderDesc.cuboid(0.1, 0.8, this.groundHalfLength)
-        .setTranslation(x, 1.3, 0).setFriction(0.05), this.groundBody);
+      const rail = world.createCollider(RAPIER.ColliderDesc.cuboid(0.1, 2.2, this.groundHalfLength)
+        .setTranslation(x, 2.2, 0).setFriction(0.05), this.groundBody);
       this.guardrailHandles.add(rail.handle);
     }
   }
@@ -92,6 +92,7 @@ export class RapierAdapter implements PhysicsAdapter {
       .setLinvel(0, 0, -speedMs)
       .setLinearDamping(0.04)
       .setAngularDamping(0.55)
+      .setCcdEnabled(true)
       .setCanSleep(false);
 
     this.chassisBody = world.createRigidBody(bodyDesc);
@@ -159,8 +160,12 @@ export class RapierAdapter implements PhysicsAdapter {
     const forwardSpeedMs = this.computeForwardSpeedMs();
     const speedKmh = Math.max(0, forwardSpeedMs * 3.6);
 
-    // 速度敏感最大转角：低速灵活、高速沉稳，松开方向键后平滑回正
-    const effectiveMaxSteer = spec.maxSteerRad / (1 + (speedKmh / 30) ** 2);
+    // 速度敏感最大转角：低速灵活、高速沉稳，120–249 km/h 保留足够变道能力
+    const baseSteer = spec.maxSteerRad / (1 + (speedKmh / 30) ** 2);
+    const highSpeedSteer = speedKmh > 120
+      ? Math.max(baseSteer, 0.014 + 0.007 * Math.max(0, 1 - (speedKmh - 120) / 130))
+      : baseSteer;
+    const effectiveMaxSteer = highSpeedSteer;
 
     // input.steer: −1 左转（正绕 Y 轴角）, +1 右转（负绕 Y 轴角）
     const targetSteer = -clamp(input.steer, -1, 1) * effectiveMaxSteer;
@@ -172,13 +177,19 @@ export class RapierAdapter implements PhysicsAdapter {
     const brake = clamp(input.brake, 0, 1);
     this.currentBraking = brake > 0.05;
 
-    // 速度上限软限幅 + 空气阻力近似，防止无限加速
-    const overSpeedScale = speedKmh >= spec.maxSpeedKmh ? 0 : 1 - Math.pow(speedKmh / (spec.maxSpeedKmh * 1.1), 2);
-    // Rapier indexForwardAxis = 2 (+Z)，因此 −Z 向前驱动力取负值；分配到前/后驱动轮
-    const enginePerWheel = -throttle * (spec.maxEngineForce * 0.5) * Math.max(0, overSpeedScale);
+    // 多段动力曲线：0–115 km/h 保持经典平稳响应，115 km/h 以上高挡涡轮发力（克服高速阻尼与风阻）直达 249 km/h 硬封顶
+    const lowCurve = Math.max(0, 1 - Math.pow(speedKmh / (180 * 1.1), 2));
+    const highBand = clamp((speedKmh - 115) / 68, 0, 1);
+    const highCurve = speedKmh >= spec.maxSpeedKmh
+      ? 0
+      : (1.75 + highBand * 1.25) * Math.max(0.68, 1 - Math.pow(speedKmh / (spec.maxSpeedKmh * 1.35), 2));
+    const engineScale = speedKmh <= 115 ? lowCurve : lowCurve * (1 - highBand) + highCurve * highBand;
+    // Rapier indexForwardAxis = 2 (+Z)，因此 −Z 向前驱动力取负值；分配到后驱动轮
+    const enginePerWheel = -throttle * (spec.maxEngineForce * 0.5) * engineScale;
 
-    // 防止原地按刹车后倒退过快：高速制动优先减速至静止
-    const brakePerWheel = brake * spec.maxBrakeForce;
+    // 高速段配备高性能制动增益，保证 160–249 km/h 紧急刹停依然可控
+    const brakeBoost = speedKmh > 110 ? 1 + clamp((speedKmh - 110) / 139, 0, 1) * 1.4 : 1;
+    const brakePerWheel = brake * spec.maxBrakeForce * brakeBoost;
 
     // 前轮转向（索引 0, 1）
     this.vehicle.setWheelSteering(0, this.currentSteerAngle);
@@ -196,16 +207,35 @@ export class RapierAdapter implements PhysicsAdapter {
       this.vehicle.setWheelBrake(i, brakePerWheel * bias);
     }
 
-    // 每固定步清空上一帧外力再施加当前空气阻力与滚阻（Rapier addForce 默认跨步持久化）
+    // 每固定步清空上一帧外力再施加空气阻力、滚阻与高速下压力（Rapier addForce 默认跨步持久化）
     this.chassisBody.resetForces(true);
     if (forwardSpeedMs > 0.2) {
-      const dragForce = 0.36 * forwardSpeedMs * forwardSpeedMs + 120;
+      const aeroBlend = clamp((speedKmh - 110) / 90, 0, 1);
+      const dragCoeff = 0.36 - aeroBlend * 0.1;
+      const dragForce = dragCoeff * forwardSpeedMs * forwardSpeedMs + 120;
+      const downforce = forwardSpeedMs > 30 ? 0.55 * (forwardSpeedMs - 30) ** 2 : 0;
       const forwardDir = this.getChassisForwardDir();
       this.chassisBody.addForce(
         {
           x: -forwardDir.x * dragForce,
-          y: 0,
+          y: -downforce,
           z: -forwardDir.z * dragForce,
+        },
+        true,
+      );
+    }
+
+    // 极速硬封顶（严格不超过 maxSpeedKmh，保留横向与垂向速度）
+    const maxSpeedMs = spec.maxSpeedKmh / 3.6;
+    if (forwardSpeedMs > maxSpeedMs) {
+      const lv = this.chassisBody.linvel();
+      const fwd = this.getChassisForwardDir();
+      const excess = forwardSpeedMs - maxSpeedMs;
+      this.chassisBody.setLinvel(
+        {
+          x: lv.x - fwd.x * excess,
+          y: lv.y - fwd.y * excess,
+          z: lv.z - fwd.z * excess,
         },
         true,
       );
@@ -226,6 +256,20 @@ export class RapierAdapter implements PhysicsAdapter {
       this.vehicle.updateVehicle(dt);
     }
     world.step();
+    // 步进后二次核验硬封顶，确保瞬时推力也不会突破 249 km/h
+    if (this.chassisBody && this.spec) {
+      const maxSpeedMs = this.spec.maxSpeedKmh / 3.6;
+      const fwdMs = this.computeForwardSpeedMs();
+      if (fwdMs > maxSpeedMs) {
+        const lv = this.chassisBody.linvel();
+        const fwd = this.getChassisForwardDir();
+        const excess = fwdMs - maxSpeedMs;
+        this.chassisBody.setLinvel(
+          { x: lv.x - fwd.x * excess, y: lv.y - fwd.y * excess, z: lv.z - fwd.z * excess },
+          true,
+        );
+      }
+    }
   }
 
   cruise(speedMs: number): void {

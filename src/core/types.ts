@@ -108,7 +108,7 @@ export const DEFAULT_SEDAN_SPEC: VehicleSpec = {
   maxEngineForce: 5400,
   maxBrakeForce: 110,
   maxSteerRad: 0.42,
-  maxSpeedKmh: 180,
+  maxSpeedKmh: 249,
   modelUrl: './assets/models/player-sedan-draco.glb',
   cockpitCameraOffset: { x: -0.38, y: 0.69, z: 0.15 },
   chaseCameraOffset: { x: 0, y: 2.22, z: 7.15 },
