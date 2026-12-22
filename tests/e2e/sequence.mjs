@@ -15,7 +15,7 @@ try {
   page.on('pageerror',err => errors.push(err.message));
   page.on('console',msg => { if (msg.type()==='error') errors.push(msg.text().slice(0,350)); });
   await page.addInitScript(()=>localStorage.setItem('cd_assists_v1',JSON.stringify({slowMode:'off'})));
-  await page.goto(server.resolvedUrls.local[0]+'?seed=3');
+  await page.goto(server.resolvedUrls.local[0]+'?seed=3&mode=classic');
   await page.locator('#btn-start').click();
   // 先经过游戏原生物理步进，固定输入以便反复核对三次险情，之后仅用界面操作。
   const result = await page.evaluate(async () => {

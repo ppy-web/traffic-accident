@@ -12,7 +12,7 @@ const reports = [];
 await mkdir(directory,{recursive:true});
 const server = await preview({base:'/critical-distance/',preview:{host:'127.0.0.1',port:5271,strictPort:false}});
 const origin = server.resolvedUrls.local[0];
-const url = origin + '?seed=1&scenario=A';
+const url = origin + '?seed=1&scenario=A&mode=classic';
 let browser;
 try {
   browser = await chromium.launch({channel, headless:true});

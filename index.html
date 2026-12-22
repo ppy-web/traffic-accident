@@ -8,12 +8,60 @@
     />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <title>临界车距 · Critical Distance</title>
+    <style>
+      /* 首屏关键样式：在 JS 与主样式表加载完成前即刻生效，彻底消除白屏闪烁与未样式化的错误提示 */
+      html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0b151e;
+        color: #f4f9fc;
+        font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      }
+      .hidden, [hidden] { display: none !important; }
+      .overlay-screen {
+        position: fixed;
+        inset: 0;
+        z-index: 40;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(circle at 50% 35%, #162838 0%, #09121a 78%);
+        padding: 20px;
+        box-sizing: border-box;
+      }
+      .loading-card {
+        width: min(460px, 92vw);
+        padding: 26px 28px;
+        background: rgba(16, 30, 42, 0.92);
+        border: 1px solid rgba(210, 232, 248, 0.22);
+        border-left: 3px solid #f5d94e;
+        box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        box-sizing: border-box;
+      }
+      .loading-card h1, .loading-card p { margin: 0; }
+      .title-bilingual { display: flex; flex-direction: column; gap: 3px; }
+      .title-bilingual .zh { font-size: 30px; font-weight: 800; font-style: italic; letter-spacing: 0.08em; }
+      .title-bilingual .en { font-size: 13px; font-weight: 700; font-style: italic; letter-spacing: 0.2em; color: #f5d94e; text-transform: uppercase; }
+      .loading-bar-track { height: 6px; background: rgba(246, 251, 255, 0.14); overflow: hidden; }
+      .loading-bar-fill { height: 100%; width: 12%; background: #f5d94e; transition: width 0.2s ease; }
+    </style>
   </head>
   <body>
     <div id="app">
       <canvas id="canvas"></canvas>
 
       <main id="home" hidden>
+        <div class="home-top-left">
+          <button id="btn-bgm" class="chamfer-box bgm-pill" type="button">
+            <span id="bgm-pill-label" data-i18n="bgmOn"></span>
+          </button>
+        </div>
         <button id="btn-lang" class="chamfer-box lang" data-language>
           <span data-icon="globe"></span><span data-i18n="langToggleFull"></span>
         </button>
@@ -67,6 +115,7 @@
 
         <div class="drive-notices">
           <div id="hazard-warning" role="status" hidden></div>
+          <div id="arcade-toast" role="status" hidden></div>
           <div id="slowmo-state" hidden><span data-icon="slowmo"></span><span id="slowmo-text"></span><i></i></div>
           <div id="distance-hint" hidden></div>
         </div>
@@ -76,8 +125,14 @@
         <div class="hud-bottom-stack">
           <footer class="hud-bottom-row">
             <div id="hud-speed-box" class="hud-speed-box chamfer">
-              <span id="hud-speed-val" class="hud-speed-val tnum">80</span>
-              <span class="hud-speed-unit" data-i18n="speedUnit">km/h</span>
+              <div id="arcade-strip" class="arcade-strip" hidden>
+                <span id="arcade-mult">1.0×</span>
+                <strong id="arcade-pts" class="tnum">0</strong>
+              </div>
+              <div class="hud-speed-main">
+                <span id="hud-speed-val" class="hud-speed-val tnum">80</span>
+                <span class="hud-speed-unit" data-i18n="speedUnit">km/h</span>
+              </div>
             </div>
 
             <div class="hud-right-cluster">
@@ -128,6 +183,7 @@
           <div class="pause-main">
           <h2 data-i18n="pause"></h2>
           <div class="trip"><span id="trip-biome"></span><strong id="trip-km"></strong></div>
+          <div id="trip-fun-wrap" class="trip" hidden><span data-i18n="funScoreTitle"></span><strong id="trip-fun">0</strong></div>
           <div class="trip"><span data-i18n="damage"></span><strong id="trip-damage"></strong>
             <span data-i18n="avoided"></span><strong id="trip-avoided"></strong></div>
           <button id="btn-resume" class="chamfer-box main-action">
@@ -171,11 +227,29 @@
               <div id="damage-zones"></div>
             </section>
             <section id="result-scored">
-              <div class="score-heading">
-                <div><span data-i18n="totalScore"></span><div><strong id="result-score"></strong><small> / 100</small></div></div>
-                <span id="result-grade"></span>
+              <div id="arcade-hero-panel" hidden>
+                <div class="arcade-hero-dual">
+                  <div class="arcade-hero-card primary">
+                    <span data-i18n="funScoreTitle"></span>
+                    <strong id="result-fun-score" class="tnum">0</strong>
+                    <span id="result-arcade-rank"></span>
+                  </div>
+                  <div class="arcade-hero-card distance">
+                    <span data-i18n="distance"></span>
+                    <strong id="result-arcade-distance" class="tnum">0.00 km</strong>
+                    <span id="result-avg-speed" class="arcade-sub-stat tnum"></span>
+                  </div>
+                </div>
+                <div id="result-arcade-grid" class="arcade-grid"></div>
+                <p id="result-persona-note" class="arcade-persona-note"></p>
               </div>
-              <div id="result-components"></div>
+              <div id="classic-score-panel">
+                <div class="score-heading">
+                  <div><span data-i18n="totalScore"></span><div><strong id="result-score"></strong><small> / 100</small></div></div>
+                  <span id="result-grade"></span>
+                </div>
+                <div id="result-components"></div>
+              </div>
             </section>
             <p id="result-unscored" data-i18n="unscoredNote" hidden></p>
           </div>
@@ -251,6 +325,8 @@
             <label class="setting-row"><span data-i18n="hazardWarningTitle"></span><input id="setting-warning" type="checkbox" checked></label>
             <label class="setting-row"><span data-i18n="distanceHintTitle"></span><input id="setting-distance" type="checkbox"></label>
             <label class="setting-row"><span data-i18n="laneAssistTitle"></span><input id="setting-lane" type="checkbox"></label>
+            <label class="setting-row setting-motion-row"><span data-i18n="reducedMotionTitle"></span><input id="setting-reduced-motion" type="checkbox"></label>
+            <label class="setting-row setting-bgm-row"><span data-i18n="bgmTitle"></span><input id="setting-bgm" type="checkbox" checked></label>
             <label class="setting-row"><span data-i18n="slowmoModeTitle"></span><select id="setting-slowmo"><option value="auto" data-i18n="slowmoAuto"></option><option value="manual" data-i18n="slowmoManual"></option><option value="off" data-i18n="slowmoOff"></option></select></label>
           </section>
           <section id="controls" hidden>

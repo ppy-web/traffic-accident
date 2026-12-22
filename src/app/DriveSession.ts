@@ -1,5 +1,5 @@
 import type { Simulation, SimReadonlyState, Result } from '../core/Simulation';
-import type { SlowMode } from '../core/model';
+import type { GameMode, SlowMode } from '../core/model';
 import type { PhysicsAdapter } from '../core/physics/PhysicsAdapter';
 import type { AudioEngine } from '../platform/audio/AudioEngine';
 import type { InputSystem } from '../platform/input/InputSystem';
@@ -36,16 +36,45 @@ export class DriveSession {
     this.practice?.setSlowMode(value);
   }
 
+  setBgm(enabled: boolean): void {
+    this.audio.setBgmEnabled(enabled);
+    if (enabled) this.audio.unlock();
+    this.store.patch({ bgm: enabled });
+  }
+
+  unlockAudio(): void {
+    this.audio.unlock();
+  }
+
+  onVisibilityChange(hidden: boolean): void {
+    if (hidden) this.audio.suspend();
+    else if (this.store.snapshot.bgm) {
+      this.audio.unlock();
+      this.audio.setBgmContext({ ducked: this.store.snapshot.home || this.store.snapshot.paused || !!this.store.snapshot.result });
+    }
+  }
+
+  setGameMode(mode: GameMode): void {
+    this.official?.setGameMode(mode);
+    if (this.store.snapshot.home && this.official) {
+      this.official.startDemo(this.nextSeed());
+    }
+    this.store.patch({ gameMode: mode });
+  }
+
   private reset(home: boolean, takeover: boolean): void {
     this.input.clear();
     this.audio.reset();
     this.practice?.dispose();
     this.practice = undefined;
     this.camera.setMode('chase');
-    if (home) this.official.startDemo(this.nextSeed());
-    else {
+    if (home) {
+      this.official.startDemo(this.nextSeed());
+      this.audio.setBgmContext({ ducked: true, speedKmh: 80 });
+    } else {
       this.driveId = Date.now() + '-' + Math.random().toString(36).slice(2);
       this.audio.unlock();
+      this.audio.setBgmContext({ ducked: false, speedKmh: 80 });
       if (takeover) this.official.takeOver();
       else this.official.resetDrive(80, this.nextSeed());
     }
@@ -70,6 +99,7 @@ export class DriveSession {
     if (this.store.snapshot.result) return;
     this.input.clear();
     this.audio.reset();
+    this.audio.setBgmContext({ ducked: true, speedKmh: 80 });
     const range = this.current.frameRing.getRange();
     const highlight = !!range && result.severeImpact && !this.practice;
     if (range && highlight) {

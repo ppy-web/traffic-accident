@@ -16,6 +16,7 @@ export class GameHud {
   private readonly reviews: ReviewScreens;
   private readonly widePause = matchMedia('(min-width: 940px) and (min-height: 560px)');
   private readonly pointers = new Map<number, { button: HTMLElement; key: Parameters<AppCommands['setTouchButton']>[0] }>();
+  private lastToastId = 0;
 
   constructor(store: UIStore, private readonly i18n: I18n, private readonly commands: AppCommands) {
     this.reviews = new ReviewScreens(i18n,commands);
@@ -26,12 +27,19 @@ export class GameHud {
     }
     const click = (id: string, run: () => void) => element(id).addEventListener('click', run);
     click('btn-start', commands.startDrive);
+    click('btn-bgm', () => commands.setAssist('bgm', !store.snapshot.bgm));
     click('btn-pause', commands.togglePause);
     click('btn-resume', commands.togglePause);
     click('btn-home', () => store.snapshot.practiceOriginal ? commands.exitPractice() : commands.backHome());
     click('btn-end', commands.endDrive);
     click('touch-slowmo', commands.slowmo);
-    for (const [id, key] of [['setting-warning', 'warning'], ['setting-distance', 'distanceHint'], ['setting-lane', 'laneAssist']] as const) {
+    for (const [id, key] of [
+      ['setting-warning', 'warning'],
+      ['setting-distance', 'distanceHint'],
+      ['setting-lane', 'laneAssist'],
+      ['setting-reduced-motion', 'reducedMotion'],
+      ['setting-bgm', 'bgm'],
+    ] as const) {
       (element(id) as HTMLInputElement).addEventListener('change', e => commands.setAssist(key, (e.target as HTMLInputElement).checked));
     }
     (element('setting-slowmo') as HTMLSelectElement).addEventListener('change', e => commands.setSlowMode((e.target as HTMLSelectElement).value as 'auto' | 'manual' | 'off'));
@@ -99,7 +107,13 @@ export class GameHud {
     (element('setting-warning') as HTMLInputElement).checked = snap.warning;
     (element('setting-distance') as HTMLInputElement).checked = snap.distanceHint;
     (element('setting-lane') as HTMLInputElement).checked = snap.laneAssist;
+    (element('setting-reduced-motion') as HTMLInputElement).checked = snap.reducedMotion;
+    (element('setting-bgm') as HTMLInputElement).checked = snap.bgm;
     (element('setting-slowmo') as HTMLSelectElement).value = snap.slowMode;
+    const bgmLabel = element('bgm-pill-label');
+    const bgmText = this.i18n.t(snap.bgm ? 'bgmOn' : 'bgmOff');
+    if (bgmLabel.textContent !== bgmText) bgmLabel.textContent = bgmText;
+    element('btn-bgm').classList.toggle('is-on', snap.bgm);
     element('touch-slowmo').hidden = snap.slowMode !== 'manual' || snap.replay;
     const warning = !!snap.incident && snap.incident.outcome === 'active' && snap.warning && !snap.result;
     const risk = element('hazard-warning');
@@ -107,10 +121,46 @@ export class GameHud {
     if (warning) {
       const event = snap.incident!;
       const side = event.direction;
-      const key = event.type === 'fallingCargo' ? 'warnCargo' : event.type === 'suddenBrake' ?
-        'warnBrake' : side === 'left' ? 'warnCutIn' : 'warnCutInRight';
+      const key =
+        event.type === 'fallingCargo' ? 'warnCargo' :
+        event.type === 'suddenBrake' ? 'warnBrake' :
+        event.type === 'etrikeSwerve' ? 'warnEtrike' :
+        event.type === 'ebikeWeave' ? 'warnEbike' :
+        event.type === 'wrongWay' ? 'warnWrongWay' :
+        event.type === 'reversingCar' ? 'warnReversing' :
+        side === 'left' ? 'warnCutIn' : 'warnCutInRight';
       const message = (side === 'left' ? '◀  ' : side === 'right' ? '▶  ' : '▲  ') + this.i18n.t(key);
       if (risk.textContent !== message) risk.textContent = message;
+    }
+
+    // 地平线风格大号夺目奖励浮层与实时速度倍率条（仅极速狂飙模式活跃驾驶时显示）
+    const popup = snap.arcade.popup;
+    const showToast = snap.gameMode === 'arcade' && !snap.home && !snap.paused && !snap.result &&
+      !!popup && snap.simTime - popup.at >= 0 && snap.simTime - popup.at < 2.4;
+    const toast = element('arcade-toast');
+    toast.hidden = !showToast;
+    if (showToast && popup) {
+      toast.dataset.tone = popup.tone;
+      const comboSuffix = popup.combo > 1 ? `  ×${popup.combo}` : '';
+      const text = `${this.i18n.t(popup.key)}  +${popup.points}${comboSuffix}`;
+      if (toast.textContent !== text) toast.textContent = text;
+      if (popup.id !== this.lastToastId) {
+        this.lastToastId = popup.id;
+        toast.classList.remove('pop');
+        void toast.offsetWidth;
+        toast.classList.add('pop');
+      }
+    }
+    const strip = element('arcade-strip');
+    const showStrip = snap.gameMode === 'arcade' && !snap.home && !snap.replay;
+    strip.hidden = !showStrip;
+    if (showStrip) {
+      const multText = snap.arcade.combo > 1
+        ? `${snap.arcade.speedMult.toFixed(1)}× · C${snap.arcade.combo}`
+        : `${snap.arcade.speedMult.toFixed(1)}×`;
+      const ptsText = snap.arcade.funScore.toLocaleString();
+      if (element('arcade-mult').textContent !== multText) element('arcade-mult').textContent = multText;
+      if (element('arcade-pts').textContent !== ptsText) element('arcade-pts').textContent = ptsText;
     }
     element('practice-badge').hidden = !snap.practiceOriginal || !!snap.result;
     const slow = element('slowmo-state');
@@ -126,7 +176,11 @@ export class GameHud {
     if (snap.paused || snap.home || snap.result) this.resetPointers();
     element('fallback-banner').classList.toggle('visible', (!snap.glbLoaded || snap.modelMode === 'fallback') && !snap.paused && !snap.result);
     const cockpit = snap.cameraMode === 'cockpit';
-    element('hud-speed-box').classList.toggle('is-hidden', cockpit);
+    const speedBox = element('hud-speed-box');
+    speedBox.classList.toggle('is-hidden', cockpit);
+    speedBox.classList.toggle('speed-fast', snap.speedKmh >= 160 && snap.speedKmh < 200);
+    speedBox.classList.toggle('speed-super', snap.speedKmh >= 200 && snap.speedKmh < 240);
+    speedBox.classList.toggle('speed-max', snap.speedKmh >= 240);
     const update = (el: HTMLElement, text: string) => {
       if (el.textContent !== text) el.textContent = text;
     };
@@ -136,9 +190,13 @@ export class GameHud {
     update(this.damage, snap.damagePct + '%');
     (document.querySelector('.hud-bar-fill') as HTMLElement).style.width = snap.damagePct + '%';
     this.damage.classList.toggle('negative', snap.damagePct > 0);
+    document.querySelector('.hud-damage-box')?.classList.toggle('damage-critical', snap.damagePct >= 80 && snap.damagePct < 100);
     if (snap.paused) {
       update(element('trip-km'), this.distance.textContent!);
       update(element('trip-biome'),this.i18n.t(segments[snap.biome]));
+      const funWrap = element('trip-fun-wrap');
+      funWrap.hidden = snap.gameMode !== 'arcade';
+      if (!funWrap.hidden) update(element('trip-fun'), snap.arcade.funScore.toLocaleString());
       update(element('trip-damage'),snap.damagePct + '%');
       update(element('trip-avoided'),String(snap.avoidedCount));
       update(element('btn-home'),this.i18n.t(snap.practiceOriginal ? 'backResult' : 'backHome'));

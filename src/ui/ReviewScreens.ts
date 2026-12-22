@@ -1,4 +1,4 @@
-import type { AppCommands, Biome, HudSnapshot, Incident, Result } from '../app/UIStore';
+import { pickArcadePersona, type AppCommands, type Biome, type HudSnapshot, type Incident, type Result } from '../app/UIStore';
 import type { I18n } from '../platform/i18n/I18n';
 import { iconMarkup } from './icons';
 
@@ -48,6 +48,7 @@ export class ReviewScreens {
   private readonly rate = element('replay-rate') as HTMLSelectElement;
   private shown: Result | null = null;
   private shownLocale = '';
+  private shownMode = '';
   private previousReplay = false;
   private original: Incident | null = null;
   private savedRecords: HudSnapshot['records'] = null;
@@ -80,7 +81,9 @@ export class ReviewScreens {
     element('practice-result').hidden = !comparison;
     element('replay-bar').hidden = !s.replay;
     element('highlight').hidden = !s.highlight;
-    if (this.savedRecords !== s.records || this.shownLocale !== this.i18n.current) this.history(s);
+    if (this.savedRecords !== s.records || this.shownLocale !== this.i18n.current || this.shownMode !== s.gameMode) {
+      this.history(s);
+    }
     if (changed) {
       if (comparison && result.incident) this.compare(s.practiceOriginal!,result.incident);
       else if (result) this.summary(result);
@@ -93,6 +96,7 @@ export class ReviewScreens {
     this.previousReplay = s.replay;
     this.shown = result;
     this.shownLocale = this.i18n.current;
+    this.shownMode = s.gameMode;
   }
 
   private outcome(inc: Incident): string {
@@ -103,7 +107,9 @@ export class ReviewScreens {
 
   private summary(r: Result): void {
     const scored = r.score !== null;
+    const isArcade = r.gameMode === 'arcade';
     element('result-overlay').classList.toggle('unscored', !scored);
+    element('result-overlay').classList.toggle('arcade-mode', scored && isArcade);
     element('result-title').textContent = this.t(scored ? 'resultTitle' : 'resultUnscoredTitle');
     element('result-reason').textContent = this.t(reasons[r.reason]);
     element('result-distance').textContent = km(r.distanceMeters);
@@ -116,8 +122,28 @@ export class ReviewScreens {
     element('btn-timeline').hidden = !r.incidents.length;
     if (!scored) return;
     element('replay-label').textContent = this.t(r.incident ? 'replayLast' : 'replayCrash');
+    element('arcade-hero-panel').hidden = !isArcade;
+    element('classic-score-panel').hidden = isArcade;
     element('result-score').textContent = String(r.score);
     element('result-grade').replaceChildren(node('b',r.grade!),node('span',this.t('grade' + r.grade)));
+    if (isArcade) {
+      const funScore = r.funScore ?? 0;
+      const persona = pickArcadePersona(r);
+      element('result-fun-score').textContent = funScore.toLocaleString();
+      element('result-arcade-distance').textContent = km(r.distanceMeters);
+      element('result-avg-speed').textContent = this.t('avgSpeedLabel', { kmh: r.avgSpeedKmh ?? 0 });
+      element('result-arcade-rank').replaceChildren(
+        node('b', persona.tier),
+        node('span', '【' + this.t(persona.titleKey) + '】'),
+      );
+      element('result-arcade-grid').replaceChildren(
+        stat(this.t('topSpeedTitle'), (r.topSpeedKmh ?? 0) + ' km/h'),
+        stat(this.t('justiceTitle'), String(r.rogueClearedCount ?? 0)),
+        stat(this.t('nearMissTitle'), String(r.nearMissCount ?? 0)),
+        stat(this.t('maxComboTitle'), (r.maxCombo ?? 1) + '×'),
+      );
+      element('result-persona-note').textContent = this.t(persona.noteKey);
+    }
     element('drag-caption').textContent = this.t(r.damagePct > 0 ? 'drag360' : 'drag360Clean');
     const regions = { front: 'damageFront', left: 'damageLeft', right: 'damageRight', rear: 'damageRear' };
     element('damage-zones').replaceChildren(...(Object.keys(regions) as (keyof typeof regions)[]).map(key => {
@@ -144,10 +170,13 @@ export class ReviewScreens {
       return row;
     }));
     const last = r.incident;
-    element('result-incident').textContent = last ?
+    const baseLine = last ?
       [this.t('incidentCount',{ n:r.incidents.length }),this.t(incidents[last.type]),this.outcome(last),
         ...(last.firstInput === null ? [] : [this.t('retryReaction') + ' ' + reaction(last)])].join(' · ') :
-      [this.t(impacts[r.lastImpact ?? 'unknown']), this.t('beforeIncident')].join(' · ');
+      r.collisionCount > 0
+        ? [this.t(impacts[r.lastImpact ?? 'unknown']), this.t('hitCount', { n: r.collisionCount })].join(' · ')
+        : this.t('arcadeFreeRun');
+    element('result-incident').textContent = baseLine;
     element('timeline-events').replaceChildren(...r.incidents.map((inc,index) => this.card(inc,index,inc.id === last?.id)));
   }
 
@@ -236,17 +265,31 @@ export class ReviewScreens {
     element('records-empty').hidden = !!records.recent.length;
     element('records-content').hidden = !records.recent.length;
     const best = records.best;
-    element('records-bests').replaceChildren(stat(this.t('bestScore'),String(best.score ?? '—')),
-      stat(this.t('bestDistance'),km(best.distanceMeters)),stat(this.t('bestAvoided'),String(best.avoided)));
+    const arcadeFocus = s.gameMode === 'arcade' || best.funScore !== undefined;
+    element('records-bests').replaceChildren(
+      arcadeFocus
+        ? stat(this.t('bestDistance'), km(best.distanceMeters))
+        : stat(this.t('bestScore'), String(best.score ?? '—')),
+      arcadeFocus
+        ? stat(this.t('bestFunScore'), best.funScore !== undefined ? best.funScore.toLocaleString() : '—')
+        : stat(this.t('bestDistance'), km(best.distanceMeters)),
+      stat(this.t('bestAvoided'), String(best.avoided)),
+    );
     const date = new Intl.DateTimeFormat(this.i18n.current,{ dateStyle:'short',timeStyle:'short' });
     element('records-list').replaceChildren(...records.recent.map(r => {
       const row = node('div','','history-row');
       const desc = node('div');
+      const isArcadeRow = r.gameMode === 'arcade' || r.funScore !== undefined;
       desc.append(node('strong',date.format(r.endedAt)),node('small',[
-        this.t(reasons[r.reason]), r.lastType ? this.t(incidents[r.lastType]) : this.t('beforeIncident'),
-        this.t('hitCount',{ n:r.impacts }), ...(r.lastImpact ? [this.t(impacts[r.lastImpact])] : []),
+        this.t(reasons[r.reason]),
+        r.lastType ? this.t(incidents[r.lastType]) : (isArcadeRow ? this.t('modeArcade') : this.t('beforeIncident')),
+        ...(r.topSpeedKmh ? [r.topSpeedKmh + ' km/h'] : []),
+        this.t('hitCount',{ n:r.impacts }),
       ].join(' · ')));
-      row.append(node('b',r.score + '  ' + r.grade),desc,stat(this.t('distance'),km(r.distanceMeters)),
+      const lead = isArcadeRow
+        ? node('b', (r.funScore ?? 0).toLocaleString(), 'arcade-pts-badge')
+        : node('b', r.score + '  ' + r.grade);
+      row.append(lead, desc, stat(this.t('distance'),km(r.distanceMeters)),
         stat(this.t('damage'),pct(r.damagePct)),stat(this.t('avoided'),String(r.avoided)));
       return row;
     }));

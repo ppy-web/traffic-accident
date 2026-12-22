@@ -1,7 +1,9 @@
-import type { Incident, Result, SlowMode } from '../core/Simulation';
+import type { ArcadeStats, GameMode, Incident, Result, SlowMode } from '../core/Simulation';
+import { pickArcadePersona, type ArcadePersona } from '../core/scoring/ArcadePersonas';
 import type { Biome } from '../core/world/BiomeTimeline';
 import type { Records } from '../platform/storage/RecordsStore';
-export type { Incident, Result, Biome };
+export { pickArcadePersona };
+export type { ArcadePersona, ArcadeStats, GameMode, Incident, Result, Biome };
 export type CameraMode = 'chase' | 'cockpit';
 export type QualityTier = 'Q3' | 'Q2' | 'Q1' | 'Q0';
 export type ModelMode = 'glb' | 'fallback';
@@ -46,8 +48,13 @@ export interface HudSnapshot {
   warning: boolean;
   distanceHint: boolean;
   laneAssist: boolean;
+  reducedMotion: boolean;
+  bgm: boolean;
+  gameMode: GameMode;
   slowMode: SlowMode;
   gapMeters: number | null;
+  arcade: ArcadeStats;
+  simTime: number;
 }
 
 export interface AppCommands {
@@ -67,7 +74,8 @@ export interface AppCommands {
   skipHighlight(): void;
   retryIncident(id: string): void;
   exitPractice(): void;
-  setAssist(key: 'warning' | 'distanceHint' | 'laneAssist', value: boolean): void;
+  setAssist(key: 'warning' | 'distanceHint' | 'laneAssist' | 'reducedMotion' | 'bgm', value: boolean): void;
+  setGameMode(mode: GameMode): void;
   setSlowMode(value: SlowMode): void;
   slowmo(): void;
   setTouchButton(button: 'left' | 'right' | 'throttle' | 'brake', pressed: boolean): void;
@@ -101,7 +109,12 @@ export class UIStore {
     replayStart: 0, replayDuration: 0, replayRate: 1,
     biome: 'plain', avoidedCount: 0, slowRemaining: 0, timeScale: 1,
     practiceOriginal: null, highlight: false, records: null, storageAvailable: true,
-    warning: true, distanceHint: false, laneAssist: false, slowMode: 'auto', gapMeters: null,
+    warning: true, distanceHint: false, laneAssist: false, reducedMotion: false, bgm: true, gameMode: 'arcade',
+    slowMode: 'auto', gapMeters: null, simTime: 0,
+    arcade: {
+      funScore: 0, combo: 1, maxCombo: 1, comboTimer: 0, speedBand: 0, speedMult: 1,
+      topSpeedKmh: 0, highSpeedSec: 0, nearMissCount: 0, rogueClearedCount: 0, popup: null,
+    },
   };
 
   private readonly listeners = new Set<(state: HudSnapshot) => void>();

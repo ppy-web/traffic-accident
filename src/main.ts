@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { Orientation, PerformanceMonitor, Viewer, type GLTFAsset } from '@xviewer.js/core';
 import { UIStore, type AppCommands } from './app/UIStore';
 import { randomSeed } from './core/rng/SeededRandom';
-import { Simulation, type ScenarioType } from './core/Simulation';
+import { Simulation, type GameMode, type ScenarioType } from './core/Simulation';
 import { AssetPipeline } from './platform/assets/AssetPipeline';
 import { I18n } from './platform/i18n/I18n';
 import { InputSystem } from './platform/input/InputSystem';
@@ -22,6 +22,7 @@ import {
   MirrorComponent,
   PresenterComponent,
   SimulationComponent,
+  SpeedPostComponent,
   type PipelineContext,
 } from './render/components/PipelineComponents';
 import { MirrorSystem } from './render/mirrors/MirrorSystem';
@@ -45,6 +46,18 @@ function parseScenarioParam(raw: string | null): ScenarioType | null {
   if (key === 'a' || key === 'suddenbrake' || key === 'sudden_brake') return 'suddenBrake';
   if (key === 'b' || key === 'cutin' || key === 'cut_in') return 'cutIn';
   if (key === 'c' || key === 'fallingcargo' || key === 'falling_cargo') return 'fallingCargo';
+  if (key === 'm' || key === 'etrikeswerve' || key === 'etrike') return 'etrikeSwerve';
+  if (key === 'n' || key === 'ebikeweave' || key === 'ebike') return 'ebikeWeave';
+  if (key === 'o' || key === 'wrongway' || key === 'wrong_way') return 'wrongWay';
+  if (key === 'p' || key === 'reversingcar' || key === 'reversing') return 'reversingCar';
+  return null;
+}
+
+function parseModeParam(raw: string | null): GameMode | null {
+  if (!raw) return null;
+  const key = raw.trim().toLowerCase();
+  if (key === 'classic' || key === 'safety') return 'classic';
+  if (key === 'arcade' || key === 'fun') return 'arcade';
   return null;
 }
 
@@ -72,6 +85,7 @@ async function bootstrap(): Promise<void> {
   const params = new URLSearchParams(window.location.search);
   const fixedSeed = parseSeedParam(params.get('seed'));
   const forcedScenario = parseScenarioParam(params.get('scenario'));
+  const urlMode = parseModeParam(params.get('mode'));
   const perfEnabled = params.get('perf') === '1';
   const nextSeed = () => fixedSeed ?? randomSeed();
   const initialSeed = nextSeed();
@@ -83,20 +97,33 @@ async function bootstrap(): Promise<void> {
   const quality = new QualityManager();
   const cameraRig = new CameraRig();
 
-  const session = new DriveSession(uiStore, input, cameraRig, new AudioEngine(), nextSeed);
+  const audio = new AudioEngine();
+  const session = new DriveSession(uiStore, input, cameraRig, audio, nextSeed);
   const perfOverlay = perfEnabled ? new PerfOverlay(uiStore,i18n,() => session.current?.seed ?? initialSeed) : null;
   let viewer: Viewer | null = null;
   let mirrors: MirrorSystem | null = null;
   try {
     const saved = JSON.parse(localStorage.getItem('cd_assists_v1') ?? '{}');
-    uiStore.patch({ warning: saved.warning !== false, distanceHint: saved.distanceHint === true,
+    const bgm = saved.bgm !== false;
+    audio.setBgmEnabled(bgm);
+    uiStore.patch({
+      warning: saved.warning !== false,
+      distanceHint: saved.distanceHint === true,
       laneAssist: saved.laneAssist === true,
-      slowMode: ['auto', 'manual', 'off'].includes(saved.slowMode) ? saved.slowMode : 'auto' });
-  } catch { /* storage is optional */ }
+      reducedMotion: saved.reducedMotion === true,
+      bgm,
+      gameMode: urlMode ?? 'arcade',
+      slowMode: ['auto', 'manual', 'off'].includes(saved.slowMode) ? saved.slowMode : 'auto',
+    });
+  } catch {
+    if (urlMode) uiStore.patch({ gameMode: urlMode });
+  }
   const saveAssists = () => {
     try {
-      const { warning, distanceHint, laneAssist, slowMode } = uiStore.snapshot;
-      localStorage.setItem('cd_assists_v1', JSON.stringify({ warning, distanceHint, laneAssist, slowMode }));
+      const { warning, distanceHint, laneAssist, reducedMotion, bgm, gameMode, slowMode } = uiStore.snapshot;
+      localStorage.setItem('cd_assists_v1', JSON.stringify({
+        warning, distanceHint, laneAssist, reducedMotion, bgm, gameMode, slowMode,
+      }));
     } catch { /* storage is optional */ }
   };
   const commands: AppCommands = {
@@ -116,7 +143,15 @@ async function bootstrap(): Promise<void> {
     toggleView: session.toggleView,
     togglePause: session.togglePause,
     toggleLanguage: () => i18n.toggle(),
-    setAssist: (key, value) => { uiStore.patch({ [key]: value }); saveAssists(); },
+    setAssist: (key, value) => {
+      if (key === 'bgm') session.setBgm(value);
+      else uiStore.patch({ [key]: value });
+      saveAssists();
+    },
+    setGameMode: mode => {
+      session.setGameMode(mode);
+      saveAssists();
+    },
     setSlowMode: value => {
       session.setSlowMode(value);
       uiStore.patch({ slowMode: value });
@@ -148,6 +183,7 @@ async function bootstrap(): Promise<void> {
     const activeSim = new Simulation(new RapierAdapter(), undefined, {
       seed: initialSeed,
       forcedScenario,
+      mode: uiStore.snapshot.gameMode,
     });
     activeSim.slowMode = uiStore.snapshot.slowMode;
     session.attach(activeSim, () => new RapierAdapter());
@@ -246,7 +282,24 @@ async function bootstrap(): Promise<void> {
     roadView.update(carView.root.position.z, 0);
 
     input.attach(window);
+    // 任意首次交互即解锁 Web Audio 以便首页也能平滑响起全局背景音乐，M 键随时静音/恢复
+    const unlockOnce = () => {
+      if (uiStore.snapshot.bgm) {
+        session.unlockAudio();
+        audio.setBgmContext({ ducked: uiStore.snapshot.home || uiStore.snapshot.paused });
+      }
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
+    window.addEventListener('pointerdown', unlockOnce, { passive: true });
+    window.addEventListener('keydown', unlockOnce, { passive: true });
+    window.addEventListener('keydown', e => {
+      if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        commands.setAssist('bgm', !uiStore.snapshot.bgm);
+      }
+    });
     document.addEventListener('visibilitychange', () => {
+      session.onVisibilityChange(document.hidden);
       if (!document.hidden) return;
       const s = uiStore.snapshot;
       if (s.replay && s.replayPlaying) commands.toggleReplay();
@@ -264,10 +317,12 @@ async function bootstrap(): Promise<void> {
       mirrors,
       quality,
       uiStore,
-      updateLighting: s => {
+      updateLighting: (s, speedKmh, exposureBoost = 0) => {
         const cover = tunnelCover(s);
-        light.update(carView.root.position,cover,s);
-        carView.setReflections(cover,s);
+        const maxFar = Math.min(quality.preset.farClip * 0.85, 460);
+        light.update(carView.root.position, cover, s, speedKmh, maxFar);
+        if (viewer) viewer.renderer.toneMappingExposure = 1.05 + exposureBoost;
+        carView.setReflections(cover, s);
       },
       latestInput: {
         controls: { throttle: 0, brake: 0, steer: 0 },
@@ -284,6 +339,7 @@ async function bootstrap(): Promise<void> {
     viewer.add(new SimulationComponent(ctx));
     viewer.add(new PresenterComponent(ctx));
     viewer.add(new CameraRigComponent(ctx));
+    viewer.add(new SpeedPostComponent(ctx));
     viewer.add(new MirrorComponent(ctx));
     const adjustQuality = (direction: -1 | 1) => {
       const screen = uiStore.snapshot;

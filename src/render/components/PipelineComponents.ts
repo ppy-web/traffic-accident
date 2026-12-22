@@ -4,7 +4,9 @@ import { Component } from '@xviewer.js/core';
 import type { UIStore } from '../../app/UIStore';
 import type { DriveSession } from '../../app/DriveSession';
 import { CollisionEffects } from '../effects/CollisionEffects';
+import { SpeedFx } from '../effects/SpeedFx';
 import { Showroom } from '../views/Showroom';
+import { tunnelCover } from '../views/Scenery';
 import { vehicleLength } from '../../core/traffic/TrafficSystem';
 import { HIGHWAY_SPEC } from '../../core/world/HighwayConfig';
 import type { Simulation, SimReadonlyState } from '../../core/Simulation';
@@ -25,7 +27,7 @@ export interface PipelineContext {
   mirrors: MirrorSystem;
   quality: QualityManager;
   uiStore: UIStore;
-  updateLighting: (s: number) => void;
+  updateLighting: (s: number, speedKmh: number, exposureBoost?: number) => void;
   latestInput: UnifiedInputFrame;
   latestSimState: SimReadonlyState;
   executionOrderLog: string[];
@@ -34,6 +36,7 @@ export interface PipelineContext {
   onSlowmo: () => void;
   session: DriveSession;
   effects?: CollisionEffects;
+  speedFx?: SpeedFx;
 }
 
 /**
@@ -95,6 +98,7 @@ export class PresenterComponent extends Component {
   private hudTimer = 0;
   private readonly guides = new THREE.Group();
   private readonly effects = new CollisionEffects();
+  private readonly speedFx = new SpeedFx();
   private guidesAdded = false;
 
   constructor(ctx: PipelineContext) {
@@ -114,7 +118,7 @@ export class PresenterComponent extends Component {
         line.position.set(side * HIGHWAY_SPEC.laneWidth / 2, 0.035, -23);
         this.guides.add(line);
       }
-      this.viewer.scene.add(this.guides, this.effects.root);
+      this.viewer.scene.add(this.guides, this.effects.root, this.speedFx.streaks);
       this.guidesAdded = true;
     }
     const lane = Math.max(0, Math.min(2, Math.floor((state.pose.position.x - HIGHWAY_SPEC.medianWidth / 2) / HIGHWAY_SPEC.laneWidth)));
@@ -129,11 +133,25 @@ export class PresenterComponent extends Component {
     this.effects.count = this.ctx.quality.preset.shadowsEnabled ? 54 : 26;
     this.effects.update(state, this.ctx.uiStore.snapshot.highlight ? this.ctx.session.impactTail : 0);
     this.ctx.effects = this.effects;
-    this.ctx.roadView.update(this.ctx.carView.root.position.z, state.originOffsetZ);
+    this.ctx.speedFx = this.speedFx;
+    this.speedFx.reducedMotion = screen.reducedMotion;
+    const speedKmh = state.pose.speedKmh;
+    const playerS = state.originOffsetZ - state.pose.position.z;
+    const activeDrive = !screen.home && !screen.paused && !screen.highlight && (!screen.result || screen.replay);
+    const { exposureBoost } = this.speedFx.update(
+      dt,
+      state,
+      this.ctx.carView.root,
+      this.ctx.quality.preset.tier,
+      tunnelCover(playerS),
+      activeDrive,
+    );
+    const viewRange = 325 + Math.max(0, Math.min(1, (speedKmh - 120) / 129)) * 155;
+    this.ctx.roadView.update(this.ctx.carView.root.position.z, state.originOffsetZ, speedKmh);
     this.ctx.trafficView.update(state.traffic, state.originOffsetZ, state.alpha,
-      state.originOffsetZ - state.pose.position.z, state.cargo);
+      playerS, state.cargo, viewRange, state.simTime);
 
-    this.ctx.updateLighting(state.originOffsetZ - this.ctx.carView.root.position.z);
+    this.ctx.updateLighting(state.originOffsetZ - this.ctx.carView.root.position.z, speedKmh, exposureBoost);
 
     // 采集真实帧耗时与 P95，并以 10 Hz 节流推送非车速 HUD 数据
     const perf = this.ctx.quality.recordFrame(dt);
@@ -144,6 +162,7 @@ export class PresenterComponent extends Component {
     const shouldPushHud =
       speedRounded !== this.ctx.uiStore.snapshot.speedKmh || this.hudTimer >= 0.1 ||
       this.ctx.uiStore.snapshot.incident?.id !== state.incident?.id ||
+      this.ctx.uiStore.snapshot.arcade.popup?.id !== state.arcade.popup?.id ||
       this.ctx.uiStore.snapshot.damagePct !== Math.round(state.damagePct);
 
     if (shouldPushHud) {
@@ -153,9 +172,11 @@ export class PresenterComponent extends Component {
         damagePct: Math.round(state.damagePct), incident: state.incident,
         slowRemaining: state.slowRemaining, timeScale: state.timeScale,
         biome: state.biome, avoidedCount: state.avoidedCount,
+        arcade: state.arcade,
+        simTime: state.simTime,
         gapMeters: (() => {
           const s = state.originOffsetZ - state.pose.position.z;
-          const gaps = state.traffic.filter(c => c.direction === 1 && Math.abs(c.x - state.pose.position.x) < 1.8 && c.s > s)
+          const gaps = state.traffic.filter(c => c.direction === 1 && !c.smashed && Math.abs(c.x - state.pose.position.x) < 1.8 && c.s > s)
             .map(c => c.s - s - (vehicleLength(c) + this.ctx.sim.spec.chassisSize.length) / 2);
           if (state.cargo && state.cargo.s > s && Math.abs(state.cargo.x - state.pose.position.x) < 1.6) {
             gaps.push(state.cargo.s - s - 2.825);
@@ -200,18 +221,46 @@ export class CameraRigComponent extends Component {
         this.ctx.effects?.shake(cam);
         return;
       }
+      const snap = this.ctx.uiStore.snapshot;
       this.ctx.cameraRig.update(
         this.ctx.carView.root,
         cam,
         this.ctx.sim.spec,
         this.ctx.latestSimState.pose.speedKmh,
         dt,
-        this.ctx.uiStore.snapshot.home,
+        snap.home,
         this.ctx.carView.cockpitEye,
+        snap.reducedMotion,
       );
       this.ctx.carView.setCameraPerspective(this.ctx.cameraRig.inside,this.ctx.cameraRig.crossingRoof);
+      const activeDrive = !snap.home && !snap.paused && !snap.highlight && (!snap.result || snap.replay);
+      this.ctx.speedFx?.applyCameraMotion(cam, this.ctx.latestSimState.pose.speedKmh, activeDrive);
       this.ctx.effects?.shake(cam);
     }
+  }
+}
+
+/**
+ * 4.5 速度感单通道后处理组件（order = 85，在主渲染后、三面后视镜 MirrorComponent(90) 之前执行）
+ */
+export class SpeedPostComponent extends Component {
+  order = 85;
+  private readonly ctx: PipelineContext;
+
+  constructor(ctx: PipelineContext) {
+    super();
+    this.ctx = ctx;
+  }
+
+  render(): void {
+    const s = this.ctx.uiStore.snapshot;
+    const active = !s.home && !s.highlight && (!s.result || s.replay);
+    this.ctx.speedFx?.renderPost(
+      this.viewer.renderer,
+      this.ctx.latestSimState.pose.speedKmh,
+      this.ctx.quality.preset.tier,
+      active,
+    );
   }
 }
 
