@@ -29,6 +29,56 @@ export function finish(color: number, metalness = .4, roughness = .3, name = '')
   return new THREE.MeshStandardMaterial({ color, metalness, roughness, name, side: THREE.DoubleSide });
 }
 
+/** 带汽车清漆层的物理材质（继承自 MeshStandardMaterial，与 BodyDamage 着色器完全兼容）。 */
+export function clearcoatFinish(
+  color: number,
+  metalness: number,
+  roughness: number,
+  clearcoat: number,
+  clearcoatRoughness: number,
+  name = '',
+) {
+  return new THREE.MeshPhysicalMaterial({
+    color,
+    metalness,
+    roughness,
+    clearcoat,
+    clearcoatRoughness,
+    name,
+    side: THREE.DoubleSide,
+  });
+}
+
+/** 把折线顶点做小半径圆角细分，既保留锐利转折又不产生尖刺。 */
+export function roundedLoop(pts: readonly (readonly [number, number])[], cornerRatio = 0.16, arcSteps = 3): THREE.Vector2[] {
+  const n = pts.length;
+  const out: THREE.Vector2[] = [];
+  for (let i = 0; i < n; i++) {
+    const prev = pts[(i - 1 + n) % n]!;
+    const curr = pts[i]!;
+    const next = pts[(i + 1) % n]!;
+    const v1x = prev[0] - curr[0], v1y = prev[1] - curr[1];
+    const v2x = next[0] - curr[0], v2y = next[1] - curr[1];
+    const d1 = Math.hypot(v1x, v1y), d2 = Math.hypot(v2x, v2y);
+    const r = Math.min(d1, d2) * cornerRatio;
+    if (r < 1e-4) {
+      out.push(new THREE.Vector2(curr[0], curr[1]));
+      continue;
+    }
+    const p1x = curr[0] + (v1x / d1) * r, p1y = curr[1] + (v1y / d1) * r;
+    const p2x = curr[0] + (v2x / d2) * r, p2y = curr[1] + (v2y / d2) * r;
+    for (let s = 0; s <= arcSteps; s++) {
+      const t = s / arcSteps;
+      const omt = 1 - t;
+      out.push(new THREE.Vector2(
+        omt * omt * p1x + 2 * omt * t * curr[0] + t * t * p2x,
+        omt * omt * p1y + 2 * omt * t * curr[1] + t * t * p2y,
+      ));
+    }
+  }
+  return out;
+}
+
 /** 按材质合批，同一套轮辋几何可以在四个轮心复用。只在第一次选择车型时生成。 */
 export class Coachwork {
   private readonly groups = new Map<THREE.Material, THREE.BufferGeometry[]>();
@@ -59,7 +109,22 @@ export class Coachwork {
   }
 
   line(mat: THREE.Material, n: number, radius: number, point: (t: number) => THREE.Vector3): void {
-    this.tube(mat, Array.from({length: n + 1}, (_, i) => point(i / n)), radius, false, n);
+    this.tube(mat, Array.from({ length: n + 1 }, (_, i) => point(i / n)), radius, false, n);
+  }
+
+  /** 用折线直接生成平滑圆管（避免 CatmullRom 在急转弯处过冲鼓包）。 */
+  polyline(mat: THREE.Material, points: THREE.Vector3[], radius: number, closed = false): void {
+    const path = new THREE.CurvePath<THREE.Vector3>();
+    const end = closed ? points.length : points.length - 1;
+    for (let i = 0; i < end; i++) {
+      const a = points[i]!;
+      const b = points[(i + 1) % points.length]!;
+      if (a.distanceToSquared(b) > 1e-8) path.add(new THREE.LineCurve3(a, b));
+    }
+    if (!path.curves.length) return;
+    const radial = this.reduced ? 4 : 6;
+    const segs = this.reduced ? Math.max(4, Math.round(path.curves.length * 0.7)) : Math.max(4, path.curves.length);
+    this.add(mat, new THREE.TubeGeometry(path, segs, radius, radial, closed));
   }
 
   skin(mat: THREE.Material, nx: number, ny: number, point: (u: number, t: number) => THREE.Vector3): void {
@@ -88,6 +153,58 @@ export class Coachwork {
     this.add(mat, geo);
   }
 
+  /** 将带圆角的 2D 闭合多边形投影到车身曲面上，支持精确尖角与无畸变外缘框线。 */
+  polygon(
+    mat: THREE.Material,
+    pts: readonly (readonly [number, number])[],
+    project: (x: number, y: number, inset?: number) => THREE.Vector3,
+    options?: { corner?: number; border?: THREE.Material; radius?: number; ringSteps?: number; radialSteps?: number },
+  ): void {
+    const raw = roundedLoop(pts, options?.corner ?? 0.16, this.reduced ? 1 : (options?.ringSteps ?? 3));
+    // 过滤重合或极近顶点，彻底避免 TubeGeometry 在拐角处 Frenet 标架翻转形成黑疙瘩
+    const loop: THREE.Vector2[] = [];
+    for (const p of raw) {
+      const prev = loop[loop.length - 1];
+      if (!prev || prev.distanceToSquared(p) > 1e-6) loop.push(p);
+    }
+    if (loop.length > 2 && loop[0]!.distanceToSquared(loop[loop.length - 1]!) < 1e-6) loop.pop();
+    const center = loop.reduce((s, p) => s.add(p), new THREE.Vector2()).multiplyScalar(1 / loop.length);
+    const n = loop.length;
+    const ny = options?.radialSteps ?? 4;
+    this.skin(mat, n, ny, (u, t) => {
+      const idx = Math.round(u * n) % n;
+      const edge = loop[idx]!;
+      const k = 1 - (1 - t) ** 1.35;
+      return project(lerp(center.x, edge.x, k), lerp(center.y, edge.y, k), 1 - k);
+    });
+    if (options?.border) {
+      // 沿多边形外环构造无 Frenet 扭曲的均匀棱柱边框，彻底消除闭环拐角黑疙瘩
+      const r = options.radius ?? 0.006;
+      const borderPts = loop.map(p => project(p.x, p.y, 0));
+      const innerPts = loop.map(p => project(lerp(p.x, center.x, 0.08), lerp(p.y, center.y, 0.08), 0));
+      const sides = this.reduced ? 4 : 6;
+      this.skin(options.border, n, sides, (u, t) => {
+        const i = Math.round(u * n) % n;
+        const p = borderPts[i]!;
+        const prev = borderPts[(i - 1 + n) % n]!;
+        const next = borderPts[(i + 1) % n]!;
+        const tangent = next.clone().sub(prev);
+        if (tangent.lengthSq() < 1e-10) tangent.set(1, 0, 0);
+        else tangent.normalize();
+        const inward = innerPts[i]!.clone().sub(p);
+        // 垂直于切线的平面正交基（径向 + 表面法向）
+        const radial = inward.addScaledVector(tangent, -inward.dot(tangent));
+        if (radial.lengthSq() < 1e-10) radial.set(0, 1, 0);
+        else radial.normalize();
+        const normal = new THREE.Vector3().crossVectors(tangent, radial).normalize();
+        const ang = t * Math.PI * 2;
+        return p.clone()
+          .addScaledVector(radial, Math.cos(ang) * r)
+          .addScaledVector(normal, Math.sin(ang) * r);
+      });
+    }
+  }
+
   build(parent: THREE.Group): void {
     for (const [material, geometries] of this.groups) {
       const mesh = new THREE.Mesh(geometries.length > 1 ? mergeGeometries(geometries) : geometries[0]!, material);
@@ -100,28 +217,119 @@ export class Coachwork {
   }
 }
 
+export interface BadgeOptions {
+  background?: string;
+  width?: number;
+  height?: number;
+  fontSize?: number;
+  weight?: number | string;
+  border?: string;
+  radius?: number;
+  letterSpacing?: number;
+  metalness?: number;
+  roughness?: number;
+}
+
 /** 字标在本地绘制，投射到相应的曲面而不悬空。 */
-export function badge(text: string, color: string, background = '', width = 768) {
+export function badge(text: string, color: string, backgroundOrOpts: string | BadgeOptions = '', width = 768) {
+  const opts: BadgeOptions = typeof backgroundOrOpts === 'string'
+    ? { background: backgroundOrOpts, width }
+    : backgroundOrOpts;
+  const w = opts.width ?? 768;
+  const h = opts.height ?? 160;
+  const bg = opts.background ?? '';
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = 160;
+  canvas.width = w;
+  canvas.height = h;
   const ctx = canvas.getContext('2d')!;
-  if (background) {
-    ctx.fillStyle = background;
+  if (bg) {
+    const r = opts.radius ?? (w < 260 ? 44 : 12);
+    ctx.fillStyle = bg;
     ctx.beginPath();
-    ctx.roundRect(0, 0, width, 160, width < 260 ? 46 : 12);
+    ctx.roundRect(0, 0, w, h, r);
     ctx.fill();
-    ctx.strokeStyle = '#dbe4e866';
-    ctx.lineWidth = 6;
-    if (width > 260) ctx.strokeRect(9, 9, width - 18, 142);
+    if (opts.border !== 'none' && w > 260) {
+      ctx.strokeStyle = opts.border ?? '#cfd8de88';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.roundRect(7, 7, w - 14, h - 14, Math.max(4, r - 4));
+      ctx.stroke();
+    }
   }
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '700 117px "Bahnschrift",Arial,sans-serif';
+  const fontSize = opts.fontSize ?? Math.round(h * 0.62);
+  const weight = opts.weight ?? 600;
+  ctx.font = `${weight} ${fontSize}px "Bahnschrift","Segoe UI",Arial,sans-serif`;
   ctx.fillStyle = color;
-  ctx.fillText(text, width / 2, 85, width * (background ? .85 : .99));
+  if (opts.letterSpacing && opts.letterSpacing > 0) {
+    const chars = [...text];
+    const widths = chars.map(ch => ctx.measureText(ch).width);
+    const total = widths.reduce((a, b) => a + b, 0) + opts.letterSpacing * (chars.length - 1);
+    let x = (w - total) / 2;
+    for (let i = 0; i < chars.length; i++) {
+      ctx.fillText(chars[i]!, x + widths[i]! / 2, h * 0.53);
+      x += widths[i]! + opts.letterSpacing;
+    }
+  } else {
+    ctx.fillText(text, w / 2, h * 0.53, w * (bg ? .84 : .96));
+  }
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
-  return new THREE.MeshStandardMaterial({ map, side: THREE.DoubleSide, alphaTest: .32, metalness: .24, roughness: .28 });
+  return new THREE.MeshStandardMaterial({
+    map,
+    side: THREE.DoubleSide,
+    alphaTest: .24,
+    metalness: opts.metalness ?? .32,
+    roughness: opts.roughness ?? .24,
+  });
+}
+
+/** 绘制小米 SU7 标志性的圆角方形白底 mi 徽标。 */
+export function miBadge() {
+  const s = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = s;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#eff5f7';
+  ctx.beginPath();
+  ctx.roundRect(10, 10, s - 20, s - 20, 62);
+  ctx.fill();
+  ctx.strokeStyle = '#c5d4d9';
+  ctx.lineWidth = 6;
+  ctx.stroke();
+
+  // 几何圆角 mi 字形
+  ctx.fillStyle = '#18212a';
+  const yTop = 84, yBot = 176, sw = 20;
+  // m 左竖 + 拱顶 + 右竖
+  ctx.beginPath();
+  ctx.roundRect(54, yTop, sw, yBot - yTop, 5);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.roundRect(54, yTop, 94, sw, 6);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.roundRect(128, yTop, sw, yBot - yTop, [0, 18, 5, 5]);
+  ctx.fill();
+  // m 中竖
+  ctx.beginPath();
+  ctx.roundRect(91, yTop + 34, sw, yBot - (yTop + 34), 4);
+  ctx.fill();
+  // i 竖条
+  ctx.beginPath();
+  ctx.roundRect(172, yTop, sw, yBot - yTop, 5);
+  ctx.fill();
+
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  return new THREE.MeshStandardMaterial({
+    map,
+    side: THREE.DoubleSide,
+    alphaTest: .3,
+    metalness: .28,
+    roughness: .22,
+  });
 }
