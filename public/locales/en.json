@@ -199,6 +199,7 @@
   "controlsDesktop": "Desktop keyboard",
   "controlsMobile": "Mobile touch (Landscape & Portrait)",
   "keyThrottle": "Accelerate / Drive",
+  "keyBoost": "Hold boost for stronger acceleration",
   "keyBrake": "Brake",
   "keySteer": "Steer left / right",
   "keyRecover": "Reset car upright if flipped",

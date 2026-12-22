@@ -99,6 +99,7 @@ export class InputSystem {
     const keyBrake = active('KeyS') || active('ArrowDown');
     const keyLeft = active('KeyA') || active('ArrowLeft');
     const keyRight = active('KeyD') || active('ArrowRight');
+    const keyBoost = active('ShiftLeft') || active('ShiftRight');
 
     const throttle = keyThrottle || this.touchState.throttle || active('throttle') ? 1 : 0;
     const brake = keyBrake || this.touchState.brake || active('brake') ? 1 : 0;
@@ -118,6 +119,7 @@ export class InputSystem {
         throttle,
         brake,
         steer: right - left, // -1 左转，+1 右转
+        boost: keyBoost,
       },
       actions,
     };

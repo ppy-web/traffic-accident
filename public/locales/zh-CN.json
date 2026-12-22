@@ -199,6 +199,7 @@
   "controlsDesktop": "电脑键盘操作",
   "controlsMobile": "手机触屏布局（横竖屏通用）",
   "keyThrottle": "油门加速 / 切回前进",
+  "keyBoost": "按住加速键更快加速",
   "keyBrake": "刹车制动",
   "keySteer": "左 / 右渐进转向",
   "keyRecover": "翻车 / 卡住时一键复位",

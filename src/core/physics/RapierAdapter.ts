@@ -8,6 +8,9 @@ import { DriveControls, REVERSE_LIMIT_MS, type SlipperyKind } from './DriveContr
 
 let rapierInitPromise: Promise<void> | null = null;
 
+/** 按住加速键（Shift）时前进驱动力的倍率。 */
+export const BOOST_ENGINE_MULTIPLIER = 1.6;
+
 /**
  * Rapier 0.21 射线车辆物理适配器（对应 doc/architecture.md §1.3 & §5.1）
  * 坐标系约定（plan.md §2.3）：
@@ -279,7 +282,8 @@ export class RapierAdapter implements PhysicsAdapter {
     const engineScale = speedKmh <= 115 ? lowCurve : lowCurve * (1 - highBand) + highCurve * highBand;
     // Rapier indexForwardAxis = 2 (+Z)，因此 −Z 向前驱动力取负值；分配到后驱动轮
     const reverseForce = spec.massKg * 3.2 * clamp((REVERSE_LIMIT_MS + forwardSpeedMs) / 2, 0, 1);
-    const enginePerWheel = -drive * 0.5 * (drive < 0 ? reverseForce : spec.maxEngineForce * engineScale);
+    const boostScale = input.boost && drive > 0 ? BOOST_ENGINE_MULTIPLIER : 1;
+    const enginePerWheel = -drive * 0.5 * (drive < 0 ? reverseForce : spec.maxEngineForce * engineScale * boostScale);
 
     // 高速段增加制动力
     const brakeBoost = speedKmh > 110 ? 1 + clamp((speedKmh - 110) / 139, 0, 1) * 1.4 : 1;

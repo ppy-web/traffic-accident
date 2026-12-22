@@ -117,12 +117,38 @@ describe('M1 车流与输入', () => {
     input.setTouchButton('brake', true);
     input.setTouchButton('brake', false);
     now.mockReturnValue(90);
-    expect(input.sample().controls).toEqual({ throttle: 0, brake: 1, steer: 1 });
+    expect(input.sample().controls).toEqual({ throttle: 0, brake: 1, steer: 1, boost: false });
     expect(input.sample().controls.brake).toBe(0);
     input.triggerAction('switchView');
     input.clear();
     const frame = input.sample();
     expect(frame.controls.steer).toBe(0);
     expect(frame.actions.switchView).toBe(false);
+  });
+
+  it('按住左右 Shift 均输出加速键状态，松开或失焦后清除', () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(0);
+    vi.stubGlobal('Element', class {});
+    const target = new EventTarget();
+    const input = new InputSystem();
+    input.attach(target as unknown as Window);
+    const key = (type: 'keydown' | 'keyup', code: string) => {
+      const event = new Event(type) as KeyboardEvent;
+      Object.defineProperty(event, 'code', { value: code });
+      target.dispatchEvent(event);
+    };
+
+    key('keydown', 'ShiftLeft');
+    now.mockReturnValue(100);
+    expect(input.sample().controls.boost).toBe(true);
+    key('keyup', 'ShiftLeft');
+    expect(input.sample().controls.boost).toBe(false);
+    key('keydown', 'ShiftRight');
+    key('keydown', 'KeyW');
+    expect(input.sample().controls).toMatchObject({ throttle: 1, boost: true });
+    input.clear();
+    expect(input.sample().controls).toMatchObject({ throttle: 0, boost: false });
+    now.mockRestore();
+    vi.unstubAllGlobals();
   });
 });

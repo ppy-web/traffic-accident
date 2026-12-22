@@ -87,6 +87,8 @@ export interface ControlInput {
   brake: number;
   /** 转向 −1（左）.. +1（右） */
   steer: number;
+  /** 加速键（Shift）：按住时提高前进驱动力 */
+  boost?: boolean;
 }
 
 export type PlayerVehicle = 'sedan-v1' | 'police' | 'su7' | 'v800';

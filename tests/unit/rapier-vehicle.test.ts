@@ -87,6 +87,27 @@ describe('M0 技术验证：Rapier 车辆手感、方向约定与 50 次快照�
     expect(Math.abs(sim.getReadonlyState().pose.steerAngle)).toBeLessThan(0.01);
   });
 
+  it('按住 Shift 加速键时起步加速明显更快', async () => {
+    const normal = new Simulation(new RapierAdapter());
+    const boosted = new Simulation(new RapierAdapter());
+    try {
+      await normal.init(0);
+      await boosted.init(0);
+      normal.setInput({ throttle: 1, brake: 0, steer: 0 });
+      boosted.setInput({ throttle: 1, brake: 0, steer: 0, boost: true });
+      for (let i = 0; i < 60; i++) {
+        normal.update(1 / 60);
+        boosted.update(1 / 60);
+      }
+      const normalSpeed = normal.getReadonlyState().pose.speedKmh;
+      const boostedSpeed = boosted.getReadonlyState().pose.speedKmh;
+      expect(boostedSpeed).toBeGreaterThan(normalSpeed + 5);
+    } finally {
+      normal.dispose();
+      boosted.dispose();
+    }
+  });
+
   it('验证 Rapier 快照恢复及 50 次险情快照 + 30s 回放缓存内存可控（远低于 50 MB）', async () => {
     sim = new Simulation(new RapierAdapter());
     await sim.init(80);

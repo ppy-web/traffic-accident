@@ -433,7 +433,7 @@ stateDiagram-v2
 
 ### 7.1 输入系统（`InputSystem.ts`）
 
-- 键盘：`W/↑` 油门、`S/↓` 刹车/长按倒车、`A/D/←/→` 转向、`Space` 手动慢动作、`C` 切视角、`R` 复位、`Esc` 暂停/跳过特写/退出回放、`M` 静音 BGM。
+- 键盘：`W/↑` 油门、`Shift+W/↑` 加速键更快加速、`S/↓` 刹车/长按倒车、`A/D/←/→` 转向、`Space` 手动慢动作、`C` 切视角、`R` 复位、`Esc` 暂停/跳过特写/退出回放、`M` 静音 BGM。
 - 触屏：DOM 按钮 Pointer Events（`setPointerCapture`）支持双指并发与左/右滑切，与键盘取最大值合并，无需模式切换。
 - 短按保护：`75 ms` tap 保持；失焦 `blur` 自动清空；聚焦在 `dialog`、`input`、`select`、`#showroom` 时不抢按键（保留回放进度条后按 `C` 切镜）。
 
