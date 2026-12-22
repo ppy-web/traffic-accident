@@ -1,0 +1,12 @@
+export { Simulation } from '../../src/core/Simulation';
+export { PLAYER_VEHICLES, isPlayerVehicle, WRONG_WAY_LIMIT_METERS } from '../../src/core/PlayerVehicles';
+export { randomSeed, SeededRandom } from '../../src/core/rng/SeededRandom';
+export { HighwayPhysicsAdapter } from './HighwayPhysicsAdapter';
+export { RecordsStore } from '../../src/platform/storage/RecordsStore';
+export { pickArcadePersona, isPersonaId } from '../../src/core/scoring/ArcadePersonas';
+export { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH, getForwardLaneCenterX } from '../../src/core/world/HighwayConfig';
+export { AudioPool } from './AudioPool';
+export { CloudStorage } from './CloudStorage';
+export { TrafficSystem } from '../../src/core/traffic/TrafficSystem';
+export type { SimReadonlyState, GameMode, ScenarioType, Result } from '../../src/core/Simulation';
+export type { PlayerVehicle, VehicleSpec, ControlInput } from '../../src/core/types';
