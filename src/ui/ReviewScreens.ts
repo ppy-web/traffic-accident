@@ -88,8 +88,17 @@ export class ReviewScreens {
     click('btn-replay-play', commands.toggleReplay);
     click('btn-practice-exit', commands.exitPractice);
     click('btn-practice-again', () => { if (this.original) commands.retryIncident(this.original.id); });
-    click('btn-timeline', () => this.timeline.showModal());
+    click('btn-timeline', () => {
+      this.timeline.showModal();
+      const bar = document.getElementById('gamepad-prompt-bar');
+      if (bar) this.timeline.append(bar);
+    });
     click('btn-close-timeline', () => this.timeline.close());
+    this.timeline.addEventListener('close', () => {
+      const bar = document.getElementById('gamepad-prompt-bar');
+      const app = document.getElementById('app');
+      if (bar && app && bar.parentElement === this.timeline) app.append(bar);
+    });
     this.seek.addEventListener('input', () => commands.seekReplay(this.seek.valueAsNumber));
     this.rate.addEventListener('change', () => commands.setReplayRate(Number(this.rate.value)));
   }
@@ -273,7 +282,7 @@ export class ReviewScreens {
     show('replay-time',s.replaySeconds.toFixed(1) + ' / ' + s.replayDuration.toFixed(1) + ' s');
     show('replay-speed',(s.reversing ? 'R ' : '') + s.speedKmh + ' km/h');
     show('replay-damage',pct(s.damagePct));
-    show('btn-replay-play',this.t(s.replayPlaying ? 'pause' : 'play'));
+    show('replay-play-label',this.t(s.replayPlaying ? 'pause' : 'play'));
     if (!refresh) return;
     show('replay-badge',this.t(replayLabel(r)));
     const i = stoppedByPolice(r) ? null : r.incident;

@@ -62,10 +62,12 @@
         <div class="home-top-left">
           <button id="btn-bgm" class="chamfer-box bgm-pill" type="button">
             <span id="bgm-pill-label" data-i18n="bgmOn"></span>
+            <kbd class="pad-chip">X</kbd>
           </button>
         </div>
         <button id="btn-lang" class="chamfer-box lang" data-language>
           <span data-icon="globe"></span><span data-i18n="langToggleFull"></span>
+          <kbd class="pad-chip">View</kbd>
         </button>
         <div class="hero">
           <span class="brand-slashes"><i></i><i></i></span>
@@ -73,19 +75,22 @@
           <div id="vehicle-picker" role="group" aria-labelledby="vehicle-title">
             <span id="vehicle-title" class="sr-only" data-i18n="chooseVehicle"></span>
             <div class="vehicle-options">
+              <kbd class="pad-chip pad-bumper">LB</kbd>
               <button type="button" data-vehicle="sedan-v1" data-i18n="vehicleSedan"></button>
               <button type="button" data-vehicle="police" data-i18n="vehiclePolice"></button>
               <button type="button" data-vehicle="su7" data-i18n="vehicleSu7"></button>
               <button type="button" data-vehicle="v800" data-i18n="vehicleV800"></button>
+              <kbd class="pad-chip pad-bumper">RB</kbd>
             </div>
             <div id="vehicle-info" aria-live="polite"></div>
           </div>
           <button id="btn-start" class="chamfer-box main-action">
             <span data-icon="play"></span><span data-i18n="startDriving"></span>
+            <kbd class="pad-chip pad-chip-dark">Menu</kbd>
           </button>
         </div>
         <nav class="home-nav">
-          <button class="chamfer-box" data-panel="settings" data-i18n="settings"></button>
+          <button class="chamfer-box" data-panel="settings"><span data-i18n="settings"></span><kbd class="pad-chip">Y</kbd></button>
           <button class="chamfer-box" data-panel="controls" data-i18n="controls"></button>
           <button class="chamfer-box" data-panel="records" data-i18n="records"></button>
         </nav>
@@ -147,7 +152,7 @@
           <div id="distance-hint" hidden></div>
         </div>
         <div id="practice-badge" data-i18n="practiceMode" hidden></div>
-        <button id="touch-slowmo" class="hud-btn chamfer slowmo-button" type="button" data-i18n="slowmo" hidden></button>
+        <button id="touch-slowmo" class="hud-btn chamfer slowmo-button" type="button" hidden><span data-i18n="slowmo"></span><kbd class="pad-chip">X / LB</kbd></button>
         <!-- 底部叠层：车速/车损/里程紧贴触控区上方，竖屏双拇指触控区稳稳贴底 -->
         <div class="hud-bottom-stack">
           <footer class="hud-bottom-row">
@@ -225,13 +230,14 @@
             <span data-i18n="avoided"></span><strong id="trip-avoided"></strong></div>
           <button id="btn-resume" class="chamfer-box main-action">
             <span data-icon="play"></span><span data-i18n="continueDriving"></span>
+            <kbd class="pad-chip pad-chip-dark">B / Menu</kbd>
           </button>
           <div class="menu-row">
             <button class="chamfer-box" data-panel="settings" data-i18n="settings"></button>
             <button class="chamfer-box" data-panel="controls" data-i18n="controls"></button>
           </div>
-          <button id="btn-end" class="chamfer-box" data-i18n="endDrive"></button>
-          <button id="btn-home" class="chamfer-box" data-i18n="backHome"></button>
+          <button id="btn-end" class="chamfer-box"><span id="btn-end-label" data-i18n="endDrive"></span><kbd class="pad-chip">X</kbd></button>
+          <button id="btn-home" class="chamfer-box"><span id="btn-home-label" data-i18n="backHome"></span><kbd class="pad-chip">Y</kbd></button>
           </div>
           <div id="inline-settings"></div>
         </div>
@@ -239,7 +245,7 @@
 
       <section id="highlight" hidden>
         <div class="crash-badge"><span data-icon="warning"></span><span data-i18n="crashTag"></span></div>
-        <button id="btn-skip" class="chamfer-box" data-i18n="skipHighlight"></button>
+        <button id="btn-skip" class="chamfer-box"><span data-i18n="skipHighlight"></span><kbd class="pad-chip">A / B</kbd></button>
       </section>
 
       <section id="result-overlay" hidden>
@@ -247,7 +253,7 @@
           <header class="report-header">
             <h2 id="result-title"></h2>
             <span id="result-reason"></span>
-            <button class="chamfer-box language" data-language><span data-icon="globe"></span><span data-i18n="langSwitch"></span></button>
+            <button class="chamfer-box language" data-language><span data-icon="globe"></span><span data-i18n="langSwitch"></span><kbd class="pad-chip">View</kbd></button>
           </header>
           <div class="result-layout">
             <section class="car-details">
@@ -293,10 +299,10 @@
           </div>
           <p id="result-incident"></p>
           <footer class="result-actions">
-            <button id="btn-timeline" class="chamfer-box" data-i18n="expandTimeline"></button>
-            <button id="btn-replay" class="chamfer-box"><span data-icon="replay"></span><span id="replay-label"></span></button>
-            <button id="btn-result-home" class="chamfer-box" data-i18n="backHome"></button>
-            <button id="btn-restart" class="chamfer-box main-action" data-i18n="restartDrive"></button>
+            <button id="btn-timeline" class="chamfer-box"><span data-i18n="expandTimeline"></span><kbd class="pad-chip">X</kbd></button>
+            <button id="btn-replay" class="chamfer-box"><span data-icon="replay"></span><span id="replay-label"></span><kbd class="pad-chip">Y</kbd></button>
+            <button id="btn-result-home" class="chamfer-box"><span data-i18n="backHome"></span><kbd class="pad-chip">B</kbd></button>
+            <button id="btn-restart" class="chamfer-box main-action"><span data-i18n="restartDrive"></span><kbd class="pad-chip pad-chip-dark">Menu</kbd></button>
           </footer>
         </div>
       </section>
@@ -304,8 +310,8 @@
       <dialog id="timeline" aria-labelledby="timeline-title">
         <header class="report-header">
           <h2 id="timeline-title" data-i18n="timelineTitle"></h2>
-          <button class="chamfer-box language" data-language><span data-icon="globe"></span><span data-i18n="langSwitch"></span></button>
-          <button class="chamfer-box" id="btn-close-timeline" data-i18n="backResult"></button>
+          <button class="chamfer-box language" data-language><span data-icon="globe"></span><span data-i18n="langSwitch"></span><kbd class="pad-chip">View</kbd></button>
+          <button class="chamfer-box" id="btn-close-timeline"><span data-i18n="backResult"></span><kbd class="pad-chip">B</kbd></button>
         </header>
         <div id="timeline-events"></div>
       </dialog>
@@ -314,13 +320,13 @@
         <div class="menu-card chamfer-box">
           <header class="report-header">
             <h2 data-i18n="retryResultTitle"></h2>
-            <button class="chamfer-box language" data-language><span data-icon="globe"></span><span data-i18n="langSwitch"></span></button>
+            <button class="chamfer-box language" data-language><span data-icon="globe"></span><span data-i18n="langSwitch"></span><kbd class="pad-chip">View</kbd></button>
           </header>
           <div id="practice-comparison"></div>
           <p data-i18n="retryBadge"></p>
           <div class="menu-row">
-            <button class="chamfer-box" id="btn-practice-exit" data-i18n="backResult"></button>
-            <button class="chamfer-box main-action" id="btn-practice-again" data-i18n="tryAgain"></button>
+            <button class="chamfer-box" id="btn-practice-exit"><span data-i18n="backResult"></span><kbd class="pad-chip">B</kbd></button>
+            <button class="chamfer-box main-action" id="btn-practice-again"><span data-i18n="tryAgain"></span><kbd class="pad-chip pad-chip-dark">Menu</kbd></button>
           </div>
         </div>
       </section>
@@ -329,7 +335,7 @@
         <header>
           <div class="replay-stats"><span id="replay-badge"></span><strong id="replay-speed"></strong>
             <span><span data-i18n="damage"></span> <b id="replay-damage"></b></span></div>
-          <button id="btn-replay-exit" class="chamfer-box" data-i18n="exitReplay"></button>
+          <button id="btn-replay-exit" class="chamfer-box"><span data-i18n="exitReplay"></span><kbd class="pad-chip">B</kbd></button>
         </header>
         <div class="player">
           <div class="seek-wrap">
@@ -338,14 +344,14 @@
           </div>
           <div id="replay-markers"></div>
           <div class="player-controls">
-            <button id="btn-replay-play" class="chamfer-box" type="button"></button>
+            <button id="btn-replay-play" class="chamfer-box" type="button"><span id="replay-play-label"></span><kbd class="pad-chip pad-chip-dark">Menu</kbd></button>
             <span id="replay-time"></span>
             <select id="replay-rate" aria-labelledby="replay-rate-label">
               <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1">1×</option>
             </select>
             <span id="replay-rate-label" data-i18n="replaySpeed" hidden></span>
-            <button id="btn-replay-view" class="chamfer-box" data-i18n="switchView"></button>
-            <button class="chamfer-box language" data-language><span data-i18n="langSwitch"></span></button>
+            <button id="btn-replay-view" class="chamfer-box"><span data-i18n="switchView"></span><kbd class="pad-chip">Y</kbd></button>
+            <button class="chamfer-box language" data-language><span data-i18n="langSwitch"></span><kbd class="pad-chip">View</kbd></button>
           </div>
         </div>
       </section>
@@ -353,11 +359,11 @@
         <div class="menu-card chamfer-box">
           <header class="menu-heading">
             <h2 id="menu-title"></h2>
-            <button class="chamfer-box language" data-language><span data-icon="globe"></span><span data-i18n="langSwitch"></span></button>
+            <button class="chamfer-box language" data-language><span data-icon="globe"></span><span data-i18n="langSwitch"></span><kbd class="pad-chip">View</kbd></button>
           </header>
           <section id="settings" hidden>
             <div class="trip"><span data-i18n="languageTitle"></span>
-              <button class="chamfer-box language" data-language><span data-icon="globe"></span><span data-i18n="langSwitch"></span></button>
+              <button class="chamfer-box language" data-language><span data-icon="globe"></span><span data-i18n="langSwitch"></span><kbd class="pad-chip">View</kbd></button>
             </div>
             <p data-i18n="hazardWarningDesc"></p>
             <label class="setting-row"><span data-i18n="hazardWarningTitle"></span><input id="setting-warning" type="checkbox" checked></label>
@@ -380,6 +386,21 @@
               <dt>Esc</dt><dd data-i18n="pause"></dd>
             </dl>
             <p id="touch-tip"></p>
+            <div id="gamepad-controls" hidden>
+              <h3 data-i18n="controlsGamepad"></h3>
+              <dl>
+                <dt>RT</dt><dd id="pad-drive" data-i18n="keyThrottle"></dd>
+                <dt>LT</dt><dd id="pad-stop" data-i18n="keyReverse"></dd>
+                <dt>LS / ←→</dt><dd data-i18n="keySteer"></dd>
+                <dt>A / RB</dt><dd data-i18n="keyBoost"></dd>
+                <dt>X / LB</dt><dd data-i18n="keySlowmo"></dd>
+                <dt>Y</dt><dd data-i18n="keyCam"></dd>
+                <dt>B / L3</dt><dd data-i18n="keySiren"></dd>
+                <dt>View</dt><dd data-i18n="keyRecover"></dd>
+                <dt>Menu</dt><dd data-i18n="pause"></dd>
+                <dt>R3</dt><dd data-i18n="keyBgm"></dd>
+              </dl>
+            </div>
             <p id="traffic-rules"></p>
           </section>
           <section id="records" hidden>
@@ -392,9 +413,12 @@
               <div id="records-list"></div>
             </div>
           </section>
-          <button class="chamfer-box main-action" id="btn-close" data-i18n="back"></button>
+          <button class="chamfer-box main-action" id="btn-close"><span data-i18n="back"></span><kbd class="pad-chip pad-chip-dark">B</kbd></button>
         </div>
       </dialog>
+
+      <div id="gamepad-toast" role="status" aria-live="polite" hidden></div>
+      <div id="gamepad-prompt-bar" aria-live="off"></div>
 
       <!-- 资源预载覆盖层 -->
       <section id="loading-overlay" class="overlay-screen">

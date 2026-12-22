@@ -2,6 +2,7 @@ import { PLAYER_VEHICLES, WRONG_WAY_LIMIT_METERS, type AppCommands, type HudSnap
 import type { I18n } from '../platform/i18n/I18n';
 import { iconMarkup } from './icons';
 
+import type { GamepadScreenKey } from '../platform/input/GamepadUiNavigator';
 import { element, ReviewScreens, segments } from './ReviewScreens';
 
 export class GameHud {
@@ -20,8 +21,14 @@ export class GameHud {
   private pickerLocale = '';
   private picked?: PlayerVehicle;
   private lastToastId = 0;
+  private gamepadConnected = false;
+  private gamepadScreen: GamepadScreenKey | null = 'home';
+  private gamepadPromptKey = '';
+  private gamepadToastTimer = 0;
+  private lastStoreSnap: HudSnapshot;
 
   constructor(store: UIStore, private readonly i18n: I18n, private readonly commands: AppCommands) {
+    this.lastStoreSnap = store.snapshot;
     this.reviews = new ReviewScreens(i18n,commands);
     this.injectIcons();
     this.widePause.addEventListener('change', () => this.render(store.snapshot));
@@ -54,26 +61,164 @@ export class GameHud {
     click('btn-view', commands.toggleView);
     click('btn-retry-load', commands.retryBoot);
     click('btn-close', () => this.menu.close());
-    this.menu.addEventListener('close', () => this.render(store.snapshot));
+    this.menu.addEventListener('close', () => {
+      this.syncPromptBarHost();
+      this.render(store.snapshot);
+    });
     document.querySelectorAll('[data-language]').forEach(btn => btn.addEventListener('click', commands.toggleLanguage));
     document.querySelectorAll<HTMLElement>('[data-panel]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const panel = btn.dataset.panel!;
-        this.menu.classList.toggle('records-menu', panel === 'records');
-        element('menu-title').dataset.i18n = panel;
-        element('menu-title').textContent = i18n.t(panel);
-        this.menu.querySelectorAll('section').forEach(el => el.hidden = el.id !== panel);
-        this.menu.showModal();
-      });
+      btn.addEventListener('click', () => this.openMenuPanel(btn.dataset.panel as 'settings' | 'controls' | 'records'));
     });
     this.bindTouchPedals();
     window.addEventListener('blur', () => this.resetPointers());
-    i18n.onChange(() => this.render(store.snapshot));
-    store.subscribe(snap => this.render(snap));
+    i18n.onChange(() => {
+      this.renderGamepadPrompts();
+      this.render(store.snapshot);
+    });
+    store.subscribe(snap => {
+      this.lastStoreSnap = snap;
+      this.render(snap);
+    });
+  }
+
+  openMenuPanel(panel: 'settings' | 'controls' | 'records'): void {
+    this.menu.classList.toggle('records-menu', panel === 'records');
+    const title = element('menu-title');
+    title.dataset.i18n = panel;
+    title.textContent = this.i18n.t(panel);
+    this.menu.querySelectorAll('section').forEach(el => el.hidden = el.id !== panel);
+    if (!this.menu.open) this.menu.showModal();
+    this.syncPromptBarHost();
+    this.renderGamepadPrompts();
+  }
+
+  openTimeline(): void {
+    const timeline = element('timeline') as HTMLDialogElement;
+    if (!timeline.open) timeline.showModal();
+    this.syncPromptBarHost();
+    this.renderGamepadPrompts();
   }
 
   getMirrorElements() {
     return { left: element('mirror-left'), center: element('mirror-center'), right: element('mirror-right') };
+  }
+
+  setGamepadConnected(connected: boolean, _id = ''): void {
+    this.gamepadConnected = connected;
+    element('gamepad-controls').hidden = !connected;
+    if (!connected) {
+      this.syncPromptBarHost(true);
+      element('gamepad-prompt-bar').replaceChildren();
+    } else {
+      this.renderGamepadPrompts();
+    }
+    this.renderVehiclePicker(this.lastStoreSnap.vehicle);
+    this.render(this.lastStoreSnap);
+  }
+
+  setGamepadScreen(screen: GamepadScreenKey | null): void {
+    this.gamepadScreen = screen;
+    this.syncPromptBarHost();
+    this.renderGamepadPrompts();
+  }
+
+  showGamepadToast(connected: boolean, rawId: string): void {
+    const toast = element('gamepad-toast');
+    const shortName = rawId.replace(/\s*\(.*?\)\s*/g, '').trim() || this.i18n.t('controlsGamepad');
+    toast.textContent = connected
+      ? this.i18n.t('gamepadConnected', { name: shortName })
+      : this.i18n.t('gamepadDisconnected');
+    toast.dataset.state = connected ? 'connected' : 'disconnected';
+    toast.hidden = false;
+    toast.classList.remove('is-leaving');
+    window.clearTimeout(this.gamepadToastTimer);
+    this.gamepadToastTimer = window.setTimeout(() => {
+      toast.classList.add('is-leaving');
+      this.gamepadToastTimer = window.setTimeout(() => { toast.hidden = true; }, 260);
+    }, connected ? 2800 : 2200);
+  }
+
+  /** 对话框位于浏览器 top layer，打开时将提示条移入弹窗内避免被遮罩压暗。 */
+  private syncPromptBarHost(forceApp = false): void {
+    const bar = element('gamepad-prompt-bar');
+    if (forceApp) {
+      element('app').append(bar);
+      return;
+    }
+    const openDialogs = [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')];
+    const host = openDialogs.length ? openDialogs[openDialogs.length - 1]! : element('app');
+    if (bar.parentElement !== host) host.append(bar);
+  }
+
+  private renderGamepadPrompts(): void {
+    const bar = element('gamepad-prompt-bar');
+    if (!this.gamepadConnected) {
+      this.gamepadPromptKey = '';
+      bar.replaceChildren();
+      return;
+    }
+    const s = this.lastStoreSnap;
+    const screen = this.gamepadScreen;
+    const canCycleTabs = s.home || !!document.querySelector('#menu #settings');
+    const cacheKey = [
+      this.i18n.current,
+      screen ?? '',
+      s.slowMode,
+      s.vehicle,
+      canCycleTabs ? 1 : 0,
+      s.result?.incidents.length ? 1 : 0,
+      s.result?.replayAvailable ? 1 : 0,
+    ].join('|');
+    if (cacheKey === this.gamepadPromptKey) return;
+    this.gamepadPromptKey = cacheKey;
+    bar.dataset.screen = screen ?? '';
+    const t = (key: string) => this.i18n.t(key);
+    const items: [string, string][] = [];
+    if (screen === 'home') {
+      items.push(['LS / ✚', 'padHintMove'], ['A', 'padHintConfirm'], ['LB / RB', 'padHintVehicle'],
+        ['X', 'padHintBgm'], ['Y', 'padHintSettings'], ['View', 'padHintLang'], ['Menu', 'padHintStart']);
+    } else if (screen === 'drive') {
+      items.push(['RT', 'padHintGas'], ['LT', 'padHintBrake'], ['LS', 'padHintSteer'],
+        ['A / RB', 'padHintBoost']);
+      if (s.slowMode === 'manual') items.push(['X / LB', 'padHintSlowmo']);
+      if (s.vehicle === 'police') items.push(['B', 'padHintSiren']);
+      items.push(['R3', 'padHintBgm']);
+    } else if (screen === 'pause') {
+      items.push(['LS / ✚', 'padHintMove'], ['A', 'padHintConfirm'], ['B / Menu', 'padHintResume'],
+        ['X', 'padHintEnd'], ['Y', 'padHintHome'], ['View', 'padHintLang']);
+    } else if (screen === 'menu:settings' || screen === 'menu:controls' || screen === 'menu:records') {
+      if (canCycleTabs) items.push(['LB / RB', 'padHintTabs']);
+      items.push(['LS / ✚', 'padHintMove'], ['A', 'padHintConfirm'], ['RS', 'padHintScroll'],
+        ['View', 'padHintLang'], ['B', 'padHintBack']);
+    } else if (screen === 'result') {
+      items.push(['RS', 'padHintRotate'], ['RS ↕', 'padHintScroll']);
+      if (s.result?.incidents.length) items.push(['X', 'padHintTimeline']);
+      if (s.result?.replayAvailable) items.push(['Y', 'padHintReplay']);
+      items.push(['View', 'padHintLang'], ['B', 'padHintHome'], ['Menu', 'padHintRestart']);
+    } else if (screen === 'timeline') {
+      items.push(['LS / ✚', 'padHintMove'], ['RS ↕', 'padHintScroll'], ['A', 'padHintConfirm'],
+        ['View', 'padHintLang'], ['B', 'padHintBack']);
+    } else if (screen === 'replay') {
+      items.push(['LT / RT', 'padHintScrub'], ['LB / RB', 'padHintMarkers'], ['X', 'padHintRate'],
+        ['Y', 'padHintView'], ['Menu', 'padHintPlay'], ['View', 'padHintLang'], ['B', 'padHintBack']);
+    } else if (screen === 'practice-result') {
+      items.push(['A / Menu', 'padHintTryAgain'], ['View', 'padHintLang'], ['B', 'padHintBack']);
+    } else if (screen === 'highlight') {
+      items.push(['A / B / Menu', 'padHintSkip']);
+    } else if (screen === 'error') {
+      items.push(['A / Menu', 'padHintTryAgain']);
+    }
+    const nodes = items.map(([keys, labelKey]) => {
+      const item = document.createElement('span');
+      item.className = 'pad-prompt';
+      const kbd = document.createElement('kbd');
+      kbd.textContent = keys;
+      const text = document.createElement('span');
+      text.textContent = t(labelKey);
+      item.append(kbd, text);
+      return item;
+    });
+    bar.replaceChildren(...nodes);
   }
 
   private renderVehiclePicker(id: PlayerVehicle): void {
@@ -93,6 +238,8 @@ export class GameHud {
     const hideSirenKey = id !== 'police';
     element('key-siren-dt').hidden = hideSirenKey;
     element('key-siren-dd').hidden = hideSirenKey;
+    element('pad-drive').textContent = this.i18n.t(spec.fragileBrakes ? 'keyAccelerate' : 'keyThrottle');
+    element('pad-stop').textContent = this.i18n.t(spec.fragileBrakes ? 'keyBrakeFailure' : 'keyReverse');
     element('touch-tip').textContent = this.i18n.t(spec.fragileBrakes ? 'challengeTip' : 'mobileTip', {
       sway: spec.swayAboveKmh ?? 0,
     });
@@ -196,7 +343,7 @@ export class GameHud {
           remaining: remaining >= 1000 ? (Math.ceil(remaining / 10) / 100).toFixed(2) : remaining,
         })
         : flipped
-          ? this.i18n.t('flippedAlert')
+          ? this.i18n.t(this.gamepadConnected ? 'flippedAlertPad' : 'flippedAlert')
           : snap.tireBlowout
             ? this.i18n.t('tireBlowoutAlert')
             : snap.nailPunctured
@@ -321,9 +468,15 @@ export class GameHud {
       if (!funWrap.hidden) update(element('trip-fun'), snap.arcade.funScore.toLocaleString());
       update(element('trip-damage'),snap.damagePct + '%');
       update(element('trip-avoided'),String(snap.avoidedCount));
-      update(element('btn-home'),this.i18n.t(snap.practiceOriginal ? 'backResult' : 'backHome'));
-      update(element('btn-end'),this.i18n.t(snap.practiceOriginal ? 'endPractice' : 'endDrive'));
+      update(element('btn-home-label'),this.i18n.t(snap.practiceOriginal ? 'backResult' : 'backHome'));
+      update(element('btn-end-label'),this.i18n.t(snap.practiceOriginal ? 'endPractice' : 'endDrive'));
     }
+    const showroomCaption = document.getElementById('drag-caption');
+    if (showroomCaption && snap.result) {
+      const key = this.gamepadConnected ? 'drag360Pad' : (snap.result.damagePct > 0 ? 'drag360' : 'drag360Clean');
+      update(showroomCaption, this.i18n.t(key));
+    }
+    if (this.gamepadConnected) this.renderGamepadPrompts();
   }
 
   private resetPointers(): void {

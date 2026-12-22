@@ -1,4 +1,5 @@
 import type { ControlInput } from '../../core/types';
+import { GamepadDriver, type GamepadNavEvents } from './GamepadSupport';
 
 export interface EdgeActions {
   switchView: boolean;
@@ -6,6 +7,7 @@ export interface EdgeActions {
   slowmo: boolean;
   recover: boolean;
   siren: boolean;
+  bgm: boolean;
 }
 
 export interface UnifiedInputFrame {
@@ -15,11 +17,29 @@ export interface UnifiedInputFrame {
 
 /**
  * 统一输入层（对应 doc/plan.md §4 & doc/architecture.md §5.11）
- * 键盘与移动端触屏按钮同时可用、无需切换模式，支持左手转向同时右手制动/加速。
+ * 键盘、移动端触屏与原生手柄同时可用、无需切换模式，支持左手转向同时右手制动/加速。
  */
 export class InputSystem {
   private readonly taps = new Map<string, number>();
   private readonly keysDown = new Set<string>();
+  private readonly gamepad = new GamepadDriver();
+  private latestNav: GamepadNavEvents = {
+    direction: null,
+    confirm: false,
+    back: false,
+    x: false,
+    start: false,
+    view: false,
+    select: false,
+    r3: false,
+    prevTab: false,
+    nextTab: false,
+    lt: 0,
+    rt: 0,
+    rightStickX: 0,
+    rightStickY: 0,
+    anyActivity: false,
+  };
   private readonly touchState = {
     left: false,
     right: false,
@@ -32,6 +52,7 @@ export class InputSystem {
     slowmo: false,
     recover: false,
     siren: false,
+    bgm: false,
   };
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
@@ -62,24 +83,48 @@ export class InputSystem {
 
   readonly clear = (): void => {
     this.taps.clear();
-    this.pendingActions = { switchView: false, pause: false, slowmo: false, recover: false, siren: false };
+    this.pendingActions = { switchView: false, pause: false, slowmo: false, recover: false, siren: false, bgm: false };
     this.keysDown.clear();
     this.touchState.left = false;
     this.touchState.right = false;
     this.touchState.throttle = false;
     this.touchState.brake = false;
+    // 保留手柄 prevButtons，仅锁定当前按住的按键直至松开，避免暂停/恢复循环触发。
+    this.gamepad.suppressHeld();
   };
+
+  get gamepadConnected(): boolean {
+    return this.gamepad.connected;
+  }
+
+  get activeGamepad(): Gamepad | null {
+    return this.gamepad.activeGamepad;
+  }
+
+  get latestGamepadNav(): GamepadNavEvents {
+    return this.latestNav;
+  }
+
+  suppressHeldGamepad(): void {
+    this.gamepad.suppressHeld();
+  }
+
+  onGamepadChange(listener: (connected: boolean, pad: Gamepad | null) => void): () => void {
+    return this.gamepad.onConnectionChange(listener);
+  }
 
   attach(target: Window = window): void {
     target.addEventListener('keydown', this.onKeyDown);
     target.addEventListener('keyup', this.onKeyUp);
     target.addEventListener('blur', this.clear);
+    this.gamepad.attach(target);
   }
 
   detach(target: Window = window): void {
     target.removeEventListener('keydown', this.onKeyDown);
     target.removeEventListener('keyup', this.onKeyUp);
     target.removeEventListener('blur', this.clear);
+    this.gamepad.detach(target);
   }
 
   setTouchButton(button: 'left' | 'right' | 'throttle' | 'brake', pressed: boolean): void {
@@ -92,8 +137,12 @@ export class InputSystem {
     this.pendingActions[action] = true;
   }
 
-  sample(): UnifiedInputFrame {
-    const now = performance.now();
+  sample(options?: { uiActive?: boolean; now?: number }): UnifiedInputFrame {
+    const now = options?.now ?? performance.now();
+    const uiActive = options?.uiActive === true;
+    const pad = this.gamepad.sample(now);
+    this.latestNav = pad.nav;
+
     const active = (key: string) => this.keysDown.has(key) || this.taps.has(key);
     const keyThrottle = active('KeyW') || active('ArrowUp');
     const keyBrake = active('KeyS') || active('ArrowDown');
@@ -101,25 +150,43 @@ export class InputSystem {
     const keyRight = active('KeyD') || active('ArrowRight');
     const keyBoost = active('ShiftLeft') || active('ShiftRight');
 
-    const throttle = keyThrottle || this.touchState.throttle || active('throttle') ? 1 : 0;
-    const brake = keyBrake || this.touchState.brake || active('brake') ? 1 : 0;
+    const padThrottle = uiActive ? 0 : pad.controls.throttle;
+    const padBrake = uiActive ? 0 : pad.controls.brake;
+    const padSteer = uiActive ? 0 : pad.controls.steer;
+    const padBoost = !uiActive && !!pad.controls.boost;
+
+    const digitalThrottle = keyThrottle || this.touchState.throttle || active('throttle') ? 1 : 0;
+    const digitalBrake = keyBrake || this.touchState.brake || active('brake') ? 1 : 0;
     const left = keyLeft || this.touchState.left || active('left') ? 1 : 0;
     const right = keyRight || this.touchState.right || active('right') ? 1 : 0;
+    const digitalSteer = right - left;
+
+    const throttle = Math.max(digitalThrottle, padThrottle);
+    const brake = Math.max(digitalBrake, padBrake);
+    const steer = Math.max(-1, Math.min(1, digitalSteer + padSteer));
 
     for (const [key, expiry] of this.taps) if (now >= expiry) this.taps.delete(key);
-    const actions = { ...this.pendingActions };
+    const actions = {
+      switchView: this.pendingActions.switchView || (!uiActive && pad.actions.switchView),
+      pause: this.pendingActions.pause || (!uiActive && pad.actions.pause),
+      slowmo: this.pendingActions.slowmo || (!uiActive && pad.actions.slowmo),
+      recover: this.pendingActions.recover || (!uiActive && pad.actions.recover),
+      siren: this.pendingActions.siren || (!uiActive && pad.actions.siren),
+      bgm: this.pendingActions.bgm || (!uiActive && pad.actions.bgm),
+    };
     this.pendingActions.switchView = false;
     this.pendingActions.pause = false;
     this.pendingActions.slowmo = false;
     this.pendingActions.recover = false;
     this.pendingActions.siren = false;
+    this.pendingActions.bgm = false;
 
     return {
       controls: {
         throttle,
         brake,
-        steer: right - left, // -1 左转，+1 右转
-        boost: keyBoost,
+        steer, // -1 左转，+1 右转
+        boost: keyBoost || padBoost,
       },
       actions,
     };

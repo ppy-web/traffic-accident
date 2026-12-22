@@ -56,6 +56,10 @@ export class Showroom {
         this.angle += e.key === 'ArrowLeft' ? -0.2 : 0.2;
       }
     });
+    this.slot.addEventListener('showroom-rotate', e => {
+      const delta = (e as CustomEvent<number>).detail;
+      if (Number.isFinite(delta)) this.angle += delta;
+    });
   }
 
   reset(): void {

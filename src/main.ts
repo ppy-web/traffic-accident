@@ -16,6 +16,8 @@ import { isPlayerVehicle, PLAYER_VEHICLES } from './core/PlayerVehicles';
 import { AssetPipeline } from './platform/assets/AssetPipeline';
 import { I18n } from './platform/i18n/I18n';
 import { InputSystem } from './platform/input/InputSystem';
+import { GamepadHaptics } from './platform/input/GamepadHaptics';
+import { GamepadUiNavigator } from './platform/input/GamepadUiNavigator';
 import { CameraRig } from './render/camera/CameraRig';
 import {
   CameraRigComponent,
@@ -104,6 +106,7 @@ async function bootstrap(): Promise<void> {
   const i18n = new I18n();
   const assets = new AssetPipeline();
   const input = new InputSystem();
+  const gamepadHaptics = new GamepadHaptics();
   const quality = new QualityManager();
   const cameraRig = new CameraRig();
 
@@ -192,6 +195,27 @@ async function bootstrap(): Promise<void> {
   };
 
   const hud = new GameHud(uiStore, i18n, commands);
+  const toggleBgm = () => commands.setAssist('bgm', !uiStore.snapshot.bgm);
+  const gamepadNav = new GamepadUiNavigator({
+    startDrive: commands.startDrive,
+    togglePause: commands.togglePause,
+    endDrive: commands.endDrive,
+    skipHighlight: commands.skipHighlight,
+    exitReplay: commands.exitReplay,
+    toggleReplay: commands.toggleReplay,
+    exitPractice: commands.exitPractice,
+    backHome: commands.backHome,
+    restart: commands.restart,
+    toggleView: commands.toggleView,
+    toggleLanguage: commands.toggleLanguage,
+    toggleBgm,
+    startReplay: commands.startReplay,
+    openTimeline: () => hud.openTimeline(),
+    openMenuPanel: panel => hud.openMenuPanel(panel),
+    isHome: () => uiStore.snapshot.home,
+    suppressHeld: () => input.suppressHeldGamepad(),
+    onScreenChange: screen => hud.setGamepadScreen(screen),
+  });
 
   try {
     // 1. 加载站内双语词条与资源清单（关键模块，缺失则阻断并显示重试页）
@@ -308,12 +332,31 @@ async function bootstrap(): Promise<void> {
     roadView.update(carView.root.position.z, 0);
 
     input.attach(window);
+    gamepadNav.attach(window);
+    let wasGamepadConnected = false;
+    input.onGamepadChange((connected, pad) => {
+      document.documentElement.classList.toggle('has-gamepad', connected);
+      hud.setGamepadConnected(connected, pad?.id ?? '');
+      if (connected) {
+        gamepadNav.setInputMode('gamepad');
+        if (!wasGamepadConnected) hud.showGamepadToast(true, pad?.id ?? '');
+      } else {
+        if (wasGamepadConnected) hud.showGamepadToast(false, '');
+        gamepadNav.setInputMode('keyboard');
+        gamepadHaptics.stop();
+      }
+      wasGamepadConnected = connected;
+    });
+    window.addEventListener('blur', () => gamepadHaptics.stop());
     // 任意首次交互即解锁 Web Audio 以便首页也能平滑响起全局背景音乐，M 键随时静音/恢复
-    const unlockOnce = () => {
+    const unlockAudio = () => {
       if (uiStore.snapshot.bgm) {
         session.unlockAudio();
         audio.setBgmContext({ ducked: uiStore.snapshot.home || uiStore.snapshot.paused });
       }
+    };
+    const unlockOnce = () => {
+      unlockAudio();
       window.removeEventListener('pointerdown', unlockOnce);
       window.removeEventListener('keydown', unlockOnce);
     };
@@ -327,6 +370,8 @@ async function bootstrap(): Promise<void> {
     document.addEventListener('visibilitychange', () => {
       session.onVisibilityChange(document.hidden);
       if (!document.hidden) return;
+      gamepadHaptics.stop();
+      input.clear();
       const s = uiStore.snapshot;
       if (s.replay && s.replayPlaying) commands.toggleReplay();
       if (!s.home && !s.paused && !s.result) commands.togglePause();
@@ -334,6 +379,8 @@ async function bootstrap(): Promise<void> {
 
     const ctx: PipelineContext = {
       input,
+      gamepadNav,
+      gamepadHaptics,
       session,
       get sim() { return session.current; },
       carView,
@@ -352,7 +399,7 @@ async function bootstrap(): Promise<void> {
       },
       latestInput: {
         controls: { throttle: 0, brake: 0, steer: 0 },
-        actions: { switchView: false, pause: false, slowmo: false, recover: false, siren: false },
+        actions: { switchView: false, pause: false, slowmo: false, recover: false, siren: false, bgm: false },
       },
       latestSimState: initialState,
       executionOrderLog: [],
@@ -361,6 +408,9 @@ async function bootstrap(): Promise<void> {
       onSlowmo: commands.slowmo,
       onRecover: commands.recoverVehicle,
       onToggleSiren: commands.toggleSiren,
+      onToggleBgm: toggleBgm,
+      // 手柄在部分浏览器不一定被视为音频手势，因此不提前移除指针/键盘解锁监听。
+      onGamepadActivity: unlockAudio,
     };
 
     viewer.add(new InputComponent(ctx));

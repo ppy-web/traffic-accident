@@ -11,6 +11,8 @@ import { vehicleLength } from '../../core/traffic/TrafficSystem';
 import { HIGHWAY_SPEC } from '../../core/world/HighwayConfig';
 import type { Simulation, SimReadonlyState } from '../../core/Simulation';
 import type { InputSystem, UnifiedInputFrame } from '../../platform/input/InputSystem';
+import type { GamepadHaptics } from '../../platform/input/GamepadHaptics';
+import type { GamepadUiNavigator } from '../../platform/input/GamepadUiNavigator';
 import type { CameraRig } from '../camera/CameraRig';
 import type { MirrorSystem } from '../mirrors/MirrorSystem';
 import type { QualityManager } from '../quality/QualityManager';
@@ -19,6 +21,8 @@ import type { HighwayView } from '../views/HighwayView';
 
 export interface PipelineContext {
   input: InputSystem;
+  gamepadNav?: GamepadUiNavigator;
+  gamepadHaptics?: GamepadHaptics;
   sim: Simulation;
   carView: CarView;
   roadView: HighwayView;
@@ -36,6 +40,8 @@ export interface PipelineContext {
   onSlowmo: () => void;
   onRecover: () => void;
   onToggleSiren: () => void;
+  onToggleBgm?: () => void;
+  onGamepadActivity?: () => void;
   session: DriveSession;
   effects?: CollisionEffects;
   speedFx?: SpeedFx;
@@ -53,12 +59,19 @@ export class InputComponent extends Component {
     this.ctx = ctx;
   }
 
-  update(): void {
+  update(dt: number): void {
     if (this.ctx.executionOrderLog.length < 10) {
       this.ctx.executionOrderLog.push('Input(0)');
     }
-    const frame = this.ctx.input.sample();
+    const s = this.ctx.uiStore.snapshot;
+    const dialogOpen = !!document.querySelector('dialog[open]');
+    const uiActive = s.home || s.paused || !!s.result || s.highlight || s.replay || !!s.errorModule || dialogOpen;
+    const frame = this.ctx.input.sample({ uiActive });
     this.ctx.latestInput = frame;
+
+    const nav = this.ctx.input.latestGamepadNav;
+    if (nav.anyActivity) this.ctx.onGamepadActivity?.();
+    this.ctx.gamepadNav?.update(nav, uiActive, dt);
 
     if (frame.actions.switchView) {
       this.ctx.onToggleView();
@@ -66,6 +79,7 @@ export class InputComponent extends Component {
     if (frame.actions.slowmo) this.ctx.onSlowmo();
     if (frame.actions.recover) this.ctx.onRecover();
     if (frame.actions.siren) this.ctx.onToggleSiren();
+    if (frame.actions.bgm) this.ctx.onToggleBgm?.();
     if (frame.actions.pause) {
       this.ctx.onTogglePause();
     }
@@ -90,6 +104,14 @@ export class SimulationComponent extends Component {
     }
     if (!this.ctx.uiStore.snapshot.paused && !this.ctx.uiStore.snapshot.result) this.ctx.sim.setInput(this.ctx.latestInput.controls);
     this.ctx.latestSimState = this.ctx.session.update(dt, this.ctx.latestInput.controls.throttle);
+    const snap = this.ctx.uiStore.snapshot;
+    const activeDrive = !snap.home && !snap.paused && !snap.result && !snap.highlight && !snap.replay;
+    this.ctx.gamepadHaptics?.update(
+      this.ctx.input.activeGamepad,
+      this.ctx.latestSimState,
+      activeDrive,
+      snap.reducedMotion,
+    );
   }
 }
 
