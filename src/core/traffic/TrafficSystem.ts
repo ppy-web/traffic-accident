@@ -144,7 +144,12 @@ export class TrafficSystem {
         const oppS = 52 + lane * 67 + i * 159 + (rng ? rng.range(-18, 18) : 0);
         const oppSpeed = 114 - lane * 14 + (rng ? rng.range(-4, 4) : 0);
         const oppKind: VehicleKind | undefined = arcade && !((lane === 2 && i === 0)) && lane === 1 && i === 1 ? 'bus' : undefined;
-        add(lane, oppS, oppSpeed, -1, lane === 2 && i === 0, oppKind);
+        // 留出一个原本用于远端对向车的槽位，保持两种模式的车流预算和随机序列。
+        if (lane === 2 && i === 2) {
+          add(3, 72, VEHICLE_KIND_SPECS.police.cruiseKmh[0], 1, false, 'police');
+        } else {
+          add(lane, oppS, oppSpeed, -1, lane === 2 && i === 0, oppKind);
+        }
       }
     }
     // 街机模式在慢道/应急车道远端预置 3 辆误入的非机动车与拖拉机，营造鲜活中国路况与正义执行目标
@@ -194,7 +199,7 @@ export class TrafficSystem {
     explodeAtAge?: number,
   ): TrafficCar | null {
     const car = this.cars.find(c => c.id === carId);
-    if (!car || car.smashed) return null;
+    if (!car || car.smashed || car.kind === 'police') return null;
     const spec = VEHICLE_KIND_SPECS[vehicleKind(car)];
     const lightBoost = spec.lightTarget ? 1.28 : 1.05;
     car.smashed = true;
@@ -225,7 +230,7 @@ export class TrafficSystem {
     impulseRatio: number,
   ): 'launched' | 'deflected' | null {
     const car = this.cars.find(c => c.id === carId);
-    if (!car || car.smashed || car.direction < 0) return null;
+    if (!car || car.smashed || car.direction < 0 || car.kind === 'police') return null;
     const kind = vehicleKind(car);
     const isHeavy = kind === 'truck' || kind === 'bus';
     const sideOffset = car.x - playerX;
@@ -380,7 +385,9 @@ export class TrafficSystem {
         continue;
       }
 
-      const override = overrides?.find(o => o.id === car.id);
+      const patrol = car.kind === 'police';
+      if (patrol) car.lane = 3;
+      const override = patrol ? undefined : overrides?.find(o => o.id === car.id);
       if (override?.targetLane !== undefined) {
         car.lane = override.targetLane;
       }
@@ -441,7 +448,7 @@ export class TrafficSystem {
       }
 
       // 在雾外回收，避开同车道车辆。高速下按车速拉远回收边界。
-      const backEdge = Math.max(BACK, player.speed * 5.5);
+      const backEdge = Math.max(BACK, player.speed * 5.5, -player.speed * 9.5);
       const frontEdge = Math.max(FRONT, player.speed * 9.5);
       const relative = car.s - player.s;
       const moveVel = (car.wrongWay || car.reversing) ? -car.speed : car.direction * car.speed;

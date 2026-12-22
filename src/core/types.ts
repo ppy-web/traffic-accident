@@ -44,8 +44,10 @@ export interface VehiclePose {
   angularVelocity: Vec3;
   /** 前进方向标量速度（m/s，前进 −Z 为正） */
   forwardSpeedMs: number;
-  /** 时速（km/h，取前进方向速度） */
+  /** 仪表时速（km/h），倒挡也显示正读数。 */
   speedKmh: number;
+  reversing?: boolean;
+  brakeFailed?: boolean;
   /** 当前转向输入（−1 右转 / +1 左转，或按标准右手系定义） */
   steerAngle: number;
   /** 刹车状态（供尾灯点亮） */
@@ -62,12 +64,16 @@ export interface ControlInput {
   steer: number;
 }
 
+export type PlayerVehicle = 'sedan-v1' | 'police' | 'su7' | 'v800';
+
 export interface VehicleSpec {
-  id: string;
+  id: PlayerVehicle;
   massKg: number;
   chassisSize: { width: number; height: number; length: number };
   wheelTrackHalf: number;
   wheelBaseHalf: number;
+  /** 前后轴中点相对车身中心的纵向偏移，负值表示前悬较短。 */
+  axleCenterZ?: number;
   wheelRadius: number;
   suspensionRestLength: number;
   suspensionStiffness: number;
@@ -80,6 +86,10 @@ export interface VehicleSpec {
   maxEngineForce: number;
   maxBrakeForce: number;
   maxSteerRad: number;
+  steeringResponse?: number;
+  highSpeedSteerScale?: number;
+  swayAboveKmh?: number;
+  fragileBrakes?: boolean;
   maxSpeedKmh: number;
   modelUrl: string;
   cockpitCameraOffset: Vec3;
@@ -108,7 +118,7 @@ export const DEFAULT_SEDAN_SPEC: VehicleSpec = {
   maxEngineForce: 5400,
   maxBrakeForce: 110,
   maxSteerRad: 0.42,
-  maxSpeedKmh: 249,
+  maxSpeedKmh: 180,
   modelUrl: './assets/models/player-sedan-draco.glb',
   cockpitCameraOffset: { x: -0.38, y: 0.69, z: 0.15 },
   chaseCameraOffset: { x: 0, y: 2.22, z: 7.15 },

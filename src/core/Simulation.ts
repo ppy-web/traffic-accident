@@ -33,8 +33,10 @@ import { difficultyAt } from './scenarios/DifficultyCurve';
 import { biomeAt, type Biome } from './world/BiomeTimeline';
 import type { WorldQuery } from './scenarios/types';
 import { ArcadeRewards } from './scoring/ArcadeRewards';
+import { emptyHighlights, recordHighlights } from './scoring/DrivingHighlights';
 import { scoreSession } from './scoring/ScoringEngine';
 import { SimClock } from './SimClock';
+import { WRONG_WAY_LIMIT_METERS } from './PlayerVehicles';
 import { TrafficSystem, vehicleKind, vehicleLength, vehicleWidth, type TrafficCar } from './traffic/TrafficSystem';
 import { VEHICLE_KIND_SPECS } from './traffic/VehicleKinds';
 import { DEFAULT_SEDAN_SPEC, type CargoPose, type ControlInput, type VehiclePose, type VehicleSpec } from './types';
@@ -74,6 +76,9 @@ export interface SmashCue {
 }
 
 export interface SimReadonlyState {
+  vehicle: VehicleSpec['id'];
+  wrongWayMeters: number;
+  flipped: boolean;
   mode: GameMode;
   demo: boolean;
   practice: boolean;
@@ -113,7 +118,8 @@ export interface SimReadonlyState {
  */
 export class Simulation {
   readonly clock = new SimClock();
-  readonly spec: VehicleSpec;
+  private vehicleSpec: VehicleSpec;
+  get spec(): VehicleSpec { return this.vehicleSpec; }
 
   private readonly physics: PhysicsAdapter;
   private readonly traffic = new TrafficSystem();
@@ -143,6 +149,9 @@ export class Simulation {
   private cargoBreakTime = Infinity;
   private input: ControlInput = { throttle: 0, brake: 0, steer: 0 };
   private distanceMeters = 0;
+  private wrongWayMeters = 0;
+  private flippedSec = 0;
+  private highlights = emptyHighlights();
   private originOffsetZ = 0;
   private prevPose: VehiclePose;
   private currentPose: VehiclePose;
@@ -163,7 +172,7 @@ export class Simulation {
     options?: SimulationOptions,
   ) {
     this.physics = physics;
-    this.spec = spec;
+    this.vehicleSpec = spec;
     this.mode = options?.mode ?? 'classic';
     this.impacts.setWindow(this.mode === 'arcade' ? 1.2 : 0.3);
     this.currentSeed = (options?.seed ?? 1) >>> 0;
@@ -236,7 +245,8 @@ export class Simulation {
   }
 
   /** 按指定初速重置玩家小轿车到中车道（默认 80 km/h 一键接管，也支持 0 km/h 静止起步验证） */
-  resetDrive(initialSpeedKmh = 80, seed?: number): void {
+  resetDrive(initialSpeedKmh = 80, seed?: number, spec = this.spec): void {
+    this.vehicleSpec = spec;
     if (seed !== undefined) this.currentSeed = seed >>> 0;
     this.rng.setState(this.currentSeed);
     this.demo = false;
@@ -262,6 +272,9 @@ export class Simulation {
     this.lastSnapshotId = null;
     this.clock.reset();
     this.distanceMeters = 0;
+    this.wrongWayMeters = 0;
+    this.flippedSec = 0;
+    this.highlights = emptyHighlights();
     this.originOffsetZ = 0;
 
     const startX = getForwardLaneCenterX(1);
@@ -271,8 +284,8 @@ export class Simulation {
     this.alpha = 1;
   }
 
-  startDemo(seed?: number): void {
-    this.resetDrive(80, seed);
+  startDemo(seed?: number, spec = this.spec): void {
+    this.resetDrive(80, seed, spec);
     this.demo = true;
   }
 
@@ -287,6 +300,9 @@ export class Simulation {
     this.scheduler.reset();
     this.recorder.reset();
     this.distanceMeters = 0;
+    this.wrongWayMeters = 0;
+    this.flippedSec = 0;
+    this.highlights = emptyHighlights();
     this.lastSnapshotId = null;
     this.lastSmash = null;
     this.lastExplosion = null;
@@ -437,8 +453,12 @@ export class Simulation {
       }
     }
 
+    let hitPatrol = false;
     if (!this.demo) {
-      const updates = this.impacts.ingest(this.clock.simTime, this.physics.getImpacts(), this.originOffsetZ);
+      const contacts = this.physics.getImpacts();
+      hitPatrol = contacts.some(hit => hit.kind === 'traffic' &&
+        this.traffic.cars.some(car => car.id === hit.actorId && car.kind === 'police'));
+      const updates = this.impacts.ingest(this.clock.simTime, contacts, this.originOffsetZ);
       exact ||= updates.length > 0;
       for (const upd of updates) {
         const side = upd.record.region;
@@ -514,8 +534,12 @@ export class Simulation {
 
     let nextPose = this.demo ? this.physics.getVehiclePose() : steppedPose;
     const deltaZ = this.prevPose.position.z - nextPose.position.z;
-    if (!this.demo && deltaZ > 0) {
-      this.distanceMeters += deltaZ;
+    if (!this.demo) {
+      // 用换原点前的道路位移判断方向。车头被撞反后挂 R 顺行也可解围。
+      if (deltaZ > 0) this.distanceMeters += deltaZ;
+      if (deltaZ < -0.001) this.wrongWayMeters -= deltaZ;
+      else if (deltaZ > 0.005) this.wrongWayMeters = 0;
+      recordHighlights(this.highlights, this.spec, this.prevPose, nextPose, h, this.wrongWayMeters, this.impacts.records.length > 0);
     }
 
     // 浮动原点：每前进超过 2000 m 将物理世界拉回原点附近，消除大坐标浮点抖动
@@ -536,6 +560,11 @@ export class Simulation {
 
     this.currentPose = nextPose;
     if (this.demo) return;
+    if (isPoseFlipped(nextPose)) {
+      this.flippedSec += h;
+    } else {
+      this.flippedSec = 0;
+    }
     this.cargo = this.physics.readCargo(this.originOffsetZ);
     if (this.cargo && (this.cargo.s < playerS - 150 || this.cargo.y < -2 || this.clock.simTime >= this.cargoBreakTime)) {
       this.physics.removeCargo();
@@ -552,7 +581,7 @@ export class Simulation {
       playerS,
       nextPose.position.x,
       this.traffic.cars,
-      isArcade,
+      isArcade && deltaZ > 0 && !nextPose.reversing,
     );
 
     const endedIncident = this.scheduler.afterStep(h, this.buildWorldQuery(nextPose));
@@ -579,9 +608,12 @@ export class Simulation {
       this.cargo,
       this.input,
       exact,
+      this.wrongWayMeters,
     );
 
-    const endReason = this.endResolver.resolve(this.damageModel.total);
+    const enforcement = hitPatrol ? 'policeCrash'
+      : this.wrongWayMeters >= WRONG_WAY_LIMIT_METERS ? 'arrested' : undefined;
+    const endReason = this.endResolver.resolve(this.damageModel.total, enforcement);
     if (endReason) {
       this.endDrive(endReason);
     } else if (this.practice && endedIncident) {
@@ -610,9 +642,99 @@ export class Simulation {
     this.clock.timeScale = 1 - (1 - this.slowFloor) * Math.min(1, this.slowRemaining / 0.55);
   }
 
+  /**
+   * 车辆一键复位：把被撞翻、侧倾或卡住的玩家车辆摆正到最空旷的正向车道，
+   * 保留当前里程、车损和故障状态，避免翻车后无法继续游戏。
+   */
+  recoverVehicle(): boolean {
+    if (this.demo || this.result || this.replaySample) return false;
+    const pose = this.currentPose;
+    const playerS = this.originOffsetZ - pose.position.z;
+    const { x: safeX, s: safeS } = this.findSafeRecoverySpot(pose.position.x, playerS);
+
+    this.physics.recoverVehicle({ x: safeX, y: 0, z: this.originOffsetZ - safeS }, 0);
+    this.flippedSec = 0;
+    this.wrongWayMeters = 0;
+    this.input = { throttle: 0, brake: 0, steer: 0 };
+    this.currentPose = this.physics.getVehiclePose();
+    this.prevPose = this.currentPose;
+    this.alpha = 1;
+
+    this.recorder.maybeSample(
+      this.clock.simTime,
+      this.originOffsetZ,
+      this.distanceMeters,
+      this.damageModel.damage,
+      this.currentPose,
+      this.traffic.cars,
+      this.cargo,
+      this.input,
+      true,
+      this.wrongWayMeters,
+    );
+    return true;
+  }
+
+  private findSafeRecoverySpot(currentX: number, playerS: number): { x: number; s: number } {
+    const myHalfW = this.spec.chassisSize.width * 0.5;
+    const myHalfL = this.spec.chassisSize.length * 0.5;
+    const lanes: (0 | 1 | 2)[] = [0, 1, 2];
+
+    const clearanceAt = (x: number, s: number): number => {
+      let minGap = Infinity;
+      for (const car of this.traffic.cars) {
+        if (car.smashed || car.direction < 0) continue;
+        if (Math.abs(car.x - x) < vehicleWidth(car) * 0.5 + myHalfW + 0.7) {
+          const gap = Math.abs(car.s - s) - (vehicleLength(car) * 0.5 + myHalfL);
+          if (gap < minGap) minGap = gap;
+        }
+      }
+      if (this.cargo && Math.abs(this.cargo.x - x) < 0.65 + myHalfW + 0.6) {
+        const gap = Math.abs(this.cargo.s - s) - (0.65 + myHalfL);
+        if (gap < minGap) minGap = gap;
+      }
+      return minGap;
+    };
+
+    // 优先在 3 条正向行车道（避开应急车道巡逻警车）中选净空充足且离当前位置最近的一条
+    const candidates = lanes.map((lane) => {
+      const x = getForwardLaneCenterX(lane);
+      return { x, clearance: clearanceAt(x, playerS), dist: Math.abs(x - currentX) };
+    });
+    const comfortable = candidates.filter((c) => c.clearance >= 10).sort((a, b) => a.dist - b.dist);
+    if (comfortable.length > 0) {
+      return { x: comfortable[0]!.x, s: playerS };
+    }
+
+    candidates.sort((a, b) => b.clearance - a.clearance || a.dist - b.dist);
+    let bestX = candidates[0]!.x;
+    let bestS = playerS;
+    let bestClearance = candidates[0]!.clearance;
+
+    // 若三条车道同纵向断面都被近距离占满，优先小幅后退避开直接重叠（不前移刷里程）
+    if (bestClearance < 3) {
+      for (const offset of [-4, -8, -12, -16, 4]) {
+        const s = playerS + offset;
+        for (const lane of lanes) {
+          const x = getForwardLaneCenterX(lane);
+          const gap = clearanceAt(x, s);
+          if (gap > bestClearance) {
+            bestClearance = gap;
+            bestX = x;
+            bestS = s;
+          }
+        }
+        if (bestClearance >= 8) break;
+      }
+    }
+
+    return { x: bestX, s: bestS };
+  }
+
   endDrive(reason: EndReason = 'normal'): Result {
     if (this.result) return this.result;
     const lockedReason = this.endResolver.lock(reason);
+    const enforcement = lockedReason === 'arrested' || lockedReason === 'policeCrash';
     this.scheduler.interruptActive(this.clock.simTime);
 
     this.recorder.onSessionEnd(
@@ -625,9 +747,13 @@ export class Simulation {
       lockedReason !== 'normal',
       this.cargo,
       this.input,
+      this.wrongWayMeters,
+      enforcement,
     );
 
     this.result = scoreSession({
+      vehicle: this.spec.id,
+      highlights: this.highlights,
       distanceMeters: this.distanceMeters,
       damage: this.damageModel.clone(),
       damagePct: this.damageModel.total,
@@ -639,7 +765,7 @@ export class Simulation {
       gameMode: this.mode === 'arcade' ? 'arcade' : undefined,
       arcadeStats: this.mode === 'arcade' ? this.arcadeRewards.snapshot() : undefined,
       durationSec: this.clock.simTime,
-      risk: !this.scheduler.history.length && lockedReason !== 'normal'
+      risk: !this.scheduler.history.length && lockedReason !== 'normal' && lockedReason !== 'arrested'
         ? traceRisk(this.frameRing, this.spec, this.impacts.records.at(-1))
         : undefined,
     });
@@ -671,7 +797,9 @@ export class Simulation {
   captureIncidentSnapshot(incidentId: string): PhysicsSnapshot {
     const snap = this.physics.takeSnapshot(this.distanceMeters, this.clock.simTime);
     this.recorder.snapshots.save({
+      highlights: { ...this.highlights },
       incidentId,
+      wrongWayMeters: this.wrongWayMeters,
       physics: snap,
       originOffsetZ: this.originOffsetZ,
       traffic: this.traffic.cars.map((car) => ({ ...car })),
@@ -735,6 +863,9 @@ export class Simulation {
     if (entry.damage) this.damageModel.setDamage(entry.damage);
     if (entry.rngState !== undefined) this.rng.setState(entry.rngState);
     this.distanceMeters = entry.physics.distanceMeters;
+    this.wrongWayMeters = entry.wrongWayMeters ?? 0;
+    this.flippedSec = 0;
+    this.highlights = entry.highlights ? { ...entry.highlights } : emptyHighlights();
     this.clock.simTime = entry.physics.capturedAtSimTime;
     this.currentPose = this.physics.getVehiclePose();
     this.prevPose = this.currentPose;
@@ -746,6 +877,9 @@ export class Simulation {
     const damage = replay?.damage ?? this.damageModel.damage;
     return {
       mode: this.mode,
+      vehicle: this.spec.id,
+      wrongWayMeters: replay?.wrongWayMeters ?? this.wrongWayMeters,
+      flipped: replay ? isPoseFlipped(replay.pose) : this.flippedSec >= 0.35,
       demo: this.demo,
       practice: this.practice,
       avoidedCount: this.avoidedCount,
@@ -781,4 +915,11 @@ export class Simulation {
     this.physics.dispose();
     this.recorder.reset();
   }
+}
+
+/** 根据四元数判断车辆是否严重侧翻/四轮朝天（局部 +Y 轴的世界上分量 < 0.55，约倾斜 56° 以上）或异常离地 */
+function isPoseFlipped(pose: VehiclePose): boolean {
+  const { x, z } = pose.rotation;
+  const upY = 1 - 2 * (x * x + z * z);
+  return upY < 0.55 || pose.position.y < -0.5 || pose.position.y > 4.5;
 }

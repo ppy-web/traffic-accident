@@ -4,6 +4,7 @@ import { TRAFFIC_LENGTH, TRAFFIC_WIDTH, vehicleHeight, vehicleKind, vehicleLengt
 import type { CargoPose } from '../../core/types';
 import { ExtraTrafficMeshes } from './ExtraTrafficMeshes';
 import { TrafficModels } from './TrafficModels';
+import { PoliceLights } from './PoliceCar';
 
 const PAINT = [0x9caeba, 0x2e4758, 0xb64132, 0xe2e5e4, 0x264663, 0x404649, 0xb3a390];
 const capacity = 48;
@@ -89,6 +90,7 @@ export class TrafficView {
   readonly root = new THREE.Group();
   readonly models = new TrafficModels();
   private readonly extras = new ExtraTrafficMeshes();
+  private readonly patrolLights = new PoliceLights();
   private readonly batches: THREE.InstancedMesh[];
   private readonly dummy = new THREE.Object3D();
   private readonly glow = brakeLights();
@@ -98,7 +100,7 @@ export class TrafficView {
   private readonly color = new THREE.Color();
 
   constructor() {
-    this.root.add(this.models.root, this.extras.root, this.glow, this.shadows);
+    this.root.add(this.models.root, this.extras.root, this.glow, this.shadows, this.patrolLights.root);
     const w = TRAFFIC_WIDTH / 2;
     const z = TRAFFIC_LENGTH / 2;
     const paint = mergeGeometries([
@@ -144,8 +146,10 @@ export class TrafficView {
     }
   }
 
-  update(cars: readonly TrafficCar[], origin: number, alpha: number, playerS: number, cargo: CargoPose | null, viewRange = 325, simTime = 0): void {
+  update(cars: readonly TrafficCar[], origin: number, alpha: number, playerS: number, cargo: CargoPose | null,
+    viewRange = 325, simTime = 0, reducedMotion = false): void {
     this.models.begin(cargo, origin);
+    this.patrolLights.root.visible = false;
     this.extras.begin();
     this.glow.count = 0;
     this.shadows.count = 0;
@@ -201,12 +205,19 @@ export class TrafficView {
           blinkOn,
         });
       }
-      if (kind !== 'sedan' && kind !== 'truck') {
+      if (kind === 'police') {
+        const bar = this.patrolLights.root;
+        bar.visible = true;
+        bar.position.copy(this.dummy.position);
+        bar.position.y += Math.abs(car.s - playerS) < 105 ? 1.37 : 1.48;
+        bar.quaternion.copy(this.dummy.quaternion);
+        this.patrolLights.update(simTime, reducedMotion, Math.abs(car.s - playerS));
+      } else if (kind !== 'sedan' && kind !== 'truck') {
         this.dummy.updateMatrix();
         this.extras.addVehicle(kind, this.dummy.matrix);
         continue;
       }
-      const paint = PAINT[car.id % PAINT.length]!;
+      const paint = kind === 'police' ? 0xf3f7ff : PAINT[car.id % PAINT.length]!;
       if (!car.smashed && this.models.show(car, this.dummy, car.s - playerS, paint, origin)) continue;
       if (i >= capacity) continue;
       this.dummy.updateMatrix();

@@ -29,7 +29,7 @@ function visible(ctx: WorldQuery, target: TrafficCar): boolean {
 }
 
 function isCandidate(c: TrafficCar, lane: 0 | 1 | 2, type: ScenarioType): boolean {
-  if (c.smashed || c.direction < 0) return false;
+  if (c.smashed || c.direction < 0 || c.kind === 'police') return false;
   const kind = vehicleKind(c);
   if (type === 'etrikeSwerve') {
     return kind === 'etrike' && c.lane >= lane;
@@ -96,7 +96,7 @@ function freeDistantSlot(ctx: WorldQuery, speed: number): TrafficOverride[] {
   let rear: TrafficCar | undefined;
   let front: TrafficCar | undefined;
   for (const car of ctx.traffic) {
-    if (car.direction < 0) continue;
+    if (car.direction < 0 || car.kind === 'police') continue;
     if (!rear || car.s < rear.s) rear = car;
     if (!front || car.s > front.s) front = car;
   }
@@ -125,7 +125,8 @@ export function approach(ctx: WorldQuery, type: ScenarioType, remaining: number)
         : lane;
     const x = getForwardLaneCenterX(dest);
     const spawnOffset = Math.max(330, speed * 7.5);
-    target = ctx.traffic.find(c => c.direction > 0 && !c.smashed && Math.abs(c.s - ctx.playerS) > spawnOffset);
+    target = ctx.traffic.find(c => c.direction > 0 && !c.smashed && c.kind !== 'police' &&
+      Math.abs(c.s - ctx.playerS) > spawnOffset);
     if (!target) return remaining <= 0 ? freeDistantSlot(ctx, speed) : [];
     let s = ctx.playerS + spawnOffset;
     while (ctx.traffic.some(c => c !== target && !c.smashed && Math.abs(c.x - x) < 2 && Math.abs(c.s - s) < 45)) s += 48;
@@ -171,7 +172,7 @@ export function approach(ctx: WorldQuery, type: ScenarioType, remaining: number)
   const options: TrafficOverride[] = [];
   // 同车道前车挡住视线或占据切入空间时，先安全驶离或逐渐拉开间隔（不对慢速违规非机动车强行提速）。
   if (type !== 'suddenBrake') {
-    const blocker = ctx.traffic.filter(c => c.direction === 1 && !c.smashed &&
+    const blocker = ctx.traffic.filter(c => c.direction === 1 && !c.smashed && c.kind !== 'police' &&
       !VEHICLE_KIND_SPECS[vehicleKind(c)].innateRogue && c !== target && c.lane === lane &&
       c.s > ctx.playerS && c.s < (type === 'cutIn' ? ctx.playerS + far + 20 : target.s))
       .sort((a,b) => a.s - b.s)[0];

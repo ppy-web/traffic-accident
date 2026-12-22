@@ -1,4 +1,4 @@
-import { pickArcadePersona, type AppCommands, type Biome, type HudSnapshot, type Incident, type Result } from '../app/UIStore';
+import { persona, personaValues, pickArcadePersona, type AppCommands, type Biome, type HudSnapshot, type Incident, type Result } from '../app/UIStore';
 import type { I18n } from '../platform/i18n/I18n';
 import { iconMarkup } from './icons';
 
@@ -13,7 +13,13 @@ const incidents = {
   wrongWay: 'incO',
   reversingCar: 'incP',
 };
-const reasons = { normal: 'endNormal', severe: 'endHeavy', scrap: 'endScrap' };
+const reasons = {
+  normal: 'endNormal', severe: 'endHeavy', scrap: 'endScrap',
+  arrested: 'endArrested', policeCrash: 'endPoliceCrash',
+};
+const vehicles = { 'sedan-v1': 'vehicleSedan', police: 'vehiclePolice', su7: 'vehicleSu7', v800: 'vehicleV800' };
+const stoppedByPolice = (r: Result) => r.reason === 'arrested' || r.reason === 'policeCrash';
+const replayLabel = (r: Result) => stoppedByPolice(r) ? 'replayEnd' : r.incident ? 'replayLast' : 'replayCrash';
 const impacts = { traffic: 'hitTraffic', guardrail: 'hitRail', debris: 'hitDebris', unknown: 'hitOther' };
 const scoreRows = [
   ['scoreCar',40,'deductCarDamage'], ['scoreOccupant',25,'deductCabinImpact'],
@@ -23,6 +29,19 @@ const scoreRows = [
 const km = (meters: number) => (meters / 1000).toFixed(2) + ' km';
 const pct = (value: number) => Math.round(value) + '%';
 const seconds = (s: number) => s.toFixed(2) + ' s';
+function driveHighlight(r: Result): [string, number | string, string] {
+  const h = r.highlights;
+  if (h) {
+    const length = (key: string, meters: number): [string, number | string, string] =>
+      meters >= 1000 ? [key,(meters / 1000).toFixed(2),'km'] : [key,Math.round(meters),'m'];
+    if (r.reason === 'arrested' || h.longestWrongWay >= 1500) return length('longestWrongWay', h.longestWrongWay);
+    if (h.brakeFailed) return length('failedBrakeDistance',h.metersWithoutBrakes);
+    if (h.swaySeconds >= 1) return ['swayDuration', h.swaySeconds.toFixed(1), 's'];
+    if (h.reverseMeters >= 1) return length('reverseDistance',h.reverseMeters);
+    if (h.longestWrongWay >= 1) return length('longestWrongWay',h.longestWrongWay);
+  }
+  return ['topSpeedTitle', Math.max(r.topSpeedKmh ?? 0, h?.peakKmh ?? 0), 'km/h'];
+}
 const time = (s: number) => {
   const tenths = Math.round(s * 10);
   const minutes = String(Math.floor(tenths / 600)).padStart(2,'0');
@@ -85,7 +104,7 @@ export class ReviewScreens {
       this.history(s);
     }
     if (changed) {
-      if (comparison && result.incident) this.compare(s.practiceOriginal!,result.incident);
+      if (comparison && result.incident) this.compare(s.practiceOriginal!,result.incident,result);
       else if (result) this.summary(result);
       else {
         element('timeline-events').replaceChildren();
@@ -108,10 +127,16 @@ export class ReviewScreens {
   private summary(r: Result): void {
     const scored = r.score !== null;
     const isArcade = r.gameMode === 'arcade';
+    const police = stoppedByPolice(r);
+    const award = pickArcadePersona(r);
+    const values = personaValues(r);
+    const title = this.t(award.titleKey);
+    const line = this.t(award.noteKey, values);
     element('result-overlay').classList.toggle('unscored', !scored);
     element('result-overlay').classList.toggle('arcade-mode', scored && isArcade);
-    element('result-title').textContent = this.t(scored ? 'resultTitle' : 'resultUnscoredTitle');
+    element('result-title').textContent = this.t(police ? 'gameOver' : scored ? 'resultTitle' : 'resultUnscoredTitle');
     element('result-reason').textContent = this.t(reasons[r.reason]);
+    element('result-distance-label').textContent = this.t((r.highlights?.longestWrongWay ?? 0) >= 1 ? 'forwardDistance' : 'distance');
     element('result-distance').textContent = km(r.distanceMeters);
     element('result-damage').textContent = pct(r.damagePct);
     element('result-damage').classList.toggle('negative',r.damagePct > 0);
@@ -120,29 +145,36 @@ export class ReviewScreens {
     element('result-unscored').hidden = scored;
     element('btn-replay').hidden = !r.replayAvailable;
     element('btn-timeline').hidden = !r.incidents.length;
+    const early = element('result-early-persona');
+    early.hidden = scored || !(r.highlights?.brakeFailed || r.highlights?.swaySeconds ||
+      (r.highlights?.reverseMeters ?? 0) >= 15 || r.highlights?.recovery === 'recovered');
+    if (!early.hidden) early.replaceChildren(node('b', title), line);
     if (!scored) return;
-    element('replay-label').textContent = this.t(r.incident ? 'replayLast' : 'replayCrash');
+    element('result-persona-note').replaceChildren(...(isArcade ? [] : [node('b', title)]), line);
+    element('replay-label').textContent = this.t(replayLabel(r));
     element('arcade-hero-panel').hidden = !isArcade;
     element('classic-score-panel').hidden = isArcade;
     element('result-score').textContent = String(r.score);
-    element('result-grade').replaceChildren(node('b',r.grade!),node('span',this.t('grade' + r.grade)));
+    element('result-grade').replaceChildren(node('b',r.grade!),node('span',police ? '' : this.t('grade' + r.grade)));
     if (isArcade) {
       const funScore = r.funScore ?? 0;
-      const persona = pickArcadePersona(r);
       element('result-fun-score').textContent = funScore.toLocaleString();
-      element('result-arcade-distance').textContent = km(r.distanceMeters);
-      element('result-avg-speed').textContent = this.t('avgSpeedLabel', { kmh: r.avgSpeedKmh ?? 0 });
+      const [label,value,unit] = driveHighlight(r);
+      element('result-highlight-label').textContent = this.t(label);
+      element('result-highlight').replaceChildren(String(value), node('small',' ' + unit));
+      element('result-avg-speed').textContent = this.t('avgSpeedLabel', { kmh: r.avgSpeedKmh ?? '—' });
       element('result-arcade-rank').replaceChildren(
-        node('b', persona.tier),
-        node('span', '【' + this.t(persona.titleKey) + '】'),
+        node('b', award.tier),
+        node('span', title),
       );
       element('result-arcade-grid').replaceChildren(
-        stat(this.t('topSpeedTitle'), (r.topSpeedKmh ?? 0) + ' km/h'),
+        label === 'topSpeedTitle'
+          ? stat(this.t('vehicleDriven'), this.t(vehicles[r.vehicle ?? 'sedan-v1']))
+          : stat(this.t('topSpeedTitle'), values.speed + ' km/h'),
         stat(this.t('justiceTitle'), String(r.rogueClearedCount ?? 0)),
         stat(this.t('nearMissTitle'), String(r.nearMissCount ?? 0)),
         stat(this.t('maxComboTitle'), (r.maxCombo ?? 1) + '×'),
       );
-      element('result-persona-note').textContent = this.t(persona.noteKey);
     }
     element('drag-caption').textContent = this.t(r.damagePct > 0 ? 'drag360' : 'drag360Clean');
     const regions = { front: 'damageFront', left: 'damageLeft', right: 'damageRight', rear: 'damageRear' };
@@ -176,8 +208,8 @@ export class ReviewScreens {
       r.collisionCount > 0
         ? [this.t(impacts[r.lastImpact ?? 'unknown']), this.t('hitCount', { n: r.collisionCount })].join(' · ')
         : this.t('arcadeFreeRun');
-    element('result-incident').textContent = baseLine;
-    element('timeline-events').replaceChildren(...r.incidents.map((inc,index) => this.card(inc,index,inc.id === last?.id)));
+    element('result-incident').textContent = police ? this.t(r.reason + 'Note', values) : baseLine;
+    element('timeline-events').replaceChildren(...r.incidents.map((inc,index) => this.card(inc,index,!police && inc.id === last?.id)));
   }
 
   private card(inc: Incident,index: number,last: boolean): HTMLElement {
@@ -213,13 +245,13 @@ export class ReviewScreens {
     return card;
   }
 
-  private compare(original: Incident, attempt: Incident): void {
+  private compare(original: Incident, attempt: Incident, result: Result): void {
     const body = node('div','','comparison');
     body.append(node('span',this.t(incidents[original.type])),node('strong',this.t('retryOriginal')),node('strong',this.t('retryCurrent')));
     for (const [label,format] of [
       ['retryDamage',(i: Incident) => pct(i.damageDelta)],
       ['retryReaction',reaction],
-      ['retryOutcome',(i: Incident) => this.outcome(i)],
+      ['retryOutcome',(i: Incident) => i === attempt && stoppedByPolice(result) ? this.t(reasons[result.reason]) : this.outcome(i)],
     ] as const) body.append(node('span',this.t(label)),node('b',format(original)),node('b',format(attempt)));
     element('practice-comparison').replaceChildren(body);
   }
@@ -232,12 +264,12 @@ export class ReviewScreens {
       if (n.textContent !== text) n.textContent = text;
     };
     show('replay-time',s.replaySeconds.toFixed(1) + ' / ' + s.replayDuration.toFixed(1) + ' s');
-    show('replay-speed',s.speedKmh + ' km/h');
+    show('replay-speed',(s.reversing ? 'R ' : '') + s.speedKmh + ' km/h');
     show('replay-damage',pct(s.damagePct));
     show('btn-replay-play',this.t(s.replayPlaying ? 'pause' : 'play'));
     if (!refresh) return;
-    show('replay-badge',this.t(r.incident ? 'replayLast' : 'replayCrash'));
-    const i = r.incident;
+    show('replay-badge',this.t(replayLabel(r)));
+    const i = stoppedByPolice(r) ? null : r.incident;
     const markers = element('replay-markers');
     const ticks = element('replay-ticks');
     ticks.replaceChildren();
@@ -252,6 +284,10 @@ export class ReviewScreens {
       label.addEventListener('click',() => this.commands.seekReplay(progress));
       markers.append(label);
     };
+    if (stoppedByPolice(r)) {
+      point(reasons[r.reason], s.replayStart + s.replayDuration);
+      return;
+    }
     point('markerStart',i?.firstVisible ?? r.risk?.firstVisible);
     point('markerInput',i?.firstInput ?? r.risk?.firstInput);
     point(i?.contact != null || r.risk ? 'contact' : i?.outcome === 'avoided' ? 'resolved' : 'outcomeInterrupted',
@@ -280,7 +316,10 @@ export class ReviewScreens {
       const row = node('div','','history-row');
       const desc = node('div');
       const isArcadeRow = r.gameMode === 'arcade' || r.funScore !== undefined;
-      desc.append(node('strong',date.format(r.endedAt)),node('small',[
+      const heading = node('strong',date.format(r.endedAt));
+      if (r.personaId) heading.append(node('span',this.t(persona(r.personaId).titleKey),'history-title'));
+      desc.append(heading,node('small',[
+        ...(r.vehicle ? [this.t(vehicles[r.vehicle])] : []),
         this.t(reasons[r.reason]),
         r.lastType ? this.t(incidents[r.lastType]) : (isArcadeRow ? this.t('modeArcade') : this.t('beforeIncident')),
         ...(r.topSpeedKmh ? [r.topSpeedKmh + ' km/h'] : []),

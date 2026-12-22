@@ -1,5 +1,7 @@
 import type { EndReason, GameMode, Grade, Result, ScenarioType } from '../../core/model';
 import type { ImpactTargetKind } from '../../core/physics/PhysicsAdapter';
+import { isPlayerVehicle } from '../../core/PlayerVehicles';
+import { isPersonaId, pickArcadePersona, type PersonaId } from '../../core/scoring/ArcadePersonas';
 
 export interface DriveSummary {
   id: string;
@@ -15,6 +17,8 @@ export interface DriveSummary {
   impacts: number;
   lastImpact: ImpactTargetKind | null;
   gameMode?: GameMode;
+  vehicle?: Result['vehicle'];
+  personaId?: PersonaId;
   funScore?: number;
   topSpeedKmh?: number;
   maxCombo?: number;
@@ -38,7 +42,9 @@ function valid(item: DriveSummary): boolean {
     ['S','A','B','C','D'].includes(item.grade) && nonnegative(item.distanceMeters) &&
     nonnegative(item.damagePct) && item.damagePct <= 100 && nonnegative(item.avoided) &&
     nonnegative(item.incidents) && nonnegative(item.impacts) &&
-    ['normal','severe','scrap'].includes(item.reason) &&
+    (item.vehicle === undefined || isPlayerVehicle(item.vehicle)) &&
+    (item.personaId === undefined || isPersonaId(item.personaId)) &&
+    ['normal','severe','scrap','arrested','policeCrash'].includes(item.reason) &&
     [null,'traffic','debris','guardrail','unknown'].includes(item.lastImpact) &&
     [null,'suddenBrake','fallingCargo','cutIn','etrikeSwerve','ebikeWeave','wrongWay','reversingCar'].includes(item.lastType);
 }
@@ -84,6 +90,7 @@ export class RecordsStore {
       distanceMeters: result.distanceMeters, damagePct: result.damagePct, avoided: result.avoidedCount,
       incidents: result.incidents.length, lastType: result.incident?.type ?? null,
       impacts: result.collisionCount, lastImpact: result.lastImpact,
+      ...(result.vehicle ? { vehicle: result.vehicle, personaId: pickArcadePersona(result).id } : {}),
       ...(result.gameMode ? { gameMode: result.gameMode } : {}),
       ...(result.funScore !== undefined ? { funScore: result.funScore } : {}),
       ...(result.topSpeedKmh !== undefined ? { topSpeedKmh: result.topSpeedKmh } : {}),

@@ -1,5 +1,7 @@
 import type { Simulation, SimReadonlyState, Result } from '../core/Simulation';
 import type { GameMode, SlowMode } from '../core/model';
+import type { PlayerVehicle } from '../core/types';
+import { PLAYER_VEHICLES } from '../core/PlayerVehicles';
 import type { PhysicsAdapter } from '../core/physics/PhysicsAdapter';
 import type { AudioEngine } from '../platform/audio/AudioEngine';
 import type { InputSystem } from '../platform/input/InputSystem';
@@ -14,6 +16,7 @@ export class DriveSession {
   private makePhysics!: () => PhysicsAdapter;
   private readonly records = new RecordsStore();
   private driveId = '';
+  private lastRecoverMs = -Infinity;
   private highlightEnd = 0;
   private highlightTime = 0;
   private highlightStart = 0;
@@ -62,6 +65,13 @@ export class DriveSession {
     this.store.patch({ gameMode: mode });
   }
 
+  setVehicle(vehicle: PlayerVehicle): void {
+    const s = this.store.snapshot;
+    if (!s.home || s.loading || s.vehicle === vehicle) return;
+    this.official.startDemo(this.official.seed, PLAYER_VEHICLES[vehicle]);
+    this.store.patch({ vehicle });
+  }
+
   private reset(home: boolean, takeover: boolean): void {
     this.input.clear();
     this.audio.reset();
@@ -80,7 +90,9 @@ export class DriveSession {
     }
     this.store.patch({ home, paused: false, result: null, incident: null, practiceOriginal: null,
       replay: false, replayPlaying: false, highlight: false, cameraMode: 'chase', speedKmh: 80,
-      distanceKm: 0, damagePct: 0, avoidedCount: 0, slowRemaining: 0, gapMeters: null });
+      distanceKm: 0, damagePct: 0, avoidedCount: 0, slowRemaining: 0, gapMeters: null,
+      braking: false, reversing: false, brakeFailed: false, wrongWayMeters: 0, flipped: false });
+    this.lastRecoverMs = -Infinity;
   }
 
   start = (): void => {
@@ -101,7 +113,8 @@ export class DriveSession {
     this.audio.reset();
     this.audio.setBgmContext({ ducked: true, speedKmh: 80 });
     const range = this.current.frameRing.getRange();
-    const highlight = !!range && result.severeImpact && !this.practice;
+    const highlight = !!range && result.severeImpact && !this.practice &&
+      result.reason !== 'arrested' && result.reason !== 'policeCrash';
     if (range && highlight) {
       this.highlightEnd = range.end;
       this.highlightStart = this.highlightTime = Math.max(range.start, range.end - 1.35);
@@ -117,6 +130,19 @@ export class DriveSession {
     const s = this.store.snapshot;
     if (s.home || s.paused || (s.result && !s.replay)) return;
     this.store.patch({ cameraMode: this.camera.toggleMode() });
+  };
+
+  recover = (): void => {
+    const s = this.store.snapshot;
+    if (!this.current || s.home || s.paused || s.result || s.replay || s.highlight ||
+      document.querySelector('dialog[open]')) return;
+    const now = performance.now();
+    if (now - this.lastRecoverMs < 600) return;
+    if (!this.current.recoverVehicle()) return;
+    this.lastRecoverMs = now;
+    this.input.clear();
+    this.camera.snapOrientation();
+    this.store.patch({ flipped: false, reversing: false, wrongWayMeters: 0, speedKmh: 0, braking: false });
   };
 
   togglePause = (): void => {

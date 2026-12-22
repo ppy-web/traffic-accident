@@ -186,7 +186,7 @@ function buildTractorGeometry(): THREE.BufferGeometry {
   return mergeGeometries(p);
 }
 
-export type ExtraKind = Exclude<VehicleKind, 'sedan' | 'truck'>;
+export type ExtraKind = Exclude<VehicleKind, 'sedan' | 'truck' | 'police'>;
 const EXTRA_KINDS: readonly ExtraKind[] = ['etrike', 'ebike', 'van', 'bus', 'suv', 'tractor'] as const;
 const MAX_PER_KIND = 24;
 

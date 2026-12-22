@@ -1,4 +1,5 @@
 import type { Damage } from '../model';
+import type { DrivingHighlights } from '../scoring/DrivingHighlights';
 import type { PhysicsSnapshot } from '../physics/PhysicsAdapter';
 import { indexToKind, kindToIndex } from '../traffic/VehicleKinds';
 import type { Lane, TrafficCar } from '../traffic/TrafficSystem';
@@ -26,6 +27,7 @@ export interface ReplaySample {
   time: number;
   originOffsetZ: number;
   distanceMeters: number;
+  wrongWayMeters: number;
   damage: Damage;
   pose: VehiclePose;
   traffic: TrafficCar[];
@@ -35,7 +37,7 @@ export interface ReplaySample {
 
 const FLOATS_PER_ACTOR = 10; // id, x, y, z, qx, qy, qz, qw, speedMs, flags
 const DAMAGE_FLOATS = 4; // front, rear, left, right
-const WHEELS_OFFSET = 15; // 转角、车速、接地位掩码、输入(3)、货物(9)
+const WHEELS_OFFSET = 19; // 转角、车速、接地位掩码、输入(3)、货物(9)、逆行距离、世界速度(3)
 const PLAYER_EXTRA_FLOATS = WHEELS_OFFSET + 4 * 2; // 每轮累计转角和悬挂长度
 
 function lerp(a: number, b: number, t: number): number {
@@ -102,7 +104,7 @@ function replayWheels(spec: VehicleSpec, steer: number, data: Float32Array, a: n
       localPosition: {
         x: (i % 2 ? 1 : -1) * spec.wheelTrackHalf,
         y: -spec.chassisSize.height * 0.22 - suspensionLength,
-        z: (i < 2 ? -1 : 1) * spec.wheelBaseHalf,
+        z: (spec.axleCenterZ ?? 0) + (i < 2 ? -1 : 1) * spec.wheelBaseHalf,
       },
       steering: i < 2 ? steer : 0,
       // 高速时相邻录像帧可相差超过半圈，按累计角度插值，不能取最短弧。
@@ -207,6 +209,7 @@ export class FrameRing {
     cargo?: CargoPose | null,
     input?: ControlInput,
     exact = false,
+    wrongWayMeters = 0,
   ): void {
     const { slot, overwrite } = this.nextWriteSlot(simTime);
     if (this.pinned && (!overwrite || exact)) this.pinned[slot] = Number(exact);
@@ -239,6 +242,10 @@ export class FrameRing {
     this.playerExtra[pBase + 4] = input?.brake ?? 0;
     this.playerExtra[pBase + 5] = input?.steer ?? 0;
     this.playerExtra[pBase + 6] = cargo ? 1 : 0;
+    this.playerExtra[pBase + 15] = wrongWayMeters;
+    this.playerExtra[pBase + 16] = pose.linearVelocity.x;
+    this.playerExtra[pBase + 17] = pose.linearVelocity.y;
+    this.playerExtra[pBase + 18] = pose.linearVelocity.z;
     if (cargo) {
       this.playerExtra[pBase + 7] = cargo.x;
       this.playerExtra[pBase + 8] = cargo.y;
@@ -261,7 +268,7 @@ export class FrameRing {
     this.data[base + 6] = pose.rotation.z;
     this.data[base + 7] = pose.rotation.w;
     this.data[base + 8] = pose.forwardSpeedMs;
-    this.data[base + 9] = pose.braking ? 1 : 0;
+    this.data[base + 9] = (pose.braking ? 1 : 0) | (pose.reversing ? 2 : 0) | (pose.brakeFailed ? 4 : 0);
 
     // 槽位 1..n-1：交通车
     for (let i = 1; i < n; i++) {
@@ -273,12 +280,12 @@ export class FrameRing {
         ((car.lane & 0x3) << 2) |
         (car.truck ? 16 : 0) |
         (car.loaded ? 32 : 0) |
-        ((kindToIndex(car.kind ?? (car.truck ? 'truck' : 'sedan')) & 0x7) << 6) |
-        (car.hazardLights ? 512 : 0) |
-        (car.reversing ? 1024 : 0) |
-        (car.wrongWay ? 2048 : 0) |
-        (car.rogue ? 4096 : 0) |
-        (car.smashed ? 8192 : 0);
+        ((kindToIndex(car.kind ?? (car.truck ? 'truck' : 'sedan')) & 0xf) << 6) |
+        (car.hazardLights ? 1024 : 0) |
+        (car.reversing ? 2048 : 0) |
+        (car.wrongWay ? 4096 : 0) |
+        (car.rogue ? 8192 : 0) |
+        (car.smashed ? 16384 : 0);
       this.data[o] = car.id;
       this.data[o + 1] = car.x;
       this.data[o + 2] = car.launchY ?? 0;
@@ -442,12 +449,18 @@ export class FrameRing {
         z: originOffsetZ - playerS,
       },
       rotation,
-      linearVelocity: { x: 0, y: 0, z: -forwardSpeedMs },
+      linearVelocity: {
+        x: lerp(e[pA + 16]!, e[pB + 16]!, t),
+        y: lerp(e[pA + 17]!, e[pB + 17]!, t),
+        z: lerp(e[pA + 18]!, e[pB + 18]!, t),
+      },
       angularVelocity: { x: 0, y: 0, z: 0 },
       forwardSpeedMs,
       speedKmh,
       steerAngle,
       braking: (playerFlags & 1) !== 0,
+      reversing: (playerFlags & 2) !== 0,
+      brakeFailed: (playerFlags & 4) !== 0,
       wheels: replayWheels(spec, steerAngle, e, pA, pB, t),
     };
 
@@ -515,7 +528,7 @@ export class FrameRing {
 
       const direction: 1 | -1 = (flags & 2) !== 0 ? -1 : 1;
       const lane = ((flags >> 2) & 0x3) as Lane;
-      const kind = indexToKind((flags >> 6) & 0x7);
+      const kind = indexToKind((flags >> 6) & 0xf);
       const isTruck = (flags & 16) !== 0 || kind === 'truck';
       traffic.push({
         id,
@@ -532,11 +545,11 @@ export class FrameRing {
         truck: isTruck,
         loaded: (flags & 32) !== 0,
         kind,
-        hazardLights: (flags & 512) !== 0,
-        reversing: (flags & 1024) !== 0,
-        wrongWay: (flags & 2048) !== 0,
-        rogue: (flags & 4096) !== 0,
-        smashed: (flags & 8192) !== 0,
+        hazardLights: (flags & 1024) !== 0,
+        reversing: (flags & 2048) !== 0,
+        wrongWay: (flags & 4096) !== 0,
+        rogue: (flags & 8192) !== 0,
+        smashed: (flags & 16384) !== 0,
         launchY,
         launchPitch,
         launchRoll,
@@ -548,6 +561,7 @@ export class FrameRing {
       time: lerp(this.timestamps[slotA]!, this.timestamps[slotB]!, t),
       originOffsetZ,
       distanceMeters,
+      wrongWayMeters: lerp(e[pA + 15]!, e[pB + 15]!, t),
       damage,
       pose,
       traffic,
@@ -580,7 +594,9 @@ export class FrameRing {
 }
 
 export interface IncidentSnapshotEntry {
+  highlights?: DrivingHighlights;
   incidentId: string;
+  wrongWayMeters?: number;
   physics: PhysicsSnapshot;
   originOffsetZ: number;
   traffic: TrafficCar[];

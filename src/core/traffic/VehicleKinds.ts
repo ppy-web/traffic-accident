@@ -8,7 +8,8 @@ export type VehicleKind =
   | 'van'
   | 'bus'
   | 'suv'
-  | 'tractor';
+  | 'tractor'
+  | 'police';
 
 export const VEHICLE_KINDS: readonly VehicleKind[] = [
   'sedan',
@@ -19,6 +20,7 @@ export const VEHICLE_KINDS: readonly VehicleKind[] = [
   'bus',
   'suv',
   'tractor',
+  'police',
 ] as const;
 
 export interface VehicleKindSpec {
@@ -47,6 +49,22 @@ export interface VehicleKindSpec {
 }
 
 export const VEHICLE_KIND_SPECS: Record<VehicleKind, VehicleKindSpec> = {
+  police: {
+    kind: 'police',
+    length: 4.4,
+    width: 1.82,
+    height: 1.52,
+    cruiseKmh: [72, 72],
+    allowedLanes: [3],
+    innateRogue: false,
+    lightTarget: false,
+    wobbleAmp: 0,
+    wobbleFreq: 0,
+    smashBonus: 0,
+    smashKey: '',
+    justiceDamagePct: 0,
+    explosiveSmash: false,
+  },
   sedan: {
     kind: 'sedan',
     length: 4.4,
@@ -183,7 +201,7 @@ export function kindToIndex(kind: VehicleKind | undefined): number {
 }
 
 export function indexToKind(idx: number): VehicleKind {
-  return VEHICLE_KINDS[idx & 0x7] ?? 'sedan';
+  return VEHICLE_KINDS[idx] ?? 'sedan';
 }
 
 /** 按路段配比挑选街机模式新增车种（保持主体仍是常见车流，适度穿插中国特色路人与误入非机动车） */

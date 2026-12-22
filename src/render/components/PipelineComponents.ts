@@ -34,6 +34,7 @@ export interface PipelineContext {
   onToggleView: () => void;
   onTogglePause: () => void;
   onSlowmo: () => void;
+  onRecover: () => void;
   session: DriveSession;
   effects?: CollisionEffects;
   speedFx?: SpeedFx;
@@ -62,6 +63,7 @@ export class InputComponent extends Component {
       this.ctx.onToggleView();
     }
     if (frame.actions.slowmo) this.ctx.onSlowmo();
+    if (frame.actions.recover) this.ctx.onRecover();
     if (frame.actions.pause) {
       this.ctx.onTogglePause();
     }
@@ -124,9 +126,11 @@ export class PresenterComponent extends Component {
     const lane = Math.max(0, Math.min(2, Math.floor((state.pose.position.x - HIGHWAY_SPEC.medianWidth / 2) / HIGHWAY_SPEC.laneWidth)));
     this.guides.position.set(HIGHWAY_SPEC.medianWidth / 2 + (lane + 0.5) * HIGHWAY_SPEC.laneWidth, 0, state.pose.position.z);
     this.guides.visible = this.ctx.uiStore.snapshot.laneAssist && !this.ctx.uiStore.snapshot.home && !this.ctx.uiStore.snapshot.result;
-    this.ctx.carView.syncPose(state.prevPose, state.pose, state.alpha, state.distanceMeters);
-    this.ctx.carView.syncDamage(state.damage);
     const screen = this.ctx.uiStore.snapshot;
+    const signalTime = screen.home ? state.realTime : state.simTime;
+    this.ctx.carView.setVehicle(state.vehicle);
+    this.ctx.carView.syncPose(state.prevPose, state.pose, state.alpha, state.distanceMeters, signalTime, screen.reducedMotion);
+    this.ctx.carView.syncDamage(state.damage);
     const showroom = !!screen.result && screen.result.score !== null &&
       !screen.highlight && !screen.replay && !screen.practiceOriginal;
     this.ctx.carView.root.visible = this.ctx.roadView.root.visible = this.ctx.trafficView.root.visible = !showroom;
@@ -149,7 +153,7 @@ export class PresenterComponent extends Component {
     const viewRange = 325 + Math.max(0, Math.min(1, (speedKmh - 120) / 129)) * 155;
     this.ctx.roadView.update(this.ctx.carView.root.position.z, state.originOffsetZ, speedKmh);
     this.ctx.trafficView.update(state.traffic, state.originOffsetZ, state.alpha,
-      playerS, state.cargo, viewRange, state.simTime);
+      playerS, state.cargo, viewRange, signalTime, screen.reducedMotion);
 
     this.ctx.updateLighting(state.originOffsetZ - this.ctx.carView.root.position.z, speedKmh, exposureBoost);
 
@@ -161,6 +165,8 @@ export class PresenterComponent extends Component {
     const speedRounded = Math.round(state.pose.speedKmh);
     const shouldPushHud =
       speedRounded !== this.ctx.uiStore.snapshot.speedKmh || this.hudTimer >= 0.1 ||
+      screen.reversing !== !!state.pose.reversing || screen.brakeFailed !== !!state.pose.brakeFailed ||
+      screen.flipped !== state.flipped ||
       this.ctx.uiStore.snapshot.incident?.id !== state.incident?.id ||
       this.ctx.uiStore.snapshot.arcade.popup?.id !== state.arcade.popup?.id ||
       this.ctx.uiStore.snapshot.damagePct !== Math.round(state.damagePct);
@@ -185,6 +191,10 @@ export class PresenterComponent extends Component {
         })(),
         distanceKm: state.distanceMeters / 1000,
         braking: state.pose.braking,
+        reversing: !!state.pose.reversing,
+        brakeFailed: !!state.pose.brakeFailed,
+        wrongWayMeters: Math.floor(state.wrongWayMeters),
+        flipped: state.flipped,
         fps: Math.round(perf.fps),
         p95Ms: Number(perf.p95Ms.toFixed(1)),
         qualityTier: this.ctx.quality.preset.tier,
@@ -231,6 +241,7 @@ export class CameraRigComponent extends Component {
         snap.home,
         this.ctx.carView.cockpitEye,
         snap.reducedMotion,
+        this.ctx.latestSimState.pose.reversing,
       );
       this.ctx.carView.setCameraPerspective(this.ctx.cameraRig.inside,this.ctx.cameraRig.crossingRoof);
       const activeDrive = !snap.home && !snap.paused && !snap.highlight && (!snap.result || snap.replay);

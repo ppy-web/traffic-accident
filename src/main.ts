@@ -12,6 +12,7 @@ import { Orientation, PerformanceMonitor, Viewer, type GLTFAsset } from '@xviewe
 import { UIStore, type AppCommands } from './app/UIStore';
 import { randomSeed } from './core/rng/SeededRandom';
 import { Simulation, type GameMode, type ScenarioType } from './core/Simulation';
+import { isPlayerVehicle, PLAYER_VEHICLES } from './core/PlayerVehicles';
 import { AssetPipeline } from './platform/assets/AssetPipeline';
 import { I18n } from './platform/i18n/I18n';
 import { InputSystem } from './platform/input/InputSystem';
@@ -75,6 +76,7 @@ declare global {
       toggleView: () => void;
       toggleLanguage: () => void;
       toggleModelMode: () => void;
+      recoverVehicle: () => void;
       reset80: () => void;
       advanceForTest: (seconds: number, controls: { throttle: number; brake: number; steer: number }, untilIncident?: boolean) => void;
     };
@@ -86,6 +88,7 @@ async function bootstrap(): Promise<void> {
   const fixedSeed = parseSeedParam(params.get('seed'));
   const forcedScenario = parseScenarioParam(params.get('scenario'));
   const urlMode = parseModeParam(params.get('mode'));
+  const urlVehicle = params.get('vehicle');
   const perfEnabled = params.get('perf') === '1';
   const nextSeed = () => fixedSeed ?? randomSeed();
   const initialSeed = nextSeed();
@@ -112,17 +115,19 @@ async function bootstrap(): Promise<void> {
       laneAssist: saved.laneAssist === true,
       reducedMotion: saved.reducedMotion === true,
       bgm,
+      vehicle: isPlayerVehicle(saved.vehicle) ? saved.vehicle : 'sedan-v1',
       gameMode: urlMode ?? 'arcade',
       slowMode: ['auto', 'manual', 'off'].includes(saved.slowMode) ? saved.slowMode : 'auto',
     });
   } catch {
     if (urlMode) uiStore.patch({ gameMode: urlMode });
   }
+  if (isPlayerVehicle(urlVehicle)) uiStore.patch({ vehicle: urlVehicle });
   const saveAssists = () => {
     try {
-      const { warning, distanceHint, laneAssist, reducedMotion, bgm, gameMode, slowMode } = uiStore.snapshot;
+      const { warning, distanceHint, laneAssist, reducedMotion, bgm, gameMode, slowMode, vehicle } = uiStore.snapshot;
       localStorage.setItem('cd_assists_v1', JSON.stringify({
-        warning, distanceHint, laneAssist, reducedMotion, bgm, gameMode, slowMode,
+        warning, distanceHint, laneAssist, reducedMotion, bgm, gameMode, slowMode, vehicle,
       }));
     } catch { /* storage is optional */ }
   };
@@ -152,6 +157,10 @@ async function bootstrap(): Promise<void> {
       session.setGameMode(mode);
       saveAssists();
     },
+    setVehicle: vehicle => {
+      session.setVehicle(vehicle);
+      saveAssists();
+    },
     setSlowMode: value => {
       session.setSlowMode(value);
       uiStore.patch({ slowMode: value });
@@ -161,6 +170,7 @@ async function bootstrap(): Promise<void> {
       const s = uiStore.snapshot;
       if (!s.paused && !s.result && s.slowMode === 'manual') session.current?.activateSlowmo();
     },
+    recoverVehicle: session.recover,
     setTouchButton: (button, pressed) => {
       input.setTouchButton(button, pressed);
     },
@@ -180,7 +190,7 @@ async function bootstrap(): Promise<void> {
     // 2. 动态加载并初始化 Rapier 物理世界，避免首帧加载进度条被 4 MB WASM 阻塞
     uiStore.patch({ loadingProgress: 0.4, loadingStatus: 'loadStep3' });
     const { RapierAdapter } = await import('./core/physics/RapierAdapter');
-    const activeSim = new Simulation(new RapierAdapter(), undefined, {
+    const activeSim = new Simulation(new RapierAdapter(), PLAYER_VEHICLES[uiStore.snapshot.vehicle], {
       seed: initialSeed,
       forcedScenario,
       mode: uiStore.snapshot.gameMode,
@@ -253,7 +263,7 @@ async function bootstrap(): Promise<void> {
       mirrors?.applyQuality(preset);
       roadView.detail = preset.sceneryDetail;
       trafficView.models.detailRange = preset.trafficModelRange;
-      carView.setDetail(preset.tier === 'Q1' || preset.tier === 'Q0');
+      carView.setDetail(quality.isMobile || preset.tier === 'Q1' || preset.tier === 'Q0');
       sunLight.shadow.intensity = preset.shadowsEnabled ? 1 : 0;
       if (sunLight.shadow.mapSize.x !== preset.shadowSize) {
         sunLight.shadow.map?.dispose();
@@ -326,13 +336,14 @@ async function bootstrap(): Promise<void> {
       },
       latestInput: {
         controls: { throttle: 0, brake: 0, steer: 0 },
-        actions: { switchView: false, pause: false, slowmo: false },
+        actions: { switchView: false, pause: false, slowmo: false, recover: false },
       },
       latestSimState: initialState,
       executionOrderLog: [],
       onToggleView: commands.toggleView,
       onTogglePause: commands.togglePause,
       onSlowmo: commands.slowmo,
+      onRecover: commands.recoverVehicle,
     };
 
     viewer.add(new InputComponent(ctx));
@@ -380,6 +391,7 @@ async function bootstrap(): Promise<void> {
         return true;
       },
       toggleView: commands.toggleView,
+      recoverVehicle: commands.recoverVehicle,
       toggleLanguage: commands.toggleLanguage,
       toggleModelMode: () => {
         carView.setMode(carView.currentMode === 'glb' ? 'fallback' : 'glb');

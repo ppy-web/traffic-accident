@@ -4,6 +4,7 @@ import { RapierAdapter } from '../../src/core/physics/RapierAdapter';
 import { FrameRing } from '../../src/core/record/FrameRing';
 import { emptyDamage } from '../../src/core/model';
 import { DEFAULT_SEDAN_SPEC, type VehiclePose } from '../../src/core/types';
+import { PLAYER_VEHICLES } from '../../src/core/PlayerVehicles';
 import { vehicleKind, type TrafficCar } from '../../src/core/traffic/TrafficSystem';
 import { VEHICLE_KINDS } from '../../src/core/traffic/VehicleKinds';
 import { getForwardLaneCenterX } from '../../src/core/world/HighwayConfig';
@@ -30,16 +31,16 @@ function advance(
   return s;
 }
 
-describe('v1.1 趣味性增强 · 249 km/h 极速、新路人、新险情与地平线正向奖励', () => {
-  it('极速可顺畅冲到 249 km/h 且严格硬封顶，高速段仍可稳定变道', async () => {
-    sim = new Simulation(new RapierAdapter(), undefined, { seed: 7, mode: 'arcade' });
+describe('趣味性增强 · 极速、新路人、新险情与地平线正向奖励', () => {
+  it('小米 SU7 可冲到 320 km/h 且严格硬封顶，高速段仍可稳定变道', async () => {
+    sim = new Simulation(new RapierAdapter(), PLAYER_VEHICLES.su7, { seed: 7, mode: 'arcade' });
     await sim.init(80);
     sim.setSlowMode('off');
-    // 把同向车辆移至最右侧车道，测试纯直道 80 -> 249 km/h 极速加速与高速变道
+    // 把同向车辆移至右侧，测试纯直道 80 -> 320 km/h 极速加速与高速变道
     let maxObserved = 0;
     const reached = advance(sim, 22, s => {
       for (const c of s.traffic) {
-        if (c.direction > 0) {
+        if (c.direction > 0 && c.kind !== 'police') {
           c.lane = 2;
           c.x = c.prevX = getForwardLaneCenterX(2);
         }
@@ -47,15 +48,15 @@ describe('v1.1 趣味性增强 · 249 km/h 极速、新路人、新险情与地�
       if (s.pose.speedKmh > maxObserved) maxObserved = s.pose.speedKmh;
       return gas;
     }, s => s.simTime >= 20);
-    expect(maxObserved).toBeGreaterThanOrEqual(245);
-    expect(maxObserved).toBeLessThanOrEqual(249.2);
-    expect(reached.pose.speedKmh).toBeGreaterThanOrEqual(245);
-    expect(reached.pose.speedKmh).toBeLessThanOrEqual(249.2);
+    expect(maxObserved).toBeGreaterThanOrEqual(319.5);
+    expect(maxObserved).toBeLessThanOrEqual(320.01);
+    expect(reached.pose.speedKmh).toBeGreaterThanOrEqual(319.5);
+    expect(reached.pose.speedKmh).toBeLessThanOrEqual(320.01);
     expect(reached.arcade.speedBand).toBe(4);
     expect(reached.arcade.speedMult).toBe(2.5);
     expect(reached.arcade.funScore).toBeGreaterThan(500);
 
-    // 接近 249 km/h 时向左变道 1.2 秒，应完成约一条车道的横移且不翻车
+    // 极速时向左变道 1.2 秒，应完成约一条车道的横移且不翻车
     const xBefore = reached.pose.position.x;
     const laneChanged = advance(sim, 1.2, () => ({ throttle: 1, brake: 0, steer: -1 }));
     expect(xBefore - laneChanged.pose.position.x).toBeGreaterThan(2.0);
@@ -73,7 +74,7 @@ describe('v1.1 趣味性增强 · 249 km/h 极速、新路人、新险情与地�
     expect(kinds.has('bus')).toBe(true);
     expect(kinds.has('suv')).toBe(true);
 
-    // FrameRing 打包解包全部 8 种车种 + 双闪/倒车/逆行/违规/弹飞状态
+    // FrameRing 打包解包全部车种 + 双闪/倒车/逆行/违规/弹飞状态
     const ring = new FrameRing({ sampleRateHz: 10, durationSec: 2, maxActors: 12 });
     const pose: VehiclePose = {
       position: { x: 5.625, y: 0.75, z: -10 },
@@ -276,11 +277,19 @@ describe('v1.1 趣味性增强 · 249 km/h 极速、新路人、新险情与地�
     let hitCount = 0;
     let cur = sim.getReadonlyState();
     const centerX = getForwardLaneCenterX(1);
-    const keepCenter = (s: SimReadonlyState) => ({
-      throttle: 1,
-      brake: 0,
-      steer: Math.max(-0.6, Math.min(0.6, (centerX - s.pose.position.x) * 0.25)),
-    });
+    // 连撞会把车转到逆向或顶住护栏。测试驾驶员先倒出、调头，再进行下一次撞击。
+    let backingOut = false;
+    const keepCenter = ({ pose }: SimReadonlyState) => {
+      const heading = pose.rotation.y * pose.rotation.w;
+      if (pose.speedKmh < 2 && Math.abs(heading) > 0.4) backingOut = true;
+      if (pose.speedKmh > 12) backingOut = false;
+      if (backingOut) return { throttle: 0, brake: 1, steer: heading > 0 ? -1 : 1 };
+      const correction = (centerX - pose.position.x) * 0.13 + 2.4 * heading + pose.angularVelocity.y * 0.2;
+      const steer = Math.abs(pose.rotation.y) > 0.7
+        ? (pose.position.x > centerX ? 1 : -1)
+        : Math.max(-0.6, Math.min(0.6, correction));
+      return { throttle: 1, brake: 0, steer };
+    };
     const moveTruckBehind = (id: number, s: SimReadonlyState) => {
       const t = s.traffic.find(c => c.id === id);
       if (t) {

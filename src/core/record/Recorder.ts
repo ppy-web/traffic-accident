@@ -60,15 +60,16 @@ export class Recorder {
     cargo?: CargoPose | null,
     input?: ControlInput,
     exact = false,
+    wrongWayMeters = 0,
   ): void {
     if (!exact && simTime - this.lastSampleSimTime < 1 / this.frameRing.sampleRateHz - 1e-4) {
       return;
     }
     this.lastSampleSimTime = simTime;
-    this.frameRing.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input);
+    this.frameRing.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input, exact, wrongWayMeters);
 
     if (this.clipState === 'recording' || this.clipState === 'postRoll') {
-      this.clip.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input, exact);
+      this.clip.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input, exact, wrongWayMeters);
       if (this.clipState === 'postRoll' && simTime >= this.postRollUntil) this.clipState = 'sealed';
     }
   }
@@ -102,14 +103,18 @@ export class Recorder {
     forcedCrash: boolean,
     cargo?: CargoPose | null,
     input?: ControlInput,
+    wrongWayMeters = 0,
+    enforcement = false,
   ): void {
-    if (forcedCrash) this.frameRing.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input);
-    if (this.clipState === 'recording' || this.clipState === 'postRoll') {
-      this.clip.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input);
+    if (forcedCrash) {
+      this.frameRing.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input, true, wrongWayMeters);
+    }
+    // 执法终局必须能看到最后一次接触或逆行，不能播放很早之前已封存的险情。
+    if (enforcement || (this.clipState === 'idle' && forcedCrash)) {
+      this.clip.copyFrom(this.frameRing, simTime - (enforcement ? 10 : this.preRollSec));
       this.clipState = 'sealed';
-    } else if (this.clipState === 'idle' && forcedCrash) {
-      this.clip.copyFrom(this.frameRing, simTime - this.preRollSec);
-      this.clip.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input);
+    } else if (this.clipState === 'recording' || this.clipState === 'postRoll') {
+      this.clip.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input, true, wrongWayMeters);
       this.clipState = 'sealed';
     }
   }

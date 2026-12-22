@@ -22,6 +22,7 @@ export class CameraRig {
   private readonly tmpOffset = new THREE.Vector3();
   private initialized = false;
   private demo = 1;
+  private reverse = 0;
 
   get inside(): boolean {
     return this.blend >= 0.72;
@@ -65,6 +66,12 @@ export class CameraRig {
     this.update(carRoot, camera, spec, 80, 1 / 60,true);
   }
 
+  /** 车辆一键复位后立刻摆正跟车机位，避免镜头阻尼从翻转车底扫过。 */
+  snapOrientation(): void {
+    this.initialized = false;
+    this.reverse = 0;
+  }
+
   update(
     carRoot: THREE.Object3D,
     camera: THREE.PerspectiveCamera,
@@ -74,6 +81,7 @@ export class CameraRig {
     home = false,
     eye?: THREE.Vector3,
     reducedMotion = false,
+    reversing = false,
   ): void {
     const targetBlend = this.mode === 'cockpit' ? 1 : 0;
     const step = dt / this.transitionSec;
@@ -91,13 +99,19 @@ export class CameraRig {
     // 第三人称目标位置与观察点（高速时微压低机位、微后拉，强化贴地疾驰感）
     const portrait = camera.aspect < 0.85;
     this.demo = THREE.MathUtils.damp(this.demo,home ? 1 : 0,7.5,dt);
+    this.reverse = THREE.MathUtils.damp(this.reverse, reversing && !home ? 1 : 0, 5, dt);
     const demo = this.demo;
+    const reverse = this.reverse * (reducedMotion ? .72 : 1);
     const angle = demo * (portrait ? 0.205 : 0.54);
-    const radius = THREE.MathUtils.lerp(spec.chaseCameraOffset.z + speedRatio * 1.15 + hyperRatio * 0.55,portrait ? 8.52 : 8.12,demo) +
+    const van = spec.id === 'v800';
+    const extraRoom = van ? (portrait ? 1.58 : 2.84) : (spec.chassisSize.length - 4.4) * 1.22;
+    const radius = THREE.MathUtils.lerp(spec.chaseCameraOffset.z + speedRatio * 1.15 + hyperRatio * 0.55 + reverse * 2.6,
+      (portrait ? 8.52 : 8.12) + extraRoom, demo) +
       (portrait ? 1.35 : 0);
     this.tmpOffset.set(
       spec.chaseCameraOffset.x + Math.sin(angle)*radius,
-      THREE.MathUtils.lerp(spec.chaseCameraOffset.y - 0.23 + speedRatio * 0.16 - hyperRatio * 0.14,1.56,demo),
+      THREE.MathUtils.lerp(spec.chaseCameraOffset.y - 0.23 + speedRatio * 0.16 - hyperRatio * 0.14 + reverse * 4.2,
+        van ? 1.82 : 1.56, demo),
       Math.cos(angle)*radius,
     );
     this.tmpOffset.applyQuaternion(carRoot.quaternion);
@@ -110,9 +124,11 @@ export class CameraRig {
     }
 
     // 演示使用后侧视角，接管后逐渐将视线移向前方路面。
-    const ahead = THREE.MathUtils.lerp(14 + speedRatio * 5 + hyperRatio * 4,0.5,demo);
+    // 倒车时俯视车尾附近的路面，仍保持镜头和车辆朝向一致，便于反打方向。
+    const ahead = THREE.MathUtils.lerp(14 + speedRatio * 5 + hyperRatio * 4 - reverse * 15.7,.5,demo);
     this.chaseLook.set(-Math.sin(angle)*ahead,
-      THREE.MathUtils.lerp(portrait ? -0.76 : -0.28,portrait ? 1.35 : 1.08,demo),-Math.cos(angle)*ahead);
+      THREE.MathUtils.lerp(portrait ? -.76 : -.28, (portrait ? 1.35 : 1.08) + (van ? .435 : 0), demo),
+      -Math.cos(angle)*ahead);
     this.chaseLook.applyQuaternion(carRoot.quaternion).add(carRoot.position);
 
     // 第一人称驾驶舱目标位置与观察点

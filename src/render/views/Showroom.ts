@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Result } from '../../core/model';
 import type { CarView } from './CarView';
+import { rideHeight } from './vehicles/PlayerBody';
 
 const anchors = {
   front: [0,0.05,-2.04], left: [-0.89,0.02,0], right: [0.89,0.02,0], rear: [0,0.08,2.01],
@@ -69,7 +70,7 @@ export class Showroom {
       car.setCameraPerspective(false);
       this.model = car.root.clone();
       this.model.visible = true;
-      this.model.position.set(0,0.745,0);
+      this.model.position.set(0,rideHeight(car.spec),0);
       this.scene.add(this.model);
       this.scene.environment = environment;
       const d = result.damage;
@@ -84,16 +85,20 @@ export class Showroom {
     renderer.clear();
     if (rect.width && rect.height) {
       this.camera.aspect = rect.width / rect.height;
-      const dist = Math.max(6.1,10.8 / this.camera.aspect);
+      const size = car.spec.chassisSize;
+      const dist = Math.max(6.1,10.8 / this.camera.aspect) * (size.length / 4.4);
       this.camera.position.set(0,0.67 + dist * 0.295,dist);
-      this.camera.lookAt(0,0.59,0);
+      this.camera.lookAt(0,car.spec.id === 'v800' ? .86 : .59,0);
       this.camera.updateProjectionMatrix();
       renderer.setViewport(rect.left - canvas.left,canvas.bottom - rect.bottom,rect.width,rect.height);
       renderer.render(this.scene,this.camera);
       renderer.setViewport(0,0,canvas.width,canvas.height);
       for (const region of Object.keys(anchors) as (keyof typeof anchors)[]) {
         const element = document.getElementById('pin-' + region)!;
-        this.normal.fromArray(anchors[region]).applyQuaternion(this.model.quaternion);
+        this.normal.fromArray(anchors[region]);
+        this.normal.z *= size.length / 4.4;
+        this.normal.x *= size.width / 1.8;
+        this.normal.applyQuaternion(this.model.quaternion);
         element.hidden = result.damage[region] <= 0 || this.normal.z < 0.035;
         if (element.hidden) continue;
         this.point.copy(this.normal).add(this.model.position).project(this.camera);

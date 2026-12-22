@@ -1,121 +1,128 @@
 import type { Result } from '../model';
+import { PLAYER_VEHICLES, WRONG_WAY_LIMIT_METERS } from '../PlayerVehicles';
 
+const tiers = {
+  nurburgringChamp: 'S', modelDriver: 'S', rookie: '★', justiceLord: 'S', justiceHero: 'A',
+  hyperPilot: 'S', nearMissAce: 'A', railPolisher: 'B', oldDriverLegend: 'S', oldDriver: 'A',
+  cleanMaster: 'A', speedDemon: 'B', zenCruiser: 'B', joyrider: 'C',
+  selfArrest: '★', reverseBooked: '★', wrongExit: '★', rollCall: '★',
+  patrolBrake: '★', expressTicket: '★', doorstep: '★', lastSecond: 'S',
+  comeback: 'S', rearview: 'A', reverseHelper: 'B', stuntVan: 'S',
+  endlessVan: 'S', vanWaltz: 'A', singleUse: '★', concierge: 'A',
+  liftoff: 'S', riceFlour: '★', threadNeedle: 'S', ecoSu7: 'B',
+  onDuty: 'S', speedTrap: 'A', quietShift: 'A', redline: 'A',
+  vintageSprint: 'S', fullCombo: 'S', parcel: 'A', reverseReader: 'A',
+  twoDirections: 'A', marketDay: 'A', gapKeeper: 'A',
+} as const;
+
+export type PersonaId = keyof typeof tiers;
 export interface ArcadePersona {
-  id:
-    | 'nurburgringChamp'
-    | 'modelDriver'
-    | 'rookie'
-    | 'justiceLord'
-    | 'justiceHero'
-    | 'hyperPilot'
-    | 'nearMissAce'
-    | 'railPolisher'
-    | 'oldDriverLegend'
-    | 'oldDriver'
-    | 'cleanMaster'
-    | 'speedDemon'
-    | 'zenCruiser'
-    | 'joyrider';
-  /** 角标字母或图标标签（纯视觉点缀） */
-  tier: 'S' | 'A' | 'B' | 'C' | '★';
-  /** 称号文案键（如「模范司机」「纽北冠军」「菜鸟」「老司机」「高速判官」） */
+  id: PersonaId;
+  tier: typeof tiers[PersonaId];
   titleKey: string;
-  /** 会心一笑的一句话正向点评文案键 */
   noteKey: string;
 }
 
-/**
- * 统一驾驶风格正向玩梗评价系统：
- * 不再区分模式，全凭玩家自己的脚法与驾驶习惯开出专属称号，
- * 无论规范长途、极速刷圈、疯狂正义执行还是出门就报废，都有令人会心一笑的正向锐评。
- */
-export function pickArcadePersona(result: Pick<
-  Result,
-  | 'distanceMeters'
-  | 'damagePct'
-  | 'avoidedCount'
-  | 'collisionCount'
-  | 'lastImpact'
-  | 'topSpeedKmh'
-  | 'avgSpeedKmh'
-  | 'highSpeedSec'
-  | 'nearMissCount'
-  | 'maxCombo'
-  | 'rogueClearedCount'
->): ArcadePersona {
-  const distanceKm = result.distanceMeters / 1000;
-  const rogue = result.rogueClearedCount ?? 0;
-  const topSpeed = result.topSpeedKmh ?? 0;
-  const avgSpeed = result.avgSpeedKmh ?? 0;
-  const highSpeedSec = result.highSpeedSec ?? 0;
-  const nearMiss = result.nearMissCount ?? 0;
-  const maxCombo = result.maxCombo ?? 1;
+// 兼容原有的中英文本键，新增称号直接用 ID 生成两种文本键。
+const originalKeys: Partial<Record<PersonaId, string>> = {
+  nurburgringChamp: 'Nurburgring', nearMissAce: 'NearMiss', railPolisher: 'Rail',
+  oldDriverLegend: 'OldLegend', cleanMaster: 'Clean', speedDemon: 'Speed', zenCruiser: 'Zen', joyrider: 'Joy',
+};
 
-  // 1. 平均速度 ≥ 150 km/h 且总距离 ≥ 8 km →【纽北冠军】
-  if (avgSpeed >= 150 && distanceKm >= 8) {
-    return { id: 'nurburgringChamp', tier: 'S', titleKey: 'personaNurburgringTitle', noteKey: 'personaNurburgringNote' };
+export function persona(id: PersonaId): ArcadePersona {
+  const key = 'persona' + (originalKeys[id] ?? id[0]!.toUpperCase() + id.slice(1));
+  return { id, tier: tiers[id], titleKey: key + 'Title', noteKey: key + 'Note' };
+}
+
+export function isPersonaId(value: unknown): value is PersonaId {
+  return typeof value === 'string' && Object.hasOwn(tiers, value);
+}
+
+type PersonaInput = Pick<Result,
+  'distanceMeters' | 'damagePct' | 'avoidedCount' | 'collisionCount' | 'lastImpact' |
+  'topSpeedKmh' | 'avgSpeedKmh' | 'highSpeedSec' | 'nearMissCount' | 'maxCombo' | 'rogueClearedCount' |
+  'vehicle' | 'highlights'
+> & Partial<Pick<Result, 'reason' | 'incidents'>>;
+
+export function personaValues(r: PersonaInput) {
+  const h = r.highlights;
+  return {
+    speed: Math.max(h?.peakKmh ?? 0, r.topSpeedKmh ?? 0),
+    cap: PLAYER_VEHICLES[r.vehicle ?? 'sedan-v1'].maxSpeedKmh,
+    limit: WRONG_WAY_LIMIT_METERS / 1000,
+    wrong: Math.floor(h?.longestWrongWay ?? 0),
+    reverse: Math.round(h?.reverseMeters ?? 0),
+    failed: Math.round(h?.metersWithoutBrakes ?? 0),
+    sway: Math.round(h?.swaySeconds ?? 0),
+    swayAt: PLAYER_VEHICLES.v800.swayAboveKmh!,
+    rogue: r.rogueClearedCount ?? 0,
+    combo: r.maxCombo ?? 1,
+    near: r.nearMissCount ?? 0,
+  };
+}
+
+/** 两种模式共享。优先评价真正结束本局的事件，其次是脱困、车型挑战与驾驶习惯。 */
+export function pickArcadePersona(r: PersonaInput): ArcadePersona {
+  const { vehicle, highlights: h, distanceMeters: distance, damagePct, collisionCount } = r;
+  const { speed, cap, rogue, combo, near } = personaValues(r);
+  const clean = collisionCount === 0 && damagePct <= 5 && rogue === 0;
+  if (r.reason === 'arrested') {
+    if (vehicle === 'police') return persona('selfArrest');
+    if (h?.reversing && h.reverseWrongWayMeters >= WRONG_WAY_LIMIT_METERS - 1) return persona('reverseBooked');
+    return persona('wrongExit');
   }
-
-  // 2. 全程规范驾驶超过 10 km（零碰撞、不撞飞、极低/零车损）→【模范司机】
-  if (distanceKm >= 10 && result.damagePct <= 5 && result.collisionCount === 0 && rogue === 0) {
-    return { id: 'modelDriver', tier: 'S', titleKey: 'personaModelDriverTitle', noteKey: 'personaModelDriverNote' };
+  if (r.reason === 'policeCrash') {
+    if (vehicle === 'police') return persona('rollCall');
+    if (vehicle === 'v800' && h?.brakeFailed) return persona('patrolBrake');
+    return persona(speed >= 250 ? 'expressTicket' : 'doorstep');
   }
+  if (h?.recovery === 'recovered') return persona('comeback');
+  if (h?.returnedToLane && h.longestWrongWay >= WRONG_WAY_LIMIT_METERS * .75) return persona('lastSecond');
+  if (h && h.reverseMeters >= 200) return persona('rearview');
 
-  // 3. 短距离就撞报废 / 刚出发就重损 → 俏皮鼓励版【菜鸟】
-  if ((result.damagePct >= 95 && distanceKm < 1.5) || (distanceKm < 0.7 && result.damagePct >= 40)) {
-    return { id: 'rookie', tier: '★', titleKey: 'personaRookieTitle', noteKey: 'personaRookieNote' };
+  if (vehicle === 'su7') {
+    if (r.reason === 'scrap' && speed >= 260) return persona('riceFlour');
+    if (speed >= cap) return persona('liftoff');
+    if (near >= 5) return persona('threadNeedle');
   }
-
-  // 4. 正义执行大师（撞飞 ≥ 6 台违章/乱入车）→【高速判官】
-  if (rogue >= 6) {
-    return { id: 'justiceLord', tier: 'S', titleKey: 'personaJusticeLordTitle', noteKey: 'personaJusticeLordNote' };
+  if (vehicle === 'v800' && h) {
+    if (h.brakeFailed && h.swaySeconds >= 3 && h.metersWithoutBrakes >= 150) return persona('stuntVan');
+    if (h.metersWithoutBrakes >= 1000) return persona('endlessVan');
+    if (h.swaySeconds >= 1) return persona('vanWaltz');
+    if (h.brakeFailed) return persona('singleUse');
   }
+  if (vehicle === 'police' && rogue >= 3) return persona('onDuty');
+  if (combo >= 5) return persona('fullCombo');
+  if (vehicle === 'sedan-v1' && near >= 5) return persona('vintageSprint');
 
-  // 5. 贴地飞行员（245+ km/h 狂飙 ≥ 8 秒）→【贴地飞行员】
-  if (topSpeed >= 245 && highSpeedSec >= 8) {
-    return { id: 'hyperPilot', tier: 'S', titleKey: 'personaHyperPilotTitle', noteKey: 'personaHyperPilotNote' };
+  if ((r.avgSpeedKmh ?? 0) >= 150 && distance >= 8000) return persona('nurburgringChamp');
+  if (distance >= 10000 && clean) return persona('modelDriver');
+  if ((damagePct >= 95 && distance < 1500) || (distance < 700 && damagePct >= 40)) return persona('rookie');
+  if (rogue >= 6) return persona('justiceLord');
+  if (vehicle === 'police' && speed >= 230) return persona('speedTrap');
+  if (speed >= 245 && (r.highSpeedSec ?? 0) >= 8) return persona('hyperPilot');
+  if (distance >= 8000) return persona('oldDriverLegend');
+  if (rogue >= 3) return persona('justiceHero');
+  if (near >= 8 || combo >= 4) return persona('nearMissAce');
+
+  const avoided = new Set(r.incidents?.filter(i => i.outcome === 'avoided').map(i => i.type));
+  if (avoided.has('etrikeSwerve') && avoided.has('ebikeWeave')) return persona('marketDay');
+  if (avoided.has('wrongWay')) return persona('twoDirections');
+  if (avoided.has('reversingCar')) return persona('reverseReader');
+  if (avoided.has('fallingCargo')) return persona('parcel');
+  if (avoided.has('cutIn') && avoided.has('suddenBrake')) return persona('gapKeeper');
+
+  if (h && h.reverseMeters >= 15) return persona('reverseHelper');
+  if (vehicle === 'sedan-v1' && speed >= cap) return persona('redline');
+  if (clean && distance >= 1500) {
+    if (vehicle === 'police') return persona('quietShift');
+    if (vehicle === 'su7' && speed < 130) return persona('ecoSu7');
+    if (vehicle === 'v800' && h && h.swaySeconds === 0) return persona('concierge');
   }
-
-  // 6. 超级长途（≥ 8 km）→【传奇老司机】
-  if (distanceKm >= 8) {
-    return { id: 'oldDriverLegend', tier: 'S', titleKey: 'personaOldLegendTitle', noteKey: 'personaOldLegendNote' };
-  }
-
-  // 7. 正义执行达人（撞飞 3–5 台违章车）→【正义执行官】
-  if (rogue >= 3) {
-    return { id: 'justiceHero', tier: 'A', titleKey: 'personaJusticeHeroTitle', noteKey: 'personaJusticeHeroNote' };
-  }
-
-  // 8. 疯狂擦肩超车（≥ 8 次或最高连击 ≥ 4×）→【秋名山刀锋】
-  if (nearMiss >= 8 || maxCombo >= 4) {
-    return { id: 'nearMissAce', tier: 'A', titleKey: 'personaNearMissTitle', noteKey: 'personaNearMissNote' };
-  }
-
-  // 9. 开了较长距离（≥ 4 km）→【老司机】
-  if (distanceKm >= 4) {
-    return { id: 'oldDriver', tier: 'A', titleKey: 'personaOldDriverTitle', noteKey: 'personaOldDriverNote' };
-  }
-
-  // 10. 几乎无伤还成功避险 →【无伤大师】
-  if (result.damagePct <= 5 && result.avoidedCount >= 1 && distanceKm >= 1.0) {
-    return { id: 'cleanMaster', tier: 'A', titleKey: 'personaCleanTitle', noteKey: 'personaCleanNote' };
-  }
-
-  // 11. 一路刮护栏火花带闪电 →【护栏抛光王】
-  if (result.lastImpact === 'guardrail' && result.collisionCount >= 2 && distanceKm >= 1.2) {
-    return { id: 'railPolisher', tier: 'B', titleKey: 'personaRailTitle', noteKey: 'personaRailNote' };
-  }
-
-  // 12. 冲上 210+ km/h →【风火轮】
-  if (topSpeed >= 210) {
-    return { id: 'speedDemon', tier: 'B', titleKey: 'personaSpeedTitle', noteKey: 'personaSpeedNote' };
-  }
-
-  // 13. 低速安稳赏景 →【佛系兜风王】
-  if (topSpeed < 130 && result.damagePct < 40) {
-    return { id: 'zenCruiser', tier: 'B', titleKey: 'personaZenTitle', noteKey: 'personaZenNote' };
-  }
-
-  // 14. 兜底正向夸奖 →【快乐车手】
-  return { id: 'joyrider', tier: 'C', titleKey: 'personaJoyTitle', noteKey: 'personaJoyNote' };
+  if (distance >= 4000) return persona('oldDriver');
+  if (damagePct <= 5 && r.avoidedCount >= 1 && distance >= 1000) return persona('cleanMaster');
+  if (r.lastImpact === 'guardrail' && collisionCount >= 2 && distance >= 1200) return persona('railPolisher');
+  if (speed >= 210) return persona('speedDemon');
+  if (speed < 130 && damagePct < 40) return persona('zenCruiser');
+  return persona('joyrider');
 }

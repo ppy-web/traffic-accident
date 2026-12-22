@@ -1,6 +1,7 @@
 import type { TrafficCar } from '../traffic/TrafficSystem';
 import type { CargoPose, ControlInput, VehiclePose, VehicleSpec, Vec3 } from '../types';
 import type { DamageRegion } from '../model';
+import type { DriveControlsState } from './DriveControls';
 
 /**
  * 碰撞对象分类（用于区分"他车安全"与护栏擦碰等扣分项）
@@ -17,6 +18,7 @@ export interface PhysicsSnapshot {
   steerAngle: number;
   trafficHandles: [number, number][];
   braking: boolean;
+  controls?: DriveControlsState;
   distanceMeters: number;
   capturedAtSimTime: number;
   cargoHandle?: number;
@@ -42,6 +44,8 @@ export interface PhysicsAdapter {
   init(): Promise<void>;
   createRoadGround(width: number, length: number): void;
   spawnPlayerVehicle(spec: VehicleSpec, position: Vec3, initialSpeedKmh: number): void;
+  /** 将翻覆或卡住的玩家车辆一键摆正到指定安全位置，不重置车流与车损 */
+  recoverVehicle(position: Vec3, speedMs?: number): void;
   syncTraffic(cars: readonly TrafficCar[], origin: number, playerS: number, softRogue?: boolean): void;
   dropCargo(truck: TrafficCar, origin: number): void;
   readCargo(origin: number): CargoPose | null;

@@ -2,11 +2,14 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { GLTFAsset, Viewer } from '@xviewer.js/core';
 import { SedanRig } from './SedanRig';
+import { bindPolicePaint, PoliceLights } from './PoliceCar';
+import { PlayerBody } from './vehicles/PlayerBody';
 import { plateTexture, SedanDisplays } from './SedanDisplays';
 import type { ModelMode } from '../../app/UIStore';
 import { BodyDamage } from '../effects/BodyDamage';
 import type { Damage } from '../../core/Simulation';
-import type { VehiclePose } from '../../core/types';
+import type { PlayerVehicle, VehiclePose } from '../../core/types';
+import { PLAYER_VEHICLES } from '../../core/PlayerVehicles';
 
 /**
  * 玩家车辆视图（对应 doc/architecture.md §5.1 & §5.12）
@@ -24,6 +27,14 @@ export class CarView {
   private readonly bodyDamage: BodyDamage;
   private readonly displays = new SedanDisplays();
   private readonly plate = plateTexture('沪A·CD080');
+  private readonly policePlate = plateTexture('沪A·0118警');
+  private readonly patrolLights = new PoliceLights();
+  private readonly reverseLamps = new THREE.Group();
+  private readonly policePaint: ((active: boolean) => void)[] = [];
+  private vehicle: PlayerVehicle = 'sedan-v1';
+  private readonly bodies = new Map<string, PlayerBody>();
+  private body?: PlayerBody;
+  private reduced = false;
   private readonly rigs: SedanRig[] = [];
   private inside = false;
   mirrorFeed?: THREE.Material;
@@ -33,7 +44,7 @@ export class CarView {
   private gaugeCanvas: HTMLCanvasElement;
   private gaugeCtx: CanvasRenderingContext2D;
   private gaugeTexture: THREE.CanvasTexture;
-  private lastGaugeSpeed = -1;
+  private lastGauge = '';
 
   private glbReady = false;
   private mode: ModelMode = 'fallback';
@@ -49,6 +60,15 @@ export class CarView {
     this.root.add(this.glbWrapper);
     this.root.add(this.fallbackGroup);
     this.root.add(this.cockpitRig);
+    this.root.add(this.patrolLights.root, this.reverseLamps);
+    this.reverseLamps.visible = false;
+    const reverse = new THREE.MeshBasicMaterial({ color: 0xe1f6ff, toneMapped: false });
+    for (const side of [-1, 1]) {
+      const light = new THREE.Mesh(new RoundedBoxGeometry(.15, .036, .024, 2, .009), reverse);
+      light.position.set(side * .46, -.025, 2.17);
+      light.rotation.y = side * .14;
+      this.reverseLamps.add(light);
+    }
 
     this.gaugeCanvas = document.createElement('canvas');
     this.gaugeCanvas.width = 256;
@@ -86,6 +106,7 @@ export class CarView {
 
     this.buildFallbackSedan();
     this.bodyDamage.bind(this.fallbackGroup,this.root);
+    this.policePaint.push(bindPolicePaint(this.fallbackGroup, .731));
     this.buildCockpitInterior();
     this.setMode('fallback');
   }
@@ -119,6 +140,15 @@ export class CarView {
 
   private addModel(template: THREE.Object3D): THREE.Group {
     const rig = new SedanRig(template,this.glbWrapper,this.bodyDamage,this.displays,this.plate);
+    const paint = bindPolicePaint(rig.root, 0);
+    const plates: THREE.MeshStandardMaterial[] = [];
+    rig.root.traverse(mesh => {
+      if (mesh instanceof THREE.Mesh && mesh.material.name === 'Plate') plates.push(mesh.material);
+    });
+    this.policePaint.push(active => {
+      paint(active);
+      for (const mat of plates) mat.map = active ? this.policePlate : this.plate;
+    });
     this.rigs.push(rig);
     return rig.root;
   }
@@ -134,6 +164,8 @@ export class CarView {
   }
 
   setDetail(reduced: boolean): void {
+    this.reduced = reduced;
+    if (this.body && this.body.reduced !== reduced) this.setVehicle(this.vehicle);
     const [high, low] = this.rigs;
     if (!high || !low) return;
     high.root.visible = !reduced;
@@ -144,6 +176,25 @@ export class CarView {
     return this.mode === 'glb' ? this.rigs[0]?.eye : undefined;
   }
 
+  setVehicle(id: PlayerVehicle): void {
+    if (this.vehicle === id && (!this.body || this.body.reduced === this.reduced)) return;
+    this.vehicle = id;
+    for (const apply of this.policePaint) apply(id === 'police');
+    if (this.body) this.root.remove(this.body.root);
+    this.body = undefined;
+    if (id === 'su7' || id === 'v800') {
+      const key = id + (this.reduced ? '-low' : '-high');
+      this.body = this.bodies.get(key) ?? new PlayerBody(PLAYER_VEHICLES[id], this.bodyDamage, this.reduced);
+      this.bodies.set(key, this.body);
+      this.root.add(this.body.root);
+    }
+    const size = this.spec.chassisSize;
+    this.contact.scale.set(size.width / 1.8, 1, size.length / 4.4);
+    this.setCameraPerspective(this.inside);
+  }
+
+  get spec() { return PLAYER_VEHICLES[this.vehicle]; }
+
   setMode(mode: ModelMode): void {
     this.mode = this.glbReady ? mode : 'fallback';
     this.setCameraPerspective(this.inside);
@@ -151,10 +202,13 @@ export class CarView {
 
   setCameraPerspective(isCockpit: boolean, inTransit = false): void {
     this.inside = isCockpit;
+    this.patrolLights.root.visible = this.vehicle === 'police' && !isCockpit && !inTransit;
+    this.patrolLights.root.position.y = this.mode === 'glb' ? .625 : .755;
     this.cockpitRig.visible = !inTransit && isCockpit && this.mode === 'fallback';
     this.contact.visible = !isCockpit;
-    this.glbWrapper.visible = !inTransit && this.mode === 'glb';
-    this.fallbackGroup.visible = !inTransit && !isCockpit && this.mode === 'fallback';
+    if (this.body) this.body.root.visible = !inTransit && !isCockpit;
+    this.glbWrapper.visible = !inTransit && this.mode === 'glb' && (!this.body || isCockpit);
+    this.fallbackGroup.visible = !this.body && !inTransit && !isCockpit && this.mode === 'fallback';
     for (const rig of this.rigs) rig.setInside(isCockpit,this.mirrorFeed);
     this.bodyDamage.setView(isCockpit && !inTransit,this.mode === 'glb');
   }
@@ -187,7 +241,7 @@ export class CarView {
     this.bodyDamage.sync(damage);
   }
 
-  syncPose(prev: VehiclePose, curr: VehiclePose, alpha: number, meters = 0): void {
+  syncPose(prev: VehiclePose, curr: VehiclePose, alpha: number, meters = 0, simTime = 0, reducedMotion = false): void {
     this.tmpPrevPos.set(prev.position.x, prev.position.y, prev.position.z);
     this.tmpNextPos.set(curr.position.x, curr.position.y, curr.position.z);
     this.root.position.lerpVectors(this.tmpPrevPos, this.tmpNextPos, alpha);
@@ -199,11 +253,15 @@ export class CarView {
     this.contact.position.y = 0.025 - this.root.position.y;
     this.contact.quaternion.copy(this.root.quaternion).invert();
     this.contact.rotateY(this.root.rotation.y);
+    if (this.vehicle === 'police') this.patrolLights.update(simTime, reducedMotion);
+    this.reverseLamps.visible = !!curr.reversing && (this.vehicle === 'sedan-v1' || this.vehicle === 'police');
+    this.reverseLamps.position.z = this.mode === 'glb' ? 0 : .085;
+    this.body?.update(prev, curr, alpha);
     for (const rig of this.rigs) {
-      if (rig.root.visible) rig.update(prev,curr,alpha);
+      if (rig.root.visible && this.glbWrapper.visible) rig.update(prev,curr,alpha);
     }
     if (this.mode === 'glb') {
-      if (this.inside) this.displays.update(curr.speedKmh,meters,curr.braking);
+      if (this.inside) this.displays.update(curr.speedKmh, meters, curr.braking, this.vehicle, curr.reversing, curr.brakeFailed);
       return;
     }
 
@@ -232,15 +290,17 @@ export class CarView {
 
     // 同步车内仪表数字车速（与 HUD 共享同一 speedKmh）
     const rounded = Math.round(curr.speedKmh);
-    if (rounded !== this.lastGaugeSpeed) {
-      this.lastGaugeSpeed = rounded;
-      this.redrawGauge(rounded);
+    const gauge = [this.vehicle, rounded, curr.reversing, curr.brakeFailed].join('-');
+    if (gauge !== this.lastGauge) {
+      this.lastGauge = gauge;
+      this.redrawGauge(rounded, curr.reversing, curr.brakeFailed);
     }
   }
 
   private buildFallbackSedan(): void {
     // 贴合 ui/ 蓝灰色无品牌四门轿车的本地简化降级模型
     const paintMat = new THREE.MeshStandardMaterial({
+      name: 'Coachwork',
       color: 0x3b5163,
       metalness: 0.62,
       roughness: 0.28,
@@ -431,7 +491,7 @@ export class CarView {
     this.cockpitRig.visible = false;
   }
 
-  private redrawGauge(speedKmh: number): void {
+  private redrawGauge(speedKmh: number, reversing = false, brakeFailed = false): void {
     const ctx = this.gaugeCtx;
     const w = this.gaugeCanvas.width;
     const h = this.gaugeCanvas.height;
@@ -455,7 +515,7 @@ export class CarView {
       ctx.stroke();
     }
 
-    const ratio = Math.min(1, speedKmh / 160);
+    const ratio = Math.min(1, speedKmh / PLAYER_VEHICLES[this.vehicle].maxSpeedKmh);
     ctx.strokeStyle = 'rgba(255,255,255,0.14)';
     ctx.lineWidth = 6;
     ctx.beginPath();
@@ -476,6 +536,8 @@ export class CarView {
     ctx.fillStyle = '#C0CBCF';
     ctx.font = '600 16px "Chakra Petch", sans-serif';
     ctx.fillText('km/h', w / 2, h - 18);
+    ctx.fillStyle = brakeFailed ? '#ff6045' : '#fbd955';
+    ctx.fillText(brakeFailed ? '!' : reversing ? 'R' : 'D', 36, h / 2 + 4);
 
     this.gaugeTexture.needsUpdate = true;
   }

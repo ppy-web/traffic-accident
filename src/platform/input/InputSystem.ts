@@ -4,6 +4,7 @@ export interface EdgeActions {
   switchView: boolean;
   pause: boolean;
   slowmo: boolean;
+  recover: boolean;
 }
 
 export interface UnifiedInputFrame {
@@ -28,6 +29,7 @@ export class InputSystem {
     switchView: false,
     pause: false,
     slowmo: false,
+    recover: false,
   };
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
@@ -46,6 +48,7 @@ export class InputSystem {
       if (e.code === 'KeyC') this.pendingActions.switchView = true;
       if (e.code === 'Escape') this.pendingActions.pause = true;
       if (e.code === 'Space') this.pendingActions.slowmo = true;
+      if (e.code === 'KeyR' && !e.ctrlKey && !e.metaKey && !e.altKey) this.pendingActions.recover = true;
     }
     this.keysDown.add(e.code);
   };
@@ -56,7 +59,7 @@ export class InputSystem {
 
   readonly clear = (): void => {
     this.taps.clear();
-    this.pendingActions = { switchView: false, pause: false, slowmo: false };
+    this.pendingActions = { switchView: false, pause: false, slowmo: false, recover: false };
     this.keysDown.clear();
     this.touchState.left = false;
     this.touchState.right = false;
@@ -104,6 +107,7 @@ export class InputSystem {
     this.pendingActions.switchView = false;
     this.pendingActions.pause = false;
     this.pendingActions.slowmo = false;
+    this.pendingActions.recover = false;
 
     return {
       controls: {

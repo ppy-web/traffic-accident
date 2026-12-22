@@ -1,0 +1,52 @@
+import { DEFAULT_SEDAN_SPEC, type PlayerVehicle, type VehicleSpec } from './types';
+
+// 仅用于游戏平衡。沿用轿车的四轮悬挂基准，按各车型的视觉轮心校准轴距和轮距。
+export const PLAYER_VEHICLES: Record<PlayerVehicle, VehicleSpec> = {
+  'sedan-v1': DEFAULT_SEDAN_SPEC,
+  police: {
+    ...DEFAULT_SEDAN_SPEC,
+    id: 'police',
+    maxEngineForce: 6100,
+    maxBrakeForce: 125,
+    maxSpeedKmh: 260,
+  },
+  su7: {
+    ...DEFAULT_SEDAN_SPEC,
+    id: 'su7',
+    chassisSize: { width: 1.96, height: 0.7, length: 5 },
+    wheelBaseHalf: 1.535,
+    wheelTrackHalf: 0.827,
+    wheelRadius: 0.382,
+    massKg: 1550,
+    maxEngineForce: 10600,
+    maxBrakeForce: 185,
+    maxSpeedKmh: 320,
+    maxSteerRad: 0.49,
+    steeringResponse: 1.5,
+    highSpeedSteerScale: 1.22,
+    frictionSlip: 2.25,
+    sideFrictionStiffness: 1.8,
+    chaseCameraOffset: { x: 0, y: 2.31, z: 7.55 },
+  },
+  v800: {
+    ...DEFAULT_SEDAN_SPEC,
+    id: 'v800',
+    chassisSize: { width: 2, height: 0.92, length: 5.5 },
+    wheelBaseHalf: 1.78,
+    axleCenterZ: -0.08,
+    wheelTrackHalf: 0.84,
+    wheelRadius: 0.409,
+    massKg: 1950,
+    maxEngineForce: 9400,
+    maxSpeedKmh: 220,
+    swayAboveKmh: 150,
+    fragileBrakes: true,
+    chaseCameraOffset: { x: 0, y: 2.82, z: 8.32 },
+  },
+};
+
+export function isPlayerVehicle(value: unknown): value is PlayerVehicle {
+  return typeof value === 'string' && Object.hasOwn(PLAYER_VEHICLES, value);
+}
+
+export const WRONG_WAY_LIMIT_METERS = 2_000;

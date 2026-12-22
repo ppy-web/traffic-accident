@@ -18,6 +18,7 @@
     "test:seeds": "node tests/e2e/endurance.mjs --seeds",
     "test:sequence": "node tests/e2e/sequence.mjs",
     "test:layout": "node tests/e2e/layout.mjs",
+    "test:vehicles": "node tests/e2e/vehicles.mjs",
     "test:e2e": "npm run build && node tests/e2e/acceptance.mjs",
     "test:perf": "node tests/e2e/benchmark.mjs",
     "test:watch": "vitest",

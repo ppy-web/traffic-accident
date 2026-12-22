@@ -62,12 +62,13 @@ button.chamfer-box.language { padding: 0 12px; gap: 6px; min-height: 38px; font-
   text-shadow: 0 0 22px rgba(245, 217, 78, 0.35);
   overflow-wrap: anywhere;
 }
-#result-arcade-distance {
+#result-highlight {
   color: #e6fbff;
   font: italic 800 clamp(26px, min(4.2vw, 6vh), 52px)/1.06 var(--font-display);
   text-shadow: 0 0 18px rgba(94, 230, 255, 0.28);
   white-space: nowrap;
 }
+#result-highlight small { font-size:.55em; color:inherit; }
 #result-arcade-rank {
   display: inline-flex; align-items: baseline; gap: 6px; margin-top: 4px;
   font-size: clamp(14px, 2vh, 18px); font-weight: 800; color: #fff4b8;
@@ -93,6 +94,10 @@ button.chamfer-box.language { padding: 0 12px; gap: 6px; min-height: 38px; font-
   border-left: 3px solid var(--accent-yellow);
   overflow-wrap: anywhere;
 }
+.arcade-persona-note b, .history-row .history-title { color:#ffe991; font-weight:800; }
+.arcade-persona-note b { margin-inline-end:.8em; }
+#result-early-persona { margin-top:16px; }
+.history-row .history-title { margin-inline-start:.8em; }
 .arcade-grid {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(8px, 1.4vh, 14px);
 }
@@ -218,7 +223,7 @@ button.chamfer-box.language { padding: 0 12px; gap: 6px; min-height: 38px; font-
   .arcade-hero-card { padding: 8px 10px; gap: 2px; border-left-width: 3px; }
   .arcade-hero-card > span:first-child, .arcade-grid span { font-size: 11px; }
   #result-fun-score { font-size: 30px; }
-  #result-arcade-distance { font-size: 24px; }
+  #result-highlight { font-size: 24px; }
   #result-arcade-rank { font-size: 12px; gap: 5px; }
   #result-arcade-rank b { font-size: 18px; }
   .arcade-sub-stat { font-size: 11px; margin-top: 2px; }
@@ -289,7 +294,7 @@ button.chamfer-box.language { padding: 0 12px; gap: 6px; min-height: 38px; font-
   .arcade-hero-card { padding: 5px 8px; gap: 1px; border-left-width: 3px; }
   .arcade-hero-card > span:first-child, .arcade-grid span { font-size: 10px; }
   #result-fun-score { font-size: 24px; }
-  #result-arcade-distance { font-size: 20px; }
+  #result-highlight { font-size: 20px; }
   #result-arcade-rank { font-size: 11px; gap: 4px; margin-top: 0; }
   #result-arcade-rank b { font-size: 16px; }
   .arcade-sub-stat { font-size: 10px; margin-top: 1px; }
@@ -336,7 +341,7 @@ button.chamfer-box.language { padding: 0 12px; gap: 6px; min-height: 38px; font-
   .arcade-hero-dual { gap: 5px; }
   .arcade-hero-card { padding: 6px 7px; }
   #result-fun-score { font-size: 23px; }
-  #result-arcade-distance { font-size: 19px; }
+  #result-highlight { font-size: 19px; }
   .arcade-grid strong { font-size: 15px; }
   .score-heading > div { display: block; }
   .score-heading > div > span { font-size: 11px; }

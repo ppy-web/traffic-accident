@@ -72,6 +72,22 @@
   transform: scale(0.97);
 }
 
+@keyframes recoverAlertPulse {
+  0%, 100% {
+    background: rgba(180, 48, 34, 0.88);
+    box-shadow: 0 0 0 1px rgba(245, 217, 78, 0.7), 0 0 14px rgba(255, 86, 52, 0.45);
+  }
+  50% {
+    background: rgba(224, 72, 42, 0.96);
+    box-shadow: 0 0 0 2px #f5d94e, 0 0 24px rgba(245, 217, 78, 0.65);
+  }
+}
+
+.hud-btn.is-alert {
+  color: #fffbe0;
+  animation: recoverAlertPulse 0.85s ease-in-out infinite;
+}
+
 .hud-btn svg {
   width: 15px;
   height: 15px;
@@ -461,7 +477,14 @@
 
 @media (max-width: 640px) and (orientation: portrait) {
   .hud-top-row {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: auto 1fr;
+    gap: 6px;
+  }
+
+  .hud-top-left,
+  .hud-top-right {
+    flex-wrap: nowrap;
+    gap: 6px;
   }
 
   /* 竖屏三面镜合并为顶部紧凑单排三联条（左 26% · 中 48% · 右 26%，高 54px） */

@@ -4,6 +4,8 @@ import { scoreToGrade } from './grades';
 import { SEVERE_IMPULSE_RATIO } from '../damage/DamageModel';
 
 export interface ScoreInput {
+  vehicle?: Result['vehicle'];
+  highlights?: Result['highlights'];
   distanceMeters: number;
   damage: Damage;
   damagePct: number;
@@ -54,9 +56,12 @@ export function scoreSession(input: ScoreInput): Result {
   );
   const scored = incidents.length > 0 || input.reason !== 'normal' || hasArcadeProgress;
   const collision = { collisionCount: input.impacts.length, lastImpact: input.impacts.at(-1)?.kind ?? null };
+  const driving = input.highlights ? { vehicle: input.vehicle, highlights: { ...input.highlights } } : {};
 
+  // 均速包含倒车与逆行，里程纪录仍只计算顺行距离。
+  const travel = input.highlights?.travelledMeters ?? input.distanceMeters;
   const avgSpeedKmh = input.durationSec && input.durationSec > 0.5
-    ? Math.round((input.distanceMeters / input.durationSec) * 3.6)
+    ? Math.round((travel / input.durationSec) * 3.6)
     : undefined;
   const arcadeExtra = input.arcadeStats
     ? {
@@ -69,12 +74,14 @@ export function scoreSession(input: ScoreInput): Result {
         nearMissCount: input.arcadeStats.nearMissCount,
         rogueClearedCount: input.arcadeStats.rogueClearedCount,
       }
-    : input.gameMode
-      ? { gameMode: input.gameMode, ...(avgSpeedKmh !== undefined ? { avgSpeedKmh } : {}) }
-      : {};
+    : {
+        ...(input.gameMode ? { gameMode: input.gameMode } : {}),
+        ...(avgSpeedKmh !== undefined ? { avgSpeedKmh } : {}),
+      };
 
   if (!scored) {
     return {
+      ...driving,
       distanceMeters: input.distanceMeters,
       damage: { ...input.damage },
       damagePct,
@@ -140,6 +147,7 @@ export function scoreSession(input: ScoreInput): Result {
   if (maneuver < 10) deductions.push({ key: 'deductManeuver', value: round1(10 - maneuver) });
 
   return {
+    ...driving,
     distanceMeters: input.distanceMeters,
     damage: { ...input.damage },
     damagePct,

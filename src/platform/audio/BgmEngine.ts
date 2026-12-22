@@ -141,7 +141,7 @@ export class BgmEngine {
 
   private applyVolume(): void {
     if (!this.ctx || !this.master) return;
-    const target = !this.enabled ? 0 : this.ducked ? 0.14 : 0.34;
+    const target = !this.enabled ? 0 : this.ducked ? 0.2 : 0.5;
     this.master.gain.setTargetAtTime(target, this.ctx.currentTime, 0.08);
   }
 

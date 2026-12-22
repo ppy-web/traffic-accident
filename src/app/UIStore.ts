@@ -1,9 +1,11 @@
 import type { ArcadeStats, GameMode, Incident, Result, SlowMode } from '../core/Simulation';
-import { pickArcadePersona, type ArcadePersona } from '../core/scoring/ArcadePersonas';
+import { persona, personaValues, pickArcadePersona, type ArcadePersona } from '../core/scoring/ArcadePersonas';
 import type { Biome } from '../core/world/BiomeTimeline';
 import type { Records } from '../platform/storage/RecordsStore';
-export { pickArcadePersona };
-export type { ArcadePersona, ArcadeStats, GameMode, Incident, Result, Biome };
+import type { PlayerVehicle } from '../core/types';
+export { PLAYER_VEHICLES, WRONG_WAY_LIMIT_METERS } from '../core/PlayerVehicles';
+export { persona, personaValues, pickArcadePersona };
+export type { ArcadePersona, ArcadeStats, GameMode, Incident, Result, Biome, PlayerVehicle };
 export type CameraMode = 'chase' | 'cockpit';
 export type QualityTier = 'Q3' | 'Q2' | 'Q1' | 'Q0';
 export type ModelMode = 'glb' | 'fallback';
@@ -26,6 +28,11 @@ export interface HudSnapshot {
   snapshotKb: number;
   ringMb: number;
   braking: boolean;
+  vehicle: PlayerVehicle;
+  reversing: boolean;
+  brakeFailed: boolean;
+  wrongWayMeters: number;
+  flipped: boolean;
   home: boolean;
   paused: boolean;
   result: Result | null;
@@ -76,8 +83,10 @@ export interface AppCommands {
   exitPractice(): void;
   setAssist(key: 'warning' | 'distanceHint' | 'laneAssist' | 'reducedMotion' | 'bgm', value: boolean): void;
   setGameMode(mode: GameMode): void;
+  setVehicle(vehicle: PlayerVehicle): void;
   setSlowMode(value: SlowMode): void;
   slowmo(): void;
+  recoverVehicle(): void;
   setTouchButton(button: 'left' | 'right' | 'throttle' | 'brake', pressed: boolean): void;
 }
 
@@ -103,6 +112,7 @@ export class UIStore {
     snapshotKb: 0,
     ringMb: 0,
     braking: false,
+    vehicle: 'sedan-v1', reversing: false, brakeFailed: false, wrongWayMeters: 0, flipped: false,
     home: true,
     paused: false,
     result: null, incident: null, replay: false, replayPlaying: false, replayProgress: 0, replaySeconds: 0,

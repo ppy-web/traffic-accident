@@ -15,8 +15,8 @@ export const HIGHWAY_SPEC = {
   chunkLength: 200,
   /** 前方预保留分段数（约 1.4 km） */
   chunksAhead: 7,
-  /** 后方保留分段数（供三面后视镜观察，约 400 m） */
-  chunksBehind: 2,
+  /** 逆向驾驶时也要覆盖极速雾距（460 m）和后视镜范围。 */
+  chunksBehind: 3,
   /** 浮动原点触发距离（米） */
   floatingOriginThreshold: 2000,
 } as const;

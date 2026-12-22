@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { vehicleGlass } from './vehicleGlass';
+import { bindPolicePaint } from './PoliceCar';
 import { fitSedan, rollWheel, sedanWheels } from './SedanRig';
 import { plateTexture } from './SedanDisplays';
 import type { Viewer, GLTFAsset } from '@xviewer.js/core';
@@ -144,6 +145,7 @@ export class TrafficModels {
   private readonly plates = ['苏E·CD102','沪B·CD326','浙A·CD798','鲁D·CD821','京D·CD316','皖A·CD272']
     .map(text => plateTexture(text));
   private truck?: DetailCar;
+  private patrol?: DetailCar;
   private truckCount = 0;
   private carCount = 0;
   private truckUsed = false;
@@ -165,6 +167,10 @@ export class TrafficModels {
     }
     if (car?.status === 'fulfilled') {
       try {
+        this.patrol = detailCar(car.value.scene, false, plateTexture('沪A·0110警'));
+        bindPolicePaint(this.patrol.root, 0)(true);
+        this.patrol.root.visible = false;
+        this.root.add(this.patrol.root);
         for (let slot=0;slot<3;slot++) {
           const model = detailCar(car.value.scene,false,this.plates[slot]);
           model.root.visible = false;
@@ -190,6 +196,7 @@ export class TrafficModels {
       this.crate.quaternion.copy(cargo.rotation);
     }
     if (this.truck) this.truck.root.visible = false;
+    if (this.patrol) this.patrol.root.visible = false;
     for (const s of this.sedans) s.root.visible = false;
     for (const t of this.trucks) t.root.visible = false;
   }
@@ -225,6 +232,8 @@ export class TrafficModels {
       t.body.visible = !detail;
       t.load.visible = !!car.loaded;
       t.lights.color.setHex(car.braking ? 0xff3228 : 0x9d1b13);
+    } else if (car.kind === 'police') {
+      if (Math.abs(ds) < 105) detail = this.patrol;
     } else if (near) {
       detail = this.sedans[this.carCount++];
     }
@@ -233,7 +242,7 @@ export class TrafficModels {
       detail.root.position.copy(pose.position);
       detail.root.position.y += 0.01;
       detail.root.rotation.copy(pose.rotation);
-      if (detail.plate) detail.plate.map = this.plates[car.id%this.plates.length]!;
+      if (detail.plate && detail !== this.patrol) detail.plate.map = this.plates[car.id%this.plates.length]!;
       const roll = (pose.position.z - origin) / 0.304;
       for (let i = 0; i < detail.wheels.length; i++) rollWheel(detail.wheels[i]!,i,roll,0);
       for (const mat of detail.paint) mat.color.setHex(paint);

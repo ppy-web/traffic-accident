@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { PlayerVehicle } from '../../core/types';
+import { PLAYER_VEHICLES } from '../../core/PlayerVehicles';
 
 /** GLB 原有的两块屏幕共用一张小图。左侧为组合仪表，右侧是当前道路与里程。 */
 export class SedanDisplays {
@@ -7,7 +9,7 @@ export class SedanDisplays {
   readonly material: THREE.MeshBasicMaterial;
   private lastSpeed = -1;
   private lastTrip = -1;
-  private lastBrake = false;
+  private lastStatus = '';
 
   constructor() {
     const canvas = document.createElement('canvas');
@@ -22,12 +24,13 @@ export class SedanDisplays {
     this.update(80,0,false);
   }
 
-  update(kmh: number, meters: number, braking: boolean): void {
+  update(kmh: number, meters: number, braking: boolean, vehicle: PlayerVehicle = 'sedan-v1', reversing = false, brakeFailed = false): void {
     const speed = Math.round(kmh), trip = Math.round(meters / 10);
-    if (speed === this.lastSpeed && trip === this.lastTrip && braking === this.lastBrake) return;
+    const status = vehicle + (reversing ? 'R' : 'D') + (brakeFailed ? '!' : braking ? 'B' : '');
+    if (speed === this.lastSpeed && trip === this.lastTrip && status === this.lastStatus) return;
     this.lastSpeed = speed;
     this.lastTrip = trip;
-    this.lastBrake = braking;
+    this.lastStatus = status;
 
     const g = this.ctx;
     const white = '#f5fbff', dim = '#9fb0bd', gold = '#fbd955';
@@ -48,7 +51,7 @@ export class SedanDisplays {
       g.lineWidth = stroke;
       g.stroke();
     };
-    const maxScale = 260;
+    const maxScale = Math.ceil(PLAYER_VEHICLES[vehicle].maxSpeedKmh / 20) * 20;
     const angle = (v: number) => 1.5 * Math.PI + (v / maxScale - 0.5) * 1.92;
     drawArc(angle(0), angle(maxScale), 312, 10, '#2b3743');
     const arcColor = speed >= 220 ? '#ff3c46' : speed > 160 ? '#ff7c3a' : gold;
@@ -62,9 +65,10 @@ export class SedanDisplays {
     label('' + speed, 312, 130, 102, speed >= 240 ? '#ffe169' : white, true);
     label('km/h', 166, 158, 23, dim);
     const gear = 1 + [38, 76, 118, 162, 208].filter(limit => speed > limit).length;
-    label('D' + gear, 86, 85, 34, speed >= 200 ? '#ff8b60' : white);
-    label('G2', 535, 97, 28, '#7accad');
-    if (braking) {
+    label(reversing ? 'R' : vehicle === 'su7' ? 'D' : 'D' + gear, 86, 85, 34, reversing ? gold : speed >= 200 ? '#ff8b60' : white);
+    const badge = { 'sedan-v1': 'G2', police: 'POLICE', v800: 'V800', su7: 'SU7' }[vehicle];
+    label(badge, 535, 97, badge.length > 4 ? 21 : 28, vehicle === 'su7' ? '#66e4ff' : '#7accad');
+    if (braking || brakeFailed) {
       g.strokeStyle = '#ff5448';
       g.lineWidth = 5;
       g.beginPath();

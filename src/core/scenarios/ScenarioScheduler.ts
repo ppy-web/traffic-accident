@@ -94,6 +94,8 @@ export class ScenarioScheduler {
     if (this.activeInstance && this.activeInstance.incident.outcome === 'active') {
       return this.activeInstance.getTrafficOverrides(ctx.simTime);
     }
+    // 预备险情只在正常顺行时布置，逆行时车尾方向的车辆不能充当前方目标。
+    if (ctx.playerPose.reversing || ctx.playerPose.linearVelocity.z > .1) return [];
 
     const gap = this.minGapSec ?? difficultyAt(this.completedCount).minGapSec;
     const due = this.records.length === 0 ? this.firstDelaySec : this.lastEndedAt + gap;

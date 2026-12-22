@@ -200,7 +200,7 @@ export class AudioEngine {
     const pitch = (30 + speed * 2.05 / (0.65 + gear * 0.58) + 10 * throttle + highLoad * 18) * rate;
     this.motor.forEach(({ osc, gain }, i) => {
       smooth(osc.frequency, pitch * (i + 1) + i * 0.45);
-      smooth(gain.gain, (0.048 + Math.min(1, load) * 0.024 + highLoad * 0.014 + throttle * 0.058) / (i + 1));
+      smooth(gain.gain, (0.032 + Math.min(1, load) * 0.016 + highLoad * 0.009 + throttle * 0.038) / (i + 1));
     });
     smooth(this.wind!.gain.gain, Math.min(0.68, load * load * 0.34 + highLoad * 0.22));
     smooth(this.wind!.filter.frequency, (300 + 620 * Math.min(1.5, load) + highLoad * 420) * rate);
@@ -208,6 +208,9 @@ export class AudioEngine {
     smooth(this.tyre!.filter.frequency, (720 + Math.min(1.5, load) * 760) * rate);
 
     const s = state.originOffsetZ - state.pose.position.z;
+    const { x, y, z, w } = state.pose.rotation;
+    const rightX = 1 - 2 * (y*y + z*z);
+    const rightS = 2 * (w*y - x*z);
     const near = state.traffic.filter(car => Math.abs(car.s - s) < 58)
       .sort((a,b) => Math.abs(a.s - s) - Math.abs(b.s - s));
     this.passing.forEach((voice,i) => {
@@ -216,8 +219,10 @@ export class AudioEngine {
       const dx = car.x - state.pose.position.x;
       const ds = car.s - s;
       const distance = Math.hypot(dx,ds);
-      const closing = Math.sign(ds) * (state.pose.forwardSpeedMs - car.direction * car.speed);
-      smooth(voice.pan.pan, dx / (distance + 0.5));
+      // 车头调转后按道路坐标计算接近速度，左右声道随驾驶位一起转向。
+      const trafficSpeed = car.wrongWay || car.reversing ? -car.speed : car.direction * car.speed;
+      const closing = Math.sign(ds) * (-state.pose.linearVelocity.z - trafficSpeed);
+      smooth(voice.pan.pan, (rightX * dx + rightS * ds) / (distance + 0.5));
       smooth(voice.gain.gain, Math.min(0.5, (car.truck ? 4.5 : 3.2) / (3 + distance) * (1 - distance / 70)));
       smooth(voice.filter.frequency, (car.truck ? 220 : 420) * (1 + closing / 170) * rate);
       smooth(voice.source.playbackRate, (1 + closing / 340) * rate);

@@ -1,5 +1,7 @@
 import type { Biome } from './world/BiomeTimeline';
 import type { ImpactTargetKind } from './physics/PhysicsAdapter';
+import type { PlayerVehicle } from './types';
+import type { DrivingHighlights } from './scoring/DrivingHighlights';
 /**
  * 会话级共享数据结构（纯数据，便于记录、回放、评分与界面读取）。
  */
@@ -16,7 +18,7 @@ export type ScenarioType =
   | 'wrongWay'
   | 'reversingCar';
 export type IncidentOutcome = 'active' | 'avoided' | 'collision' | 'interrupted';
-export type EndReason = 'normal' | 'severe' | 'scrap';
+export type EndReason = 'normal' | 'severe' | 'scrap' | 'arrested' | 'policeCrash';
 export type Grade = 'S' | 'A' | 'B' | 'C' | 'D';
 
 export interface RewardPopup {
@@ -89,6 +91,8 @@ export interface CollisionRisk {
 }
 
 export interface Result {
+  vehicle?: PlayerVehicle;
+  highlights?: DrivingHighlights;
   distanceMeters: number;
   damage: Damage;
   damagePct: number;

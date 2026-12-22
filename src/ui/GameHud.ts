@@ -1,4 +1,4 @@
-import type { AppCommands, HudSnapshot, UIStore } from '../app/UIStore';
+import { PLAYER_VEHICLES, WRONG_WAY_LIMIT_METERS, type AppCommands, type HudSnapshot, type PlayerVehicle, type UIStore } from '../app/UIStore';
 import type { I18n } from '../platform/i18n/I18n';
 import { iconMarkup } from './icons';
 
@@ -16,6 +16,9 @@ export class GameHud {
   private readonly reviews: ReviewScreens;
   private readonly widePause = matchMedia('(min-width: 940px) and (min-height: 560px)');
   private readonly pointers = new Map<number, { button: HTMLElement; key: Parameters<AppCommands['setTouchButton']>[0] }>();
+  private readonly vehicleButtons = document.querySelectorAll<HTMLButtonElement>('[data-vehicle]');
+  private pickerLocale = '';
+  private picked?: PlayerVehicle;
   private lastToastId = 0;
 
   constructor(store: UIStore, private readonly i18n: I18n, private readonly commands: AppCommands) {
@@ -27,8 +30,12 @@ export class GameHud {
     }
     const click = (id: string, run: () => void) => element(id).addEventListener('click', run);
     click('btn-start', commands.startDrive);
+    this.vehicleButtons.forEach(button => {
+      button.addEventListener('click', () => commands.setVehicle(button.dataset.vehicle as PlayerVehicle));
+    });
     click('btn-bgm', () => commands.setAssist('bgm', !store.snapshot.bgm));
     click('btn-pause', commands.togglePause);
+    click('btn-recover', commands.recoverVehicle);
     click('btn-resume', commands.togglePause);
     click('btn-home', () => store.snapshot.practiceOriginal ? commands.exitPractice() : commands.backHome());
     click('btn-end', commands.endDrive);
@@ -68,6 +75,26 @@ export class GameHud {
     return { left: element('mirror-left'), center: element('mirror-center'), right: element('mirror-right') };
   }
 
+  private renderVehiclePicker(id: PlayerVehicle): void {
+    if (this.picked === id && this.pickerLocale === this.i18n.current) return;
+    this.picked = id;
+    this.pickerLocale = this.i18n.current;
+    const spec = PLAYER_VEHICLES[id];
+    const info = element('vehicle-info');
+    const hint = this.i18n.t('vehicleHint_' + id, {
+      speed: spec.maxSpeedKmh, sway: spec.swayAboveKmh ?? 0,
+    });
+    this.vehicleButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.vehicle === id)));
+    info.textContent = hint;
+    info.classList.toggle('challenge', !!spec.fragileBrakes);
+    element('key-drive').textContent = this.i18n.t(spec.fragileBrakes ? 'keyAccelerate' : 'keyThrottle');
+    element('key-stop').textContent = this.i18n.t(spec.fragileBrakes ? 'keyBrakeFailure' : 'keyReverse');
+    element('touch-tip').textContent = this.i18n.t(spec.fragileBrakes ? 'challengeTip' : 'mobileTip', {
+      sway: spec.swayAboveKmh ?? 0,
+    });
+    element('traffic-rules').textContent = this.i18n.t('trafficRules', { limit: WRONG_WAY_LIMIT_METERS / 1000 });
+  }
+
   private render(snap: HudSnapshot): void {
     element('loading-overlay').classList.toggle('hidden', !snap.loading);
     element('error-overlay').classList.toggle('hidden', !snap.errorModule);
@@ -91,6 +118,7 @@ export class GameHud {
       this.home.inert = true;
       window.setTimeout(() => { if (this.home.inert) this.home.hidden = true; }, 280);
     }
+    this.renderVehiclePicker(snap.vehicle);
     this.reviews.render(snap);
     this.hud.hidden = snap.home || (!!snap.result && !snap.replay);
     this.hud.classList.toggle('replaying',snap.replay);
@@ -115,7 +143,29 @@ export class GameHud {
     if (bgmLabel.textContent !== bgmText) bgmLabel.textContent = bgmText;
     element('btn-bgm').classList.toggle('is-on', snap.bgm);
     element('touch-slowmo').hidden = snap.slowMode !== 'manual' || snap.replay;
-    const warning = !!snap.incident && snap.incident.outcome === 'active' && snap.warning && !snap.result;
+    const alert = element('driving-alert');
+    const wrongWay = snap.wrongWayMeters >= 1;
+    const flipped = snap.flipped && !snap.replay;
+    const danger = wrongWay || flipped || snap.brakeFailed;
+    element('btn-recover').classList.toggle('is-alert', flipped && !snap.home && !snap.paused && !snap.result);
+    alert.hidden = !danger || snap.home || !!snap.result && !snap.replay;
+    if (!alert.hidden) {
+      const remaining = Math.max(0, WRONG_WAY_LIMIT_METERS - snap.wrongWayMeters);
+      const text = wrongWay
+        ? this.i18n.t(remaining >= 1000 ? 'wrongWayAlertKm' : 'wrongWayAlert', {
+          remaining: remaining >= 1000 ? (Math.ceil(remaining / 10) / 100).toFixed(2) : remaining,
+        })
+        : flipped
+          ? this.i18n.t('flippedAlert')
+          : this.i18n.t('brakeFailure');
+      if (alert.textContent !== text) alert.textContent = text;
+    }
+    element('reverse-gear').hidden = !snap.reversing;
+    const brakeLabel = element('brake-label');
+    const pedal = this.i18n.t(snap.brakeFailed ? 'brokenBtn' : snap.reversing ? 'reverseBtn' : 'brakeBtn');
+    if (brakeLabel.textContent !== pedal) brakeLabel.textContent = pedal;
+    element('touch-brake').classList.toggle('broken', snap.brakeFailed);
+    const warning = !wrongWay && !!snap.incident && snap.incident.outcome === 'active' && snap.warning && !snap.result;
     const risk = element('hazard-warning');
     risk.hidden = !warning;
     if (warning) {
@@ -135,7 +185,7 @@ export class GameHud {
 
     // 地平线风格大号夺目奖励浮层与实时速度倍率条（仅极速狂飙模式活跃驾驶时显示）
     const popup = snap.arcade.popup;
-    const showToast = snap.gameMode === 'arcade' && !snap.home && !snap.paused && !snap.result &&
+    const showToast = !danger && snap.gameMode === 'arcade' && !snap.home && !snap.paused && !snap.result &&
       !!popup && snap.simTime - popup.at >= 0 && snap.simTime - popup.at < 2.4;
     const toast = element('arcade-toast');
     toast.hidden = !showToast;
@@ -170,7 +220,7 @@ export class GameHud {
       slow.style.setProperty('--remaining',snap.slowRemaining / 3 * 100 + '%');
     }
     const hint = element('distance-hint');
-    hint.hidden = !snap.distanceHint || snap.gapMeters === null || !!snap.result;
+    hint.hidden = danger || snap.reversing || !snap.distanceHint || snap.gapMeters === null || !!snap.result;
     if (!hint.hidden) hint.textContent = this.i18n.t(snap.gapMeters! < Math.max(10, snap.speedKmh / 3.6 * 1.5) ? 'distDanger' : 'distSafe', { meters: Math.round(snap.gapMeters!) });
     this.pause.hidden = !snap.paused;
     if (snap.paused || snap.home || snap.result) this.resetPointers();
