@@ -1,4 +1,5 @@
 import type { SimReadonlyState, MergedImpact } from '../../core/Simulation';
+import { BgmEngine } from './BgmEngine';
 
 interface Voice {
   gain: GainNode;
@@ -17,14 +18,28 @@ export class AudioEngine {
   private tyre?: Voice;
   private wind?: Voice;
   private passing: Voice[] = [];
+  private readonly bgm = new BgmEngine();
   private warned: string | null = null;
+  private lastRewardId = 0;
+  private lastExplosionId = 0;
   private played = 0;
   private muted = true;
+  private bgmEnabled = true;
+
+  setBgmEnabled(enabled: boolean): void {
+    this.bgmEnabled = enabled;
+    this.bgm.setEnabled(enabled);
+  }
+
+  setBgmContext(opts: { ducked?: boolean; speedKmh?: number }): void {
+    this.bgm.setState(opts);
+  }
 
   unlock(): void {
     try {
       if (!this.ctx) this.build(new AudioContext());
       void this.ctx?.resume().catch(() => {});
+      this.bgm.setEnabled(this.bgmEnabled);
     } catch {
       // 禁止自动播放、静音环境或不支持 Web Audio 时保留所有视觉反馈。
       this.ctx = undefined;
@@ -33,12 +48,20 @@ export class AudioEngine {
 
   reset(): void {
     this.warned = null;
+    this.lastRewardId = 0;
+    this.lastExplosionId = 0;
     this.played = 0;
     this.mute();
   }
 
   pause(): void {
     this.mute();
+    this.bgm.setState({ ducked: true });
+  }
+
+  suspend(): void {
+    this.mute();
+    this.bgm.setEnabled(false);
     void this.ctx?.suspend().catch(() => {});
   }
 
@@ -71,6 +94,8 @@ export class AudioEngine {
     this.wind = this.makeNoise(this.running, 'lowpass', 410);
     this.tyre = this.makeNoise(this.running, 'bandpass', 1200);
     for (let i = 0; i < 4; i++) this.passing.push(this.makeNoise(this.running, 'bandpass', 260));
+    this.bgm.attach(ctx, this.bus, this.noise);
+    this.bgm.setEnabled(this.bgmEnabled);
   }
 
   private makeNoise(bus: AudioNode, type: BiquadFilterType, frequency: number, loop = true): Voice {
@@ -130,6 +155,28 @@ export class AudioEngine {
     }
   }
 
+  /** 独立立体声爆炸轰鸣（当场爆或飞行途中二次爆炸均实时触发） */
+  private playExplosion(pan: number, scale: number): void {
+    const c = this.ctx!;
+    const t = c.currentTime;
+    const gainScale = Math.min(1.25, 0.75 + scale * 0.28);
+    // 低频爆轰冲击波
+    const boom = this.makeNoise(this.bus!, 'lowpass', 460, false);
+    boom.pan.pan.value = pan;
+    boom.gain.gain.setValueAtTime(0.85 * gainScale, t);
+    boom.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.68);
+    boom.source.stop(t + 0.74);
+    // 中高频火焰爆裂噼啪
+    const crackle = this.makeNoise(this.bus!, 'bandpass', 1750, false);
+    crackle.pan.pan.value = pan;
+    crackle.gain.gain.setValueAtTime(0.42 * gainScale, t + 0.02);
+    crackle.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+    crackle.source.stop(t + 0.46);
+    // 深沉低音震动下潜
+    this.pulse(pan, 148, 24, 0.65 * gainScale, 0.46);
+    this.pulse(pan, 280, 58, 0.28 * gainScale, 0.22, 0.02);
+  }
+
   update(state: SimReadonlyState, warning: boolean, throttle: number): void {
     const c = this.ctx;
     if (!c || c.state !== 'running' || state.demo || state.replay) return;
@@ -138,6 +185,7 @@ export class AudioEngine {
       if (!this.muted) this.mute();
       return;
     }
+    this.bgm.setState({ ducked: false, speedKmh: state.pose.speedKmh });
     const t = c.currentTime;
     const smooth = (param: AudioParam, value: number) => param.setTargetAtTime(value, t, 0.075);
     if (this.muted) {
@@ -145,18 +193,19 @@ export class AudioEngine {
       this.muted = false;
     }
     const speed = state.pose.speedKmh;
-    const load = Math.min(1, speed / 130);
+    const load = Math.min(1.6, speed / 130);
+    const highLoad = Math.max(0, Math.min(1, (speed - 120) / 129));
     const rate = Math.max(0.48, Math.sqrt(state.timeScale));
-    const gear = 1 + [28, 54, 86, 121].filter(limit => speed > limit).length;
-    const pitch = (29 + speed * 1.91 / gear + 8 * throttle) * rate;
+    const gear = 1 + [38, 76, 118, 162, 208].filter(limit => speed > limit).length;
+    const pitch = (30 + speed * 2.05 / (0.65 + gear * 0.58) + 10 * throttle + highLoad * 18) * rate;
     this.motor.forEach(({ osc, gain }, i) => {
       smooth(osc.frequency, pitch * (i + 1) + i * 0.45);
-      smooth(gain.gain, (0.048 + load * 0.022 + throttle * 0.054) / (i + 1));
+      smooth(gain.gain, (0.048 + Math.min(1, load) * 0.024 + highLoad * 0.014 + throttle * 0.058) / (i + 1));
     });
-    smooth(this.wind!.gain.gain, load * load * 0.38);
-    smooth(this.wind!.filter.frequency, (300 + 580 * load) * rate);
-    smooth(this.tyre!.gain.gain, load * (state.pose.braking ? 0.33 : 0.16));
-    smooth(this.tyre!.filter.frequency, (720 + load * 720) * rate);
+    smooth(this.wind!.gain.gain, Math.min(0.68, load * load * 0.34 + highLoad * 0.22));
+    smooth(this.wind!.filter.frequency, (300 + 620 * Math.min(1.5, load) + highLoad * 420) * rate);
+    smooth(this.tyre!.gain.gain, Math.min(1.2, load) * (state.pose.braking ? 0.36 : 0.18));
+    smooth(this.tyre!.filter.frequency, (720 + Math.min(1.5, load) * 760) * rate);
 
     const s = state.originOffsetZ - state.pose.position.z;
     const near = state.traffic.filter(car => Math.abs(car.s - s) < 58)
@@ -178,8 +227,49 @@ export class AudioEngine {
       this.warned = inc.id;
       if (warning) {
         const pan = inc.direction === 'left' ? -0.75 : inc.direction === 'right' ? 0.75 : 0;
-        this.pulse(pan, 910, 850, 0.19, 0.16);
-        this.pulse(pan, 1050, 980, 0.15, 0.14, 0.15);
+        if (inc.type === 'wrongWay') {
+          // 逆行紧急双音警报
+          this.pulse(pan, 1180, 960, 0.22, 0.14);
+          this.pulse(pan, 1340, 1120, 0.22, 0.14, 0.14);
+          this.pulse(pan, 1480, 1240, 0.20, 0.16, 0.28);
+        } else {
+          this.pulse(pan, 910, 850, 0.19, 0.16);
+          this.pulse(pan, 1050, 980, 0.15, 0.14, 0.15);
+        }
+      }
+    }
+
+    // 空中延时爆炸或当场爆炸的独立立体声轰鸣音效
+    const exp = state.lastExplosion;
+    if (exp && exp.id !== this.lastExplosionId) {
+      this.lastExplosionId = exp.id;
+      const dx = exp.x - state.pose.position.x;
+      const pan = Math.max(-0.85, Math.min(0.85, dx / 8));
+      this.playExplosion(pan, exp.scale);
+    }
+
+    // 地平线式正向奖励音效（清脆弹飞 / 擦肩超车 / 极速突破）
+    const popup = state.arcade.popup;
+    if (popup && popup.id !== this.lastRewardId) {
+      this.lastRewardId = popup.id;
+      const comboLift = 1 + (popup.combo - 1) * 0.08;
+      if (popup.tone === 'smash') {
+        // 清脆撞飞弹射音 + 欢快凯旋三和弦（若触发爆炸则会同步叠加上方的轰鸣音效）
+        const thwack = this.makeNoise(this.bus!, 'bandpass', 1050, false);
+        thwack.gain.gain.setValueAtTime(0.45, t);
+        thwack.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+        thwack.source.stop(t + 0.2);
+        this.pulse(0, 210, 74, 0.36, 0.14);
+        this.pulse(0, 523 * comboLift, 587 * comboLift, 0.16, 0.13, 0.04);
+        this.pulse(0, 659 * comboLift, 784 * comboLift, 0.17, 0.15, 0.11);
+        this.pulse(0, 1046 * comboLift, 1175 * comboLift, 0.16, 0.24, 0.18);
+      } else if (popup.tone === 'nearMiss') {
+        // 擦肩超车清脆两连音
+        this.pulse(0, 660 * comboLift, 880 * comboLift, 0.13, 0.11);
+        this.pulse(0, 990 * comboLift, 1174 * comboLift, 0.12, 0.14, 0.07);
+      } else {
+        // 极速突破 / 完美避险提示音
+        this.pulse(0, 587 * comboLift, 880 * comboLift, 0.14, 0.16);
       }
     }
   }
