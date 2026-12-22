@@ -38,12 +38,16 @@ function estimateCabinFactor(impact: Impact): number {
  * 以峰值冲量增量更新，既避免逐帧重复计损，又不会漏掉第一帧之后的真正重击。
  */
 export class ImpactAggregator {
-  private readonly windowSec: number;
+  private windowSec: number;
   private readonly active = new Map<number, MergedImpact>();
   private readonly history: MergedImpact[] = [];
   private seq = 0;
 
   constructor(windowSec = 0.3) {
+    this.windowSec = windowSec;
+  }
+
+  setWindow(windowSec: number): void {
     this.windowSec = windowSec;
   }
 

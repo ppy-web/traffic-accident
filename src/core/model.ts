@@ -6,10 +6,42 @@ import type { ImpactTargetKind } from './physics/PhysicsAdapter';
 export type DamageRegion = 'front' | 'rear' | 'left' | 'right';
 export type Damage = Record<DamageRegion, number>;
 export type SlowMode = 'auto' | 'manual' | 'off';
-export type ScenarioType = 'suddenBrake' | 'cutIn' | 'fallingCargo';
+export type GameMode = 'arcade' | 'classic';
+export type ScenarioType =
+  | 'suddenBrake'
+  | 'cutIn'
+  | 'fallingCargo'
+  | 'etrikeSwerve'
+  | 'ebikeWeave'
+  | 'wrongWay'
+  | 'reversingCar';
 export type IncidentOutcome = 'active' | 'avoided' | 'collision' | 'interrupted';
 export type EndReason = 'normal' | 'severe' | 'scrap';
 export type Grade = 'S' | 'A' | 'B' | 'C' | 'D';
+
+export interface RewardPopup {
+  id: number;
+  key: string;
+  points: number;
+  combo: number;
+  mult: number;
+  at: number;
+  tone: 'speed' | 'nearMiss' | 'smash' | 'evade';
+}
+
+export interface ArcadeStats {
+  funScore: number;
+  combo: number;
+  maxCombo: number;
+  comboTimer: number;
+  speedBand: 0 | 1 | 2 | 3 | 4;
+  speedMult: number;
+  topSpeedKmh: number;
+  highSpeedSec: number;
+  nearMissCount: number;
+  rogueClearedCount: number;
+  popup: RewardPopup | null;
+}
 
 export const emptyDamage = (): Damage => ({ front: 0, rear: 0, left: 0, right: 0 });
 export function damageTotal(damage: Damage): number {
@@ -75,4 +107,13 @@ export interface Result {
   risk?: CollisionRisk;
   avoidedCount: number;
   replayAvailable: boolean;
+  /** v1.1 极速与趣味统计（兼容旧版可选字段） */
+  gameMode?: GameMode;
+  funScore?: number;
+  topSpeedKmh?: number;
+  avgSpeedKmh?: number;
+  highSpeedSec?: number;
+  maxCombo?: number;
+  nearMissCount?: number;
+  rogueClearedCount?: number;
 }

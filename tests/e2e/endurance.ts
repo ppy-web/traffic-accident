@@ -9,7 +9,7 @@ export async function mixedTraffic() {
   const sim = new Simulation(new RapierAdapter());
   await sim.init();
   const runs = 64;
-  const counts = { suddenBrake: 0, cutIn: 0, fallingCargo: 0 };
+  const counts: Record<string, number> = { suddenBrake: 0, cutIn: 0, fallingCargo: 0 };
   const ninthStarts: number[] = [];
   let retries = 0;
   try {
@@ -34,7 +34,7 @@ export async function mixedTraffic() {
           assert.equal(new Set(result.incidents.slice(i, i+3).map(e => e.type)).size, 3, label);
         }
         if (i > 0) assert.notEqual(inc.type, result.incidents[i-1]!.type, label);
-        counts[inc.type]++;
+        counts[inc.type] = (counts[inc.type] ?? 0) + 1;
         const retry = sim.createPractice(inc.id, new RapierAdapter());
         assert(retry, label);
         try {

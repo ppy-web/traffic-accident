@@ -1,4 +1,4 @@
-import type { EndReason, Grade, Result, ScenarioType } from '../../core/model';
+import type { EndReason, GameMode, Grade, Result, ScenarioType } from '../../core/model';
 import type { ImpactTargetKind } from '../../core/physics/PhysicsAdapter';
 
 export interface DriveSummary {
@@ -14,11 +14,15 @@ export interface DriveSummary {
   incidents: number;
   impacts: number;
   lastImpact: ImpactTargetKind | null;
+  gameMode?: GameMode;
+  funScore?: number;
+  topSpeedKmh?: number;
+  maxCombo?: number;
 }
 
 export interface Records {
   version: 1;
-  best: { score: number | null; distanceMeters: number; avoided: number };
+  best: { score: number | null; distanceMeters: number; avoided: number; funScore?: number };
   recent: DriveSummary[];
 }
 
@@ -36,7 +40,7 @@ function valid(item: DriveSummary): boolean {
     nonnegative(item.incidents) && nonnegative(item.impacts) &&
     ['normal','severe','scrap'].includes(item.reason) &&
     [null,'traffic','debris','guardrail','unknown'].includes(item.lastImpact) &&
-    [null,'suddenBrake','fallingCargo','cutIn'].includes(item.lastType);
+    [null,'suddenBrake','fallingCargo','cutIn','etrikeSwerve','ebikeWeave','wrongWay','reversingCar'].includes(item.lastType);
 }
 
 function read(raw: string | null): Records {
@@ -45,6 +49,7 @@ function read(raw: string | null): Records {
     const { version, best, recent } = JSON.parse(raw) as Records;
     if (version !== 1 || !Array.isArray(recent) || !best ||
         !(best.score === null || (nonnegative(best.score) && best.score <= 100)) ||
+        !(best.funScore === undefined || nonnegative(best.funScore)) ||
         !nonnegative(best.distanceMeters) || !nonnegative(best.avoided)) return blank();
     return { version, best, recent: recent.filter(valid).slice(0,10) };
   } catch { return blank(); }
@@ -79,14 +84,20 @@ export class RecordsStore {
       distanceMeters: result.distanceMeters, damagePct: result.damagePct, avoided: result.avoidedCount,
       incidents: result.incidents.length, lastType: result.incident?.type ?? null,
       impacts: result.collisionCount, lastImpact: result.lastImpact,
+      ...(result.gameMode ? { gameMode: result.gameMode } : {}),
+      ...(result.funScore !== undefined ? { funScore: result.funScore } : {}),
+      ...(result.topSpeedKmh !== undefined ? { topSpeedKmh: result.topSpeedKmh } : {}),
+      ...(result.maxCombo !== undefined ? { maxCombo: result.maxCombo } : {}),
     };
     const best = this.records.best;
+    const hasFunBest = summary.funScore !== undefined || best.funScore !== undefined;
     this.records = {
       version: 1, recent: [summary, ...this.records.recent].slice(0,10),
       best: {
         score: Math.max(best.score ?? 0, summary.score),
         distanceMeters: Math.max(best.distanceMeters, summary.distanceMeters),
         avoided: Math.max(best.avoided, summary.avoided),
+        ...(hasFunBest ? { funScore: Math.max(best.funScore ?? 0, summary.funScore ?? 0) } : {}),
       },
     };
     try { this.storage?.setItem(key, JSON.stringify(this.records)); }

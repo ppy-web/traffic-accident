@@ -4,7 +4,15 @@ import { iconMarkup } from './icons';
 
 export const element = (id: string) => document.getElementById(id)!;
 export const segments: Record<Biome, string> = { plain: 'segPlains', mountain: 'segMountain', suburb: 'segSuburb' };
-const incidents = { suddenBrake: 'incA', cutIn: 'incB', fallingCargo: 'incC' };
+const incidents = {
+  suddenBrake: 'incA',
+  cutIn: 'incB',
+  fallingCargo: 'incC',
+  etrikeSwerve: 'incM',
+  ebikeWeave: 'incN',
+  wrongWay: 'incO',
+  reversingCar: 'incP',
+};
 const reasons = { normal: 'endNormal', severe: 'endHeavy', scrap: 'endScrap' };
 const impacts = { traffic: 'hitTraffic', guardrail: 'hitRail', debris: 'hitDebris', unknown: 'hitOther' };
 const scoreRows = [

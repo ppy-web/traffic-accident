@@ -10,6 +10,8 @@ export interface SchedulerOptions {
   minGapSec?: number;
   /** 调试用：强制只调度某一类险情 */
   forcedScenario?: ScenarioType | null;
+  /** 首轮排除高危逆行，完成 1 次险情后再解锁 */
+  unlockAfterFirst?: readonly ScenarioType[];
 }
 
 /**
@@ -22,6 +24,7 @@ export class ScenarioScheduler {
   private readonly defs: readonly ScenarioDef[];
   private readonly firstDelaySec: number;
   private readonly minGapSec?: number;
+  private readonly unlockAfterFirst: ReadonlySet<ScenarioType>;
   forcedScenario: ScenarioType | null;
 
   private activeInstance: ScenarioInstance | null = null;
@@ -37,6 +40,7 @@ export class ScenarioScheduler {
     this.defs = defs;
     this.firstDelaySec = options?.firstDelaySec ?? 8;
     this.minGapSec = options?.minGapSec;
+    this.unlockAfterFirst = new Set(options?.unlockAfterFirst ?? []);
     this.forcedScenario = options?.forcedScenario ?? null;
   }
 
@@ -64,8 +68,9 @@ export class ScenarioScheduler {
       const forced = this.defs.find((d) => d.id === this.forcedScenario);
       return forced ? [forced] : [];
     }
-    if (this.drawn.size === this.defs.length) this.drawn.clear();
-    const ready = this.defs.filter((def) => {
+    const unlocked = this.defs.filter(d => this.completedCount > 0 || !this.unlockAfterFirst.has(d.id));
+    if (unlocked.every(d => this.drawn.has(d.id))) this.drawn.clear();
+    const ready = unlocked.filter((def) => {
       if (this.drawn.has(def.id)) return false;
       const prev = this.lastEndedByType.get(def.id);
       return prev === undefined || simTime - prev >= def.cooldown;

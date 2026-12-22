@@ -3,9 +3,11 @@ import { EndConditionResolver } from './damage/EndConditionResolver';
 import { ImpactAggregator, type MergedImpact } from './damage/ImpactAggregator';
 import {
   damageTotal,
+  type ArcadeStats,
   type Damage,
   type DamageRegion,
   type EndReason,
+  type GameMode,
   type Grade,
   type Incident,
   type Result,
@@ -21,19 +23,29 @@ import { ScenarioScheduler } from './scenarios/ScenarioScheduler';
 import { suddenBrakeScenario } from './scenarios/suddenBrake';
 import { cutInScenario } from './scenarios/cutIn';
 import { fallingCargoScenario } from './scenarios/fallingCargo';
+import {
+  ebikeWeaveScenario,
+  etrikeSwerveScenario,
+  reversingCarScenario,
+  wrongWayScenario,
+} from './scenarios/chineseRoad';
 import { difficultyAt } from './scenarios/DifficultyCurve';
 import { biomeAt, type Biome } from './world/BiomeTimeline';
 import type { WorldQuery } from './scenarios/types';
+import { ArcadeRewards } from './scoring/ArcadeRewards';
 import { scoreSession } from './scoring/ScoringEngine';
 import { SimClock } from './SimClock';
-import { TrafficSystem, type TrafficCar } from './traffic/TrafficSystem';
+import { TrafficSystem, vehicleKind, vehicleLength, vehicleWidth, type TrafficCar } from './traffic/TrafficSystem';
+import { VEHICLE_KIND_SPECS } from './traffic/VehicleKinds';
 import { DEFAULT_SEDAN_SPEC, type CargoPose, type ControlInput, type VehiclePose, type VehicleSpec } from './types';
 import { getForwardLaneCenterX, HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from './world/HighwayConfig';
 
 export type {
+  ArcadeStats,
   Damage,
   DamageRegion,
   EndReason,
+  GameMode,
   Grade,
   Incident,
   MergedImpact,
@@ -47,9 +59,22 @@ export interface SimulationOptions {
   seed?: number;
   /** 调试用：强制只触发指定类型的险情 */
   forcedScenario?: ScenarioType | null;
+  /** 游玩模式：classic 保留首版三险情严谨口径；arcade 开启新路人、新险情与地平线式正向奖励 */
+  mode?: GameMode;
+}
+
+export interface SmashCue {
+  id: number;
+  at: number;
+  x: number;
+  y: number;
+  s: number;
+  explosive: boolean;
+  scale: number;
 }
 
 export interface SimReadonlyState {
+  mode: GameMode;
   demo: boolean;
   practice: boolean;
   biome: Biome;
@@ -76,6 +101,9 @@ export interface SimReadonlyState {
   impacts: readonly MergedImpact[];
   result: Result | null;
   replay: boolean;
+  arcade: ArcadeStats;
+  lastSmash: SmashCue | null;
+  lastExplosion: SmashCue | null;
 }
 
 /**
@@ -93,16 +121,18 @@ export class Simulation {
   private readonly impacts = new ImpactAggregator(0.3);
   private readonly damageModel = new DamageModel();
   private readonly endResolver = new EndConditionResolver();
-  private readonly scheduler: ScenarioScheduler;
+  private readonly arcadeRewards = new ArcadeRewards();
+  private scheduler: ScenarioScheduler;
   private readonly recorder = new Recorder({
     sampleRateHz: 30,
     ringDurationSec: 30,
     clipMaxDurationSec: 45,
-    maxActors: 40,
+    maxActors: 44,
     preRollSec: 5,
     postRollSec: 3,
   });
 
+  private mode: GameMode;
   private currentSeed: number;
   private demo = false;
   private practice = false;
@@ -121,6 +151,10 @@ export class Simulation {
   private result: Result | null = null;
   private replaySample: ReplaySample | null = null;
   private slowRemaining = 0;
+  private slowFloor = 0.35;
+  private smashSeq = 0;
+  private lastSmash: SmashCue | null = null;
+  private lastExplosion: SmashCue | null = null;
   slowMode: SlowMode = 'auto';
 
   constructor(
@@ -130,15 +164,45 @@ export class Simulation {
   ) {
     this.physics = physics;
     this.spec = spec;
+    this.mode = options?.mode ?? 'classic';
+    this.impacts.setWindow(this.mode === 'arcade' ? 1.2 : 0.3);
     this.currentSeed = (options?.seed ?? 1) >>> 0;
     this.rng = new SeededRandom(this.currentSeed);
-    this.scheduler = new ScenarioScheduler([cutInScenario, fallingCargoScenario, suddenBrakeScenario], {
-      firstDelaySec: 8,
-      forcedScenario: options?.forcedScenario ?? null,
-    });
+    this.scheduler = this.createScheduler(options?.forcedScenario ?? null);
     const emptyPose = this.physics.getVehiclePose();
     this.prevPose = emptyPose;
     this.currentPose = emptyPose;
+  }
+
+  private createScheduler(forcedScenario: ScenarioType | null): ScenarioScheduler {
+    const defs = this.mode === 'arcade'
+      ? [
+          cutInScenario,
+          fallingCargoScenario,
+          suddenBrakeScenario,
+          etrikeSwerveScenario,
+          ebikeWeaveScenario,
+          wrongWayScenario,
+          reversingCarScenario,
+        ]
+      : [cutInScenario, fallingCargoScenario, suddenBrakeScenario];
+    return new ScenarioScheduler(defs, {
+      firstDelaySec: 8,
+      forcedScenario,
+      unlockAfterFirst: this.mode === 'arcade' ? ['wrongWay', 'reversingCar'] : [],
+    });
+  }
+
+  get gameMode(): GameMode {
+    return this.mode;
+  }
+
+  setGameMode(mode: GameMode): void {
+    if (this.mode === mode) return;
+    const forced = this.scheduler.forcedScenario;
+    this.mode = mode;
+    this.impacts.setWindow(mode === 'arcade' ? 1.2 : 0.3);
+    this.scheduler = this.createScheduler(forced);
   }
 
   get seed(): number {
@@ -185,13 +249,16 @@ export class Simulation {
     this.damageModel.reset();
     this.impacts.reset();
     this.endResolver.reset();
+    this.arcadeRewards.reset();
     this.scheduler.reset();
     this.recorder.reset();
     this.result = null;
     this.replaySample = null;
     this.slowRemaining = 0;
+    this.lastSmash = null;
+    this.lastExplosion = null;
     this.input = { throttle: 0, brake: 0, steer: 0 };
-    this.traffic.reset(this.rng);
+    this.traffic.reset(this.rng, this.mode === 'arcade');
     this.lastSnapshotId = null;
     this.clock.reset();
     this.distanceMeters = 0;
@@ -216,10 +283,13 @@ export class Simulation {
     this.damageModel.reset();
     this.impacts.reset();
     this.endResolver.reset();
+    this.arcadeRewards.reset();
     this.scheduler.reset();
     this.recorder.reset();
     this.distanceMeters = 0;
     this.lastSnapshotId = null;
+    this.lastSmash = null;
+    this.lastExplosion = null;
     this.input = { throttle: 0, brake: 0, steer: 0 };
     this.prevPose = this.currentPose;
     this.alpha = 1;
@@ -234,7 +304,7 @@ export class Simulation {
     if (this.result || this.replaySample) return this.getReadonlyState();
     if (this.clock.timeScale > 0 && this.slowRemaining > 0) {
       this.slowRemaining = Math.max(0, this.slowRemaining - realDt);
-      this.clock.timeScale = 1 - 0.65 * Math.min(1, this.slowRemaining / 0.55);
+      this.clock.timeScale = 1 - (1 - this.slowFloor) * Math.min(1, this.slowRemaining / 0.55);
     }
     this.alpha = this.clock.advance(realDt, (h) => this.fixedStep(h));
     return this.getReadonlyState();
@@ -273,9 +343,11 @@ export class Simulation {
       this.practiceTrigger = null;
     }
 
+    const isArcade = this.mode === 'arcade';
     if (!this.demo) {
       const difficulty = difficultyAt(this.completedBefore + this.scheduler.completedCount);
-      this.traffic.growTo(difficulty.cars, playerS, this.rng);
+      const targetCount = isArcade ? difficulty.cars + 3 : difficulty.cars;
+      this.traffic.growTo(targetCount, playerS, this.rng, isArcade, biomeAt(playerS));
     }
     const overrides = this.demo
       ? undefined
@@ -298,13 +370,75 @@ export class Simulation {
       overrides,
       this.cargo,
     );
-    this.physics.syncTraffic(this.traffic.cars, this.originOffsetZ, playerS);
+    this.physics.syncTraffic(this.traffic.cars, this.originOffsetZ, playerS, isArcade);
     this.physics.setVehicleControls(this.input, h);
     this.physics.step(h);
 
     let exact = this.scheduler.active?.start === this.clock.simTime;
+    const steppedPose = this.physics.getVehiclePose();
+    const steppedPlayerS = this.originOffsetZ - steppedPose.position.z;
+
+    // 街机模式“正义执行”：撞飞（主概率 60%）> 爆炸（约 40%，其中 25% 空中延时爆炸 + 15% 当场爆炸）
+    // 飞出方向沿车头正前方高抛，车损大幅降低（1%–4%），奖励收益远大于车损！
+    if (!this.demo && isArcade) {
+      const sMin = Math.min(playerS, steppedPlayerS) - this.spec.chassisSize.length * 0.5;
+      const sMax = Math.max(playerS, steppedPlayerS) + this.spec.chassisSize.length * 0.5;
+      const px = steppedPose.position.x;
+      for (const car of this.traffic.cars) {
+        if (car.direction < 0 || !car.rogue || car.smashed) continue;
+        const halfL = vehicleLength(car) * 0.5 + 0.15;
+        const halfW = vehicleWidth(car) * 0.5 + this.spec.chassisSize.width * 0.5 + 0.08;
+        if (car.s + halfL >= sMin && car.s - halfL <= sMax && Math.abs(car.x - px) <= halfW) {
+          const spec = VEHICLE_KIND_SPECS[vehicleKind(car)];
+          const reducedScratch = car.wrongWay ? 4 : car.reversing ? 3 : spec.justiceDamagePct;
+          this.damageModel.applyReducedScratch('front', reducedScratch);
+          // 撞飞概率（72% 纯高飞）显著高于爆炸概率（18% 飞行途中延时爆炸 + 10% 当场爆炸）
+          const roll = this.rng.next();
+          const explodeAtAge = roll < 0.72 ? undefined : roll < 0.90 ? this.rng.range(0.32, 0.62) : 0;
+          this.traffic.launchRogue(car.id, Math.max(24, steppedPose.forwardSpeedMs), px, explodeAtAge);
+          this.arcadeRewards.onRogueSmash(car, this.clock.simTime);
+          const cue: SmashCue = {
+            id: ++this.smashSeq,
+            at: this.clock.simTime,
+            x: car.x,
+            y: 1.0,
+            s: car.s,
+            explosive: explodeAtAge === 0,
+            scale: spec.lightTarget ? 1.15 : 1.65,
+          };
+          this.lastSmash = cue;
+          if (explodeAtAge === 0) {
+            car.exploded = true;
+            this.lastExplosion = cue;
+          }
+          exact = true;
+        }
+      }
+
+      // 检查正在往前飞的违规目标是否到达“空中延时爆炸”时刻
+      for (const car of this.traffic.cars) {
+        if (!car.smashed || car.exploded || car.explodeAtAge === undefined) continue;
+        if ((car.launchAge ?? 0) >= car.explodeAtAge) {
+          car.exploded = true;
+          const spec = VEHICLE_KIND_SPECS[vehicleKind(car)];
+          const boomCue: SmashCue = {
+            id: ++this.smashSeq,
+            at: this.clock.simTime,
+            x: car.x,
+            y: Math.max(0.85, car.launchY ?? 1.2),
+            s: car.s,
+            explosive: true,
+            scale: spec.lightTarget ? 1.25 : 1.75,
+          };
+          this.lastExplosion = boomCue;
+          this.lastSmash = boomCue;
+          exact = true;
+        }
+      }
+    }
+
     if (!this.demo) {
-      const updates = this.impacts.ingest(this.clock.simTime, this.physics.getImpacts(),this.originOffsetZ);
+      const updates = this.impacts.ingest(this.clock.simTime, this.physics.getImpacts(), this.originOffsetZ);
       exact ||= updates.length > 0;
       for (const upd of updates) {
         const side = upd.record.region;
@@ -313,13 +447,64 @@ export class Simulation {
           y: this.prevPose.position.y,
           s: playerS + (side === 'front' ? 2.16 : side === 'rear' ? -2.16 : 0),
         };
-        if (upd.record.kind === 'debris') this.cargoBreakTime = upd.record.firstAt + 0.18;
-        const applied = this.damageModel.applyUpdate(upd, this.spec.massKg);
+        if (upd.record.kind === 'debris') {
+          this.cargoBreakTime = upd.record.firstAt + (isArcade ? 0.05 : 0.18);
+          if (isArcade) {
+            if (upd.isNew) {
+              this.damageModel.applyReducedScratch('front', 1.5);
+              this.arcadeRewards.onDebrisSmash(this.clock.simTime);
+              const boom = this.rng.next() < 0.35;
+              const cue: SmashCue = {
+                id: ++this.smashSeq,
+                at: this.clock.simTime,
+                x: upd.record.position.x,
+                y: upd.record.position.y + 0.5,
+                s: upd.record.position.s,
+                explosive: boom,
+                scale: 1.1,
+              };
+              this.lastSmash = cue;
+              if (boom) this.lastExplosion = cue;
+            }
+            continue;
+          }
+        }
+        // 极速狂飙以好玩耐撞为主：单次撞普通车/大车最多 20%、蹭护栏最多 10%，扛 5 次以上重撞才会到 100% 报废
+        const damageOptions = isArcade
+          ? upd.record.kind === 'guardrail'
+            ? { maxSingleDamage: 10, scale: 0.75 }
+            : { maxSingleDamage: 20, scale: 1.15 }
+          : undefined;
+        const applied = this.damageModel.applyUpdate(upd, this.spec.massKg, damageOptions);
         if (upd.isNew || applied.delta > 0) {
           this.scheduler.onImpact(this.clock.simTime, applied.delta);
+          if (isArcade && upd.record.kind === 'traffic') {
+            this.arcadeRewards.onNormalCollision();
+            if (upd.record.actorId !== undefined && (upd.isNew || applied.delta > 2)) {
+              const reaction = this.traffic.reactToImpact(
+                upd.record.actorId,
+                Math.max(12, steppedPose.forwardSpeedMs),
+                steppedPose.position.x,
+                upd.record.peakImpulse / this.spec.massKg,
+              );
+              if (reaction === 'launched') {
+                const pos = upd.record.position;
+                this.lastSmash = {
+                  id: ++this.smashSeq,
+                  at: this.clock.simTime,
+                  x: pos?.x ?? steppedPose.position.x,
+                  y: (pos?.y ?? 0.6) + 0.35,
+                  s: pos?.s ?? steppedPlayerS + 2,
+                  explosive: false,
+                  scale: 1.35,
+                };
+              }
+            }
+          }
         }
+        // 街机模式只有累计车损满 100% 才结束游戏，撞一次大车不会直接结束；经典安全模式保留单次重撞终局
         if (applied.severe) {
-          this.endResolver.markSevere();
+          if (!isArcade) this.endResolver.markSevere();
           if (this.scheduler.active) this.scheduler.active.severe = true;
         }
         if (applied.totaled) this.endResolver.markTotaled();
@@ -327,7 +512,7 @@ export class Simulation {
     }
     if (this.demo) this.physics.cruise(80 / 3.6);
 
-    let nextPose = this.physics.getVehiclePose();
+    let nextPose = this.demo ? this.physics.getVehiclePose() : steppedPose;
     const deltaZ = this.prevPose.position.z - nextPose.position.z;
     if (!this.demo && deltaZ > 0) {
       this.distanceMeters += deltaZ;
@@ -358,10 +543,28 @@ export class Simulation {
       exact = true;
     }
 
+    const nextPlayerS = this.originOffsetZ - nextPose.position.z;
+    this.arcadeRewards.step(
+      h,
+      this.clock.simTime,
+      nextPose.speedKmh,
+      nextPlayerS,
+      playerS,
+      nextPose.position.x,
+      this.traffic.cars,
+      isArcade,
+    );
+
     const endedIncident = this.scheduler.afterStep(h, this.buildWorldQuery(nextPose));
     exact ||= !!endedIncident || this.scheduler.active?.firstInput === this.clock.simTime;
     if (endedIncident) {
-      if (endedIncident.outcome === 'avoided') this.avoidedCount++;
+      if (endedIncident.outcome === 'avoided') {
+        this.avoidedCount++;
+        if (isArcade) {
+          const target = this.traffic.cars.find(c => c.id === endedIncident.targetId);
+          if (!target?.smashed) this.arcadeRewards.onAvoided(this.clock.simTime);
+        }
+      }
       this.recorder.onIncidentEnd(this.clock.simTime);
     }
 
@@ -396,12 +599,15 @@ export class Simulation {
 
   activateSlowmo(): void {
     if (this.slowMode === 'off' || this.result || this.demo) return;
+    const speedKmh = this.currentPose.speedKmh;
+    const highFactor = Math.max(0, Math.min(1, (speedKmh - 120) / 129));
+    this.slowFloor = 0.35 - highFactor * 0.10;
     this.slowRemaining = 3;
-    this.clock.timeScale = 0.35;
+    this.clock.timeScale = this.slowFloor;
   }
 
   resume(): void {
-    this.clock.timeScale = 1 - 0.65 * Math.min(1, this.slowRemaining / 0.55);
+    this.clock.timeScale = 1 - (1 - this.slowFloor) * Math.min(1, this.slowRemaining / 0.55);
   }
 
   endDrive(reason: EndReason = 'normal'): Result {
@@ -430,6 +636,9 @@ export class Simulation {
       reason: lockedReason,
       massKg: this.spec.massKg,
       replayAvailable: this.recorder.hasReplay,
+      gameMode: this.mode === 'arcade' ? 'arcade' : undefined,
+      arcadeStats: this.mode === 'arcade' ? this.arcadeRewards.snapshot() : undefined,
+      durationSec: this.clock.simTime,
       risk: !this.scheduler.history.length && lockedReason !== 'normal'
         ? traceRisk(this.frameRing, this.spec, this.impacts.records.at(-1))
         : undefined,
@@ -488,7 +697,7 @@ export class Simulation {
     const entry = this.snapshots.get(incidentId);
     const original = this.result?.incidents.find(i => i.id === incidentId);
     if (!entry || !original || this.practice) return null;
-    const practice = new Simulation(physics, this.spec, { seed: this.seed });
+    const practice = new Simulation(physics, this.spec, { seed: this.seed, mode: this.mode });
     practice.restore(entry);
     practice.practice = true;
     practice.slowMode = this.slowMode;
@@ -507,7 +716,10 @@ export class Simulation {
     this.recorder.clearRingOnly();
     this.impacts.reset();
     this.endResolver.reset();
+    this.arcadeRewards.reset();
     this.scheduler.reset();
+    this.lastSmash = null;
+    this.lastExplosion = null;
     this.input = { throttle: 0, brake: 0, steer: 0 };
     this.slowRemaining = 0;
     this.completedBefore = entry.completedCount ?? 0;
@@ -533,6 +745,7 @@ export class Simulation {
     const replay = this.replaySample;
     const damage = replay?.damage ?? this.damageModel.damage;
     return {
+      mode: this.mode,
       demo: this.demo,
       practice: this.practice,
       avoidedCount: this.avoidedCount,
@@ -558,6 +771,9 @@ export class Simulation {
       impacts: this.impacts.records,
       result: this.result,
       replay: replay !== null,
+      arcade: this.arcadeRewards.snapshot(),
+      lastSmash: this.lastSmash,
+      lastExplosion: this.lastExplosion,
     };
   }
 

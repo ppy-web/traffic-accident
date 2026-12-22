@@ -10,8 +10,8 @@ export const cutInScenario: ScenarioDef = {
     if (!target || lane === null) return null;
     return encounter(ctx, this.id, target, {
       control: t => t < 2.5 ? [{ id: target.id, targetLane: lane, lateralSpeed: 3.2,
-        braking: t < 1.9, brakeDecel: -3.6 }] : [],
-      safe: (q, t, c) => !c || (t > 1.65 && (Math.abs(c.x - q.playerPose.position.x) > 2.65 ||
+        braking: t < 1.9, brakeDecel: -3.6, rogue: true }] : [],
+      safe: (q, t, c) => !c || !!c.smashed || (t > 1.65 && (Math.abs(c.x - q.playerPose.position.x) > 2.65 ||
         c.s < q.playerS - 6 || q.playerPose.forwardSpeedMs <= c.speed + 0.3)),
     });
   },

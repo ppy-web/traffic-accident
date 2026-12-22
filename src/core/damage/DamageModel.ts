@@ -5,8 +5,15 @@ import type { ImpactUpdate } from './ImpactAggregator';
 export const SEVERE_IMPULSE_RATIO = 12;
 
 /** 将单次碰撞峰值冲量换算为游戏内车损百分比（待试玩校准的原型公式） */
-export function computeDamageAmount(impulse: number, massKg = 1200): number {
-  return Math.min(100, Math.max(1, (impulse / massKg - 0.1) * 6));
+export function computeDamageAmount(impulse: number, massKg = 1200, scale = 6, maxSingle = 100): number {
+  return Math.min(maxSingle, Math.max(1, (impulse / massKg - 0.1) * scale));
+}
+
+export interface DamageApplyOptions {
+  /** 单次碰撞最大车损上限（%），默认 100；街机模式封顶防止撞一次大车直接报废 */
+  maxSingleDamage?: number;
+  /** 冲量转车损比例系数，默认 6 */
+  scale?: number;
 }
 
 export interface DamageApplyResult {
@@ -44,12 +51,14 @@ export class DamageModel {
     };
   }
 
-  applyUpdate(update: ImpactUpdate, massKg = 1200): DamageApplyResult {
+  applyUpdate(update: ImpactUpdate, massKg = 1200, options?: DamageApplyOptions): DamageApplyResult {
     const rec = update.record;
     const beforeTotal = this.total;
     const prevApplied = rec.appliedDamage;
+    const scale = options?.scale ?? 6;
+    const maxSingle = options?.maxSingleDamage ?? 100;
     // 终局碰撞只分配剩余车损，四区之和应与累计记录一致。
-    const targetAmount = Math.min(computeDamageAmount(rec.peakImpulse, massKg), prevApplied + 100 - beforeTotal);
+    const targetAmount = Math.min(computeDamageAmount(rec.peakImpulse, massKg, scale, maxSingle), prevApplied + 100 - beforeTotal);
 
     if (update.isNew) {
       this.state[rec.region] = Math.min(100, this.state[rec.region] + targetAmount);
@@ -73,6 +82,16 @@ export class DamageModel {
       severe,
       totaled,
     };
+  }
+
+  /** 街机“正义执行”减免车损：仅计极轻微刮擦，绝不因清理违规目标导致报废 */
+  applyReducedScratch(region: 'front' | 'rear' | 'left' | 'right', amount: number): number {
+    const before = this.total;
+    const maxAllowed = Math.max(0, 95 - before);
+    const applied = Math.min(Math.max(0, amount), maxAllowed);
+    if (applied <= 0) return 0;
+    this.state[region] = Math.min(100, this.state[region] + applied);
+    return applied;
   }
 
   reset(): void {

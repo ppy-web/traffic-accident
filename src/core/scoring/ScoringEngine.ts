@@ -1,5 +1,5 @@
 import type { MergedImpact } from '../damage/ImpactAggregator';
-import type { CollisionRisk, Damage, EndReason, Incident, Result, ScoreDeduction } from '../model';
+import type { ArcadeStats, CollisionRisk, Damage, EndReason, GameMode, Incident, Result, ScoreDeduction } from '../model';
 import { scoreToGrade } from './grades';
 import { SEVERE_IMPULSE_RATIO } from '../damage/DamageModel';
 
@@ -13,6 +13,9 @@ export interface ScoreInput {
   massKg?: number;
   replayAvailable: boolean;
   risk?: CollisionRisk;
+  gameMode?: GameMode;
+  arcadeStats?: ArcadeStats;
+  durationSec?: number;
 }
 
 const clamp = (v: number, min: number, max: number): number => Math.max(min, Math.min(max, v));
@@ -46,8 +49,29 @@ export function scoreSession(input: ScoreInput): Result {
   const lastIncident = incidents.length ? incidents[incidents.length - 1]! : null;
   const avoidedCount = incidents.filter((inc) => inc.outcome === 'avoided').length;
   const damagePct = clamp(input.damagePct, 0, 100);
-  const scored = incidents.length > 0 || input.reason !== 'normal';
+  const hasArcadeProgress = input.gameMode === 'arcade' && (
+    input.distanceMeters >= 150 || (input.arcadeStats?.funScore ?? 0) > 0
+  );
+  const scored = incidents.length > 0 || input.reason !== 'normal' || hasArcadeProgress;
   const collision = { collisionCount: input.impacts.length, lastImpact: input.impacts.at(-1)?.kind ?? null };
+
+  const avgSpeedKmh = input.durationSec && input.durationSec > 0.5
+    ? Math.round((input.distanceMeters / input.durationSec) * 3.6)
+    : undefined;
+  const arcadeExtra = input.arcadeStats
+    ? {
+        gameMode: input.gameMode,
+        funScore: input.arcadeStats.funScore,
+        topSpeedKmh: input.arcadeStats.topSpeedKmh,
+        ...(avgSpeedKmh !== undefined ? { avgSpeedKmh } : {}),
+        highSpeedSec: input.arcadeStats.highSpeedSec,
+        maxCombo: input.arcadeStats.maxCombo,
+        nearMissCount: input.arcadeStats.nearMissCount,
+        rogueClearedCount: input.arcadeStats.rogueClearedCount,
+      }
+    : input.gameMode
+      ? { gameMode: input.gameMode, ...(avgSpeedKmh !== undefined ? { avgSpeedKmh } : {}) }
+      : {};
 
   if (!scored) {
     return {
@@ -65,6 +89,7 @@ export function scoreSession(input: ScoreInput): Result {
       ...collision,
       avoidedCount: 0,
       replayAvailable: input.replayAvailable,
+      ...arcadeExtra,
     };
   }
 
@@ -99,7 +124,12 @@ export function scoreSession(input: ScoreInput): Result {
     : clamp(6 - damagePct * 0.1, 0, 10);
 
   const components = [car, occupant, others, reaction, maneuver].map(round1);
-  const total = clamp(Math.round(round1(components.reduce((sum, value) => sum + value, 0))), 0, 100);
+  // 极速狂飙“正义执行”正向加分：清理违规车/非机动车每次 +4 分、高速/擦肩额外奖励，净收益远大于轻微刮擦车损
+  const justiceBonus = input.gameMode === 'arcade' && input.arcadeStats
+    ? Math.min(20, input.arcadeStats.rogueClearedCount * 4 + Math.min(6, input.arcadeStats.nearMissCount * 0.8))
+    : 0;
+  const rawSum = round1(components.reduce((sum, value) => sum + value, 0)) + justiceBonus;
+  const total = clamp(Math.round(rawSum), 0, 100);
   const grade = scoreToGrade(total);
 
   const deductions: ScoreDeduction[] = [];
@@ -120,10 +150,13 @@ export function scoreSession(input: ScoreInput): Result {
     components,
     deductions,
     reason: input.reason,
-    severeImpact: input.reason === 'severe' || input.impacts.some(i => i.peakImpulse / massKg >= SEVERE_IMPULSE_RATIO),
+    severeImpact: input.reason === 'severe'
+      || (input.reason === 'scrap' && input.impacts.length > 0)
+      || input.impacts.some(i => i.peakImpulse / massKg >= SEVERE_IMPULSE_RATIO),
     ...collision,
     risk: input.risk,
     avoidedCount,
     replayAvailable: input.replayAvailable,
+    ...arcadeExtra,
   };
 }
