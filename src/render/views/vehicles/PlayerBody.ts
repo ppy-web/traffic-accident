@@ -5,22 +5,23 @@ import { AlloyWheels } from './AlloyWheel';
 import { Coachwork, badge, clearcoatFinish, finish, lerp, miBadge, profile, smoothstep, v } from './Coachwork';
 
 // 车头朝 −Z，单位米。截面依次为纵向位置、半宽、肩线高度、中轴高度。
+// SU7 总长 5.42 m（axleCenterZ=+0.16）：超修长低趴 GT 长车头 + 紧致干练短俏车尾。
 const su7 = [
-  [-2.50, .848, .518, .576],
-  [-2.42, .898, .648, .690],
-  [-2.26, .946, .754, .792],
-  [-2.02, .974, .852, .866],
-  [-1.72, .986, .924, .932],
-  [-1.42, .984, .966, .978],
-  [-1.04, .952, .980, 1.012],
-  [-0.52, .934, .982, 1.018],
-  [ 0.26, .938, 1.010, 1.048],
-  [ 0.94, .974, 1.046, 1.086],
-  [ 1.42, .992, 1.082, 1.112],
-  [ 1.72, .988, 1.084, 1.114],
-  [ 2.05, .960, 1.046, 1.080],
-  [ 2.34, .916, .992, 1.040],
-  [ 2.50, .856, .946, 1.010],
+  [-2.71, .815, .482, .544],
+  [-2.58, .884, .615, .662],
+  [-2.34, .942, .736, .778],
+  [-2.02, .974, .840, .860],
+  [-1.62, .988, .922, .932],
+  [-1.26, .984, .968, .980],
+  [-0.86, .952, .982, 1.014],
+  [-0.34, .934, .985, 1.020],
+  [ 0.42, .938, 1.014, 1.052],
+  [ 1.08, .974, 1.050, 1.090],
+  [ 1.56, .994, 1.086, 1.116],
+  [ 1.88, .990, 1.088, 1.118],
+  [ 2.24, .962, 1.048, 1.084],
+  [ 2.52, .916, .994, 1.044],
+  [ 2.71, .848, .946, 1.012],
 ];
 
 const v800 = [
@@ -38,17 +39,17 @@ const v800 = [
 
 // 顶棚中线控制风挡倾角、车顶弧度和后窗的收尾位置。
 const fastback = [
-  [-1.16, .994],
-  [-0.90, 1.142],
-  [-0.50, 1.345],
-  [-0.14, 1.442],
-  [ 0.22, 1.468],
-  [ 0.54, 1.460],
-  [ 0.90, 1.418],
-  [ 1.28, 1.338],
-  [ 1.68, 1.216],
-  [ 2.04, 1.092],
-  [ 2.16, 1.062],
+  [-0.98, .996],
+  [-0.72, 1.144],
+  [-0.32, 1.346],
+  [ 0.04, 1.442],
+  [ 0.38, 1.468],
+  [ 0.70, 1.460],
+  [ 1.06, 1.418],
+  [ 1.44, 1.338],
+  [ 1.82, 1.220],
+  [ 2.18, 1.094],
+  [ 2.30, 1.060],
 ];
 
 const vanRoof = [
@@ -184,11 +185,11 @@ class Body {
   private top(x: number, z: number, out = 0) {
     const y = this.belt(z);
     const f = Math.abs(x) / this.sideWidth(y, z);
-    // SU7 蚌壳式机盖两侧沿轮拱上方隆起、中央柔和下凹
+    // SU7 蚌壳式机盖两侧沿轮拱上方隆起、中央柔和下凹（适配超修长 GT 前机盖）
     const fenderMuscle = this.mpv
       ? .008 * Math.exp(-(((f - .76) * 7) ** 2)) * smoothstep(-z, 1.75, 2.2) * (1 - smoothstep(-z, 2.5, 2.72))
-      : .056 * Math.exp(-(((f - .73) * 6.5) ** 2)) * smoothstep(-z, 1.08, 1.55) * (1 - smoothstep(-z, 2.15, 2.48)) * (1 - f ** 6)
-        - .012 * (1 - smoothstep(f, 0, .55)) * smoothstep(-z, 1.15, 1.65) * (1 - smoothstep(-z, 2.2, 2.48));
+      : .058 * Math.exp(-(((f - .73) * 6.5) ** 2)) * smoothstep(-z, .95, 1.55) * (1 - smoothstep(-z, 2.35, 2.69)) * (1 - f ** 6)
+        - .014 * (1 - smoothstep(f, 0, .55)) * smoothstep(-z, 1.02, 1.65) * (1 - smoothstep(-z, 2.38, 2.69));
     const p = this.point(x, lerp(this.deck(z), y, f ** 2.65) + fenderMuscle, z);
     p.y += out;
     return p;
@@ -254,11 +255,11 @@ class Body {
       });
     }
     // 底盘腹板收在前后保险杠收角内侧，绝不捅穿前后杠下沿
-    b.box(this.seam, v(0, mpv ? .265 : .208, 0), v(mpv ? 1.46 : 1.32, .082, 2 * l - (mpv ? .56 : .82)), .032);
+    b.box(this.seam, v(0, mpv ? .265 : .208, mpv ? 0 : .12), v(mpv ? 1.46 : 1.32, .082, 2 * l - (mpv ? .56 : 1.12)), .032);
   }
 
-  private get windshield() { return this.mpv ? -1.845 : -1.145; }
-  private get hatch() { return this.mpv ? 2.695 : 2.09; }
+  private get windshield() { return this.mpv ? -1.845 : -0.965; }
+  private get hatch() { return this.mpv ? 2.695 : 2.26; }
 
   private glassCurve(u: number, front: boolean): number {
     const depth = front ? (this.mpv ? -.148 : -.135) : (this.mpv ? .012 : .065);
@@ -294,7 +295,7 @@ class Body {
     const { parts: b, mpv } = this;
     const a = this.windshield, d = this.hatch;
     const zOf = (t: number) => lerp(a, d, t);
-    const front = mpv ? -.98 : -.21, rear = mpv ? 2.52 : 1.38;
+    const front = mpv ? -.98 : -.04, rear = mpv ? 2.52 : 1.54;
     const roofPanel = (from: number, to: number, mat: THREE.Material, inset = 1, out = 0) =>
       b.skin(mat, 28, 30, (u, t) => this.cabinTop(inset * (2 * u - 1), lerp(from, to, t), out));
 
@@ -340,7 +341,7 @@ class Body {
       // SU7 后风挡极细腻内嵌除霜微丝（贴在玻璃内侧，绝不从侧面或后方突兀成铁栅栏）
       if (!b.reduced) {
         for (let i = 0; i < 8; i++) {
-          b.line(this.seam, 18, .0008, u => this.cabinTop((2 * u - 1) * .76, 1.50 + .056 * i, -.002));
+          b.line(this.seam, 18, .0008, u => this.cabinTop((2 * u - 1) * .76, 1.64 + .056 * i, -.002));
         }
       }
     }
@@ -373,14 +374,14 @@ class Body {
       const pillar = (bottom: number, top: number, width: number) => {
         b.skin(this.gloss, 4, 14, (u, t) => window(lerp(bottom, top, t) + (u - .5) * width, t, .005));
       };
-      pillar(mpv ? -.18 : .23, mpv ? -.14 : .35, mpv ? .18 : .125);
-      pillar(mpv ? 1.18 : 1.18, mpv ? 1.15 : 1.12, mpv ? .13 : .076);
+      pillar(mpv ? -.18 : .39, mpv ? -.14 : .51, mpv ? .18 : .125);
+      pillar(mpv ? 1.18 : 1.34, mpv ? 1.15 : 1.28, mpv ? .13 : .076);
       if (mpv) pillar(-1.26, -1.07, .036);
 
       // 后侧窗优雅收尾：MPV 宽厚香槟 D 柱 + 招牌宽银镀铬曲棍球杆折带；SU7 流畅溜背 C 柱
       const back = (t: number) => mpv
         ? 2.28 - .11 * t - .055 * (2 * t - 1) ** 8
-        : 1.50 - .16 * t - .055 * (2 * t - 1) ** 4;
+        : 1.66 - .16 * t - .055 * (2 * t - 1) ** 4;
       b.skin(this.accent, 34, 18, (u, t) => window(lerp(back(t), d, u), t, .010));
 
       if (mpv) {
@@ -420,8 +421,8 @@ class Body {
       return p;
     });
 
-    const frontSeat = this.mpv ? -.44 : .03;
-    const seatRows = this.mpv ? [frontSeat, 0.72, 1.78] : [frontSeat, 1.02];
+    const frontSeat = this.mpv ? -.44 : .19;
+    const seatRows = this.mpv ? [frontSeat, 0.72, 1.78] : [frontSeat, 1.18];
     for (const side of sides) {
       const x = .405 * side;
       for (const z of seatRows) {
@@ -443,7 +444,7 @@ class Body {
       b.box(fabric, v(0, base - .15, 1.78), v(.36, .52, .15), .06, new THREE.Euler(.19, 0, 0));
     }
 
-    const z = this.mpv ? -1.13 : -.60;
+    const z = this.mpv ? -1.13 : -.44;
     b.box(liner, v(0, base - .055, z - .10), v(1.46, .178, .40), .078);
     b.box(liner, v(0, base - .265, z + .54), v(.25, .205, .90), .036);
     b.box(this.gloss, v(0, base + .03, z + .085), v(.32, .155, .02), .01, new THREE.Euler(-.26, 0, 0));
@@ -456,7 +457,7 @@ class Body {
 
   private doors() {
     const { parts: b, mpv } = this;
-    const breaks = mpv ? [-1.45, -.18, 1.18] : [-.945, .24, 1.29];
+    const breaks = mpv ? [-1.45, -.18, 1.18] : [-.78, .40, 1.45];
     const base = mpv ? .305 : .268;
     const sill = this.spec.wheelBaseHalf - this.spec.wheelRadius - .042;
     const offset = this.spec.axleCenterZ ?? 0;
@@ -490,7 +491,7 @@ class Body {
       }
 
       // 门把手：SU7 半隐藏式流畅内凹拉槽；MPV 对称齐平黑银双色镀铬滑门拉手
-      for (const z of mpv ? [-.39, .02] : [.02, 1.04]) {
+      for (const z of mpv ? [-.39, .02] : [.18, 1.20]) {
         const y = this.belt(z) - (mpv ? .162 : .122);
         const angle = new THREE.Euler(0, sign * (z > 1 ? .05 : 0), -.03 * sign);
         if (mpv) {
@@ -511,14 +512,14 @@ class Body {
           const a = Math.PI * 2 * t;
           const rounded = (x: number) => Math.sign(x) * Math.abs(x) ** .44;
           return this.side(sign, (mpv ? 1.05 : .94) + height * rounded(Math.sin(a)),
-            (mpv ? 2.01 : 1.91) + width * rounded(Math.cos(a)), .0018);
+            (mpv ? 2.01 : 2.12) + width * rounded(Math.cos(a)), .0018);
         });
       }
 
       if (!mpv) {
-        // SU7 前翼子板黑色横向楔形侧导流饰件（干脆利落，去掉原版多挂出来的黑色粗竖杠）
+        // SU7 前翼子板黑色横向楔形侧导流饰件（紧贴前门缝前、前轮拱后上方）
         b.polygon(this.gloss, [
-          [-1.18, .805], [-.955, .808], [-.955, .752], [-1.10, .758],
+          [-1.02, .805], [-.795, .808], [-.795, .752], [-.94, .758],
         ], (zPos, yPos) => this.side(sign, yPos, zPos, .008), {
           corner: .14, border: this.seam, radius: .003,
         });
@@ -529,7 +530,7 @@ class Body {
       }
 
       // 优雅扁平流线水滴双色后视镜（上同色/香槟金、下亮黑、纤细转向灯条）
-      const z = mpv ? -1.22 : -.80;
+      const z = mpv ? -1.22 : -.64;
       const y = this.belt(z) + (mpv ? .062 : .058);
       const housing = (mat: THREE.Material, w: number, h: number, d: number, dy: number, dz: number) => {
         const geo = new THREE.SphereGeometry(1, 24, 14).scale(w, h, d).rotateY(.20 * sign);
@@ -602,40 +603,40 @@ class Body {
         corner: .14, border: this.gloss, radius: .0055, radialSteps: 5,
       });
 
-      // 4. 小米 SU7 扁长锐利水滴前大灯（高宽比约 1:2.25，平缓外挑）
+      // 4. 小米 SU7 扁长锐利水滴前大灯（顺应超修长 GT 车头流畅拉伸）
       const project = (x: number, z: number, d = .008) => this.top(s * x, z, d);
       const lens: [number, number][] = [
-        [.498, -2.376], // 尖锐内角
-        [.596, -2.292],
-        [.722, -2.176],
-        [.838, -2.075], // 外上挑尖角
-        [.884, -2.142],
-        [.870, -2.272],
-        [.804, -2.374],
-        [.676, -2.412],
-        [.552, -2.408],
+        [.494, -2.575], // 尖锐内角
+        [.596, -2.478],
+        [.724, -2.345],
+        [.844, -2.218], // 外上挑尖角
+        [.888, -2.295],
+        [.872, -2.448],
+        [.806, -2.568],
+        [.674, -2.616],
+        [.548, -2.612],
       ];
       b.polygon(this.gloss, lens, (x, z, ins = 0) => project(x, z, .010 - ins * .003), {
         corner: .18, border: this.seam, radius: .005, ringSteps: 4, radialSteps: 6,
       });
       // “米”字形平缓外扬主 DRL 光刃 + 外侧精致微折光眉
       b.tube(this.led, [
-        [.520, -2.388], [.630, -2.354], [.752, -2.304], [.852, -2.234],
+        [.516, -2.588], [.630, -2.548], [.754, -2.488], [.856, -2.404],
       ].map(([x, z]) => project(x!, z!, .016)), .0072);
-      b.line(this.led, 8, .0036, u => project(lerp(.795, .860, u), lerp(-2.274, -2.165, u), .0155));
+      b.line(this.led, 8, .0036, u => project(lerp(.798, .864, u), lerp(-2.452, -2.322, u), .0155));
       // 上下双排 4 颗精致扁矩形矩阵 LED 透镜
       const pods: readonly [number, number, number][] = [
-        [.708, -2.250, .044], [.792, -2.185, .042],
-        [.708, -2.364, .042], [.790, -2.320, .040],
+        [.710, -2.428, .044], [.796, -2.350, .042],
+        [.710, -2.560, .042], [.794, -2.505, .040],
       ];
       for (const [px, pz, pw] of pods) {
         b.skin(this.alloy, 5, 3, (u, t) => project(px + pw * (u - .5), pz + .020 * (t - .5), .015));
         b.line(this.led, 5, .0048, u => project(px + pw * .65 * (u - .5), pz, .0185));
       }
 
-      // 机盖蚌壳分缝（细腻利落）
-      b.line(this.seam, 42, .0020, u => project(lerp(.42, .77, Math.sqrt(u)), lerp(-2.32, -1.11, u), .003));
-      b.line(this.seam, 14, .0020, u => project(.42 * u, -2.32 + .006 * (1 - u), .003));
+      // 机盖蚌壳分缝（沿超修长 GT 长车头一直延伸至后移后的 A 柱根部）
+      b.line(this.seam, 48, .0020, u => project(lerp(.42, .77, Math.sqrt(u)), lerp(-2.51, -.93, u), .003));
+      b.line(this.seam, 14, .0020, u => project(.42 * u, -2.51 + .006 * (1 - u), .003));
 
       // 5. 车尾斜向内收的锐利侧通风槽（零穿模）
       const rearVent: [number, number][] = [
@@ -645,11 +646,11 @@ class Body {
         corner: .14, border: this.gloss, radius: .0045,
       });
 
-      // 纤细后备厢盖分缝（自然绕到尾灯上下）
+      // 纤细后备厢盖分缝（适配收紧干练的短俏车尾）
       b.line(this.seam, 14, .0020, t => rear(s * (.565 + .032 * t), lerp(.65, .82, t), .002));
       b.line(this.seam, 10, .0020, t => rear(s * (.605 + .025 * t), lerp(.92, 1.00, t), .002));
       b.line(this.seam, 24, .0020, u => rear(s * .565 * u, .635 + .018 * u ** 8, .002));
-      b.line(this.seam, 29, .0020, u => this.top(s * lerp(.63, .56, u), lerp(2.50, 2.02, u), .002));
+      b.line(this.seam, 30, .0020, u => this.top(s * lerp(.63, .56, u), lerp(2.71, 2.20, u), .002));
     }
 
     // 6. 纤细优雅的“土星光环”贯穿尾灯
@@ -902,7 +903,7 @@ class Body {
     if (!mpv) {
       // SU7 机盖前沿精致几何 mi 车标
       const logo = miBadge();
-      this.parts.skin(logo, 6, 6, (u, t) => this.top((.5 - u) * .076, -2.285 + .074 * t, .006));
+      this.parts.skin(logo, 6, 6, (u, t) => this.top((.5 - u) * .076, -2.475 + .074 * t, .006));
     }
   }
 }
@@ -932,30 +933,34 @@ export class PlayerBody {
     });
     this.wheels = new AlloyWheels(this.root, spec, reduced);
     if (spec.id === 'su7') {
-      // 流线弧形翼面电动尾翼（微弧贴合车尾线条、前厚后薄翼型、斜置双液压支架）
+      // 原厂流线弧形电动升降尾翼（无夸张端板，适度加宽加厚并加大升程与双色剪影，高速升起清晰醒目）
       const spoiler = this.spoiler = new THREE.Group();
       const blade = new Coachwork(reduced);
       const wingPaint = clearcoatFinish(bayBlue, .40, .27, 1.0, .05);
-      const wingTrim = clearcoatFinish(0x141b24, .48, .24, .85, .10);
+      wingPaint.envMapIntensity = 1.38;
+      const wingTrim = clearcoatFinish(0x11161e, .55, .20, .90, .08);
+
       const wingPoint = (u: number, t: number, upper: boolean) => {
-        const s = u * 2 - 1; // -1 ~ 1 左右
-        const halfSpan = .655;
+        const s = u * 2 - 1;
+        const halfSpan = .725; // 1.45 m，紧贴原厂鸭尾双肩宽度
         const x = s * halfSpan;
-        const sweep = .042 * s * s; // 两端微微向后掠
-        const droop = -.018 * s * s; // 两端微微顺着溜背下扣
-        const chord = lerp(.148, .105, Math.abs(s) ** 1.6);
-        const z = (t - .5) * chord + sweep;
-        // 机翼截面：前缘圆润偏厚，后缘收薄上翘
-        const thickness = Math.sin(Math.pow(t, .62) * Math.PI) * .018 * (1 - .25 * Math.abs(s));
-        const camber = .010 * Math.sin(t * Math.PI);
-        const y = droop + camber + (upper ? thickness : -thickness * .65);
+        const sweep = .048 * s * s;  // 两端随车尾弧线自然微后掠
+        const droop = -.016 * s * s; // 两端贴合溜背微微下扣
+        const chord = lerp(.188, .132, Math.abs(s) ** 1.55);
+        const z = (t - .48) * chord + sweep;
+        // 饱满流线翼型：上表面海湾蓝、下表面深亮黑形成清晰分层对比
+        const thickness = Math.sin(Math.pow(t, .60) * Math.PI) * .023 * (1 - .22 * Math.abs(s));
+        const camber = .012 * Math.sin(t * Math.PI) + .008 * t * t;
+        const y = droop + camber + (upper ? thickness : -thickness * .82);
         return v(x, y, z);
       };
-      blade.skin(wingPaint, 28, 8, (u, t) => wingPoint(u, t, true));
-      blade.skin(wingTrim, 28, 6, (u, t) => wingPoint(u, t, false));
+      blade.skin(wingPaint, 30, 8, (u, t) => wingPoint(u, t, true));
+      blade.skin(wingTrim, 30, 6, (u, t) => wingPoint(u, t, false));
+      // 前后缘极细亮黑收边，让翼片在高速追尾视角下轮廓更清晰
+      blade.line(wingTrim, 30, .0045, u => wingPoint(u, 1, true).add(v(0, -.002, .002)));
       for (const side of sides) {
-        // 精致斜向金属连杆支架
-        blade.box(wingTrim, v(side * .38, -.072, -.005), v(.024, .148, .052), .008, new THREE.Euler(.16, 0, -side * .08));
+        // 纤细稳健的斜置亮黑金属双液压连杆（下端深埋车尾盖，升到最高也不悬空）
+        blade.box(wingTrim, v(side * .41, -.112, -.008), v(.028, .215, .062), .009, new THREE.Euler(.16, 0, -side * .07));
       }
       blade.build(spoiler);
       shell.add(spoiler);
@@ -967,10 +972,12 @@ export class PlayerBody {
     this.tail.emissiveIntensity = curr.braking ? 3.4 : .65;
     this.backup.emissiveIntensity = curr.reversing ? 2.6 : 0;
     if (this.spoiler) {
-      const lift = smoothstep(lerp(prev.speedKmh, curr.speedKmh, alpha), 95, 135);
-      this.spoiler.visible = lift > .045;
-      this.spoiler.position.set(0, 1.02 + lift * .118, 2.31);
-      this.spoiler.rotation.x = .08 - lift * .21;
+      // 85–125 km/h 平滑明显升起（+18.5 cm 行程，保持原厂优雅线条同时拉开清晰镂空影隙）
+      const lift = smoothstep(lerp(prev.speedKmh, curr.speedKmh, alpha), 85, 125);
+      this.spoiler.visible = lift > .035;
+      this.spoiler.position.set(0, 1.005 + lift * .185, 2.51);
+      const airBrake = curr.braking && lift > .35 ? .11 * lift : 0;
+      this.spoiler.rotation.x = .08 - lift * .24 - airBrake;
     }
   }
 }

@@ -13,8 +13,9 @@ export const PLAYER_VEHICLES: Record<PlayerVehicle, VehicleSpec> = {
   su7: {
     ...DEFAULT_SEDAN_SPEC,
     id: 'su7',
-    chassisSize: { width: 1.96, height: 0.7, length: 5 },
+    chassisSize: { width: 1.96, height: 0.7, length: 5.42 },
     wheelBaseHalf: 1.535,
+    axleCenterZ: 0.16,
     wheelTrackHalf: 0.827,
     wheelRadius: 0.382,
     massKg: 1550,
@@ -26,7 +27,7 @@ export const PLAYER_VEHICLES: Record<PlayerVehicle, VehicleSpec> = {
     highSpeedSteerScale: 1.22,
     frictionSlip: 2.25,
     sideFrictionStiffness: 1.8,
-    chaseCameraOffset: { x: 0, y: 2.31, z: 7.55 },
+    chaseCameraOffset: { x: 0, y: 2.34, z: 7.75 },
   },
   v800: {
     ...DEFAULT_SEDAN_SPEC,

@@ -49,6 +49,60 @@ export function clearcoatFinish(
   });
 }
 
+let cachedCarbonMap: THREE.CanvasTexture | undefined;
+
+/** 程序化 2×2 斜纹编织湿碳纤维材质（零外链，自带清漆层）。 */
+export function carbonFinish(repeatX = 10, repeatY = 3) {
+  if (!cachedCarbonMap) {
+    const s = 64;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = s;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#0e1116';
+    ctx.fillRect(0, 0, s, s);
+    // 2×2 斜纹碳纤维经纬交错块
+    const cell = 8;
+    for (let y = 0; y < s; y += cell) {
+      for (let x = 0; x < s; x += cell) {
+        const phase = ((x / cell) + (y / cell)) % 4;
+        const grad = phase < 2
+          ? ctx.createLinearGradient(x, y, x + cell, y)
+          : ctx.createLinearGradient(x, y, x, y + cell);
+        if (phase < 2) {
+          grad.addColorStop(0, '#12161c');
+          grad.addColorStop(0.5, '#343c47');
+          grad.addColorStop(1, '#12161c');
+        } else {
+          grad.addColorStop(0, '#0c0f14');
+          grad.addColorStop(0.5, '#222831');
+          grad.addColorStop(1, '#0c0f14');
+        }
+        ctx.fillStyle = grad;
+        ctx.fillRect(x + 0.5, y + 0.5, cell - 1, cell - 1);
+      }
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = 4;
+    cachedCarbonMap = tex;
+  }
+  const map = cachedCarbonMap.clone();
+  map.needsUpdate = true;
+  map.repeat.set(repeatX, repeatY);
+  const mat = new THREE.MeshPhysicalMaterial({
+    map,
+    color: 0xffffff,
+    metalness: .36,
+    roughness: .28,
+    clearcoat: 1.0,
+    clearcoatRoughness: .06,
+    side: THREE.DoubleSide,
+  });
+  mat.envMapIntensity = 1.45;
+  return mat;
+}
+
 /** 把折线顶点做小半径圆角细分，既保留锐利转折又不产生尖刺。 */
 export function roundedLoop(pts: readonly (readonly [number, number])[], cornerRatio = 0.16, arcSteps = 3): THREE.Vector2[] {
   const n = pts.length;
