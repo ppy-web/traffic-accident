@@ -41,17 +41,23 @@ function parseSeedParam(raw: string | null): number | null {
   return Number.isFinite(n) ? (n >>> 0) : null;
 }
 
-function parseScenarioParam(raw: string | null): ScenarioType | null {
-  if (!raw) return null;
+function parseScenarioParam(raw: string | null): { scenario: ScenarioType | null; multiHazard: boolean } {
+  if (!raw) return { scenario: null, multiHazard: false };
   const key = raw.trim().toLowerCase();
-  if (key === 'a' || key === 'suddenbrake' || key === 'sudden_brake') return 'suddenBrake';
-  if (key === 'b' || key === 'cutin' || key === 'cut_in') return 'cutIn';
-  if (key === 'c' || key === 'fallingcargo' || key === 'falling_cargo') return 'fallingCargo';
-  if (key === 'm' || key === 'etrikeswerve' || key === 'etrike') return 'etrikeSwerve';
-  if (key === 'n' || key === 'ebikeweave' || key === 'ebike') return 'ebikeWeave';
-  if (key === 'o' || key === 'wrongway' || key === 'wrong_way') return 'wrongWay';
-  if (key === 'p' || key === 'reversingcar' || key === 'reversing') return 'reversingCar';
-  return null;
+  if (key === 'a' || key === 'suddenbrake' || key === 'sudden_brake') return { scenario: 'suddenBrake', multiHazard: false };
+  if (key === 'b' || key === 'cutin' || key === 'cut_in') return { scenario: 'cutIn', multiHazard: false };
+  if (key === 'c' || key === 'fallingcargo' || key === 'falling_cargo') return { scenario: 'fallingCargo', multiHazard: false };
+  if (key === 'd' || key === 'nail' || key === 'nailblowout' || key === 'nail_blowout') return { scenario: 'nailBlowout', multiHazard: false };
+  if (key === 'f' || key === 'blockade' || key === 'slowblockade' || key === 'slow_blockade') return { scenario: 'slowBlockade', multiHazard: false };
+  if (key === 'i' || key === 'tunnel' || key === 'tunnelaccident' || key === 'tunnel_accident') return { scenario: 'tunnelAccident', multiHazard: false };
+  if (key === 'j' || key === 'reartruck' || key === 'rear_truck') return { scenario: 'rearTruck', multiHazard: false };
+  if (key === 'k' || key === 'skid' || key === 'slippery' || key === 'slipperyskid' || key === 'slippery_skid') return { scenario: 'slipperySkid', multiHazard: false };
+  if (key === 'l' || key === 'multi' || key === 'multihazard' || key === 'multi_hazard') return { scenario: null, multiHazard: true };
+  if (key === 'm' || key === 'etrikeswerve' || key === 'etrike') return { scenario: 'etrikeSwerve', multiHazard: false };
+  if (key === 'n' || key === 'ebikeweave' || key === 'ebike') return { scenario: 'ebikeWeave', multiHazard: false };
+  if (key === 'o' || key === 'wrongway' || key === 'wrong_way') return { scenario: 'wrongWay', multiHazard: false };
+  if (key === 'p' || key === 'reversingcar' || key === 'reversing') return { scenario: 'reversingCar', multiHazard: false };
+  return { scenario: null, multiHazard: false };
 }
 
 function parseModeParam(raw: string | null): GameMode | null {
@@ -70,6 +76,7 @@ declare global {
       getSeed: () => number;
       setSeed: (seed: number) => void;
       setForcedScenario: (scenario: ScenarioType | null) => void;
+      setForcedMultiHazard: (enabled: boolean) => void;
       getOrderLog: () => string[];
       captureSnapshot: (id: string) => void;
       restoreSnapshot: (id?: string) => boolean;
@@ -86,7 +93,7 @@ declare global {
 async function bootstrap(): Promise<void> {
   const params = new URLSearchParams(window.location.search);
   const fixedSeed = parseSeedParam(params.get('seed'));
-  const forcedScenario = parseScenarioParam(params.get('scenario'));
+  const { scenario: forcedScenario, multiHazard: forcedMultiHazard } = parseScenarioParam(params.get('scenario'));
   const urlMode = parseModeParam(params.get('mode'));
   const urlVehicle = params.get('vehicle');
   const perfEnabled = params.get('perf') === '1';
@@ -105,9 +112,15 @@ async function bootstrap(): Promise<void> {
   const perfOverlay = perfEnabled ? new PerfOverlay(uiStore,i18n,() => session.current?.seed ?? initialSeed) : null;
   let viewer: Viewer | null = null;
   let mirrors: MirrorSystem | null = null;
+  let slowModeCustom = false;
   try {
     const saved = JSON.parse(localStorage.getItem('cd_assists_v1') ?? '{}');
     const bgm = saved.bgm !== false;
+    slowModeCustom = saved.slowModeCustom === true;
+    const savedSlow = saved.slowMode;
+    const slowMode = savedSlow === 'manual' || savedSlow === 'off'
+      ? savedSlow
+      : (savedSlow === 'auto' && slowModeCustom ? 'auto' : 'manual');
     audio.setBgmEnabled(bgm);
     uiStore.patch({
       warning: saved.warning !== false,
@@ -117,7 +130,7 @@ async function bootstrap(): Promise<void> {
       bgm,
       vehicle: isPlayerVehicle(saved.vehicle) ? saved.vehicle : 'sedan-v1',
       gameMode: urlMode ?? 'arcade',
-      slowMode: ['auto', 'manual', 'off'].includes(saved.slowMode) ? saved.slowMode : 'auto',
+      slowMode,
     });
   } catch {
     if (urlMode) uiStore.patch({ gameMode: urlMode });
@@ -127,7 +140,7 @@ async function bootstrap(): Promise<void> {
     try {
       const { warning, distanceHint, laneAssist, reducedMotion, bgm, gameMode, slowMode, vehicle } = uiStore.snapshot;
       localStorage.setItem('cd_assists_v1', JSON.stringify({
-        warning, distanceHint, laneAssist, reducedMotion, bgm, gameMode, slowMode, vehicle,
+        warning, distanceHint, laneAssist, reducedMotion, bgm, gameMode, slowMode, slowModeCustom, vehicle,
       }));
     } catch { /* storage is optional */ }
   };
@@ -162,6 +175,7 @@ async function bootstrap(): Promise<void> {
       saveAssists();
     },
     setSlowMode: value => {
+      slowModeCustom = true;
       session.setSlowMode(value);
       uiStore.patch({ slowMode: value });
       saveAssists();
@@ -171,6 +185,7 @@ async function bootstrap(): Promise<void> {
       if (!s.paused && !s.result && s.slowMode === 'manual') session.current?.activateSlowmo();
     },
     recoverVehicle: session.recover,
+    toggleSiren: session.toggleSiren,
     setTouchButton: (button, pressed) => {
       input.setTouchButton(button, pressed);
     },
@@ -193,6 +208,7 @@ async function bootstrap(): Promise<void> {
     const activeSim = new Simulation(new RapierAdapter(), PLAYER_VEHICLES[uiStore.snapshot.vehicle], {
       seed: initialSeed,
       forcedScenario,
+      forcedMultiHazard,
       mode: uiStore.snapshot.gameMode,
     });
     activeSim.slowMode = uiStore.snapshot.slowMode;
@@ -331,12 +347,12 @@ async function bootstrap(): Promise<void> {
         const cover = tunnelCover(s);
         const maxFar = Math.min(quality.preset.farClip * 0.85, 460);
         light.update(carView.root.position, cover, s, speedKmh, maxFar);
-        if (viewer) viewer.renderer.toneMappingExposure = 1.05 + exposureBoost;
+        if (viewer) viewer.renderer.toneMappingExposure = Math.max(0.32, Math.min(2.15, 1.05 + exposureBoost));
         carView.setReflections(cover, s);
       },
       latestInput: {
         controls: { throttle: 0, brake: 0, steer: 0 },
-        actions: { switchView: false, pause: false, slowmo: false, recover: false },
+        actions: { switchView: false, pause: false, slowmo: false, recover: false, siren: false },
       },
       latestSimState: initialState,
       executionOrderLog: [],
@@ -344,6 +360,7 @@ async function bootstrap(): Promise<void> {
       onTogglePause: commands.togglePause,
       onSlowmo: commands.slowmo,
       onRecover: commands.recoverVehicle,
+      onToggleSiren: commands.toggleSiren,
     };
 
     viewer.add(new InputComponent(ctx));
@@ -381,6 +398,7 @@ async function bootstrap(): Promise<void> {
       getSeed: () => activeSim.seed,
       setSeed: (seed: number) => activeSim.setSeed(seed),
       setForcedScenario: (scenario: ScenarioType | null) => activeSim.setForcedScenario(scenario),
+      setForcedMultiHazard: (enabled: boolean) => activeSim.setForcedMultiHazard(enabled),
       getSnapshot: () => uiStore.snapshot,
       getOrderLog: () => [...ctx.executionOrderLog],
       captureSnapshot: (id: string) => activeSim.captureIncidentSnapshot(id),

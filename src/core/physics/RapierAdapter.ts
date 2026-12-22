@@ -4,7 +4,7 @@ import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../world/HighwayConfig';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { ControlInput, VehiclePose, VehicleSpec, Vec3, WheelPose } from '../types';
 import type { Impact, ImpactTargetKind, PhysicsAdapter, PhysicsSnapshot } from './PhysicsAdapter';
-import { DriveControls, REVERSE_LIMIT_MS } from './DriveControls';
+import { DriveControls, REVERSE_LIMIT_MS, type SlipperyKind } from './DriveControls';
 
 let rapierInitPromise: Promise<void> | null = null;
 
@@ -182,12 +182,31 @@ export class RapierAdapter implements PhysicsAdapter {
     return controller;
   }
 
+  triggerNailPuncture(side: -1 | 1, delaySec = 2.2): void {
+    this.controls.triggerNailPuncture(side, delaySec);
+  }
+
+  triggerSkid(kind: SlipperyKind, dir: -1 | 1, durationSec = 2.8): void {
+    this.controls.triggerSkid(kind, dir, durationSec);
+  }
+
   setVehicleControls(input: ControlInput, dt: number): void {
     if (!this.vehicle || !this.chassisBody || !this.spec) return;
 
     const spec = this.spec;
     const forwardSpeedMs = this.computeForwardSpeedMs();
-    const { drive, brake, sway } = this.controls.step(input, forwardSpeedMs, spec, dt);
+    const {
+      drive,
+      brake,
+      sway,
+      blowoutPull,
+      blowoutActive,
+      blowoutSide,
+      skidFactor,
+      skidDir,
+      skidKind,
+      skidImpulse,
+    } = this.controls.step(input, forwardSpeedMs, spec, dt);
     // 碰撞反弹时仍用起步扭矩脱困，挂入倒挡后按倒车速度计算转角与阻力。
     const speedKmh = Math.max(0, this.controls.reversing ? -forwardSpeedMs : forwardSpeedMs) * 3.6;
 
@@ -201,8 +220,8 @@ export class RapierAdapter implements PhysicsAdapter {
 
     // input.steer: −1 左转（正绕 Y 轴角）, +1 右转（负绕 Y 轴角）
     const steer = clamp(input.steer, -1, 1);
-    let targetSteer = -steer * effectiveMaxSteer + sway;
-    if (sway && Math.abs(steer) < .1) {
+    let targetSteer = -steer * effectiveMaxSteer + sway + blowoutPull;
+    if (sway && !blowoutActive && Math.abs(steer) < .1) {
       // 消除连续半摆积累的单侧航向偏差，玩家转向时完全让出控制权。
       const fwd = this.getChassisForwardDir();
       targetSteer += clamp(-fwd.x * fwd.z * .16, -.009, .009) * (1 - 10 * Math.abs(steer));
@@ -212,6 +231,44 @@ export class RapierAdapter implements PhysicsAdapter {
     this.currentSteerAngle += (targetSteer - this.currentSteerAngle) * blend;
 
     this.currentBraking = brake > 0.05;
+
+    // 根据爆胎/侧滑动态调整四轮抓地力，结束后恢复车型标称抓地（独立于碰撞车损）
+    for (let i = 0; i < 4; i++) {
+      let slip = spec.frictionSlip;
+      let sideStiff = spec.sideFrictionStiffness;
+      if (blowoutActive) {
+        const isBlownSide = blowoutSide < 0 ? (i === 0 || i === 2) : (i === 1 || i === 3);
+        if (isBlownSide) {
+          slip *= 0.62;
+          sideStiff *= 0.58;
+        }
+      }
+      if (skidFactor > 0) {
+        const rearDrop = skidKind === 'banana' ? 0.74 : skidKind === 'snow' ? 0.66 : 0.62;
+        const frontDrop = skidKind === 'banana' ? 0.45 : 0.42;
+        const drop = i < 2 ? frontDrop : rearDrop;
+        slip *= 1 - drop * skidFactor;
+        sideStiff *= 1 - Math.min(0.8, (drop + 0.08) * skidFactor);
+      }
+      this.vehicle.setWheelFrictionSlip(i, Math.max(0.25, slip));
+      this.vehicle.setWheelSideFrictionStiffness(i, Math.max(0.22, sideStiff));
+    }
+
+    // 压上香蕉皮 / 积水 / 积雪瞬间施加偏航甩尾与横向滑移脉冲
+    if (skidImpulse && speedKmh > 25) {
+      const av = this.chassisBody.angvel();
+      const lv = this.chassisBody.linvel();
+      const intensity = skidKind === 'banana' ? 1.15 : skidKind === 'snow' ? 0.92 : 0.84;
+      const speedScale = clamp(speedKmh / 110, 0.55, 1.35);
+      this.chassisBody.setAngvel(
+        { x: av.x, y: av.y + skidDir * 0.78 * intensity * speedScale, z: av.z },
+        true,
+      );
+      this.chassisBody.setLinvel(
+        { x: lv.x - skidDir * 2.2 * intensity * speedScale, y: lv.y, z: lv.z },
+        true,
+      );
+    }
 
     // 多段动力曲线，115 km/h 以上逐步切入高速挡。
     const lowCurve = Math.max(0, 1 - Math.pow(speedKmh / (180 * 1.1), 2));
@@ -244,17 +301,26 @@ export class RapierAdapter implements PhysicsAdapter {
       this.vehicle.setWheelBrake(i, brakePerWheel * bias);
     }
 
+    // E 彩蛋优化：V800 断刹后大幅降低滚阻与线性阻尼，滑行距离明显拉长
+    this.chassisBody.setLinearDamping(this.controls.brakeFailed ? 0.008 : 0.04);
+
     // 每固定步清空上一帧外力再施加空气阻力、滚阻与高速下压力（Rapier addForce 默认跨步持久化）
     this.chassisBody.resetForces(true);
     if (speedKmh > 0.72) {
       const aeroBlend = clamp((speedKmh - 110) / 90, 0, 1);
       const dragCoeff = 0.36 - aeroBlend * 0.1;
-      const dragForce = Math.sign(forwardSpeedMs) * (dragCoeff * forwardSpeedMs * forwardSpeedMs + 120);
+      const coastScale = this.controls.brakeFailed ? 0.32 : 1;
+      const flatTireDrag = blowoutActive ? 420 : 0;
+      const dragForce = Math.sign(forwardSpeedMs)
+        * ((dragCoeff * forwardSpeedMs * forwardSpeedMs + 120) * coastScale + flatTireDrag);
       const downforce = forwardSpeedMs > 30 ? 0.55 * (forwardSpeedMs - 30) ** 2 : 0;
       const forwardDir = this.getChassisForwardDir();
+      const lateralSkidPush = skidFactor > 0.15 && speedKmh > 25
+        ? -skidDir * spec.massKg * 1.55 * skidFactor
+        : 0;
       this.chassisBody.addForce(
         {
-          x: -forwardDir.x * dragForce,
+          x: -forwardDir.x * dragForce + lateralSkidPush,
           y: -downforce,
           z: -forwardDir.z * dragForce,
         },
@@ -458,6 +524,11 @@ export class RapierAdapter implements PhysicsAdapter {
       speedKmh: Math.abs(forwardSpeedMs) * 3.6,
       reversing: this.controls.reversing,
       brakeFailed: this.controls.brakeFailed,
+      nailPunctured: this.controls.nailPunctured,
+      tireBlowout: this.controls.tireBlowout,
+      blowoutSide: this.controls.blowoutSide,
+      skidding: this.controls.skidding,
+      skidKind: this.controls.skidKind,
       steerAngle: this.currentSteerAngle,
       braking: this.currentBraking,
       wheels,
@@ -518,6 +589,7 @@ export class RapierAdapter implements PhysicsAdapter {
       throw new Error(`快照中找不到底盘刚体句柄 ${snapshot.chassisHandle}。`);
     }
     this.chassisBody = chassis;
+    this.chassisBody.setLinearDamping(this.controls.brakeFailed ? 0.008 : 0.04);
 
     // 恢复固定地面与护栏引用（collider 0 为路面，1/2 为两侧护栏）
     this.groundBody = null;

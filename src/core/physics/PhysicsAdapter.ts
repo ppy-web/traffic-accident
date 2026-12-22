@@ -1,7 +1,7 @@
 import type { TrafficCar } from '../traffic/TrafficSystem';
 import type { CargoPose, ControlInput, VehiclePose, VehicleSpec, Vec3 } from '../types';
 import type { DamageRegion } from '../model';
-import type { DriveControlsState } from './DriveControls';
+import type { DriveControlsState, SlipperyKind } from './DriveControls';
 
 /**
  * 碰撞对象分类（用于区分"他车安全"与护栏擦碰等扣分项）
@@ -52,6 +52,10 @@ export interface PhysicsAdapter {
   removeCargo(): void;
   cruise(speedMs: number): void;
   setVehicleControls(input: ControlInput, dt: number): void;
+  /** D 险情：碾压钉子触发延时爆胎 */
+  triggerNailPuncture(side: -1 | 1, delaySec?: number): void;
+  /** K 险情：碾压香蕉皮/积水/积雪触发侧滑失控 */
+  triggerSkid(kind: SlipperyKind, dir: -1 | 1, durationSec?: number): void;
   step(dt: number): void;
   getVehiclePose(): VehiclePose;
   /** 返回当前固定步中所有有效接触（去重与合并由 ImpactAggregator 负责） */

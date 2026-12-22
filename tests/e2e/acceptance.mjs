@@ -155,6 +155,7 @@ try {
         await page.keyboard.down('w');
         await see('#hazard-warning');
         await page.keyboard.up('w');
+        await page.keyboard.press('Space');
         await see('#slowmo-state');
         await click('#btn-pause');
         await click('#btn-end');
@@ -177,7 +178,7 @@ try {
         assert.equal(await el('#setting-warning').isChecked(),true);
         assert.equal(await el('#setting-distance').isChecked(),false);
         assert.equal(await el('#setting-lane').isChecked(),false);
-        assert.equal(await el('#setting-slowmo').inputValue(),'auto');
+        assert.equal(await el('#setting-slowmo').inputValue(),'manual');
         for (const s of ['#setting-warning','#setting-distance','#setting-lane']) await click(s);
         await el('#setting-slowmo').selectOption('manual');
         await click('#btn-close');

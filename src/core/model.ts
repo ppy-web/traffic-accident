@@ -1,6 +1,6 @@
 import type { Biome } from './world/BiomeTimeline';
 import type { ImpactTargetKind } from './physics/PhysicsAdapter';
-import type { PlayerVehicle } from './types';
+import type { PlayerVehicle, RoadHazardKind } from './types';
 import type { DrivingHighlights } from './scoring/DrivingHighlights';
 /**
  * 会话级共享数据结构（纯数据，便于记录、回放、评分与界面读取）。
@@ -16,10 +16,26 @@ export type ScenarioType =
   | 'etrikeSwerve'
   | 'ebikeWeave'
   | 'wrongWay'
-  | 'reversingCar';
+  | 'reversingCar'
+  | 'nailBlowout'
+  | 'slowBlockade'
+  | 'tunnelAccident'
+  | 'rearTruck'
+  | 'slipperySkid';
 export type IncidentOutcome = 'active' | 'avoided' | 'collision' | 'interrupted';
 export type EndReason = 'normal' | 'severe' | 'scrap' | 'arrested' | 'policeCrash';
 export type Grade = 'S' | 'A' | 'B' | 'C' | 'D';
+export type PoliceStatus = 'none' | 'wanted' | 'arresting' | 'arrested';
+
+export interface PoliceAlertState {
+  status: PoliceStatus;
+  /** 当前通缉/逮捕阶段剩余时长（秒） */
+  remaining: number;
+  /** 当前阶段总时长（秒） */
+  duration: number;
+  /** 触发序号（每次重新触发递增） */
+  seq: number;
+}
 
 export interface RewardPopup {
   id: number;
@@ -55,7 +71,17 @@ export interface Incident {
   id: string;
   type: ScenarioType;
   targetId: number;
-  direction?: 'left' | 'front' | 'right';
+  /** 多车类险情（如 F 龟速并排堵路）涉及的全部目标车 ID */
+  targetIds?: number[];
+  /** 路面障碍类险情（D 钉子 / K 香蕉皮积水积雪）关联的障碍元数据 */
+  hazardId?: number;
+  hazardKind?: RoadHazardKind;
+  hazardLane?: 0 | 1 | 2;
+  /** I 隧道事故子类型：进洞暗适应事故 / 出洞强光闪眼事故 */
+  tunnelPhase?: 'enter' | 'exit';
+  /** L 多重险情配对标识：指向同时并发的另一事件 ID */
+  pairedWith?: string;
+  direction?: 'left' | 'front' | 'right' | 'rear';
   biome?: Biome;
   speedKmh?: number;
   action?: 'brake' | 'steerLeft' | 'steerRight';

@@ -241,7 +241,15 @@ export class CarView {
     this.bodyDamage.sync(damage);
   }
 
-  syncPose(prev: VehiclePose, curr: VehiclePose, alpha: number, meters = 0, simTime = 0, reducedMotion = false): void {
+  syncPose(
+    prev: VehiclePose,
+    curr: VehiclePose,
+    alpha: number,
+    meters = 0,
+    simTime = 0,
+    reducedMotion = false,
+    sirenActive = true,
+  ): void {
     this.tmpPrevPos.set(prev.position.x, prev.position.y, prev.position.z);
     this.tmpNextPos.set(curr.position.x, curr.position.y, curr.position.z);
     this.root.position.lerpVectors(this.tmpPrevPos, this.tmpNextPos, alpha);
@@ -253,7 +261,7 @@ export class CarView {
     this.contact.position.y = 0.025 - this.root.position.y;
     this.contact.quaternion.copy(this.root.quaternion).invert();
     this.contact.rotateY(this.root.rotation.y);
-    if (this.vehicle === 'police') this.patrolLights.update(simTime, reducedMotion);
+    if (this.vehicle === 'police') this.patrolLights.update(simTime, reducedMotion, 0, sirenActive, sirenActive);
     this.reverseLamps.visible = !!curr.reversing && (this.vehicle === 'sedan-v1' || this.vehicle === 'police');
     this.reverseLamps.position.z = this.mode === 'glb' ? 0 : .085;
     this.body?.update(prev, curr, alpha);
@@ -261,7 +269,19 @@ export class CarView {
       if (rig.root.visible && this.glbWrapper.visible) rig.update(prev,curr,alpha);
     }
     if (this.mode === 'glb') {
-      if (this.inside) this.displays.update(curr.speedKmh, meters, curr.braking, this.vehicle, curr.reversing, curr.brakeFailed);
+      if (this.inside) {
+        this.displays.update(
+          curr.speedKmh,
+          meters,
+          curr.braking,
+          this.vehicle,
+          curr.reversing,
+          curr.brakeFailed,
+          simTime,
+          curr.tireBlowout,
+          curr.skidding,
+        );
+      }
       return;
     }
 
@@ -290,10 +310,11 @@ export class CarView {
 
     // 同步车内仪表数字车速（与 HUD 共享同一 speedKmh）
     const rounded = Math.round(curr.speedKmh);
-    const gauge = [this.vehicle, rounded, curr.reversing, curr.brakeFailed].join('-');
+    const blink = (curr.brakeFailed || curr.tireBlowout || curr.skidding) ? Math.floor(simTime * 5) % 2 : 0;
+    const gauge = [this.vehicle, rounded, curr.reversing, curr.brakeFailed, curr.tireBlowout, curr.skidding, blink].join('-');
     if (gauge !== this.lastGauge) {
       this.lastGauge = gauge;
-      this.redrawGauge(rounded, curr.reversing, curr.brakeFailed);
+      this.redrawGauge(rounded, curr.reversing, curr.brakeFailed, blink === 1, curr.tireBlowout, curr.skidding);
     }
   }
 
@@ -491,18 +512,25 @@ export class CarView {
     this.cockpitRig.visible = false;
   }
 
-  private redrawGauge(speedKmh: number, reversing = false, brakeFailed = false): void {
+  private redrawGauge(
+    speedKmh: number,
+    reversing = false,
+    brakeFailed = false,
+    blink = false,
+    tireBlowout = false,
+    skidding = false,
+  ): void {
     const ctx = this.gaugeCtx;
     const w = this.gaugeCanvas.width;
     const h = this.gaugeCanvas.height;
 
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = '#0e161d';
+    ctx.fillStyle = brakeFailed && blink ? '#2f0a0c' : '#0e161d';
     ctx.fillRect(0, 0, w, h);
 
     // 外缘刻度与顶部速度弧
-    ctx.strokeStyle = 'rgba(241, 248, 255, 0.35)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = brakeFailed ? (blink ? '#ff3a30' : '#99221d') : 'rgba(241, 248, 255, 0.35)';
+    ctx.lineWidth = brakeFailed ? 4 : 2;
     ctx.strokeRect(4, 4, w - 8, h - 8);
     for (let i=0; i<=32; i++) {
       const a = Math.PI * (1.18 + 0.64 * i / 32);
@@ -522,7 +550,7 @@ export class CarView {
     ctx.arc(w / 2, h + 18, 128, Math.PI * 1.18, Math.PI * 1.82);
     ctx.stroke();
 
-    ctx.strokeStyle = speedKmh > 120 ? '#FF8E78' : '#F5D94E';
+    ctx.strokeStyle = brakeFailed ? '#ff3630' : speedKmh > 120 ? '#FF8E78' : '#F5D94E';
     ctx.beginPath();
     ctx.arc(w / 2, h + 18, 128, Math.PI * 1.18, Math.PI * (1.18 + 0.64 * ratio));
     ctx.stroke();
@@ -533,9 +561,9 @@ export class CarView {
     ctx.textBaseline = 'middle';
     ctx.fillText(String(speedKmh), w / 2, h / 2 + 4);
 
-    ctx.fillStyle = '#C0CBCF';
+    ctx.fillStyle = brakeFailed ? '#ff8070' : '#C0CBCF';
     ctx.font = '600 16px "Chakra Petch", sans-serif';
-    ctx.fillText('km/h', w / 2, h - 18);
+    ctx.fillText(brakeFailed ? 'BRAKE FAIL' : tireBlowout ? 'TIRE FLAT' : skidding ? 'ESP SLIP' : 'km/h', w / 2, h - 18);
     ctx.fillStyle = brakeFailed ? '#ff6045' : '#fbd955';
     ctx.fillText(brakeFailed ? '!' : reversing ? 'R' : 'D', 36, h / 2 + 4);
 

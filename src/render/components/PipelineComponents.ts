@@ -35,6 +35,7 @@ export interface PipelineContext {
   onTogglePause: () => void;
   onSlowmo: () => void;
   onRecover: () => void;
+  onToggleSiren: () => void;
   session: DriveSession;
   effects?: CollisionEffects;
   speedFx?: SpeedFx;
@@ -64,6 +65,7 @@ export class InputComponent extends Component {
     }
     if (frame.actions.slowmo) this.ctx.onSlowmo();
     if (frame.actions.recover) this.ctx.onRecover();
+    if (frame.actions.siren) this.ctx.onToggleSiren();
     if (frame.actions.pause) {
       this.ctx.onTogglePause();
     }
@@ -129,7 +131,16 @@ export class PresenterComponent extends Component {
     const screen = this.ctx.uiStore.snapshot;
     const signalTime = screen.home ? state.realTime : state.simTime;
     this.ctx.carView.setVehicle(state.vehicle);
-    this.ctx.carView.syncPose(state.prevPose, state.pose, state.alpha, state.distanceMeters, signalTime, screen.reducedMotion);
+    const sirenLightsOn = screen.home || screen.policeSiren || state.policeAlert.status !== 'none';
+    this.ctx.carView.syncPose(
+      state.prevPose,
+      state.pose,
+      state.alpha,
+      state.distanceMeters,
+      signalTime,
+      screen.reducedMotion,
+      sirenLightsOn,
+    );
     this.ctx.carView.syncDamage(state.damage);
     const showroom = !!screen.result && screen.result.score !== null &&
       !screen.highlight && !screen.replay && !screen.practiceOriginal;
@@ -142,7 +153,7 @@ export class PresenterComponent extends Component {
     const speedKmh = state.pose.speedKmh;
     const playerS = state.originOffsetZ - state.pose.position.z;
     const activeDrive = !screen.home && !screen.paused && !screen.highlight && (!screen.result || screen.replay);
-    const { exposureBoost } = this.speedFx.update(
+    const { exposureBoost, darkAdapt, glareAdapt } = this.speedFx.update(
       dt,
       state,
       this.ctx.carView.root,
@@ -153,7 +164,7 @@ export class PresenterComponent extends Component {
     const viewRange = 325 + Math.max(0, Math.min(1, (speedKmh - 120) / 129)) * 155;
     this.ctx.roadView.update(this.ctx.carView.root.position.z, state.originOffsetZ, speedKmh);
     this.ctx.trafficView.update(state.traffic, state.originOffsetZ, state.alpha,
-      playerS, state.cargo, viewRange, signalTime, screen.reducedMotion);
+      playerS, state.cargo, viewRange, signalTime, screen.reducedMotion, state.roadHazards);
 
     this.ctx.updateLighting(state.originOffsetZ - this.ctx.carView.root.position.z, speedKmh, exposureBoost);
 
@@ -163,10 +174,18 @@ export class PresenterComponent extends Component {
         this.ctx.quality.observe(-1)) this.ctx.quality.applyToViewer(this.viewer);
     this.hudTimer += dt;
     const speedRounded = Math.round(state.pose.speedKmh);
+    const rearTruckHonking = state.traffic.some(c => !!c.honking && !c.smashed);
+    const adaptChanged = Math.abs(darkAdapt - screen.darkAdapt) > 0.015 || Math.abs(glareAdapt - screen.glareAdapt) > 0.015 ||
+      (darkAdapt === 0 && screen.darkAdapt !== 0) || (glareAdapt === 0 && screen.glareAdapt !== 0);
     const shouldPushHud =
-      speedRounded !== this.ctx.uiStore.snapshot.speedKmh || this.hudTimer >= 0.1 ||
+      speedRounded !== this.ctx.uiStore.snapshot.speedKmh || this.hudTimer >= 0.1 || adaptChanged ||
       screen.reversing !== !!state.pose.reversing || screen.brakeFailed !== !!state.pose.brakeFailed ||
+      screen.nailPunctured !== !!state.pose.nailPunctured || screen.tireBlowout !== !!state.pose.tireBlowout ||
+      screen.skidding !== !!state.pose.skidding || screen.rearTruckHonking !== rearTruckHonking ||
       screen.flipped !== state.flipped ||
+      screen.policeAlert.status !== state.policeAlert.status ||
+      screen.policeAlert.seq !== state.policeAlert.seq ||
+      screen.activeIncidents.length !== state.activeIncidents.length ||
       this.ctx.uiStore.snapshot.incident?.id !== state.incident?.id ||
       this.ctx.uiStore.snapshot.arcade.popup?.id !== state.arcade.popup?.id ||
       this.ctx.uiStore.snapshot.damagePct !== Math.round(state.damagePct);
@@ -176,6 +195,7 @@ export class PresenterComponent extends Component {
       this.ctx.uiStore.patch({
         speedKmh: speedRounded,
         damagePct: Math.round(state.damagePct), incident: state.incident,
+        activeIncidents: state.activeIncidents,
         slowRemaining: state.slowRemaining, timeScale: state.timeScale,
         biome: state.biome, avoidedCount: state.avoidedCount,
         arcade: state.arcade,
@@ -193,8 +213,16 @@ export class PresenterComponent extends Component {
         braking: state.pose.braking,
         reversing: !!state.pose.reversing,
         brakeFailed: !!state.pose.brakeFailed,
+        nailPunctured: !!state.pose.nailPunctured,
+        tireBlowout: !!state.pose.tireBlowout,
+        skidding: !!state.pose.skidding,
+        skidKind: state.pose.skidKind,
+        rearTruckHonking,
+        darkAdapt,
+        glareAdapt,
         wrongWayMeters: Math.floor(state.wrongWayMeters),
         flipped: state.flipped,
+        policeAlert: state.policeAlert,
         fps: Math.round(perf.fps),
         p95Ms: Number(perf.p95Ms.toFixed(1)),
         qualityTier: this.ctx.quality.preset.tier,
@@ -245,7 +273,13 @@ export class CameraRigComponent extends Component {
       );
       this.ctx.carView.setCameraPerspective(this.ctx.cameraRig.inside,this.ctx.cameraRig.crossingRoof);
       const activeDrive = !snap.home && !snap.paused && !snap.highlight && (!snap.result || snap.replay);
-      this.ctx.speedFx?.applyCameraMotion(cam, this.ctx.latestSimState.pose.speedKmh, activeDrive);
+      this.ctx.speedFx?.applyCameraMotion(
+        cam,
+        this.ctx.latestSimState.pose.speedKmh,
+        activeDrive,
+        !!this.ctx.latestSimState.pose.tireBlowout,
+        this.ctx.latestSimState.pose.blowoutSide ?? 1,
+      );
       this.ctx.effects?.shake(cam);
     }
   }

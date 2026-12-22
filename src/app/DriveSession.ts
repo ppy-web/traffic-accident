@@ -69,8 +69,16 @@ export class DriveSession {
     const s = this.store.snapshot;
     if (!s.home || s.loading || s.vehicle === vehicle) return;
     this.official.startDemo(this.official.seed, PLAYER_VEHICLES[vehicle]);
-    this.store.patch({ vehicle });
+    this.store.patch({ vehicle, policeSiren: false });
   }
+
+  toggleSiren = (): void => {
+    const s = this.store.snapshot;
+    if (s.home || s.paused || s.result || s.replay || s.highlight || s.vehicle !== 'police') return;
+    const next = !s.policeSiren;
+    if (next) this.audio.unlock();
+    this.store.patch({ policeSiren: next });
+  };
 
   private reset(home: boolean, takeover: boolean): void {
     this.input.clear();
@@ -88,10 +96,13 @@ export class DriveSession {
       if (takeover) this.official.takeOver();
       else this.official.resetDrive(80, this.nextSeed());
     }
-    this.store.patch({ home, paused: false, result: null, incident: null, practiceOriginal: null,
+    this.store.patch({ home, paused: false, result: null, incident: null, activeIncidents: [], practiceOriginal: null,
       replay: false, replayPlaying: false, highlight: false, cameraMode: 'chase', speedKmh: 80,
       distanceKm: 0, damagePct: 0, avoidedCount: 0, slowRemaining: 0, gapMeters: null,
-      braking: false, reversing: false, brakeFailed: false, wrongWayMeters: 0, flipped: false });
+      braking: false, reversing: false, brakeFailed: false, nailPunctured: false, tireBlowout: false,
+      skidding: false, skidKind: undefined, rearTruckHonking: false, darkAdapt: 0, glareAdapt: 0,
+      wrongWayMeters: 0, flipped: false,
+      policeAlert: { status: 'none', remaining: 0, duration: 0, seq: 0 }, policeSiren: false });
     this.lastRecoverMs = -Infinity;
   }
 
@@ -122,6 +133,7 @@ export class DriveSession {
     }
     this.records.finish(this.driveId, result, this.practice ? 'practice' : 'official');
     this.store.patch({ paused: false, result, highlight, incident: result.incident,
+      policeAlert: { status: 'none', remaining: 0, duration: 0, seq: 0 }, policeSiren: false,
       damagePct: Math.round(result.damagePct), distanceKm: result.distanceMeters / 1000,
       records: this.records.snapshot, storageAvailable: this.records.available });
   }
@@ -223,6 +235,7 @@ export class DriveSession {
     this.audio.unlock();
     const state = next.getReadonlyState();
     this.store.patch({ practiceOriginal: original, result: null, paused: false, replay: false,
+      policeAlert: { status: 'none', remaining: 0, duration: 0, seq: 0 }, policeSiren: false,
       cameraMode: 'chase', incident: state.incident, damagePct: Math.round(state.damagePct),
       speedKmh: Math.round(state.pose.speedKmh), distanceKm: state.distanceMeters / 1000 });
   };
@@ -235,6 +248,7 @@ export class DriveSession {
     this.practice = undefined;
     const state = this.official.getReadonlyState();
     this.store.patch({ practiceOriginal: null, result: state.result, paused: false, incident: state.incident,
+      policeAlert: { status: 'none', remaining: 0, duration: 0, seq: 0 }, policeSiren: false,
       damagePct: Math.round(state.damagePct), distanceKm: state.distanceMeters / 1000 });
   };
 
@@ -249,7 +263,7 @@ export class DriveSession {
     }
     const state = this.current.update(dt);
     if (!s.home && !s.result && !s.paused) {
-      this.audio.update(state, s.warning, throttle);
+      this.audio.update(state, s.warning, throttle, s.policeSiren);
       if (state.result) {
         this.finish(state.result);
         return this.current.getReadonlyState();

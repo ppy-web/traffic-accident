@@ -1,35 +1,101 @@
-import type { ControlInput, VehicleSpec } from '../types';
+import type { ControlInput, RoadHazardKind, VehicleSpec } from '../types';
 
 export const REVERSE_LIMIT_MS = 32 / 3.6;
+
+export type SlipperyKind = Exclude<RoadHazardKind, 'nails'>;
 
 export interface DriveControlsState {
   reversing: boolean;
   brakeFailed: boolean;
   reverseDelay: number;
   swayPhase: number;
+  punctureTimer: number;
+  blowoutTimer: number;
+  blowoutSide: -1 | 1;
+  blowoutPhase: number;
+  skidTimer: number;
+  skidDir: -1 | 1;
+  skidKind: SlipperyKind | null;
+  skidImpulsePending: boolean;
 }
 
-/** 换挡和故障只按物理步推进。油门、制动代表踏板意图，输出为带方向的驱动力比例和有效制动。 */
+export interface DriveStepOutput {
+  drive: number;
+  brake: number;
+  sway: number;
+  blowoutPull: number;
+  blowoutActive: boolean;
+  blowoutSide: -1 | 1;
+  punctured: boolean;
+  skidFactor: number;
+  skidDir: -1 | 1;
+  skidKind: SlipperyKind | null;
+  skidImpulse: boolean;
+}
+
+/** 换挡和故障只按物理步推进。油门、制动代表踏板意图，输出为带方向的驱动力比例、有效制动及临时故障扰动。 */
 export class DriveControls {
   private state: DriveControlsState = this.initial();
 
   private initial(): DriveControlsState {
-    return { reversing: false, brakeFailed: false, reverseDelay: 0.3, swayPhase: 0 };
+    return {
+      reversing: false,
+      brakeFailed: false,
+      reverseDelay: 0.3,
+      swayPhase: 0,
+      punctureTimer: 0,
+      blowoutTimer: 0,
+      blowoutSide: 1,
+      blowoutPhase: 0,
+      skidTimer: 0,
+      skidDir: 1,
+      skidKind: null,
+      skidImpulsePending: false,
+    };
   }
 
   get reversing() { return this.state.reversing; }
   get brakeFailed() { return this.state.brakeFailed; }
+  get nailPunctured() { return this.state.punctureTimer > 0; }
+  get tireBlowout() { return this.state.blowoutTimer > 0; }
+  get blowoutSide() { return this.state.blowoutSide; }
+  get skidding() { return this.state.skidTimer > 0; }
+  get skidKind() { return this.state.skidTimer > 0 ? this.state.skidKind ?? undefined : undefined; }
 
   snapshot(): DriveControlsState { return { ...this.state }; }
-  reset(saved?: DriveControlsState): void { this.state = saved ? { ...saved } : this.initial(); }
-  /** 车辆一键复位时退出倒挡并重置摇摆相位，但保留本局已触发的断刹挑战状态。 */
+  reset(saved?: Partial<DriveControlsState>): void {
+    this.state = saved ? { ...this.initial(), ...saved } : this.initial();
+  }
+
+  /** D 险情：碾压钉子后开始延时漏气倒计时，几秒后正式爆胎。 */
+  triggerNailPuncture(side: -1 | 1, delaySec = 2.2): void {
+    if (this.state.punctureTimer > 0 || this.state.blowoutTimer > 0) return;
+    this.state.blowoutSide = side;
+    this.state.punctureTimer = Math.max(0.4, delaySec);
+  }
+
+  /** K 险情：碾压香蕉皮/积水/积雪触发明显横向侧滑失控。 */
+  triggerSkid(kind: SlipperyKind, dir: -1 | 1, durationSec = 2.8): void {
+    this.state.skidKind = kind;
+    this.state.skidDir = dir;
+    this.state.skidTimer = Math.max(this.state.skidTimer, durationSec);
+    this.state.skidImpulsePending = true;
+  }
+
+  /** 车辆一键复位时退出倒挡并清除临时失控抖动，但保留本局已触发的 V800 断刹挑战状态。 */
   recover(): void {
     this.state.reversing = false;
     this.state.reverseDelay = 0.3;
     this.state.swayPhase = 0;
+    this.state.punctureTimer = 0;
+    this.state.blowoutTimer = 0;
+    this.state.blowoutPhase = 0;
+    this.state.skidTimer = 0;
+    this.state.skidKind = null;
+    this.state.skidImpulsePending = false;
   }
 
-  step(input: ControlInput, speedMs: number, spec: VehicleSpec, dt: number) {
+  step(input: ControlInput, speedMs: number, spec: VehicleSpec, dt: number): DriveStepOutput {
     const s = this.state;
     const speedKmh = Math.abs(speedMs) * 3.6;
     const throttle = Math.max(0, Math.min(1, input.throttle));
@@ -62,6 +128,51 @@ export class DriveControls {
     } else {
       s.swayPhase = 0;
     }
-    return { drive, brake, sway };
+
+    // D 险情：钉子延时漏气 -> 倒计时归零触发持续爆胎跑偏与胎面拍打抖动
+    if (s.punctureTimer > 0) {
+      s.punctureTimer = Math.max(0, s.punctureTimer - dt);
+      if (s.punctureTimer === 0) {
+        s.blowoutTimer = 5.2;
+        s.blowoutPhase = 0;
+      }
+    }
+    let blowoutPull = 0;
+    if (s.blowoutTimer > 0) {
+      s.blowoutTimer = Math.max(0, s.blowoutTimer - dt);
+      s.blowoutPhase += dt * Math.max(8, speedKmh * 0.22);
+      if (speedKmh > 12) {
+        const fade = Math.min(1, s.blowoutTimer / 1.0);
+        // 持续向爆胎侧拉偏 + 周期性瘪胎拍打抖动；高车速下转向灵敏，需按速度自适应幅值保证玩家反打救得回
+        const speedNorm = Math.min(1, speedKmh / 140);
+        const steady = (0.013 + 0.008 * (1 - speedNorm)) * fade;
+        const thump = Math.sin(s.blowoutPhase) * 0.0045 * fade;
+        blowoutPull = -s.blowoutSide * (steady + thump);
+      }
+    }
+
+    // K 险情：香蕉皮 / 积水 / 积雪低抓地侧滑失控
+    let skidFactor = 0;
+    const skidImpulse = s.skidImpulsePending && s.skidTimer > 0;
+    s.skidImpulsePending = false;
+    if (s.skidTimer > 0) {
+      s.skidTimer = Math.max(0, s.skidTimer - dt);
+      skidFactor = Math.min(1, s.skidTimer / 0.85);
+      if (s.skidTimer === 0) s.skidKind = null;
+    }
+
+    return {
+      drive,
+      brake,
+      sway,
+      blowoutPull,
+      blowoutActive: s.blowoutTimer > 0,
+      blowoutSide: s.blowoutSide,
+      punctured: s.punctureTimer > 0,
+      skidFactor,
+      skidDir: s.skidDir,
+      skidKind: s.skidKind,
+      skidImpulse,
+    };
   }
 }

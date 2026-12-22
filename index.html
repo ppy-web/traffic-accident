@@ -55,6 +55,8 @@
   <body>
     <div id="app">
       <canvas id="canvas"></canvas>
+      <div id="vision-adapt" aria-hidden="true"></div>
+      <div id="police-atmosphere" data-mode="none" aria-hidden="true"></div>
 
       <main id="home" hidden>
         <div class="home-top-left">
@@ -109,6 +111,11 @@
           </div>
 
           <div class="hud-top-right">
+            <button id="btn-siren" class="hud-btn chamfer siren-btn" type="button" aria-pressed="false" hidden>
+              <span data-icon="siren"></span>
+              <span id="siren-btn-label" data-i18n="sirenOff">警笛关</span>
+              <span class="hud-kbd">H</span>
+            </button>
             <button id="btn-view" class="hud-btn chamfer" type="button">
               <span data-icon="cockpit"></span>
               <span id="view-btn-label" data-i18n="view1st">驾驶舱视角</span>
@@ -128,8 +135,13 @@
         </div>
 
         <div class="drive-notices">
+          <div id="police-wanted" role="status" hidden>
+            <span data-icon="siren"></span>
+            <span data-i18n="policeWantedBanner">您已被通缉</span>
+          </div>
           <div id="driving-alert" role="status" hidden></div>
           <div id="hazard-warning" role="status" hidden></div>
+          <div id="hazard-warning-secondary" role="status" hidden></div>
           <div id="arcade-toast" role="status" hidden></div>
           <div id="slowmo-state" hidden><span data-icon="slowmo"></span><span id="slowmo-text"></span><i></i></div>
           <div id="distance-hint" hidden></div>
@@ -144,6 +156,7 @@
                 <span id="arcade-mult">1.0×</span>
                 <strong id="arcade-pts" class="tnum">0</strong>
               </div>
+              <span id="hud-brake-warn" class="hud-brake-warn" data-i18n="brakeWarnBadge" hidden></span>
               <div class="hud-speed-main">
                 <span id="reverse-gear" hidden>R</span>
                 <span id="hud-speed-val" class="hud-speed-val tnum">80</span>
@@ -193,6 +206,14 @@
       </section>
 
       <div id="fallback-banner" class="fallback-banner chamfer" data-i18n="fallbackNotice"></div>
+
+      <section id="arrest-overlay" aria-live="assertive" hidden>
+        <div class="arrest-banner chamfer-box">
+          <span class="arrest-icon" data-icon="siren"></span>
+          <strong class="arrest-title" data-i18n="policeArrestedBanner">您已被逮捕</strong>
+          <span class="arrest-sub" data-i18n="policeArrestedSub">撞飞巡逻警车 · 本局终止</span>
+        </div>
+      </section>
 
       <section id="pause-overlay" class="shade" hidden>
         <div class="menu-card pause-card chamfer-box">
@@ -344,7 +365,7 @@
             <label class="setting-row"><span data-i18n="laneAssistTitle"></span><input id="setting-lane" type="checkbox"></label>
             <label class="setting-row setting-motion-row"><span data-i18n="reducedMotionTitle"></span><input id="setting-reduced-motion" type="checkbox"></label>
             <label class="setting-row setting-bgm-row"><span data-i18n="bgmTitle"></span><input id="setting-bgm" type="checkbox" checked></label>
-            <label class="setting-row"><span data-i18n="slowmoModeTitle"></span><select id="setting-slowmo"><option value="auto" data-i18n="slowmoAuto"></option><option value="manual" data-i18n="slowmoManual"></option><option value="off" data-i18n="slowmoOff"></option></select></label>
+            <label class="setting-row"><span data-i18n="slowmoModeTitle"></span><select id="setting-slowmo"><option value="auto" data-i18n="slowmoAuto"></option><option value="manual" selected data-i18n="slowmoManual"></option><option value="off" data-i18n="slowmoOff"></option></select></label>
           </section>
           <section id="controls" hidden>
             <dl>
@@ -352,6 +373,7 @@
               <dt>S / ↓</dt><dd id="key-stop"></dd>
               <dt>A D / ← →</dt><dd data-i18n="keySteer"></dd>
               <dt>R</dt><dd data-i18n="keyRecover"></dd>
+              <dt id="key-siren-dt" hidden>H</dt><dd id="key-siren-dd" data-i18n="keySiren" hidden></dd>
               <dt>Space</dt><dd data-i18n="keySlowmo"></dd>
               <dt>C</dt><dd data-i18n="keyCam"></dd>
               <dt>Esc</dt><dd data-i18n="pause"></dd>

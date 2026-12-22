@@ -1,22 +1,20 @@
 import * as THREE from 'three';
 import { SeededRandom } from '../../core/rng/SeededRandom';
-import { BIOME_LENGTH, BIOMES, biomeAt } from '../../core/world/BiomeTimeline';
+import { biomeAt, TUNNEL_CHUNK_KEY, tunnelCoverAt } from '../../core/world/BiomeTimeline';
 import { HIGHWAY_SPEC } from '../../core/world/HighwayConfig';
 import { skyHaze } from './Landscape';
 import { StaticBatch } from './StaticBatch';
 import { overpass, tunnel } from './Crossings';
 
 const length = HIGHWAY_SPEC.chunkLength;
-const tunnelKey = 5;
+const tunnelKey = TUNNEL_CHUNK_KEY;
 export const tunnelAt = (key: number) => key === tunnelKey;
 export const bridgeAt = (key: number) => key === 4 || key === 8 || key === 10;
 export const farmlandAt = (key: number) => key === 1 || key === 2;
 
 /** 隧道口按绝对坐标过渡，回放和重试不依赖上一帧光照。 */
 export function tunnelCover(s: number): number {
-  const cycle = BIOMES.length * BIOME_LENGTH;
-  const phase = ((s % cycle) + cycle) % cycle;
-  return THREE.MathUtils.smoothstep(66-Math.abs(phase-(tunnelKey+0.5)*length),-7,12);
+  return tunnelCoverAt(s);
 }
 
 export class Scenery {

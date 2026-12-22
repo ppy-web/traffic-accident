@@ -216,7 +216,7 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 12px 24px; font
   #settings p { margin: 4px 0; font-size: 12px; line-height: 1.35; }
   #settings .setting-row { padding: 5px 0; font-size: 13px; gap: 8px; }
   #settings select { padding: 4px 5px; font-size: 13px; }
-  #hazard-warning { font-size: 13px; padding: 6px 10px; max-width: 94vw; letter-spacing: 0.01em; }
+  #hazard-warning, #hazard-warning-secondary { font-size: 13px; padding: 6px 10px; max-width: 94vw; letter-spacing: 0.01em; }
   #arcade-toast { font-size: 16px; padding: 7px 12px; max-width: 94vw; }
 }
 @media (max-height: 650px) and (orientation: portrait) {
@@ -338,6 +338,16 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 12px 24px; font
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
   animation: hazardPulse 0.95s ease-in-out infinite;
 }
+#hazard-warning-secondary {
+  color: #ffe4c4;
+  font: 800 17px var(--font-sans), var(--font-display);
+  letter-spacing: 0.04em;
+  padding: 7px 20px;
+  border-left: 4px solid #ff9124;
+  border-right: 4px solid #ff4b3a;
+  background: linear-gradient(90deg, rgba(72, 26, 10, 0.92), rgba(32, 18, 28, 0.92));
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.72);
+}
 #arcade-toast {
   color: #fffbe0;
   font: italic 900 28px var(--font-display), var(--font-sans);
@@ -386,12 +396,12 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 12px 24px; font
 .crash-badge svg { width: 20px; height: 20px; color: var(--accent-red); }
 #btn-skip { position:absolute; right:max(4vw,env(safe-area-inset-right)); bottom:max(3vh,env(safe-area-inset-bottom)); }
 @media (min-width: 641px) and (max-width: 960px) {
-  #hazard-warning { font-size: 16px; padding: 8px 16px; letter-spacing: 0.02em; animation: none; }
+  #hazard-warning, #hazard-warning-secondary { font-size: 16px; padding: 8px 16px; letter-spacing: 0.02em; animation: none; }
   #arcade-toast { font-size: 22px; padding: 10px 20px; }
 }
 @media (max-width: 640px) and (orientation: portrait) {
   .drive-notices { top: calc(max(16px,env(safe-area-inset-top)) + 108px); font-size: 13px; gap: 6px; }
-  #hazard-warning { font-size: 16px; padding: 7px 14px; animation: none; }
+  #hazard-warning, #hazard-warning-secondary { font-size: 15px; padding: 6px 12px; animation: none; }
   #arcade-toast { font-size: 19px; padding: 8px 16px; }
   #slowmo-state, #distance-hint { font-size: 13px; padding: 6px 12px; }
   #practice-badge { top: auto; bottom: calc(max(12px,env(safe-area-inset-bottom)) + 157px); left: 12px; }
@@ -404,12 +414,12 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 12px 24px; font
     display:flex; justify-content:center; flex-wrap:wrap; gap:4px; font-size:11px;
     width: calc(66vw - 2 * max(26px,env(safe-area-inset-left),env(safe-area-inset-right)));
   }
-  .drive-notices > div, #hazard-warning, #slowmo-state, #distance-hint { padding: 4px 8px; font-size: 11px; animation: none; border-width: 3px; }
+  .drive-notices > div, #hazard-warning, #hazard-warning-secondary, #slowmo-state, #distance-hint { padding: 4px 8px; font-size: 11px; animation: none; border-width: 3px; }
   #arcade-toast { padding: 5px 12px; font-size: 14px; }
   #practice-badge { top: 39%; left: max(12px,env(safe-area-inset-left)); padding: 4px 8px; font-size: 11px; }
   .slowmo-button { top: 38%; }
 }
 @media (max-width: 780px) and (max-height: 550px) and (orientation: landscape) {
   .drive-notices { display: grid; grid-template-columns: auto auto; }
-  #hazard-warning { grid-column: 1 / -1; }
+  #hazard-warning, #hazard-warning-secondary { grid-column: 1 / -1; }
 }

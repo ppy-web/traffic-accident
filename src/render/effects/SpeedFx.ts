@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { SimReadonlyState } from '../../core/Simulation';
 import { vehicleLength } from '../../core/traffic/TrafficSystem';
+import { nextTunnelBounds } from '../../core/world/BiomeTimeline';
 
 const STREAK_COUNT = 34;
 
@@ -22,7 +23,9 @@ export class SpeedFx {
   private jointImpulse = 0;
   private lastJointIndex = -1;
   private prevTunnelCover = 0;
+  private tunnelDark = 0;
   private tunnelFlash = 0;
+  private lastPlayerS = NaN;
   private phase = 0;
 
   // 单通道后处理资源（仅 Q2+ 按需初始化，在 MirrorComponent 之前执行）
@@ -69,7 +72,7 @@ export class SpeedFx {
     return { s01, high01 };
   }
 
-  /** 每帧更新 3D 风线、伸缩缝脉冲、超车气流推力与隧道白光过冲 */
+  /** 每帧更新 3D 风线、伸缩缝脉冲、超车气流推力与隧道进出明暗视觉适应 */
   update(
     dt: number,
     state: SimReadonlyState,
@@ -77,7 +80,7 @@ export class SpeedFx {
     qualityTier: 'Q0' | 'Q1' | 'Q2' | 'Q3',
     tunnelCover: number,
     activeDrive: boolean,
-  ): { exposureBoost: number } {
+  ): { exposureBoost: number; darkAdapt: number; glareAdapt: number } {
     const speedKmh = state.pose.speedKmh;
     const { s01 } = this.intensity(speedKmh);
     const d = Math.min(dt, 0.05);
@@ -111,14 +114,47 @@ export class SpeedFx {
       if (this.passedIds.size > 48) this.passedIds.clear();
     }
 
-    // 3. 高速冲出隧道白光曝光过冲（Q2+）
-    if (activeDrive && (qualityTier === 'Q2' || qualityTier === 'Q3') && !this.reducedMotion) {
-      if (this.prevTunnelCover > 0.45 && tunnelCover <= 0.45 && speedKmh > 120) {
-        this.tunnelFlash = Math.min(0.45, 0.16 + s01 * 0.28);
+    // 3. I 险情与隧道明暗视觉适应（全画质档均可见）：
+    //    - 进隧道瞬间：眼睛刚从刺眼阳光切进昏暗灯光，短暂暗适应后慢慢恢复
+    //    - 出隧道瞬间：刚冲出隧道被强光闪眼，随后视野慢慢恢复清晰
+    const jumped = Number.isNaN(this.lastPlayerS) || Math.abs(playerS - this.lastPlayerS) > 35;
+    if (activeDrive) {
+      if (jumped && state.replay) {
+        // 回放拖动直接跳转时，按距洞口距离还原暗适应/强光闪眼程度
+        const tunnel = nextTunnelBounds(playerS);
+        const intoTunnel = playerS - tunnel.enterS;
+        const outOfTunnel = playerS - tunnel.exitS;
+        this.tunnelDark = intoTunnel >= -4 && intoTunnel <= 62
+          ? Math.max(0, 1 - Math.max(0, intoTunnel) / 62) * 0.9
+          : 0;
+        this.tunnelFlash = outOfTunnel >= -4 && outOfTunnel <= 78
+          ? Math.max(0, 1 - Math.max(0, outOfTunnel) / 78) * 0.92
+          : 0;
+      } else if (!jumped) {
+        if (this.prevTunnelCover < 0.32 && tunnelCover >= 0.32) {
+          this.tunnelDark = 1.0;
+          this.tunnelFlash = 0;
+        } else if (this.prevTunnelCover > 0.55 && tunnelCover <= 0.55) {
+          this.tunnelFlash = 1.0;
+          this.tunnelDark = 0;
+        }
       }
+    } else {
+      this.tunnelDark = 0;
+      this.tunnelFlash = 0;
     }
     this.prevTunnelCover = tunnelCover;
-    this.tunnelFlash *= Math.exp(-4.2 * d);
+    this.lastPlayerS = playerS;
+    // 慢慢恢复：约 2.5–3.2 秒平滑褪去
+    this.tunnelDark *= Math.exp(-0.92 * d);
+    this.tunnelFlash *= Math.exp(-0.82 * d);
+    if (this.tunnelDark < 0.01) this.tunnelDark = 0;
+    if (this.tunnelFlash < 0.01) this.tunnelFlash = 0;
+
+    const adaptScale = this.reducedMotion ? 0.35 : 1;
+    const darkAdapt = this.tunnelDark * adaptScale;
+    const glareAdapt = this.tunnelFlash * adaptScale;
+    const exposureBoost = glareAdapt * 0.95 - darkAdapt * 0.72;
 
     // 4. 3D 气流速度线（Q1+，开启减弱动效时隐藏）
     const showStreaks = activeDrive && !this.reducedMotion && qualityTier !== 'Q0' && s01 > 0.08;
@@ -146,11 +182,17 @@ export class SpeedFx {
       this.streaks.instanceMatrix.needsUpdate = true;
     }
 
-    return { exposureBoost: this.tunnelFlash };
+    return { exposureBoost, darkAdapt, glareAdapt };
   }
 
-  /** 将高速微抖、伸缩缝颠簸、擦肩气流侧推叠加到主相机 */
-  applyCameraMotion(camera: THREE.PerspectiveCamera, speedKmh: number, activeDrive: boolean): void {
+  /** 将高速微抖、伸缩缝颠簸、擦肩气流侧推以及爆胎颠簸叠加到主相机 */
+  applyCameraMotion(
+    camera: THREE.PerspectiveCamera,
+    speedKmh: number,
+    activeDrive: boolean,
+    tireBlowout = false,
+    blowoutSide: -1 | 1 = 1,
+  ): void {
     if (!activeDrive) return;
     const { s01, high01 } = this.intensity(speedKmh);
     const scale = this.reducedMotion ? 0.2 : 1;
@@ -164,6 +206,15 @@ export class SpeedFx {
     if (Math.abs(this.kickX) > 0.01) {
       camera.translateX(this.kickX * 0.038 * scale);
       camera.rotateZ(-this.kickX * 0.0055 * scale);
+    }
+
+    // D 险情：爆胎后的瘪胎重拍颠簸与车身歪斜感
+    if (tireBlowout && speedKmh > 15) {
+      const thumpT = this.phase * 14;
+      const amp = Math.min(1, speedKmh / 100) * scale;
+      camera.translateY(Math.sin(thumpT) * 0.022 * amp);
+      camera.translateX(Math.cos(thumpT * 0.5) * 0.014 * amp);
+      camera.rotateZ((-blowoutSide * 0.018 + Math.sin(thumpT) * 0.009) * amp);
     }
 
     // 高速细微高频振动
@@ -284,7 +335,9 @@ export class SpeedFx {
     this.kickX = 0;
     this.jointImpulse = 0;
     this.lastJointIndex = -1;
+    this.tunnelDark = 0;
     this.tunnelFlash = 0;
+    this.lastPlayerS = NaN;
   }
 
   dispose(): void {

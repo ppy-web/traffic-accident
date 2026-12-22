@@ -36,6 +36,7 @@ export class GameHud {
     click('btn-bgm', () => commands.setAssist('bgm', !store.snapshot.bgm));
     click('btn-pause', commands.togglePause);
     click('btn-recover', commands.recoverVehicle);
+    click('btn-siren', commands.toggleSiren);
     click('btn-resume', commands.togglePause);
     click('btn-home', () => store.snapshot.practiceOriginal ? commands.exitPractice() : commands.backHome());
     click('btn-end', commands.endDrive);
@@ -89,6 +90,9 @@ export class GameHud {
     info.classList.toggle('challenge', !!spec.fragileBrakes);
     element('key-drive').textContent = this.i18n.t(spec.fragileBrakes ? 'keyAccelerate' : 'keyThrottle');
     element('key-stop').textContent = this.i18n.t(spec.fragileBrakes ? 'keyBrakeFailure' : 'keyReverse');
+    const hideSirenKey = id !== 'police';
+    element('key-siren-dt').hidden = hideSirenKey;
+    element('key-siren-dd').hidden = hideSirenKey;
     element('touch-tip').textContent = this.i18n.t(spec.fragileBrakes ? 'challengeTip' : 'mobileTip', {
       sway: spec.swayAboveKmh ?? 0,
     });
@@ -146,8 +150,44 @@ export class GameHud {
     const alert = element('driving-alert');
     const wrongWay = snap.wrongWayMeters >= 1;
     const flipped = snap.flipped && !snap.replay;
-    const danger = wrongWay || flipped || snap.brakeFailed;
+    const faultDanger = snap.tireBlowout || snap.nailPunctured || snap.skidding;
+    const danger = wrongWay || flipped || faultDanger || snap.brakeFailed;
     element('btn-recover').classList.toggle('is-alert', flipped && !snap.home && !snap.paused && !snap.result);
+    const sirenBtn = element('btn-siren');
+    sirenBtn.hidden = snap.vehicle !== 'police' || snap.replay;
+    sirenBtn.classList.toggle('is-on', snap.policeSiren);
+    sirenBtn.setAttribute('aria-pressed', String(snap.policeSiren));
+    const sirenLabel = element('siren-btn-label');
+    const sirenText = this.i18n.t(snap.policeSiren ? 'sirenOn' : 'sirenOff');
+    if (sirenLabel.textContent !== sirenText) sirenLabel.textContent = sirenText;
+
+    const activePolice = !snap.home && !snap.paused && !snap.result && !snap.replay && !snap.highlight;
+    const policeStatus = activePolice ? snap.policeAlert.status : 'none';
+    const atmo = element('police-atmosphere');
+    if (atmo.dataset.mode !== policeStatus) atmo.dataset.mode = policeStatus;
+    atmo.classList.toggle('reduced', snap.reducedMotion);
+    element('police-wanted').hidden = policeStatus !== 'wanted';
+    element('arrest-overlay').hidden = policeStatus !== 'arrested';
+
+    element('hud-brake-warn').hidden = !snap.brakeFailed || snap.home || (!!snap.result && !snap.replay);
+    element('mirror-center').classList.toggle(
+      'is-danger',
+      !snap.home && !snap.result && (snap.rearTruckHonking || snap.activeIncidents.some(i => i.type === 'rearTruck')),
+    );
+
+    // I 险情：进隧道暗适应黑洞效应与出隧道强光闪眼慢慢恢复
+    const veil = element('vision-adapt');
+    const showVeil = !snap.home && (!snap.result || snap.replay) && !snap.highlight;
+    if (showVeil && snap.glareAdapt > 0.015) {
+      veil.style.background = 'radial-gradient(circle at 50% 42%, #ffffff 0%, #fff6dd 65%, #ffecc4 100%)';
+      veil.style.opacity = String(Math.min(0.92, snap.glareAdapt * 0.92));
+    } else if (showVeil && snap.darkAdapt > 0.015) {
+      veil.style.background = 'radial-gradient(circle at 50% 48%, rgba(8, 12, 16, 0.86) 0%, rgba(4, 7, 10, 0.96) 100%)';
+      veil.style.opacity = String(Math.min(0.84, snap.darkAdapt * 0.84));
+    } else {
+      veil.style.opacity = '0';
+    }
+
     alert.hidden = !danger || snap.home || !!snap.result && !snap.replay;
     if (!alert.hidden) {
       const remaining = Math.max(0, WRONG_WAY_LIMIT_METERS - snap.wrongWayMeters);
@@ -157,7 +197,16 @@ export class GameHud {
         })
         : flipped
           ? this.i18n.t('flippedAlert')
-          : this.i18n.t('brakeFailure');
+          : snap.tireBlowout
+            ? this.i18n.t('tireBlowoutAlert')
+            : snap.nailPunctured
+              ? this.i18n.t('nailPuncturedAlert')
+              : snap.skidding
+                ? this.i18n.t(
+                  snap.skidKind === 'banana' ? 'skidBananaAlert'
+                    : snap.skidKind === 'snow' ? 'skidSnowAlert' : 'skidPuddleAlert',
+                )
+                : this.i18n.t('brakeFailure');
       if (alert.textContent !== text) alert.textContent = text;
     }
     element('reverse-gear').hidden = !snap.reversing;
@@ -165,11 +214,16 @@ export class GameHud {
     const pedal = this.i18n.t(snap.brakeFailed ? 'brokenBtn' : snap.reversing ? 'reverseBtn' : 'brakeBtn');
     if (brakeLabel.textContent !== pedal) brakeLabel.textContent = pedal;
     element('touch-brake').classList.toggle('broken', snap.brakeFailed);
-    const warning = !wrongWay && !!snap.incident && snap.incident.outcome === 'active' && snap.warning && !snap.result;
+
+    const activeList = snap.activeIncidents.length
+      ? snap.activeIncidents.filter(i => i.outcome === 'active')
+      : (snap.incident?.outcome === 'active' ? [snap.incident] : []);
+    const showWarning = !wrongWay && activeList.length > 0 && snap.warning && !snap.result;
     const risk = element('hazard-warning');
-    risk.hidden = !warning;
-    if (warning) {
-      const event = snap.incident!;
+    const risk2 = element('hazard-warning-secondary');
+    risk.hidden = !showWarning;
+    risk2.hidden = !(showWarning && activeList.length > 1);
+    const formatWarning = (event: HudSnapshot['activeIncidents'][number], dualPrefix = false) => {
       const side = event.direction;
       const key =
         event.type === 'fallingCargo' ? 'warnCargo' :
@@ -178,9 +232,26 @@ export class GameHud {
         event.type === 'ebikeWeave' ? 'warnEbike' :
         event.type === 'wrongWay' ? 'warnWrongWay' :
         event.type === 'reversingCar' ? 'warnReversing' :
+        event.type === 'nailBlowout' ? 'warnNails' :
+        event.type === 'slowBlockade' ? 'warnBlockade' :
+        event.type === 'tunnelAccident' ? (event.tunnelPhase === 'exit' ? 'warnTunnelExit' : 'warnTunnelEnter') :
+        event.type === 'rearTruck' ? 'warnRearTruck' :
+        event.type === 'slipperySkid' ? (
+          event.hazardKind === 'banana' ? 'warnSlipBanana' :
+          event.hazardKind === 'snow' ? 'warnSlipSnow' : 'warnSlipPuddle'
+        ) :
         side === 'left' ? 'warnCutIn' : 'warnCutInRight';
-      const message = (side === 'left' ? '◀  ' : side === 'right' ? '▶  ' : '▲  ') + this.i18n.t(key);
-      if (risk.textContent !== message) risk.textContent = message;
+      const arrow = side === 'left' ? '◀  ' : side === 'right' ? '▶  ' : side === 'rear' ? '▼  ' : '▲  ';
+      const prefix = dualPrefix ? this.i18n.t('dualHazardTag') + ' · ' : '';
+      return arrow + prefix + this.i18n.t(key);
+    };
+    if (showWarning) {
+      const msg1 = formatWarning(activeList[0]!);
+      if (risk.textContent !== msg1) risk.textContent = msg1;
+      if (activeList.length > 1) {
+        const msg2 = formatWarning(activeList[1]!, true);
+        if (risk2.textContent !== msg2) risk2.textContent = msg2;
+      }
     }
 
     // 地平线风格大号夺目奖励浮层与实时速度倍率条（仅极速狂飙模式活跃驾驶时显示）
@@ -231,6 +302,7 @@ export class GameHud {
     speedBox.classList.toggle('speed-fast', snap.speedKmh >= 160 && snap.speedKmh < 200);
     speedBox.classList.toggle('speed-super', snap.speedKmh >= 200 && snap.speedKmh < 240);
     speedBox.classList.toggle('speed-max', snap.speedKmh >= 240);
+    speedBox.classList.toggle('brake-failed', snap.brakeFailed);
     const update = (el: HTMLElement, text: string) => {
       if (el.textContent !== text) el.textContent = text;
     };

@@ -18,13 +18,20 @@ export class AudioEngine {
   private tyre?: Voice;
   private wind?: Voice;
   private passing: Voice[] = [];
+  private siren?: { osc1: OscillatorNode; osc2: OscillatorNode; filter: BiquadFilterNode; gain: GainNode };
   private readonly bgm = new BgmEngine();
-  private warned: string | null = null;
+  private readonly warnedIds = new Set<string>();
   private lastRewardId = 0;
   private lastExplosionId = 0;
   private played = 0;
   private muted = true;
   private bgmEnabled = true;
+  private prevBrakeFailed = false;
+  private lastBrakeAlarmAt = -Infinity;
+  private prevPunctured = false;
+  private prevBlowout = false;
+  private prevSkidding = false;
+  private lastHornAt = -Infinity;
 
   setBgmEnabled(enabled: boolean): void {
     this.bgmEnabled = enabled;
@@ -47,10 +54,16 @@ export class AudioEngine {
   }
 
   reset(): void {
-    this.warned = null;
+    this.warnedIds.clear();
     this.lastRewardId = 0;
     this.lastExplosionId = 0;
     this.played = 0;
+    this.prevBrakeFailed = false;
+    this.lastBrakeAlarmAt = -Infinity;
+    this.prevPunctured = false;
+    this.prevBlowout = false;
+    this.prevSkidding = false;
+    this.lastHornAt = -Infinity;
     this.mute();
   }
 
@@ -66,7 +79,10 @@ export class AudioEngine {
   }
 
   private mute(): void {
-    if (this.ctx && this.running) this.running.gain.setTargetAtTime(0, this.ctx.currentTime, 0.045);
+    if (this.ctx && this.running) {
+      this.running.gain.setTargetAtTime(0, this.ctx.currentTime, 0.045);
+      if (this.siren) this.siren.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03);
+    }
     this.muted = true;
   }
 
@@ -94,6 +110,27 @@ export class AudioEngine {
     this.wind = this.makeNoise(this.running, 'lowpass', 410);
     this.tyre = this.makeNoise(this.running, 'bandpass', 1200);
     for (let i = 0; i < 4; i++) this.passing.push(this.makeNoise(this.running, 'bandpass', 260));
+    // 警笛持续声道（供巡逻警车通缉/逮捕警报与玩家警车专属警笛开关共用，暂停/结束时随 running 静音）
+    const sirenFilter = ctx.createBiquadFilter();
+    sirenFilter.type = 'lowpass';
+    sirenFilter.frequency.value = 1850;
+    sirenFilter.Q.value = 2.0;
+    const sirenGain = ctx.createGain();
+    sirenGain.gain.value = 0;
+    sirenFilter.connect(sirenGain).connect(this.running);
+    const osc1 = ctx.createOscillator();
+    osc1.type = 'sawtooth';
+    osc1.frequency.value = 680;
+    osc1.connect(sirenFilter);
+    const osc2 = ctx.createOscillator();
+    osc2.type = 'triangle';
+    osc2.frequency.value = 684;
+    const osc2Gain = ctx.createGain();
+    osc2Gain.gain.value = 0.45;
+    osc2.connect(osc2Gain).connect(sirenFilter);
+    osc1.start();
+    osc2.start();
+    this.siren = { osc1, osc2, filter: sirenFilter, gain: sirenGain };
     this.bgm.attach(ctx, this.bus, this.noise);
     this.bgm.setEnabled(this.bgmEnabled);
   }
@@ -177,7 +214,102 @@ export class AudioEngine {
     this.pulse(pan, 280, 58, 0.28 * gainScale, 0.22, 0.02);
   }
 
-  update(state: SimReadonlyState, warning: boolean, throttle: number): void {
+  /** E 尊界 V800 断刹瞬间机械崩断 + 驾驶舱双音警报 */
+  private playBrakeSnapAlarm(): void {
+    const c = this.ctx!;
+    const t = c.currentTime;
+    const snap = this.makeNoise(this.bus!, 'bandpass', 2400, false);
+    snap.gain.gain.setValueAtTime(0.45, t);
+    snap.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+    snap.source.stop(t + 0.16);
+    this.pulse(0, 320, 75, 0.34, 0.16);
+    this.playBrakeBeep();
+  }
+
+  /** E 尊界 V800 断刹周期性仪表盘声音报警 */
+  private playBrakeBeep(): void {
+    this.pulse(0, 1280, 1260, 0.17, 0.12);
+    this.pulse(0, 960, 940, 0.17, 0.14, 0.15);
+    this.pulse(0, 1280, 1260, 0.15, 0.12, 0.32);
+  }
+
+  /** D 压到钉子泄气嘶嘶声 */
+  private playNailHiss(): void {
+    const c = this.ctx!;
+    const t = c.currentTime;
+    const hiss = this.makeNoise(this.bus!, 'highpass', 3400, false);
+    hiss.gain.gain.setValueAtTime(0.24, t);
+    hiss.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.65);
+    hiss.source.stop(t + 0.7);
+    this.pulse(0, 760, 420, 0.14, 0.16);
+  }
+
+  /** D 延时爆胎瞬间剧烈爆响 */
+  private playTireBlowout(side: -1 | 1): void {
+    const c = this.ctx!;
+    const t = c.currentTime;
+    const pan = side * 0.65;
+    const bang = this.makeNoise(this.bus!, 'lowpass', 950, false);
+    bang.pan.pan.value = pan;
+    bang.gain.gain.setValueAtTime(0.88, t);
+    bang.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+    bang.source.stop(t + 0.42);
+    this.pulse(pan, 195, 36, 0.68, 0.34);
+    // 瘪胎连拍几下提醒
+    this.pulse(pan, 118, 52, 0.24, 0.12, 0.22);
+    this.pulse(pan, 114, 48, 0.22, 0.12, 0.42);
+  }
+
+  /** K 压上香蕉皮 / 积水 / 积雪的侧滑音效 */
+  private playSkidCue(kind?: 'banana' | 'puddle' | 'snow'): void {
+    const c = this.ctx!;
+    const t = c.currentTime;
+    if (kind === 'banana') {
+      // 滑稽下滑哨音 + 轮胎啸叫
+      this.pulse(0, 920, 310, 0.2, 0.26);
+      this.pulse(0, 1480, 680, 0.12, 0.22, 0.08);
+    } else if (kind === 'puddle') {
+      // 车轮劈开深水的哗啦水花声
+      const splash = this.makeNoise(this.bus!, 'bandpass', 1600, false);
+      splash.gain.gain.setValueAtTime(0.42, t);
+      splash.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+      splash.source.stop(t + 0.6);
+    }
+    const screech = this.makeNoise(this.bus!, 'bandpass', kind === 'snow' ? 2200 : 2850, false);
+    screech.filter.Q.value = 3.5;
+    screech.gain.gain.setValueAtTime(0.28, t + 0.04);
+    screech.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.72);
+    screech.source.stop(t + 0.78);
+  }
+
+  /** J 后方失控大货车双音气喇叭（低沉浑厚 185 Hz + 233 Hz 小三度共鸣） */
+  private playTruckAirHorn(pan: number, distance: number): void {
+    const c = this.ctx!;
+    const t = c.currentTime;
+    const prox = Math.max(0.22, Math.min(1, 1.15 - distance / 135));
+    const dur = 0.72;
+    const filter = c.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 980;
+    const gain = c.createGain();
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(0.26 * prox, t + 0.045);
+    gain.gain.setValueAtTime(0.24 * prox, t + dur - 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    const p = c.createStereoPanner();
+    p.pan.value = Math.max(-0.85, Math.min(0.85, pan));
+    filter.connect(gain).connect(p).connect(this.bus!);
+    for (const hz of [185, 233]) {
+      const osc = c.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(hz, t);
+      osc.connect(filter);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    }
+  }
+
+  update(state: SimReadonlyState, warning: boolean, throttle: number, playerSiren = false): void {
     const c = this.ctx;
     if (!c || c.state !== 'running' || state.demo || state.replay) return;
     while (this.played < state.impacts.length) this.impact(state.impacts[this.played++]!);
@@ -227,22 +359,97 @@ export class AudioEngine {
       smooth(voice.filter.frequency, (car.truck ? 220 : 420) * (1 + closing / 170) * rate);
       smooth(voice.source.playbackRate, (1 + closing / 340) * rate);
     });
-    const inc = state.incident;
-    if (inc?.outcome === 'active' && inc.id !== this.warned) {
-      this.warned = inc.id;
+    // 同步处理全部并发活跃险情（支持 L 多重险情叠加提示）
+    const activeList = state.activeIncidents.length
+      ? state.activeIncidents
+      : (state.incident?.outcome === 'active' ? [state.incident] : []);
+    for (const inc of activeList) {
+      if (this.warnedIds.has(inc.id)) continue;
+      this.warnedIds.add(inc.id);
       if (warning) {
         const pan = inc.direction === 'left' ? -0.75 : inc.direction === 'right' ? 0.75 : 0;
-        if (inc.type === 'wrongWay') {
-          // 逆行紧急双音警报
+        if (inc.type === 'wrongWay' || inc.type === 'rearTruck') {
           this.pulse(pan, 1180, 960, 0.22, 0.14);
           this.pulse(pan, 1340, 1120, 0.22, 0.14, 0.14);
           this.pulse(pan, 1480, 1240, 0.20, 0.16, 0.28);
+        } else if (inc.type === 'nailBlowout' || inc.type === 'slipperySkid') {
+          this.pulse(0, 1020, 820, 0.2, 0.13);
+          this.pulse(0, 1240, 1020, 0.18, 0.15, 0.14);
         } else {
           this.pulse(pan, 910, 850, 0.19, 0.16);
           this.pulse(pan, 1050, 980, 0.15, 0.14, 0.15);
         }
       }
     }
+
+    // 警笛驱动：撞飞警车追捕（急促高频）> 剐蹭通缉（告警长鸣）> 玩家警车专属警笛开关
+    if (this.siren) {
+      const alert = state.policeAlert;
+      const arrestSiren = alert.status === 'arresting' || alert.status === 'arrested';
+      const wantedSiren = alert.status === 'wanted';
+      const ownSiren = playerSiren && state.vehicle === 'police';
+      if (arrestSiren) {
+        const cycle = 0.5 - 0.5 * Math.cos(t * Math.PI * 3.8);
+        const hz = 690 + cycle * 790;
+        this.siren.osc1.frequency.setTargetAtTime(hz, t, 0.02);
+        this.siren.osc2.frequency.setTargetAtTime(hz * 1.006, t, 0.02);
+        this.siren.filter.frequency.setTargetAtTime(1500 + hz * 0.65, t, 0.03);
+        this.siren.gain.gain.setTargetAtTime(0.16, t, 0.04);
+      } else if (wantedSiren) {
+        const cycle = 0.5 - 0.5 * Math.cos(t * Math.PI * 2.3);
+        const hz = 650 + cycle * 710;
+        const fade = Math.min(1, alert.remaining / 0.45);
+        this.siren.osc1.frequency.setTargetAtTime(hz, t, 0.025);
+        this.siren.osc2.frequency.setTargetAtTime(hz * 1.006, t, 0.025);
+        this.siren.filter.frequency.setTargetAtTime(1400 + hz * 0.6, t, 0.03);
+        this.siren.gain.gain.setTargetAtTime(0.13 * fade, t, 0.04);
+      } else if (ownSiren) {
+        const cycle = 0.5 - 0.5 * Math.cos(t * Math.PI * 2.4);
+        const hz = 640 + cycle * 700;
+        this.siren.osc1.frequency.setTargetAtTime(hz, t, 0.025);
+        this.siren.osc2.frequency.setTargetAtTime(hz * 1.005, t, 0.025);
+        this.siren.filter.frequency.setTargetAtTime(1380 + hz * 0.6, t, 0.03);
+        this.siren.gain.gain.setTargetAtTime(0.105, t, 0.045);
+      } else {
+        this.siren.gain.gain.setTargetAtTime(0, t, 0.045);
+      }
+    }
+
+    // J 险情：后方大货车失控逼近期间持续循环拉响重型气喇叭
+    const honker = state.traffic.find(car => car.honking && !car.smashed);
+    if (honker && t - this.lastHornAt >= 0.96) {
+      this.lastHornAt = t;
+      const dx = honker.x - state.pose.position.x;
+      const ds = honker.s - s;
+      const dist = Math.hypot(dx, ds);
+      const pan = (rightX * dx + rightS * ds) / (dist + 0.5);
+      this.playTruckAirHorn(pan, dist);
+    }
+
+    // E 尊界 V800 断刹彩蛋声音报警：断裂瞬间崩断声 + 行驶期间周期性座舱报警音
+    const brakeFailed = !!state.pose.brakeFailed;
+    if (brakeFailed && !this.prevBrakeFailed) {
+      this.playBrakeSnapAlarm();
+      this.lastBrakeAlarmAt = t;
+    } else if (brakeFailed && speed > 18 && t - this.lastBrakeAlarmAt >= 2.2) {
+      this.playBrakeBeep();
+      this.lastBrakeAlarmAt = t;
+    }
+    this.prevBrakeFailed = brakeFailed;
+
+    // D 险情：压中钉子泄气声 -> 延时爆胎爆响
+    const punctured = !!state.pose.nailPunctured;
+    if (punctured && !this.prevPunctured) this.playNailHiss();
+    this.prevPunctured = punctured;
+
+    const blowout = !!state.pose.tireBlowout;
+    if (blowout && !this.prevBlowout) this.playTireBlowout(state.pose.blowoutSide ?? 1);
+    this.prevBlowout = blowout;
+
+    // K 险情：压中香蕉皮 / 积水 / 积雪侧滑音效
+    const skidding = !!state.pose.skidding;
+    if (skidding && !this.prevSkidding) this.playSkidCue(state.pose.skidKind);
+    this.prevSkidding = skidding;
 
     // 空中延时爆炸或当场爆炸的独立立体声轰鸣音效
     const exp = state.lastExplosion;

@@ -129,6 +129,9 @@ export class ArcadeRewards {
     } else if (car.reversing) {
       base = 400;
       key = 'bonusReversing';
+    } else if (car.blockade) {
+      base = 380;
+      key = 'bonusBlockade';
     }
     return this.triggerPopup(key, base, simTime, 'smash', true);
   }

@@ -24,6 +24,23 @@ export interface CargoPose {
   speed: number;
 }
 
+export type RoadHazardKind = 'nails' | 'banana' | 'puddle' | 'snow';
+
+export interface RoadHazard {
+  id: number;
+  kind: RoadHazardKind;
+  lane: 0 | 1 | 2;
+  x: number;
+  /** 全局沿路坐标 */
+  s: number;
+  width: number;
+  length: number;
+  /** 钉子障碍专用：所在车道红色提示带 */
+  redLaneHint?: boolean;
+  /** 玩家是否已碾压触发 */
+  triggered?: boolean;
+}
+
 export interface WheelPose {
   /** 车轮中心相对于车身局部坐标的位置 */
   localPosition: Vec3;
@@ -48,6 +65,14 @@ export interface VehiclePose {
   speedKmh: number;
   reversing?: boolean;
   brakeFailed?: boolean;
+  /** D 险情：压中钉子后等待爆胎倒计时中 */
+  nailPunctured?: boolean;
+  /** D 险情：当前处于爆胎跑偏失控状态 */
+  tireBlowout?: boolean;
+  blowoutSide?: -1 | 1;
+  /** K 险情：当前处于滑溜路面侧滑失控状态 */
+  skidding?: boolean;
+  skidKind?: Exclude<RoadHazardKind, 'nails'>;
   /** 当前转向输入（−1 右转 / +1 左转，或按标准右手系定义） */
   steerAngle: number;
   /** 刹车状态（供尾灯点亮） */

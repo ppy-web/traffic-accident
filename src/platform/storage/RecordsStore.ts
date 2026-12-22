@@ -46,7 +46,21 @@ function valid(item: DriveSummary): boolean {
     (item.personaId === undefined || isPersonaId(item.personaId)) &&
     ['normal','severe','scrap','arrested','policeCrash'].includes(item.reason) &&
     [null,'traffic','debris','guardrail','unknown'].includes(item.lastImpact) &&
-    [null,'suddenBrake','fallingCargo','cutIn','etrikeSwerve','ebikeWeave','wrongWay','reversingCar'].includes(item.lastType);
+    [
+      null,
+      'suddenBrake',
+      'fallingCargo',
+      'cutIn',
+      'etrikeSwerve',
+      'ebikeWeave',
+      'wrongWay',
+      'reversingCar',
+      'nailBlowout',
+      'slowBlockade',
+      'tunnelAccident',
+      'rearTruck',
+      'slipperySkid',
+    ].includes(item.lastType);
 }
 
 function read(raw: string | null): Records {

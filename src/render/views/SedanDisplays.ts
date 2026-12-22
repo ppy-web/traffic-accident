@@ -24,9 +24,21 @@ export class SedanDisplays {
     this.update(80,0,false);
   }
 
-  update(kmh: number, meters: number, braking: boolean, vehicle: PlayerVehicle = 'sedan-v1', reversing = false, brakeFailed = false): void {
+  update(
+    kmh: number,
+    meters: number,
+    braking: boolean,
+    vehicle: PlayerVehicle = 'sedan-v1',
+    reversing = false,
+    brakeFailed = false,
+    simTime = 0,
+    tireBlowout = false,
+    skidding = false,
+  ): void {
     const speed = Math.round(kmh), trip = Math.round(meters / 10);
-    const status = vehicle + (reversing ? 'R' : 'D') + (brakeFailed ? '!' : braking ? 'B' : '');
+    const blink = (brakeFailed || tireBlowout || skidding) ? (Math.floor(simTime * 5) % 2) : 0;
+    const status = vehicle + (reversing ? 'R' : 'D') + (brakeFailed ? '!' : braking ? 'B' : '') +
+      (tireBlowout ? 'T' : '') + (skidding ? 'S' : '') + blink;
     if (speed === this.lastSpeed && trip === this.lastTrip && status === this.lastStatus) return;
     this.lastSpeed = speed;
     this.lastTrip = trip;
@@ -41,7 +53,7 @@ export class SedanDisplays {
     };
     g.textBaseline = 'middle';
     g.textAlign = 'center';
-    g.fillStyle = '#090e15';
+    g.fillStyle = brakeFailed && blink ? '#2b090b' : '#090e15';
     g.fillRect(0,0,1024,220);
 
     const drawArc = (from: number, to: number, r: number, stroke: number, color: string) => {
@@ -53,8 +65,8 @@ export class SedanDisplays {
     };
     const maxScale = Math.ceil(PLAYER_VEHICLES[vehicle].maxSpeedKmh / 20) * 20;
     const angle = (v: number) => 1.5 * Math.PI + (v / maxScale - 0.5) * 1.92;
-    drawArc(angle(0), angle(maxScale), 312, 10, '#2b3743');
-    const arcColor = speed >= 220 ? '#ff3c46' : speed > 160 ? '#ff7c3a' : gold;
+    drawArc(angle(0), angle(maxScale), 312, 10, brakeFailed ? '#571c22' : '#2b3743');
+    const arcColor = brakeFailed ? (blink ? '#ff2432' : '#b81d28') : speed >= 220 ? '#ff3c46' : speed > 160 ? '#ff7c3a' : gold;
     drawArc(angle(0), angle(Math.min(maxScale, speed)), 312, 10, arcColor);
     for (let i = 0; i <= maxScale; i += 10) {
       const a = angle(i);
@@ -62,19 +74,32 @@ export class SedanDisplays {
       drawArc(a - 0.003, a + 0.003, 297, primary ? 15 : 6, i >= 200 ? '#ff5b54' : i > 140 ? '#fd9260' : dim);
       if (primary) label('' + i, 312 + Math.cos(a) * 271, 345 + Math.sin(a) * 271, 18, i >= 200 ? '#ff8b80' : dim);
     }
-    label('' + speed, 312, 130, 102, speed >= 240 ? '#ffe169' : white, true);
+    label('' + speed, 312, 130, 102, brakeFailed && blink ? '#ff9994' : speed >= 240 ? '#ffe169' : white, true);
     label('km/h', 166, 158, 23, dim);
     const gear = 1 + [38, 76, 118, 162, 208].filter(limit => speed > limit).length;
     label(reversing ? 'R' : vehicle === 'su7' ? 'D' : 'D' + gear, 86, 85, 34, reversing ? gold : speed >= 200 ? '#ff8b60' : white);
     const badge = { 'sedan-v1': 'G2', police: 'POLICE', v800: 'V800', su7: 'SU7' }[vehicle];
-    label(badge, 535, 97, badge.length > 4 ? 21 : 28, vehicle === 'su7' ? '#66e4ff' : '#7accad');
-    if (braking || brakeFailed) {
+    label(badge, 535, 97, badge.length > 4 ? 21 : 28, brakeFailed ? '#ff645a' : vehicle === 'su7' ? '#66e4ff' : '#7accad');
+
+    if (brakeFailed) {
+      // E 彩蛋优化：尊界 V800 断刹仪表盘高亮闪烁警示灯 + 红色告警横幅
+      g.fillStyle = blink ? '#e02424' : '#7a1414';
+      g.fillRect(390, 136, 210, 44);
+      g.strokeStyle = blink ? '#ffd859' : '#ff6b57';
+      g.lineWidth = 3;
+      g.strokeRect(390, 136, 210, 44);
+      label('(!) BRAKE FAIL', 495, 159, 22, '#ffffff');
+    } else if (braking) {
       g.strokeStyle = '#ff5448';
       g.lineWidth = 5;
       g.beginPath();
       g.arc(464,161,19,0,Math.PI*2);
       g.stroke();
       label('!',464,163,26,'#ff5448');
+    } else if (tireBlowout || skidding) {
+      g.fillStyle = blink ? '#d97706' : '#78350f';
+      g.fillRect(408, 140, 180, 38);
+      label(tireBlowout ? '(!) TIRE FLAT' : '(!) ESP SLIP', 498, 160, 20, '#fff7cc');
     }
 
     // 导航屏使用独立坐标，避免把速度、距离或危险提示画在风挡上。
@@ -111,6 +136,11 @@ export class SedanDisplays {
     g.fillStyle = '#c73630';
     g.fillRect(642,16,58,9);
     label('G2',671,44,24,white);
+    if (brakeFailed) {
+      g.fillStyle = blink ? 'rgba(210, 28, 28, 0.94)' : 'rgba(130, 18, 20, 0.9)';
+      g.fillRect(624, 72, 400, 62);
+      label('BRAKE LOST · COASTING', 824, 104, 24, '#fff4b8');
+    }
     g.fillStyle = '#080e14df';
     g.fillRect(830,163,179,47);
     label((trip / 100).toFixed(2)+' km',920,189,28,white);

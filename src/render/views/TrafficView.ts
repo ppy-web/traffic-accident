@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TRAFFIC_LENGTH, TRAFFIC_WIDTH, vehicleHeight, vehicleKind, vehicleLength, vehicleWidth, type TrafficCar } from '../../core/traffic/TrafficSystem';
-import type { CargoPose } from '../../core/types';
+import type { CargoPose, RoadHazard } from '../../core/types';
 import { ExtraTrafficMeshes } from './ExtraTrafficMeshes';
+import { RoadHazardView } from './RoadHazardView';
 import { TrafficModels } from './TrafficModels';
 import { PoliceLights } from './PoliceCar';
 
@@ -90,6 +91,7 @@ export class TrafficView {
   readonly root = new THREE.Group();
   readonly models = new TrafficModels();
   private readonly extras = new ExtraTrafficMeshes();
+  private readonly hazards = new RoadHazardView();
   private readonly patrolLights = new PoliceLights();
   private readonly batches: THREE.InstancedMesh[];
   private readonly dummy = new THREE.Object3D();
@@ -100,7 +102,7 @@ export class TrafficView {
   private readonly color = new THREE.Color();
 
   constructor() {
-    this.root.add(this.models.root, this.extras.root, this.glow, this.shadows, this.patrolLights.root);
+    this.root.add(this.models.root, this.extras.root, this.hazards.root, this.glow, this.shadows, this.patrolLights.root);
     const w = TRAFFIC_WIDTH / 2;
     const z = TRAFFIC_LENGTH / 2;
     const paint = mergeGeometries([
@@ -147,8 +149,9 @@ export class TrafficView {
   }
 
   update(cars: readonly TrafficCar[], origin: number, alpha: number, playerS: number, cargo: CargoPose | null,
-    viewRange = 325, simTime = 0, reducedMotion = false): void {
+    viewRange = 325, simTime = 0, reducedMotion = false, roadHazards: readonly RoadHazard[] = []): void {
     this.models.begin(cargo, origin);
+    this.hazards.update(roadHazards, origin, playerS, simTime, reducedMotion);
     this.patrolLights.root.visible = false;
     this.extras.begin();
     this.glow.count = 0;
@@ -208,10 +211,10 @@ export class TrafficView {
       if (kind === 'police') {
         const bar = this.patrolLights.root;
         bar.visible = true;
-        bar.position.copy(this.dummy.position);
-        bar.position.y += Math.abs(car.s - playerS) < 105 ? 1.37 : 1.48;
+        const roofY = Math.abs(car.s - playerS) < 105 ? 1.37 : 1.48;
+        bar.position.set(0, roofY, 0).applyQuaternion(this.dummy.quaternion).add(this.dummy.position);
         bar.quaternion.copy(this.dummy.quaternion);
-        this.patrolLights.update(simTime, reducedMotion, Math.abs(car.s - playerS));
+        this.patrolLights.update(simTime, reducedMotion, Math.abs(car.s - playerS), true, !!car.smashed || (car.knockTimer ?? 0) > 0);
       } else if (kind !== 'sedan' && kind !== 'truck') {
         this.dummy.updateMatrix();
         this.extras.addVehicle(kind, this.dummy.matrix);

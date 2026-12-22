@@ -156,6 +156,15 @@ button.chamfer-box.language { padding: 0 12px; gap: 6px; min-height: 38px; font-
 .event-picture.suddenBrake i, .event-picture.fallingCargo i { position:absolute; width:12px; height:3px; background:var(--accent-red); left:30px; top:25px; }
 .event-picture.fallingCargo svg:nth-child(2) { top:-7px; }
 .event-picture.fallingCargo i { top:21px; height:10px; width:10px; left:32px; background:#c38b52; border:1px solid #ffde95; transform:rotate(-14deg); }
+.event-picture.nailBlowout svg:nth-child(2), .event-picture.slipperySkid svg:nth-child(2) { display:none; }
+.event-picture.nailBlowout i { position:absolute; left:24px; top:12px; width:26px; height:10px; background:#ff3b30; border:1px solid #ffe5e0; }
+.event-picture.slipperySkid i { position:absolute; left:25px; top:12px; width:24px; height:12px; border-radius:6px; background:#ffd60a; border:1px solid #fff8cc; }
+.event-picture.slowBlockade i { position:absolute; left:8px; top:12px; width:58px; height:8px; background:#ffb020; }
+.event-picture.tunnelAccident { background:#111920; }
+.event-picture.tunnelAccident svg:nth-child(2) { transform:rotate(20deg); color:#ff6b4a; }
+.event-picture.rearTruck svg:first-child { top:8px; }
+.event-picture.rearTruck svg:nth-child(2) { top:36px; color:#ff5448; }
+.paired-tag { display:inline-block; margin-left:8px; padding:1px 6px; font-size:11px; font-weight:700; color:#fff2c6; background:#8c2d19; border-left:2px solid #ffd94a; vertical-align:middle; }
 .event-track { display:grid; grid-template-columns:1.35fr 1fr 1.2fr; margin:20px 0; }
 .event-track > div { display:flex; flex-direction:column; gap:7px; position:relative; padding:14px 14px 0 0; border-top:1px solid #65737d; }
 .event-track > div::before { content:''; width:8px; height:8px; position:absolute; top:-4px; background:var(--accent-yellow); }

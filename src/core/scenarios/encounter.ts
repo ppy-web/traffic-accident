@@ -1,7 +1,7 @@
 import type { Incident, ScenarioType } from '../model';
 import { vehicleKind, vehicleWidth, type Lane, type TrafficCar } from '../traffic/TrafficSystem';
 import { VEHICLE_KIND_SPECS } from '../traffic/VehicleKinds';
-import { biomeAt } from '../world/BiomeTimeline';
+import { biomeAt, nextTunnelBounds } from '../world/BiomeTimeline';
 import { HIGHWAY_SPEC, getForwardLaneCenterX } from '../world/HighwayConfig';
 import type { ScenarioInstance, TrafficOverride, WorldQuery } from './types';
 
@@ -114,6 +114,148 @@ export function approach(ctx: WorldQuery, type: ScenarioType, remaining: number)
   const lane = currentLane(ctx);
   const speed = -ctx.playerPose.linearVelocity.z;
   if (lane === null || speed < 10) return [];
+
+  // D / K 属于路面障碍生成类险情，无需预先调车
+  if (type === 'nailBlowout' || type === 'slipperySkid') return [];
+
+  // F 险情：在雾外集结 3 辆龟速车分别占据 0/1/2 三条行车道并排推进
+  if (type === 'slowBlockade') {
+    const near = Math.max(36, speed * 1.45);
+    const lanes: (0 | 1 | 2)[] = [0, 1, 2];
+    const picked = new Map<0 | 1 | 2, TrafficCar>();
+    const usedIds = new Set<number>();
+    const spawnOffset = Math.max(210, speed * 5.2);
+
+    // 优先复用已经编队中的龟速堵路车，避免每帧重新挑选导致三车错位
+    for (const l of lanes) {
+      const existing = ctx.traffic.find(c =>
+        c.direction > 0 && !c.smashed && !c.wrecked && c.kind !== 'police' &&
+        c.blockade && c.lane === l && !usedIds.has(c.id) &&
+        c.s - ctx.playerS > near - 4 && c.s - ctx.playerS < spawnOffset + 140);
+      if (existing) {
+        picked.set(l, existing);
+        usedIds.add(existing.id);
+      }
+    }
+    if (picked.size < 3) {
+      const anchorS = picked.size > 0
+        ? Math.max(ctx.playerS + spawnOffset, ...[...picked.values()].map(c => c.s))
+        : ctx.playerS + spawnOffset;
+      for (const l of lanes) {
+        if (picked.has(l)) continue;
+        // 尽量找雾外（后方或极前方）的空闲车，若不足则取离玩家最远的同向普通车
+        const candidates = ctx.traffic
+          .filter(c =>
+            c.direction > 0 && !c.smashed && !c.wrecked && c.kind !== 'police' &&
+            !usedIds.has(c.id) && Math.abs(c.s - ctx.playerS) > Math.max(155, speed * 3.8))
+          .sort((a, b) => Math.abs(b.s - ctx.playerS) - Math.abs(a.s - ctx.playerS));
+        const donor = candidates[0];
+        if (!donor) return remaining <= 0 ? freeDistantSlot(ctx, speed) : [];
+        const x = getForwardLaneCenterX(l);
+        let s = anchorS;
+        while (ctx.traffic.some(c => c !== donor && !c.smashed && Math.abs(c.x - x) < 2 && Math.abs(c.s - s) < 20)) s += 22;
+        donor.lane = l;
+        donor.x = donor.prevX = x;
+        donor.s = donor.prevS = s;
+        donor.kind = l === 1 ? 'van' : l === 0 ? 'suv' : 'sedan';
+        donor.truck = donor.loaded = false;
+        donor.wrongWay = donor.reversing = donor.wrecked = false;
+        donor.hazardLights = false;
+        donor.blockade = true;
+        donor.rogue = ctx.mode === 'arcade';
+        donor.speed = donor.cruise = 14;
+        picked.set(l, donor);
+        usedIds.add(donor.id);
+      }
+    }
+    const group = [...picked.values()];
+    const avgS = group.reduce((sum, c) => sum + c.s, 0) / group.length;
+    return group.map(car => {
+      const align = Math.max(-7, Math.min(9, (avgS - car.s) * 0.9));
+      return {
+        id: car.id,
+        targetLane: car.lane,
+        approachSpeed: Math.max(9, 14 + align),
+        lateralSpeed: 3.0,
+        blockade: true,
+        rogue: ctx.mode === 'arcade',
+        ignoreLeader: true,
+      };
+    });
+  }
+
+  // I 险情：靠近山区隧道时提前在洞内或出洞口放置静止双闪事故车
+  if (type === 'tunnelAccident') {
+    const tunnel = nextTunnelBounds(ctx.playerS);
+    const distToEnter = tunnel.enterS - ctx.playerS;
+    if (distToEnter > Math.max(390, speed * 8.5)) return [];
+    const existing = ctx.traffic.find(c =>
+      c.direction > 0 && !c.smashed && c.wrecked && c.lane === lane &&
+      c.s >= tunnel.enterS + 20 && c.s <= tunnel.exitS + 115);
+    if (existing) {
+      return [{ id: existing.id, wrecked: true, hazardLights: true, fixedYaw: existing.yaw }];
+    }
+    const donor = ctx.traffic.find(c =>
+      c.direction > 0 && !c.smashed && c.kind !== 'police' && !c.wrecked &&
+      Math.abs(c.s - ctx.playerS) > Math.max(260, speed * 5.8));
+    if (!donor) return remaining <= 0 ? freeDistantSlot(ctx, speed) : [];
+    // 若距离洞口还够远，随机决定“进洞暗适应事故”或“出洞强光闪眼事故”；已在洞内则放于出洞口
+    const useExit = ctx.playerS > tunnel.enterS + 10 || ctx.rng.next() < 0.45;
+    const wreckS = useExit ? tunnel.exitS + 58 : tunnel.enterS + 56;
+    const x = getForwardLaneCenterX(lane);
+    donor.lane = lane;
+    donor.x = donor.prevX = x;
+    donor.s = donor.prevS = wreckS;
+    donor.kind = 'sedan';
+    donor.truck = donor.loaded = false;
+    donor.wrongWay = donor.reversing = donor.blockade = donor.rogue = false;
+    donor.wrecked = true;
+    donor.hazardLights = true;
+    donor.speed = 0;
+    donor.yaw = useExit ? -0.32 : 0.34;
+    return [{ id: donor.id, wrecked: true, hazardLights: true, fixedYaw: donor.yaw }];
+  }
+
+  // J 险情：从后方调一辆失控大货车到玩家同车道高速追近
+  if (type === 'rearTruck') {
+    const backNear = 36;
+    const backFar = Math.max(105, speed * 2.9);
+    let truck = ctx.traffic.find(c =>
+      c.direction > 0 && !c.smashed && !c.wrecked && c.truck && c.lane === lane &&
+      ctx.playerS - c.s > 12 && ctx.playerS - c.s < Math.max(240, speed * 5.5));
+    if (!truck) {
+      const donor = ctx.traffic
+        .filter(c =>
+          c.direction > 0 && !c.smashed && !c.wrecked && c.kind !== 'police' &&
+          Math.abs(c.s - ctx.playerS) > Math.max(150, speed * 3.5))
+        .sort((a, b) => Math.abs(b.s - ctx.playerS) - Math.abs(a.s - ctx.playerS))[0];
+      if (!donor) return remaining <= 0 ? freeDistantSlot(ctx, speed) : [];
+      const x = getForwardLaneCenterX(lane);
+      const backS = ctx.playerS - Math.max(145, backFar + 30);
+      donor.lane = lane;
+      donor.x = donor.prevX = x;
+      donor.s = donor.prevS = backS;
+      donor.kind = 'truck';
+      donor.truck = true;
+      donor.loaded = false;
+      donor.wrongWay = donor.reversing = donor.blockade = donor.wrecked = donor.rogue = false;
+      donor.hazardLights = true;
+      donor.speed = donor.cruise = Math.max(speed + 16, 44);
+      truck = donor;
+    }
+    const gapBehind = ctx.playerS - truck.s;
+    const chaseSpeed = gapBehind > backNear
+      ? Math.max(speed + 17, 46)
+      : Math.max(speed + 10, 38);
+    return [{
+      id: truck.id,
+      targetLane: lane,
+      approachSpeed: chaseSpeed,
+      hazardLights: true,
+      ignoreLeader: true,
+    }];
+  }
+
   const [near, far] = gapBounds(type, speed);
   const cars = ctx.traffic.filter(c => isCandidate(c, lane, type) && c.s - ctx.playerS > Math.min(9, near - 4));
   let target = cars.sort((a,b) => Math.abs(a.s - ctx.playerS - far) - Math.abs(b.s - ctx.playerS - far))[0];

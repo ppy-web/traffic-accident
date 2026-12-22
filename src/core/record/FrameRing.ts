@@ -3,7 +3,7 @@ import type { DrivingHighlights } from '../scoring/DrivingHighlights';
 import type { PhysicsSnapshot } from '../physics/PhysicsAdapter';
 import { indexToKind, kindToIndex } from '../traffic/VehicleKinds';
 import type { Lane, TrafficCar } from '../traffic/TrafficSystem';
-import type { CargoPose, ControlInput, Quat, VehiclePose, VehicleSpec, WheelPose } from '../types';
+import type { CargoPose, ControlInput, Quat, RoadHazard, RoadHazardKind, VehiclePose, VehicleSpec, WheelPose } from '../types';
 
 /**
  * 30 Hz 回放环形缓存与险情快照仓库（对应 doc/architecture.md §5.7 & §10）
@@ -32,13 +32,25 @@ export interface ReplaySample {
   pose: VehiclePose;
   traffic: TrafficCar[];
   cargo: CargoPose | null;
+  roadHazards: RoadHazard[];
   input: ControlInput;
 }
 
 const FLOATS_PER_ACTOR = 10; // id, x, y, z, qx, qy, qz, qw, speedMs, flags
 const DAMAGE_FLOATS = 4; // front, rear, left, right
 const WHEELS_OFFSET = 19; // 转角、车速、接地位掩码、输入(3)、货物(9)、逆行距离、世界速度(3)
-const PLAYER_EXTRA_FLOATS = WHEELS_OFFSET + 4 * 2; // 每轮累计转角和悬挂长度
+const HAZARDS_OFFSET = WHEELS_OFFSET + 4 * 2; // 27
+const MAX_RECORDED_HAZARDS = 2;
+const FLOATS_PER_HAZARD = 8; // id, kindIdx, lane, x, localZ, width, length, flags
+const PLAYER_EXTRA_FLOATS = HAZARDS_OFFSET + MAX_RECORDED_HAZARDS * FLOATS_PER_HAZARD;
+
+const HAZARD_KINDS: readonly RoadHazardKind[] = ['nails', 'banana', 'puddle', 'snow'];
+const hazardKindToIdx = (kind: RoadHazardKind) => HAZARD_KINDS.indexOf(kind) + 1;
+const idxToHazardKind = (idx: number): RoadHazardKind | null => HAZARD_KINDS[idx - 1] ?? null;
+const skidKindToCode = (kind?: Exclude<RoadHazardKind, 'nails'>) =>
+  kind === 'banana' ? 1 : kind === 'puddle' ? 2 : kind === 'snow' ? 3 : 0;
+const codeToSkidKind = (code: number): Exclude<RoadHazardKind, 'nails'> | undefined =>
+  code === 1 ? 'banana' : code === 2 ? 'puddle' : code === 3 ? 'snow' : undefined;
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
@@ -210,6 +222,7 @@ export class FrameRing {
     input?: ControlInput,
     exact = false,
     wrongWayMeters = 0,
+    roadHazards?: readonly RoadHazard[],
   ): void {
     const { slot, overwrite } = this.nextWriteSlot(simTime);
     if (this.pinned && (!overwrite || exact)) this.pinned[slot] = Number(exact);
@@ -256,6 +269,22 @@ export class FrameRing {
       this.playerExtra[pBase + 13] = cargo.rotation.w;
       this.playerExtra[pBase + 14] = cargo.speed;
     }
+    for (let hIdx = 0; hIdx < MAX_RECORDED_HAZARDS; hIdx++) {
+      const hz = roadHazards?.[hIdx];
+      const ho = pBase + HAZARDS_OFFSET + hIdx * FLOATS_PER_HAZARD;
+      if (!hz) {
+        this.playerExtra[ho + 1] = 0;
+        continue;
+      }
+      this.playerExtra[ho] = hz.id;
+      this.playerExtra[ho + 1] = hazardKindToIdx(hz.kind);
+      this.playerExtra[ho + 2] = hz.lane;
+      this.playerExtra[ho + 3] = hz.x;
+      this.playerExtra[ho + 4] = originOffsetZ - hz.s;
+      this.playerExtra[ho + 5] = hz.width;
+      this.playerExtra[ho + 6] = hz.length;
+      this.playerExtra[ho + 7] = (hz.redLaneHint ? 1 : 0) | (hz.triggered ? 2 : 0);
+    }
 
     // 槽位 0：玩家自车（id = 0）
     const base = slot * this.maxActors * FLOATS_PER_ACTOR;
@@ -268,7 +297,15 @@ export class FrameRing {
     this.data[base + 6] = pose.rotation.z;
     this.data[base + 7] = pose.rotation.w;
     this.data[base + 8] = pose.forwardSpeedMs;
-    this.data[base + 9] = (pose.braking ? 1 : 0) | (pose.reversing ? 2 : 0) | (pose.brakeFailed ? 4 : 0);
+    this.data[base + 9] =
+      (pose.braking ? 1 : 0) |
+      (pose.reversing ? 2 : 0) |
+      (pose.brakeFailed ? 4 : 0) |
+      (pose.nailPunctured ? 8 : 0) |
+      (pose.tireBlowout ? 16 : 0) |
+      ((pose.blowoutSide ?? 1) > 0 ? 32 : 0) |
+      (pose.skidding ? 64 : 0) |
+      ((skidKindToCode(pose.skidKind) & 0x3) << 7);
 
     // 槽位 1..n-1：交通车
     for (let i = 1; i < n; i++) {
@@ -285,7 +322,10 @@ export class FrameRing {
         (car.reversing ? 2048 : 0) |
         (car.wrongWay ? 4096 : 0) |
         (car.rogue ? 8192 : 0) |
-        (car.smashed ? 16384 : 0);
+        (car.smashed ? 16384 : 0) |
+        (car.honking ? 32768 : 0) |
+        (car.blockade ? 65536 : 0) |
+        (car.wrecked ? 131072 : 0);
       this.data[o] = car.id;
       this.data[o + 1] = car.x;
       this.data[o + 2] = car.launchY ?? 0;
@@ -461,8 +501,33 @@ export class FrameRing {
       braking: (playerFlags & 1) !== 0,
       reversing: (playerFlags & 2) !== 0,
       brakeFailed: (playerFlags & 4) !== 0,
+      nailPunctured: (playerFlags & 8) !== 0,
+      tireBlowout: (playerFlags & 16) !== 0,
+      blowoutSide: (playerFlags & 32) !== 0 ? 1 : -1,
+      skidding: (playerFlags & 64) !== 0,
+      skidKind: codeToSkidKind((playerFlags >> 7) & 0x3),
       wheels: replayWheels(spec, steerAngle, e, pA, pB, t),
     };
+
+    const roadHazards: RoadHazard[] = [];
+    const hOrigin = t < 1 ? originA : originB;
+    for (let hIdx = 0; hIdx < MAX_RECORDED_HAZARDS; hIdx++) {
+      const ho = p + HAZARDS_OFFSET + hIdx * FLOATS_PER_HAZARD;
+      const kind = idxToHazardKind(Math.round(e[ho + 1]!));
+      if (!kind) continue;
+      const hFlags = Math.round(e[ho + 7]!);
+      roadHazards.push({
+        id: Math.round(e[ho]!),
+        kind,
+        lane: Math.max(0, Math.min(2, Math.round(e[ho + 2]!))) as 0 | 1 | 2,
+        x: e[ho + 3]!,
+        s: hOrigin - e[ho + 4]!,
+        width: e[ho + 5]!,
+        length: e[ho + 6]!,
+        redLaneHint: (hFlags & 1) !== 0,
+        triggered: (hFlags & 2) !== 0,
+      });
+    }
 
     const traffic: TrafficCar[] = [];
     for (let i = 1; i < countA; i++) {
@@ -550,6 +615,9 @@ export class FrameRing {
         wrongWay: (flags & 4096) !== 0,
         rogue: (flags & 8192) !== 0,
         smashed: (flags & 16384) !== 0,
+        honking: (flags & 32768) !== 0,
+        blockade: (flags & 65536) !== 0,
+        wrecked: (flags & 131072) !== 0,
         launchY,
         launchPitch,
         launchRoll,
@@ -566,6 +634,7 @@ export class FrameRing {
       pose,
       traffic,
       cargo,
+      roadHazards,
       input,
     };
   }
@@ -600,6 +669,7 @@ export interface IncidentSnapshotEntry {
   physics: PhysicsSnapshot;
   originOffsetZ: number;
   traffic: TrafficCar[];
+  roadHazards?: RoadHazard[];
   damage?: Damage;
   rngState?: number;
   completedCount?: number;

@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { Simulation, type GameMode } from '../../src/core/Simulation';
+import {
+  POLICE_ARREST_BANNER_SEC,
+  POLICE_ARREST_DELAY_SEC,
+  POLICE_WANTED_SEC,
+  Simulation,
+  type GameMode,
+} from '../../src/core/Simulation';
 import { RapierAdapter } from '../../src/core/physics/RapierAdapter';
 import { PLAYER_VEHICLES, WRONG_WAY_LIMIT_METERS, isPlayerVehicle } from '../../src/core/PlayerVehicles';
 import { getForwardLaneCenterX } from '../../src/core/world/HighwayConfig';
@@ -143,7 +149,7 @@ describe('倒车、调头与逆行执法', () => {
 });
 
 describe('巡逻警车', () => {
-  it.each(['classic', 'arcade'] as const)('%s 最右侧巡逻，玩家开警车轻碰巡逻车也立即结算', async mode => {
+  it.each(['classic', 'arcade'] as const)('%s 轻微剐蹭巡逻警车会触发通缉警报但可继续行驶，警车随后回正应急车道', async mode => {
     await start('police', 0, mode);
     const traffic = drive(1, coast).traffic;
     const patrols = traffic.filter(c => c.kind === 'police');
@@ -153,30 +159,53 @@ describe('巡逻警车', () => {
     expect(patrol.s).toBeGreaterThan(72);
     expect(patrol.x).toBeCloseTo(getForwardLaneCenterX(3));
     expect(patrol.rogue).toBeFalsy();
-    // 两车最初间隔 15 cm，低速起步，在发生真实接触前不能提前结束。
+    // 两车最初间隔 15 cm，低速轻碰仅触发轻微剐蹭通缉，不会立刻结束本局。
     patrol.s = patrol.prevS = 4.55;
     patrol.speed = patrol.cruise = .3;
     placeCar(patrol.x, 0);
     expect(drive(.1, gas).result).toBeNull();
-    const stopped = drive(1, gas);
-    expect(stopped.result?.reason).toBe('policeCrash');
-    expect(stopped.damagePct).toBeLessThan(10);
-    expect(pickArcadePersona(stopped.result!).id).toBe('rollCall');
-    expect(stopped.traffic.find(c => c.kind === 'police')?.smashed).toBeFalsy();
-    expect(sim.seekReplay(sim.getReplayRange()!.end)).toBe(true);
-    expect(sim.getReadonlyState().traffic.find(c => c.kind === 'police')?.lane).toBe(3);
+    const grazed = drive(0.5, gas);
+    expect(grazed.result).toBeNull();
+    expect(grazed.policeAlert.status).toBe('wanted');
+    expect(grazed.policeAlert.remaining).toBeGreaterThan(0);
+    expect(grazed.traffic.find(c => c.kind === 'police')?.smashed).toBeFalsy();
+    // 移开车道继续正常行驶，通缉闪烁结束后警报归零且可继续游玩。
+    placeCar(getForwardLaneCenterX(1), 0, grazed.pose.position.z);
+    const cleared = drive(POLICE_WANTED_SEC + 0.4, gas);
+    expect(cleared.result).toBeNull();
+    expect(cleared.policeAlert.status).toBe('none');
+    expect(cleared.traffic.find(c => c.kind === 'police')?.lane).toBe(3);
   });
 
-  it('街机模式冲撞警车不会撞飞目标或继续游戏', async () => {
-    await start('su7', 165);
+  it('高速重撞可撞飞巡逻警车，先红光警笛闪烁，数秒后进入逮捕提示并最终以 policeCrash 结算', async () => {
+    await start('police', 165);
     const patrol = sim.getReadonlyState().traffic.find(c => c.kind === 'police')!;
     patrol.s = patrol.prevS = 15;
     placeCar(patrol.x, 0);
-    const stopped = drive(1, gas);
+    const launched = drive(0.5, gas);
+    expect(launched.result).toBeNull();
+    expect(launched.arcade.rogueClearedCount).toBe(0);
+    expect(launched.lastSmash).not.toBeNull();
+    expect(launched.traffic.find(c => c.kind === 'police')?.smashed).toBe(true);
+    expect(launched.policeAlert.status).toBe('arresting');
+
+    // 几秒后切换到「您已被逮捕」居中提示态（此时仍在画面停留，尚未切结算页）
+    const banner = drive(POLICE_ARREST_DELAY_SEC + 0.1, coast);
+    expect(banner.result).toBeNull();
+    expect(banner.policeAlert.status).toBe('arrested');
+
+    // 居中提示停留完毕后自动进入结算，保留警车专属称号与回放
+    const stopped = drive(POLICE_ARREST_BANNER_SEC + 0.3, coast);
     expect(stopped.result?.reason).toBe('policeCrash');
-    expect(stopped.arcade.rogueClearedCount).toBe(0);
-    expect(stopped.lastSmash).toBeNull();
+    expect(pickArcadePersona(stopped.result!).id).toBe('rollCall');
+    expect(sim.seekReplay(sim.getReplayRange()!.end)).toBe(true);
     expect(sim.endDrive().reason).toBe('policeCrash');
+  });
+
+  it('新会话慢动作辅助默认为手动模式', async () => {
+    sim = new Simulation(new RapierAdapter(), PLAYER_VEHICLES['sedan-v1'], { seed: 3, mode: 'arcade' });
+    await sim.init(80);
+    expect(sim.slowMode).toBe('manual');
   });
 });
 

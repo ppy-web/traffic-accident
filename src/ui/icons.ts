@@ -19,6 +19,7 @@ export const ICONS = {
   home: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6h-5v6H4a1 1 0 0 1-1-1v-9.5Z"/></svg>`,
   carTop: `<svg viewBox="0 0 48 92" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="8" y="6" width="32" height="80" rx="12"/><path d="M12 24h24l-2 12H14l-2-12Z" fill="rgba(255,255,255,0.08)"/><path d="M14 58h20l2 10H12l2-10Z" fill="rgba(255,255,255,0.08)"/><path d="M14 36v22M34 36v22" stroke-opacity="0.4"/></svg>`,
   rotate360: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12c0 2.8-4 5-9 5s-9-2.2-9-5 4-5 9-5c3.5 0 6.5 1.1 8 2.7"/><path d="M18.5 6.5 20.5 9.8 16.8 10.2"/></svg>`,
+  siren: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18v-5a5 5 0 0 1 10 0v5"/><path d="M5 18h14v2.5H5Z"/><path d="M12 2.5v2.5M4.6 5.6l1.8 1.8M19.4 5.6l-1.8 1.8M2.5 12h2.3M19.2 12h2.3"/></svg>`,
 } as const;
 
 export type IconName = keyof typeof ICONS;

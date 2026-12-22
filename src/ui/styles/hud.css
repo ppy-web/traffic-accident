@@ -13,6 +13,173 @@
   display: block;
 }
 
+/* I 险情：进隧道暗适应黑洞效应与出隧道强光闪眼覆盖层（位于 HUD 下方，不遮挡操作与预警） */
+#vision-adapt {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+}
+
+/* 警车剐蹭通缉 / 撞飞逮捕红色氛围闪烁层（不遮挡画面中心视野与按钮） */
+#police-atmosphere {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.22s ease;
+}
+
+@keyframes policeWantedFlash {
+  0%, 100% {
+    opacity: 0.28;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+@keyframes policeArrestFlash {
+  0%, 100% {
+    opacity: 0.42;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+#police-atmosphere[data-mode="wanted"] {
+  background:
+    radial-gradient(ellipse at center, transparent 48%, rgba(220, 24, 38, 0.34) 84%, rgba(190, 12, 24, 0.54) 100%);
+  box-shadow: inset 0 0 85px rgba(255, 36, 46, 0.48);
+  animation: policeWantedFlash 0.82s ease-in-out infinite;
+}
+
+#police-atmosphere[data-mode="arresting"] {
+  background:
+    radial-gradient(ellipse at center, rgba(120, 8, 16, 0.08) 32%, rgba(228, 20, 34, 0.48) 76%, rgba(185, 8, 22, 0.74) 100%);
+  box-shadow:
+    inset 0 0 130px rgba(255, 28, 42, 0.76),
+    inset 0 0 28px rgba(255, 72, 72, 0.6);
+  animation: policeArrestFlash 0.46s ease-in-out infinite;
+}
+
+#police-atmosphere[data-mode="arrested"] {
+  opacity: 1;
+  background:
+    radial-gradient(ellipse at center, rgba(32, 6, 10, 0.46) 24%, rgba(188, 14, 28, 0.64) 76%, rgba(145, 6, 18, 0.86) 100%);
+  box-shadow: inset 0 0 150px rgba(255, 24, 38, 0.84);
+  animation: policeArrestFlash 0.56s ease-in-out infinite;
+}
+
+#police-atmosphere.reduced[data-mode="wanted"] {
+  animation: none;
+  opacity: 0.62;
+}
+
+#police-atmosphere.reduced[data-mode="arresting"],
+#police-atmosphere.reduced[data-mode="arrested"] {
+  animation: none;
+  opacity: 0.88;
+}
+
+/* 撞飞警车数秒后屏幕正中弹出的「您已被逮捕」提示 */
+#arrest-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 22;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+@keyframes arrestBannerSlam {
+  0% {
+    transform: scale(1.36);
+    opacity: 0;
+    filter: brightness(1.5);
+  }
+  55% {
+    transform: scale(0.97);
+    opacity: 1;
+    filter: brightness(1.1);
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+    filter: brightness(1);
+  }
+}
+
+.arrest-banner {
+  width: min(90vw, 520px);
+  padding: clamp(20px, 4vh, 34px) clamp(24px, 5vw, 44px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  background: linear-gradient(135deg, rgba(64, 8, 14, 0.94), rgba(18, 12, 20, 0.95) 54%, rgba(74, 10, 18, 0.94));
+  border-top: 4px solid #ff2e3a;
+  border-bottom: 4px solid #ff2e3a;
+  box-shadow:
+    0 0 48px rgba(255, 32, 46, 0.68),
+    0 18px 46px rgba(0, 0, 0, 0.65);
+  animation: arrestBannerSlam 0.34s cubic-bezier(0.18, 0.89, 0.32, 1.24);
+}
+
+.arrest-icon {
+  color: #ff4b55;
+  filter: drop-shadow(0 0 12px rgba(255, 46, 58, 0.85));
+}
+
+.arrest-icon svg {
+  width: 34px;
+  height: 34px;
+}
+
+.arrest-title {
+  font-family: var(--font-sans), var(--font-display);
+  font-style: italic;
+  font-weight: 900;
+  font-size: clamp(30px, 6vw, 54px);
+  letter-spacing: 0.14em;
+  color: #fff3f3;
+  text-shadow:
+    0 0 22px rgba(255, 42, 54, 0.85),
+    0 3px 8px rgba(0, 0, 0, 0.82);
+}
+
+.arrest-sub {
+  font-size: clamp(13px, 2.2vw, 16px);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #ffccd0;
+}
+
+#police-wanted {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #fff5f5;
+  background: linear-gradient(90deg, rgba(164, 18, 28, 0.94), rgba(92, 14, 24, 0.94));
+  border-left: 4px solid #ff3644;
+  border-right: 4px solid #ff3644;
+  font-size: clamp(14px, 3.8vw, 20px);
+  letter-spacing: 0.1em;
+  box-shadow: 0 0 24px rgba(255, 38, 52, 0.58), 0 6px 20px rgba(0, 0, 0, 0.45);
+  grid-column: 1 / -1;
+}
+
+#police-wanted svg {
+  width: 18px;
+  height: 18px;
+  color: #ffd94a;
+}
+
 /* ================= HUD 顶层容器 ================= */
 .hud-layer {
   position: absolute;
@@ -88,6 +255,22 @@
   animation: recoverAlertPulse 0.85s ease-in-out infinite;
 }
 
+@keyframes sirenBtnPulse {
+  0%, 100% {
+    background: rgba(188, 24, 38, 0.9);
+    box-shadow: 0 0 0 1px rgba(255, 84, 92, 0.85), 0 0 16px rgba(255, 44, 58, 0.55);
+  }
+  50% {
+    background: rgba(24, 88, 198, 0.92);
+    box-shadow: 0 0 0 1px rgba(102, 174, 255, 0.9), 0 0 18px rgba(46, 134, 255, 0.62);
+  }
+}
+
+.hud-btn.siren-btn.is-on {
+  color: #ffffff;
+  animation: sirenBtnPulse 0.72s ease-in-out infinite;
+}
+
 .hud-btn svg {
   width: 15px;
   height: 15px;
@@ -124,6 +307,21 @@
 .mirror-center {
   width: min(300px, 24vw);
   height: 84px;
+}
+
+@keyframes mirrorDangerPulse {
+  0%, 100% {
+    border-color: #ff453a;
+    box-shadow: 0 0 0 2px rgba(255, 69, 58, 0.72), 0 0 20px rgba(255, 69, 58, 0.55);
+  }
+  50% {
+    border-color: #ffd94a;
+    box-shadow: 0 0 0 3px rgba(255, 217, 74, 0.85), 0 0 28px rgba(255, 69, 58, 0.8);
+  }
+}
+
+.mirror-center.is-danger {
+  animation: mirrorDangerPulse 0.55s ease-in-out infinite;
 }
 
 .side-mirrors-row {
@@ -243,6 +441,33 @@
 .hud-speed-box.speed-max .hud-speed-val {
   color: #ffe36e;
   text-shadow: 0 0 12px rgba(255, 210, 64, 0.65);
+}
+
+@keyframes brakeFailFlash {
+  0%, 100% {
+    border-bottom-color: #ff2d2d;
+    box-shadow: 0 0 0 1px rgba(255, 58, 48, 0.78), 0 0 18px rgba(255, 45, 45, 0.45);
+  }
+  50% {
+    border-bottom-color: #ffd94a;
+    box-shadow: 0 0 0 2px rgba(255, 217, 74, 0.9), 0 0 28px rgba(255, 45, 45, 0.75);
+  }
+}
+
+.hud-speed-box.brake-failed {
+  animation: brakeFailFlash 0.65s ease-in-out infinite;
+}
+
+.hud-brake-warn {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #fffbe6;
+  background: #c81e1e;
+  border-left: 3px solid #ffd94a;
 }
 
 .hud-speed-box.is-hidden {

@@ -8,6 +8,11 @@ const incidents = {
   suddenBrake: 'incA',
   cutIn: 'incB',
   fallingCargo: 'incC',
+  nailBlowout: 'incD',
+  slowBlockade: 'incF',
+  tunnelAccident: 'incI',
+  rearTruck: 'incJ',
+  slipperySkid: 'incK',
   etrikeSwerve: 'incM',
   ebikeWeave: 'incN',
   wrongWay: 'incO',
@@ -219,7 +224,9 @@ export class ReviewScreens {
     visual.dataset.side = inc.direction ?? 'front';
     visual.innerHTML = iconMarkup('carTop') + iconMarkup('carTop') + '<i></i>';
     const title = node('div');
-    title.append(node('h3',String(index + 1).padStart(2,'0') + '  ' + this.t(incidents[inc.type])),
+    const heading = node('h3', String(index + 1).padStart(2, '0') + '  ' + this.t(incidents[inc.type]));
+    if (inc.pairedWith) heading.append(node('span', this.t('dualHazardTag'), 'paired-tag'));
+    title.append(heading,
       node('small',this.t(segments[inc.biome ?? 'plain']) + ' · ' + inc.speedKmh + ' km/h'));
     header.append(visual,title,node('strong',this.outcome(inc),inc.outcome));
     const track = node('div','','event-track');

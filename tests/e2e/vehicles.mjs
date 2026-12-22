@@ -122,13 +122,14 @@ try {
     patrol.x = patrol.prevX = s.pose.position.x;
     patrol.s = patrol.prevS = s.originOffsetZ - s.pose.position.z + 4.7;
     patrol.cruise = patrol.speed = 1;
-    api.advanceForTest(.3, { throttle:1, brake:0, steer:0 });
+    api.advanceForTest(.4, { throttle:1, brake:0, steer:0 });
+    api.advanceForTest(4.6, { throttle:0, brake:0, steer:0 });
   });
   await rank('自己人啊');
   assert.match(await text('#result-reason'), /警车/);
   await shot('police-result');
   await home();
-  console.log('Patrol contact ended police run');
+  console.log('Patrol launch arrested police run');
 
   await start('sedan-v1');
   await page.keyboard.down('s');

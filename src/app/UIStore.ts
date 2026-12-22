@@ -1,11 +1,11 @@
-import type { ArcadeStats, GameMode, Incident, Result, SlowMode } from '../core/Simulation';
+import type { ArcadeStats, GameMode, Incident, PoliceAlertState, Result, SlowMode } from '../core/Simulation';
 import { persona, personaValues, pickArcadePersona, type ArcadePersona } from '../core/scoring/ArcadePersonas';
 import type { Biome } from '../core/world/BiomeTimeline';
 import type { Records } from '../platform/storage/RecordsStore';
-import type { PlayerVehicle } from '../core/types';
+import type { PlayerVehicle, RoadHazardKind } from '../core/types';
 export { PLAYER_VEHICLES, WRONG_WAY_LIMIT_METERS } from '../core/PlayerVehicles';
 export { persona, personaValues, pickArcadePersona };
-export type { ArcadePersona, ArcadeStats, GameMode, Incident, Result, Biome, PlayerVehicle };
+export type { ArcadePersona, ArcadeStats, GameMode, Incident, PoliceAlertState, Result, Biome, PlayerVehicle };
 export type CameraMode = 'chase' | 'cockpit';
 export type QualityTier = 'Q3' | 'Q2' | 'Q1' | 'Q0';
 export type ModelMode = 'glb' | 'fallback';
@@ -31,12 +31,22 @@ export interface HudSnapshot {
   vehicle: PlayerVehicle;
   reversing: boolean;
   brakeFailed: boolean;
+  nailPunctured: boolean;
+  tireBlowout: boolean;
+  skidding: boolean;
+  skidKind?: Exclude<RoadHazardKind, 'nails'>;
+  rearTruckHonking: boolean;
+  darkAdapt: number;
+  glareAdapt: number;
   wrongWayMeters: number;
   flipped: boolean;
+  policeAlert: PoliceAlertState;
+  policeSiren: boolean;
   home: boolean;
   paused: boolean;
   result: Result | null;
   incident: Incident | null;
+  activeIncidents: readonly Incident[];
   biome: Biome;
   avoidedCount: number;
   slowRemaining: number;
@@ -87,6 +97,7 @@ export interface AppCommands {
   setSlowMode(value: SlowMode): void;
   slowmo(): void;
   recoverVehicle(): void;
+  toggleSiren(): void;
   setTouchButton(button: 'left' | 'right' | 'throttle' | 'brake', pressed: boolean): void;
 }
 
@@ -112,15 +123,20 @@ export class UIStore {
     snapshotKb: 0,
     ringMb: 0,
     braking: false,
-    vehicle: 'sedan-v1', reversing: false, brakeFailed: false, wrongWayMeters: 0, flipped: false,
+    vehicle: 'sedan-v1', reversing: false, brakeFailed: false,
+    nailPunctured: false, tireBlowout: false, skidding: false, rearTruckHonking: false,
+    darkAdapt: 0, glareAdapt: 0,
+    wrongWayMeters: 0, flipped: false,
+    policeAlert: { status: 'none', remaining: 0, duration: 0, seq: 0 },
+    policeSiren: false,
     home: true,
     paused: false,
-    result: null, incident: null, replay: false, replayPlaying: false, replayProgress: 0, replaySeconds: 0,
+    result: null, incident: null, activeIncidents: [], replay: false, replayPlaying: false, replayProgress: 0, replaySeconds: 0,
     replayStart: 0, replayDuration: 0, replayRate: 1,
     biome: 'plain', avoidedCount: 0, slowRemaining: 0, timeScale: 1,
     practiceOriginal: null, highlight: false, records: null, storageAvailable: true,
     warning: true, distanceHint: false, laneAssist: false, reducedMotion: false, bgm: true, gameMode: 'arcade',
-    slowMode: 'auto', gapMeters: null, simTime: 0,
+    slowMode: 'manual', gapMeters: null, simTime: 0,
     arcade: {
       funScore: 0, combo: 1, maxCombo: 1, comboTimer: 0, speedBand: 0, speedMult: 1,
       topSpeedKmh: 0, highSpeedSec: 0, nearMissCount: 0, rogueClearedCount: 0, popup: null,

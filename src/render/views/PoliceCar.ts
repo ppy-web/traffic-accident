@@ -142,10 +142,17 @@ export class PoliceLights {
     this.root.add(center);
   }
 
-  update(time: number, reduced: boolean, distance = 0): void {
+  update(time: number, reduced: boolean, distance = 0, active = true, fast = false): void {
     const size = Math.min(3.6, .95 + Math.max(0, distance - 12) * .02);
+    const rate = fast ? 6.5 : 4;
     this.lamps.forEach(({ lens, glow }, i) => {
-      const lit = reduced || Math.floor(time * 4) % 2 === i;
+      if (!active) {
+        lens.color.copy(glow.material.color).multiplyScalar(.38);
+        glow.scale.set(size * .5, size * .36, 1);
+        glow.material.opacity = .02;
+        return;
+      }
+      const lit = reduced || Math.floor(time * rate) % 2 === i;
       lens.color.copy(glow.material.color).multiplyScalar(lit ? 2 : .35);
       glow.scale.set(size, size * .72, 1);
       glow.material.opacity = reduced ? .28 : lit ? .91 : .035;
