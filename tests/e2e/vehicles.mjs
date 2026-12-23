@@ -97,7 +97,8 @@ try {
   console.log('SU7', speed, 'km/h, motor', gains[2], 'BGM', gains[11], 'ducked 0.2 / off 0');
 
   await start('v800');
-  await page.locator('#touch-brake').tap();
+  await straight(4);
+  await page.evaluate(() => { window.__M0_DEBUG__.advanceForTest(0.6, { throttle: 0, brake: 1, steer: 0 }); });
   await visible('#driving-alert');
   assert.match(await text('#driving-alert'), /刹车/);
   await straight(12);

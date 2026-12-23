@@ -4210,6 +4210,9 @@ var DriveControls = class {
 		return {
 			reversing: false,
 			brakeFailed: false,
+			brakePressActive: false,
+			brakePressHighSpeed: false,
+			brakePressTime: 0,
 			reverseDelay: .3,
 			swayPhase: 0,
 			punctureTimer: 0,
@@ -4265,9 +4268,12 @@ var DriveControls = class {
 		this.state.skidTimer = Math.max(this.state.skidTimer, durationSec);
 		this.state.skidImpulsePending = true;
 	}
-	/** 车辆一键复位时退出倒挡并清除临时失控抖动，但保留本局已触发的 V800 断刹挑战状态。 */
+	/** 车辆一键复位时退出倒挡并清除临时失控抖动，但保留本局已触发的 V800 断刹状态。 */
 	recover() {
 		this.state.reversing = false;
+		this.state.brakePressActive = false;
+		this.state.brakePressHighSpeed = false;
+		this.state.brakePressTime = 0;
 		this.state.reverseDelay = .3;
 		this.state.swayPhase = 0;
 		this.state.punctureTimer = 0;
@@ -4282,7 +4288,25 @@ var DriveControls = class {
 		const speedKmh = Math.abs(speedMs) * 3.6;
 		const throttle = Math.max(0, Math.min(1, input.throttle));
 		const pedal = Math.max(0, Math.min(1, input.brake));
-		if (spec.fragileBrakes && pedal > .05) s.brakeFailed = true;
+		if (spec.fragileBrakes && !s.brakeFailed) {
+			if (pedal > .05) {
+				if (!s.brakePressActive) {
+					s.brakePressActive = true;
+					s.brakePressHighSpeed = speedKmh - 100 > 1e-4;
+					s.brakePressTime = 0;
+				}
+				s.brakePressTime += dt;
+				if (s.brakePressHighSpeed && s.brakePressTime - .5 > 1e-4) s.brakeFailed = true;
+			} else {
+				s.brakePressActive = false;
+				s.brakePressHighSpeed = false;
+				s.brakePressTime = 0;
+			}
+		} else if (s.brakePressActive) {
+			s.brakePressActive = false;
+			s.brakePressHighSpeed = false;
+			s.brakePressTime = 0;
+		}
 		const wantReverse = !s.brakeFailed && pedal > .5 && throttle < .05;
 		if (!wantReverse) s.reverseDelay = .3;
 		else if (speedMs > .25) s.reverseDelay = 1.5;
@@ -4521,12 +4545,20 @@ var HighwayPhysicsAdapter = class {
 		const speedKmh = Math.abs(forwardSpeedMs) * 3.6;
 		const { drive, brake, sway, blowoutPull, blowoutActive, skidFactor, skidDir, skidKind, skidImpulse } = this.controls.step(input, forwardSpeedMs, spec, dt);
 		this.currentBraking = brake > .05;
-		const speedRatio = clamp(speedKmh / 180, 0, 1);
-		const highScale = spec.highSpeedSteerScale ?? .56;
-		const maxSteer = spec.maxSteerRad * (1 - speedRatio * (1 - highScale));
-		const targetSteer = -clamp(input.steer, -1, 1) * maxSteer + sway + blowoutPull;
-		const resp = (spec.steeringResponse ?? 7.8) * (skidFactor > .2 ? .65 : 1);
-		this.currentSteerAngle += (targetSteer - this.currentSteerAngle) * Math.min(1, resp * dt);
+		const steerSpeedKmh = Math.max(0, this.controls.reversing ? -forwardSpeedMs : forwardSpeedMs) * 3.6;
+		const baseSteer = spec.maxSteerRad / (1 + (steerSpeedKmh / 30) ** 2);
+		const highSpeedSteer = (.014 + .007 * clamp(1 - (steerSpeedKmh - 120) / 130, 0, 1)) * (spec.highSpeedSteerScale ?? 1);
+		const steer = clamp(input.steer, -1, 1);
+		const fullLock = clamp((Math.abs(steer) - .7) / .3, 0, 1);
+		const effectiveMaxSteer = Math.max(baseSteer, highSpeedSteer) + .3 * fullLock * clamp(1 - (steerSpeedKmh / 36) ** 2, 0, 1);
+		let targetSteer = -steer * effectiveMaxSteer + sway + blowoutPull;
+		if (sway && !blowoutActive && Math.abs(steer) < .1) {
+			const fwd = this.getForwardDir();
+			targetSteer += clamp(-fwd.x * fwd.z * .16, -.009, .009) * (1 - 10 * Math.abs(steer));
+		}
+		const steerRate = (Math.abs(steer) > .01 ? 5.5 : 8) * (spec.steeringResponse ?? 1);
+		const steerBlend = 1 - Math.exp(-steerRate * Math.max(dt, 1 / 240));
+		this.currentSteerAngle += (targetSteer - this.currentSteerAngle) * steerBlend;
 		if (skidImpulse && speedKmh > 25) {
 			const intensity = skidKind === "banana" ? 1.15 : skidKind === "snow" ? .92 : .84;
 			const speedScale = clamp(speedKmh / 110, .55, 1.35);
@@ -4562,7 +4594,7 @@ var HighwayPhysicsAdapter = class {
 		const gripBase = (spec.frictionSlip ?? 1.6) * 6;
 		const skidDrop = skidFactor > 0 ? (skidKind === "banana" ? .72 : skidKind === "snow" ? .64 : .58) * skidFactor : 0;
 		const effectiveGrip = gripBase * (1 - skidDrop);
-		const targetOmega = nextVFwd / wheelBase * Math.tan(this.currentSteerAngle) * 1.48;
+		const targetOmega = nextVFwd / wheelBase * Math.tan(this.currentSteerAngle);
 		const yawResp = Math.max(1.2, 8.5 * (1 - skidDrop * .75));
 		this.omegaY += (targetOmega - this.omegaY) * Math.min(1, yawResp * dt);
 		const latPush = skidFactor > .15 && speedKmh > 25 ? -skidDir * 1.55 * skidFactor : 0;
@@ -4570,7 +4602,7 @@ var HighwayPhysicsAdapter = class {
 		vLat += (latPush - centripetal) * dt;
 		vLat *= Math.exp(-effectiveGrip * dt);
 		this.latAccel = (this.vx * r.x + this.vz * r.z - vLat) / Math.max(dt, .001);
-		if (Math.abs(input.steer) < .02 && skidFactor < .1 && !blowoutActive) this.omegaY *= Math.exp(-2.8 * dt);
+		if (Math.abs(input.steer) < .02 && skidFactor < .1 && !blowoutActive) this.omegaY *= Math.exp(-3.6 * dt);
 		this.vx = f.x * nextVFwd + r.x * vLat;
 		this.vz = f.z * nextVFwd + r.z * vLat;
 		this.vy = 0;

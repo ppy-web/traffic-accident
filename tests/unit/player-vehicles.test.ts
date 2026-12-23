@@ -9,6 +9,7 @@ import {
 } from '../../src/core/Simulation';
 import { RapierAdapter } from '../../src/core/physics/RapierAdapter';
 import { PLAYER_VEHICLES, WRONG_WAY_LIMIT_METERS, isPlayerVehicle } from '../../src/core/PlayerVehicles';
+import { DriveControls } from '../../src/core/physics/DriveControls';
 import { getForwardLaneCenterX } from '../../src/core/world/HighwayConfig';
 import { pickArcadePersona } from '../../src/core/scoring/ArcadePersonas';
 import type { ControlInput, PlayerVehicle } from '../../src/core/types';
@@ -245,28 +246,66 @@ describe('车型差异', () => {
     expect(pickArcadePersona(sim.endDrive()).id).toBe('vanWaltz');
   });
 
-  it('V800 首次踩刹车即断裂，不能制动或进入倒挡，快照和回放保留故障，重新开局后恢复', async () => {
+  it('V800 断刹需满足 >100 km/h 且单次按住 >0.5s，满足条件立即必断', () => {
+    const controls = new DriveControls();
+    const spec = PLAYER_VEHICLES.v800;
+    const dt = 1 / 60;
+    const press = (seconds: number, speedKmh: number) => {
+      const steps = Math.round(seconds / dt);
+      for (let i = 0; i < steps; i++) controls.step(brake, speedKmh / 3.6, spec, dt);
+    };
+    const release = () => { controls.step(coast, 120 / 3.6, spec, dt); };
+
+    // 速度刚好 100 km/h 或低于 100 km/h，长按 2s 也不会断刹
+    press(2, 100);
+    release();
+    press(2, 80);
+    release();
+    expect(controls.brakeFailed).toBe(false);
+
+    // 超过 100 km/h 但按住不满/刚好 0.5s，不断刹
+    press(0.5, 120);
+    release();
+    expect(controls.brakeFailed).toBe(false);
+
+    // 踩下瞬间 >100 km/h，随后速度降到 90 km/h 仍累计超过 0.5s 后断刹
+    controls.step(brake, 105 / 3.6, spec, dt);
+    for (let i = 0; i < 31; i++) controls.step(brake, 90 / 3.6, spec, dt);
+    expect(controls.brakeFailed).toBe(true);
+  });
+
+  it('V800 高速长刹超过 0.5s 触发断裂后不能制动或进入倒挡，快照和回放保留故障，重新开局后恢复', async () => {
     await start('v800', 80);
-    const failed = drive(.3, brake);
+    // 80 km/h 下踩刹车 1.5s 不会断刹，且可以正常减速
+    const lowSpeed = drive(1.5, brake);
+    expect(lowSpeed.pose.brakeFailed).toBe(false);
+    expect(lowSpeed.pose.speedKmh).toBeLessThan(70);
+
+    // 重置到 130 km/h，按住 0.45s 不断，松开重踩 0.6s 必断
+    sim.resetDrive(130, 3, PLAYER_VEHICLES.v800);
+    clearCenterLane();
+    expect(drive(0.45, brake).pose.brakeFailed).toBe(false);
+    drive(0.1, coast);
+    const failed = drive(0.6, brake);
     expect(failed.pose.brakeFailed).toBe(true);
     expect(failed.pose.braking).toBe(false);
-    expect(failed.pose.speedKmh).toBeGreaterThan(77);
+    const speedAtFail = failed.pose.speedKmh;
     sim.captureIncidentSnapshot('failure');
-    expect(drive(1, { ...gas, brake: 1 }).pose.speedKmh).toBeGreaterThan(80);
+    expect(drive(1, { ...gas, brake: 1 }).pose.speedKmh).toBeGreaterThan(speedAtFail);
     sim.restoreIncidentSnapshot('failure');
     expect(sim.getReadonlyState().pose.brakeFailed).toBe(true);
     drive(.5, coast);
     const last = sim.frameRing.sampleAt(sim.frameRing.getRange()!.end, sim.spec)!;
     expect(last.pose.brakeFailed).toBe(true);
     const report = sim.endDrive();
-    expect(report.highlights?.metersWithoutBrakes).toBeCloseTo(report.distanceMeters);
+    expect(report.highlights?.metersWithoutBrakes).toBeGreaterThan(0);
     expect(pickArcadePersona(report).id).toBe('singleUse');
     sim.resetDrive(0);
     expect(sim.getReadonlyState().pose.brakeFailed).toBe(false);
+    // 未断刹时低速停稳长按刹车可以正常倒车
     const still = drive(1, brake);
-    expect(still.pose.brakeFailed).toBe(true);
-    expect(still.pose.reversing).toBe(false);
-    expect(still.pose.speedKmh).toBeLessThan(1);
+    expect(still.pose.brakeFailed).toBe(false);
+    expect(still.pose.reversing).toBe(true);
     sim.resetDrive(0, 3, PLAYER_VEHICLES.police);
     expect(drive(1, brake).pose.reversing).toBe(true);
   });
@@ -325,9 +364,9 @@ describe('翻车检测与一键复位', () => {
   });
 
   it('V800 断刹后翻车复位会保留断刹状态，且首页演示和已结算时不能复位', async () => {
-    await start('v800', 80);
+    await start('v800', 130);
     clearCenterLane(2);
-    const broken = drive(0.3, brake);
+    const broken = drive(0.6, brake);
     expect(broken.pose.brakeFailed).toBe(true);
     flipCar(getForwardLaneCenterX(1), Math.PI, broken.pose.position.z);
     expect(drive(0.5, coast).flipped).toBe(true);

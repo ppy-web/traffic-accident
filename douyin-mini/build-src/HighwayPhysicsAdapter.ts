@@ -257,13 +257,25 @@ export class HighwayPhysicsAdapter implements PhysicsAdapter {
     } = this.controls.step(input, forwardSpeedMs, spec, dt);
     this.currentBraking = brake > 0.05;
 
-    // 转向角平滑（高车速略微收敛避免失控，保持车型响应差异）
-    const speedRatio = clamp(speedKmh / 180, 0, 1);
-    const highScale = spec.highSpeedSteerScale ?? 0.56;
-    const maxSteer = spec.maxSteerRad * (1 - speedRatio * (1 - highScale));
-    const targetSteer = -clamp(input.steer, -1, 1) * maxSteer + sway + blowoutPull;
-    const resp = (spec.steeringResponse ?? 7.8) * (skidFactor > 0.2 ? 0.65 : 1);
-    this.currentSteerAngle += (targetSteer - this.currentSteerAngle) * Math.min(1, resp * dt);
+  // 对齐 RapierAdapter 速度敏感转向曲线：低速大转角好调头，高速收窄防一碰就撞墙；
+  // 同时也与 DriveControls 的 sway/blowoutPull 幅值（~0.01-0.023 rad）保持同一量级。
+    const steerSpeedKmh = Math.max(0, this.controls.reversing ? -forwardSpeedMs : forwardSpeedMs) * 3.6;
+    const baseSteer = spec.maxSteerRad / (1 + (steerSpeedKmh / 30) ** 2);
+    const highSpeedSteer = (0.014 + 0.007 * clamp(1 - (steerSpeedKmh - 120) / 130, 0, 1))
+      * (spec.highSpeedSteerScale ?? 1);
+    const steer = clamp(input.steer, -1, 1);
+    const fullLock = clamp((Math.abs(steer) - 0.7) / 0.3, 0, 1);
+    const effectiveMaxSteer = Math.max(baseSteer, highSpeedSteer)
+      + 0.30 * fullLock * clamp(1 - (steerSpeedKmh / 36) ** 2, 0, 1);
+
+    let targetSteer = -steer * effectiveMaxSteer + sway + blowoutPull;
+    if (sway && !blowoutActive && Math.abs(steer) < 0.1) {
+      const fwd = this.getForwardDir();
+      targetSteer += clamp(-fwd.x * fwd.z * 0.16, -0.009, 0.009) * (1 - 10 * Math.abs(steer));
+    }
+    const steerRate = (Math.abs(steer) > 0.01 ? 5.5 : 8.0) * (spec.steeringResponse ?? 1);
+    const steerBlend = 1 - Math.exp(-steerRate * Math.max(dt, 1 / 240));
+    this.currentSteerAngle += (targetSteer - this.currentSteerAngle) * steerBlend;
 
     // 香蕉皮/积水/积雪瞬时甩尾脉冲
     if (skidImpulse && speedKmh > 25) {
@@ -323,7 +335,7 @@ export class HighwayPhysicsAdapter implements PhysicsAdapter {
       : 0;
     const effectiveGrip = gripBase * (1 - skidDrop);
 
-    const targetOmega = (nextVFwd / wheelBase) * Math.tan(this.currentSteerAngle) * 1.48;
+    const targetOmega = (nextVFwd / wheelBase) * Math.tan(this.currentSteerAngle);
     const yawResp = Math.max(1.2, 8.5 * (1 - skidDrop * 0.75));
     this.omegaY += (targetOmega - this.omegaY) * Math.min(1, yawResp * dt);
 
@@ -336,7 +348,7 @@ export class HighwayPhysicsAdapter implements PhysicsAdapter {
 
     // 轻度自动回正阻尼（防止碰撞后无限打转）
     if (Math.abs(input.steer) < 0.02 && skidFactor < 0.1 && !blowoutActive) {
-      this.omegaY *= Math.exp(-2.8 * dt);
+      this.omegaY *= Math.exp(-3.6 * dt);
     }
 
     this.vx = f.x * nextVFwd + r.x * vLat;

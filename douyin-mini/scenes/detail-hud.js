@@ -15,13 +15,13 @@ const VEHICLE_LABELS = {
     'sedan-v1': { name: '经典轿车', tip: '极速 180 km/h · 停稳后长按刹车可倒车' },
     police: { name: '警车', tip: '极速 260 km/h · 带红蓝警灯与专属警笛' },
     su7: { name: '小米 SU7', tip: '极速 320 km/h · 敏捷抓地、高速升尾翼' },
-    v800: { name: '尊界 V800', tip: '极速 220 km/h · >150 摇摆，踩刹即断' },
+    v800: { name: '尊界 V800', tip: '极速 220 km/h · >150 摇摆，>100 刹 0.5s 断' },
   },
   en: {
     'sedan-v1': { name: 'Sedan', tip: 'Top 180 km/h · Hold brake to reverse' },
     police: { name: 'Police', tip: 'Top 260 km/h · Lightbar & toggleable siren' },
     su7: { name: 'Xiaomi SU7', tip: 'Top 320 km/h · Sharp grip & active wing' },
-    v800: { name: 'Maextro V800', tip: 'Top 220 km/h · Sway >150, brakes snap' },
+    v800: { name: 'Maextro V800', tip: 'Top 220 km/h · Sway >150, brake >0.5s @>100 snaps' },
   },
 };
 
@@ -494,7 +494,7 @@ export function drawDetailHud(ctx, fontFamily, layout, ui) {
       '• 倒车：停稳后长按刹车挂 R 挡，踩油门回 D 挡',
       '• 警车：自带红蓝警灯和【警笛】开关',
       '• 小米 SU7：极速 320 km/h，高速自动升尾翼',
-      '• 尊界 V800：超 150 摇摆，踩刹车即断裂！',
+      '• 尊界 V800：超 150 摇摆，>100 刹 0.5s 即断',
       '• 逆行规则：连续逆行 2 km 会被逮捕',
       '• 碰撞巡逻警车会立即结束本局',
     ] : [
@@ -503,7 +503,7 @@ export function drawDetailHud(ctx, fontFamily, layout, ui) {
       '• Reverse: stop and hold Brake for R gear',
       '• Police: lightbar & toggleable siren',
       '• Xiaomi SU7: 320 km/h & active rear wing',
-      '• Maextro V800: sways >150, brakes snap!',
+      '• Maextro V800: sways >150, >100 0.5s brake snaps',
       '• Wrong-way 2 km leads to arrest',
       '• Hitting the patrol car ends the run',
     ];

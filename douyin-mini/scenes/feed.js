@@ -12,7 +12,7 @@ const VEHICLES = [
   { id: 'sedan-v1', name: '经典轿车', speed: '180 km/h', perk: '均衡顺手 · 长按刹车倒车' },
   { id: 'police', name: '警车', speed: '260 km/h', perk: '红蓝警灯 · 专属警笛' },
   { id: 'su7', name: '小米 SU7', speed: '320 km/h', perk: '高速升尾翼 · 敏捷抓地' },
-  { id: 'v800', name: '尊界 V800', speed: '220 km/h', perk: '极速摇摆 · 踩刹即断' },
+  { id: 'v800', name: '尊界 V800', speed: '220 km/h', perk: '极速摇摆 · >100 踩刹 0.5s 断' },
 ];
 
 const ASSET_PATHS = {
