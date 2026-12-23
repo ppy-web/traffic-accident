@@ -58,19 +58,22 @@ describe('E / D / K / F / I / J / L · 全部剩余 7 项险情完整闭环', ()
     await sim.init(140);
     sim.setSlowMode('off');
     clearForwardTraffic(sim);
-    const normalCoast = advance(sim, 4.5, () => coast);
-    const normalEndSpeed = normalCoast.pose.speedKmh;
-    const normalDist = normalCoast.distanceMeters;
-
-    // 重置同样 140 km/h，先轻点 0.1s 刹车触发 V800 断刹，再空滑 4.5s
-    sim.resetDrive(140, 4, PLAYER_VEHICLES.v800);
-    clearForwardTraffic(sim);
-    const snapped = advance(sim, 0.1, () => brake);
+    // 先在 140 km/h 长按刹车 0.6s 触发断刹，记录断刹时刻的车速
+    const snapped = advance(sim, 0.6, () => brake);
     expect(snapped.pose.brakeFailed).toBe(true);
+    const startSpeed = snapped.pose.speedKmh;
+    const startDist = snapped.distanceMeters;
     const failedCoast = advance(sim, 4.5, () => coast);
     expect(failedCoast.pose.brakeFailed).toBe(true);
-    expect(failedCoast.pose.speedKmh).toBeGreaterThan(normalEndSpeed + 8);
-    expect(failedCoast.distanceMeters).toBeGreaterThan(normalDist + 5);
+    const failedEndSpeed = failedCoast.pose.speedKmh;
+    const failedDist = failedCoast.distanceMeters - startDist;
+
+    // 重置到与断刹瞬间相同的车速，正常空挡滑行 4.5s 对比
+    sim.resetDrive(startSpeed, 4, PLAYER_VEHICLES.v800);
+    clearForwardTraffic(sim);
+    const normalCoast = advance(sim, 4.5, () => coast);
+    expect(failedEndSpeed).toBeGreaterThan(normalCoast.pose.speedKmh + 8);
+    expect(failedDist).toBeGreaterThan(normalCoast.distanceMeters + 5);
   }, 15_000);
 
   it('D · 前方车道出现红标钉子障碍：变道可躲避；压到后先漏气提示、几秒后正式爆胎跑偏', async () => {

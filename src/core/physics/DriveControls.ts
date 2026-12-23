@@ -1,12 +1,17 @@
 import type { ControlInput, RoadHazardKind, VehicleSpec } from '../types';
 
 export const REVERSE_LIMIT_MS = 32 / 3.6;
+export const FRAGILE_BRAKE_MIN_KMH = 100;
+export const FRAGILE_BRAKE_HOLD_SEC = 0.5;
 
 export type SlipperyKind = Exclude<RoadHazardKind, 'nails'>;
 
 export interface DriveControlsState {
   reversing: boolean;
   brakeFailed: boolean;
+  brakePressActive: boolean;
+  brakePressHighSpeed: boolean;
+  brakePressTime: number;
   reverseDelay: number;
   swayPhase: number;
   punctureTimer: number;
@@ -41,6 +46,9 @@ export class DriveControls {
     return {
       reversing: false,
       brakeFailed: false,
+      brakePressActive: false,
+      brakePressHighSpeed: false,
+      brakePressTime: 0,
       reverseDelay: 0.3,
       swayPhase: 0,
       punctureTimer: 0,
@@ -82,9 +90,12 @@ export class DriveControls {
     this.state.skidImpulsePending = true;
   }
 
-  /** 车辆一键复位时退出倒挡并清除临时失控抖动，但保留本局已触发的 V800 断刹挑战状态。 */
+  /** 车辆一键复位时退出倒挡并清除临时失控抖动，但保留本局已触发的 V800 断刹状态。 */
   recover(): void {
     this.state.reversing = false;
+    this.state.brakePressActive = false;
+    this.state.brakePressHighSpeed = false;
+    this.state.brakePressTime = 0;
     this.state.reverseDelay = 0.3;
     this.state.swayPhase = 0;
     this.state.punctureTimer = 0;
@@ -100,7 +111,28 @@ export class DriveControls {
     const speedKmh = Math.abs(speedMs) * 3.6;
     const throttle = Math.max(0, Math.min(1, input.throttle));
     const pedal = Math.max(0, Math.min(1, input.brake));
-    if (spec.fragileBrakes && pedal > 0.05) s.brakeFailed = true;
+    if (spec.fragileBrakes && !s.brakeFailed) {
+      if (pedal > 0.05) {
+        if (!s.brakePressActive) {
+          s.brakePressActive = true;
+          // 按踩下瞬间的车速判定，避免 105~120 km/h 重刹途中减速到 100 以下导致无法触发。
+          s.brakePressHighSpeed = speedKmh - FRAGILE_BRAKE_MIN_KMH > 0.0001;
+          s.brakePressTime = 0;
+        }
+        s.brakePressTime += dt;
+        if (s.brakePressHighSpeed && s.brakePressTime - FRAGILE_BRAKE_HOLD_SEC > 0.0001) {
+          s.brakeFailed = true;
+        }
+      } else {
+        s.brakePressActive = false;
+        s.brakePressHighSpeed = false;
+        s.brakePressTime = 0;
+      }
+    } else if (s.brakePressActive) {
+      s.brakePressActive = false;
+      s.brakePressHighSpeed = false;
+      s.brakePressTime = 0;
+    }
 
     // 刹停后继续踩住需稍等，避免急刹时误倒车。停车后重新踩下会更快切换。
     const wantReverse = !s.brakeFailed && pedal > 0.5 && throttle < 0.05;
