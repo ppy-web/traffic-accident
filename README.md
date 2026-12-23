@@ -4,7 +4,7 @@
 
 ![临界车距 · 高速公路驾驶实机截图](doc/visual/home.jpg)
 
-[查看主车特写、驾驶舱与桥隧实景](doc/visual/README.md) · [车型与材质制作](scripts/art/README.md) · [素材授权](public/licenses/ASSETS.md)
+[在线试玩](https://ppy-web.github.io/traffic-accident/) · [查看主车特写、驾驶舱与桥隧实景](doc/visual/README.md) · [车型与材质制作](scripts/art/README.md) · [素材授权](public/licenses/ASSETS.md)
 
 ## 本地运行
 
@@ -51,7 +51,7 @@ npm run package
 npm run preview
 ```
 
-将 `output/critical-distance-v1.zip` 解压至静态 HTTP(S) 目录，或直接发布 `dist/` 的全部内容。支持子目录部署。保留资源、解码器及授权文件的相对路径。浏览器会限制通过 `file://` 启动，解压后的 [README.txt](public/README.txt) 提供本地 HTTP 服务命令。
+将 `output/critical-distance-v1.zip` 解压至静态 HTTP(S) 目录，或直接发布 `dist/` 的全部内容。支持子目录部署。保留资源、解码器及授权文件的相对路径。浏览器会限制通过 `file://` 启动，解压后的 [README.txt](public/README.txt) 提供本地 HTTP 服务命令。推送至 `main` 分支会通过 [deploy-pages.yml](.github/workflows/deploy-pages.yml) 自动构建并发布到 [GitHub Pages](https://ppy-web.github.io/traffic-accident/)。
 
 仅构建时运行 `npm run build`。真机联调可在构建后运行 `npm run preview:lan`，默认端口 4173。游戏运行时的资源全部由同一站点提供。更改模型、语言包等资源后用 `npm run sync:manifest` 更新清单，更新本地解码器时先运行 `npm run sync:vendor`。
 
