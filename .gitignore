@@ -15,6 +15,10 @@ output/*.mjs
 output/benchmark/
 output/qa/
 output/critical-distance-v1.zip
+output/critical-distance-douyin.zip
+
+# 抖音小站CLI 本地构建与上传缓存
+douyin-mini/.douyin-interact-bridge-cli/
 
 # 第三方模型原始文件（体积大，来源与许可记录在 public/licenses/ASSETS.md）
 assets-src/
