@@ -15,7 +15,13 @@ output/*.mjs
 output/benchmark/
 output/qa/
 output/critical-distance-v1.zip
+output/highway-judge-v2.zip
 output/critical-distance-douyin.zip
+
+# B站小玩具发布包（可由构建重新生成）
+dist-toy/
+output/critical-distance-bilibili-toy.zip
+output/critical-distance-toy-poster.jpg
 
 # 抖音小站CLI 本地构建与上传缓存
 douyin-mini/.douyin-interact-bridge-cli/

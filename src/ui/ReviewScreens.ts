@@ -17,14 +17,16 @@ const incidents = {
   ebikeWeave: 'incN',
   wrongWay: 'incO',
   reversingCar: 'incP',
+  pursuit: 'incPursuit',
 };
 const reasons = {
   normal: 'endNormal', severe: 'endHeavy', scrap: 'endScrap',
-  arrested: 'endArrested', policeCrash: 'endPoliceCrash',
+  arrested: 'endArrested', policeCrash: 'endPoliceCrash', exit: 'judgeExit',
 };
+const bestLabels = { judgeScore: 'judgePoints', stageReached: 'judgeStage', captureCount: 'judgeCaptures' };
 const vehicles = { 'sedan-v1': 'vehicleSedan', police: 'vehiclePolice', su7: 'vehicleSu7', v800: 'vehicleV800' };
 const stoppedByPolice = (r: Result) => r.reason === 'arrested' || r.reason === 'policeCrash';
-const replayLabel = (r: Result) => stoppedByPolice(r) ? 'replayEnd' : r.incident ? 'replayLast' : 'replayCrash';
+const replayLabel = (r: Result) => stoppedByPolice(r) || r.reason === 'exit' ? 'replayEnd' : r.incident ? 'replayLast' : 'replayCrash';
 const impacts = { traffic: 'hitTraffic', guardrail: 'hitRail', debris: 'hitDebris', unknown: 'hitOther' };
 const scoreRows = [
   ['scoreCar',40,'deductCarDamage'], ['scoreOccupant',25,'deductCabinImpact'],
@@ -76,12 +78,18 @@ export class ReviewScreens {
   private previousReplay = false;
   private original: Incident | null = null;
   private savedRecords: HudSnapshot['records'] = null;
+  private celebrated: Result | null = null;
+  private animationFrame = 0;
 
   constructor(private readonly i18n: I18n, private readonly commands: AppCommands) {
     const click = (id: string, run: () => void) => element(id).addEventListener('click',run);
     click('btn-restart', commands.restart);
     click('btn-result-home', commands.backHome);
-    click('btn-skip', commands.skipHighlight);
+    click('btn-skip', () => {
+      if (this.shown?.reason === 'exit') this.celebrated = this.shown;
+      commands.skipHighlight();
+    });
+    click('btn-skip-celebration', () => this.stopCelebration());
     click('btn-replay', commands.startReplay);
     click('btn-replay-exit', commands.exitReplay);
     click('btn-replay-view', commands.toggleView);
@@ -107,10 +115,13 @@ export class ReviewScreens {
 
   render(s: HudSnapshot): void {
     const result = s.result;
+    if (!result && !s.practiceOriginal) this.celebrated = null;
     const comparison = !!s.practiceOriginal && !!result;
     const changed = this.shown !== result || this.shownLocale !== this.i18n.current;
     this.original = s.practiceOriginal;
-    element('result-overlay').hidden = !result || s.replay || s.highlight || comparison;
+    const hidden = !result || s.replay || s.highlight || comparison;
+    element('result-overlay').hidden = hidden;
+    if (this.animationFrame && (hidden || changed || s.reducedMotion)) this.stopCelebration();
     element('practice-result').hidden = !comparison;
     element('replay-bar').hidden = !s.replay;
     element('highlight').hidden = !s.highlight;
@@ -118,12 +129,19 @@ export class ReviewScreens {
       this.history(s);
     }
     if (changed) {
-      if (comparison && result.incident) this.compare(s.practiceOriginal!,result.incident,result);
-      else if (result) this.summary(result);
+      if (comparison && result.incident) {
+        const attempt = result.incidents.find(i => i.id === s.practiceOriginal!.id) ?? result.incident;
+        this.compare(s.practiceOriginal!, attempt, result);
+      }
+      else if (result) this.summary(result, s);
       else {
         element('timeline-events').replaceChildren();
         if (this.timeline.open) this.timeline.close();
       }
+    }
+    if (!hidden && result?.reason === 'exit' && this.celebrated !== result) {
+      this.celebrated = result;
+      if (!s.reducedMotion && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) this.celebrate(result, s);
     }
     if (result && s.replay) this.player(s, result, changed || !this.previousReplay);
     this.previousReplay = s.replay;
@@ -133,12 +151,18 @@ export class ReviewScreens {
   }
 
   private outcome(inc: Incident): string {
+    if (inc.type === 'pursuit') return this.t(inc.pursuitOutcome === 'capture' ? 'judgeCaught' : 'judgeEscaped');
     if (inc.outcome === 'avoided') return this.t('outcomeAvoided');
     if (inc.outcome === 'collision') return this.t(inc.severe ? 'outcomeSevere' : 'outcomeMinor');
     return this.t('outcomeInterrupted');
   }
 
-  private summary(r: Result): void {
+  private stageName(stage?: number): string {
+    if (!stage) return this.t('judgeUnknown');
+    return stage === 4 ? this.t('judgeEndless') : this.t('judgeStageNumber', { n: stage });
+  }
+
+  private summary(r: Result, s: HudSnapshot): void {
     const scored = r.score !== null;
     const isArcade = r.gameMode === 'arcade';
     const police = stoppedByPolice(r);
@@ -148,14 +172,23 @@ export class ReviewScreens {
     const line = this.t(award.noteKey, values);
     element('result-overlay').classList.toggle('unscored', !scored);
     element('result-overlay').classList.toggle('arcade-mode', scored && isArcade);
-    element('result-title').textContent = this.t(police ? 'gameOver' : scored ? 'resultTitle' : 'resultUnscoredTitle');
-    element('result-reason').textContent = this.t(reasons[r.reason]);
+    const heading = scored ? (isArcade ? 'judgeTitle' : 'resultTitle') : 'resultUnscoredTitle';
+    element('result-title').textContent = this.t(police ? 'gameOver' : heading);
+    element('result-reason').textContent = [
+      ...(r.stageReached ? [this.stageName(r.stageReached)] : []),
+      this.t(reasons[r.reason], { km: r.exitedAt ?? '—' }),
+    ].join(' · ');
     element('result-distance-label').textContent = this.t((r.highlights?.longestWrongWay ?? 0) >= 1 ? 'forwardDistance' : 'distance');
     element('result-distance').textContent = km(r.distanceMeters);
     element('result-damage').textContent = pct(r.damagePct);
     element('result-damage').classList.toggle('negative',r.damagePct > 0);
     element('result-avoided').textContent = String(r.avoidedCount);
     for (const id of ['result-scored','avoided-stat','showroom','damage-zones','result-incident']) element(id).hidden = !scored;
+    element('result-extras').hidden = element('result-driving-stats').hidden = !isArcade || !scored;
+    if (this.shown !== r) {
+      (element('result-driving') as HTMLDetailsElement).open = false;
+      element('result-overlay').scrollTop = 0;
+    }
     element('result-unscored').hidden = scored;
     element('btn-replay').hidden = !r.replayAvailable;
     element('btn-timeline').hidden = !r.incidents.length;
@@ -171,23 +204,40 @@ export class ReviewScreens {
     element('result-score').textContent = String(r.score);
     element('result-grade').replaceChildren(node('b',r.grade!),node('span',police ? '' : this.t('grade' + r.grade)));
     if (isArcade) {
-      const funScore = r.funScore ?? 0;
-      element('result-fun-score').textContent = funScore.toLocaleString();
+      const funScore = Math.max(0, r.funScore ?? 0);
+      element('result-fun-score').textContent = (r.judgeScore ?? funScore).toLocaleString(this.i18n.current);
+      element('result-factor').textContent = funScore.toLocaleString(this.i18n.current) + ' × ' + (r.stageMultiplier ?? 1).toFixed(1);
+      element('result-rating').textContent = this.t('judgeRating', { n: r.score! });
+      const newBests = s.records?.recent[0]?.newBests ?? [];
+      const badges = element('result-badges');
+      badges.hidden = !newBests.length;
+      badges.replaceChildren(node('b', this.t('judgeRecord')), newBests.map(k => this.t(bestLabels[k])).join(' · '));
       const [label,value,unit] = driveHighlight(r);
       element('result-highlight-label').textContent = this.t(label);
       element('result-highlight').replaceChildren(String(value), node('small',' ' + unit));
       element('result-avg-speed').textContent = this.t('avgSpeedLabel', { kmh: r.avgSpeedKmh ?? '—' });
       element('result-arcade-rank').replaceChildren(
-        node('b', award.tier),
+        node('b', r.grade!),
         node('span', title),
       );
+      const parts = r.judgeComponents;
+      if (parts) {
+        element('judge-criteria').replaceChildren(
+          stat(this.t('judgeStrikes'), parts.strikes + ' / 40'),
+          stat(this.t('judgeCondition'), parts.condition + ' / 30'),
+          stat(this.t('judgeAchievements'), parts.achievements + ' / 30'),
+        );
+      }
       element('result-arcade-grid').replaceChildren(
-        label === 'topSpeedTitle'
-          ? stat(this.t('vehicleDriven'), this.t(vehicles[r.vehicle ?? 'sedan-v1']))
-          : stat(this.t('topSpeedTitle'), values.speed + ' km/h'),
+        stat(this.t('judgeCaptures'), String(r.captureCount ?? 0)),
         stat(this.t('justiceTitle'), String(r.rogueClearedCount ?? 0)),
-        stat(this.t('nearMissTitle'), String(r.nearMissCount ?? 0)),
+        stat(this.t('judgeHits'), String(r.validHitCount ?? 0)),
         stat(this.t('maxComboTitle'), (r.maxCombo ?? 1) + '×'),
+      );
+      element('driving-stats').replaceChildren(
+        stat(this.t('vehicleDriven'), this.t(vehicles[r.vehicle ?? 'sedan-v1'])),
+        stat(this.t('topSpeedTitle'), values.speed + ' km/h'),
+        stat(this.t('nearMissTitle'), String(r.nearMissCount ?? 0)),
       );
     }
     element('drag-caption').textContent = this.t(r.damagePct > 0 ? 'drag360' : 'drag360Clean');
@@ -200,7 +250,7 @@ export class ReviewScreens {
       if (amount > 0) n.classList.add('negative');
       return n;
     }));
-    element('result-components').replaceChildren(...scoreRows.map(([label,max,penalty],i) => {
+    element(isArcade ? 'driving-components' : 'result-components').replaceChildren(...scoreRows.map(([label,max,penalty],i) => {
       const points = r.components[i]!;
       const delta = (max - points).toFixed(1);
       const row = node('div','','score-row');
@@ -218,12 +268,52 @@ export class ReviewScreens {
     const last = r.incident;
     const baseLine = last ?
       [this.t('incidentCount',{ n:r.incidents.length }),this.t(incidents[last.type]),this.outcome(last),
-        ...(last.firstInput === null ? [] : [this.t('retryReaction') + ' ' + reaction(last)])].join(' · ') :
+        ...(last.firstInput === null ? [] : [this.t(last.type === 'pursuit' ? 'judgeFirstHit' : 'retryReaction') + ' ' + reaction(last)])].join(' · ') :
       r.collisionCount > 0
         ? [this.t(impacts[r.lastImpact ?? 'unknown']), this.t('hitCount', { n: r.collisionCount })].join(' · ')
         : this.t('arcadeFreeRun');
     element('result-incident').textContent = police ? this.t(r.reason + 'Note', values) : baseLine;
-    element('timeline-events').replaceChildren(...r.incidents.map((inc,index) => this.card(inc,index,!police && inc.id === last?.id)));
+    element('timeline-events').replaceChildren(...r.incidents.map((inc,index) => this.card(inc,index,!police && r.reason !== 'exit' && r.replayAvailable && inc.id === last?.id)));
+  }
+
+  /** 只在首次查看驶出结果时播放。结算已经封存，动画期间所有操作仍然可用。 */
+  private celebrate(result: Result, s: HudSnapshot): void {
+    const score = element('result-fun-score');
+    const confetti = element('result-confetti');
+    const count = { Q0: 12, Q1: 22, Q2: 36, Q3: 48 }[s.qualityTier];
+    const colors = ['#f5d94e', '#9de8f7', '#ff8e78', '#fff'];
+    for (let i = 0; i < count; i++) {
+      const ribbon = node('i');
+      const side = i % 2 === 0 ? 1 : -1;
+      ribbon.style.left = side === 1 ? '4%' : '96%';
+      ribbon.style.background = colors[i % colors.length]!;
+      ribbon.style.setProperty('--dx', side * (4 + i * 37 % 72) + 'vw');
+      ribbon.style.setProperty('--dy', -(35 + i * 23 % 54) + 'vh');
+      ribbon.style.animationDelay = i * 41 % 230 + 'ms';
+      confetti.append(ribbon);
+    }
+    element('result-overlay').classList.add('celebrating');
+    element('btn-skip-celebration').hidden = false;
+    const started = performance.now();
+    const format = new Intl.NumberFormat(this.i18n.current);
+    score.textContent = '0';
+    const tick = (now: number) => {
+      const elapsed = Math.max(0, now - started);
+      const fraction = 1 - (1 - Math.min(1, elapsed / 1150)) ** 3;
+      score.textContent = format.format(Math.round((result.judgeScore ?? 0) * fraction));
+      if (elapsed >= 1900) this.stopCelebration();
+      else this.animationFrame = requestAnimationFrame(tick);
+    };
+    this.animationFrame = requestAnimationFrame(tick);
+  }
+
+  private stopCelebration(): void {
+    cancelAnimationFrame(this.animationFrame);
+    this.animationFrame = 0;
+    element('result-overlay').classList.remove('celebrating');
+    element('btn-skip-celebration').hidden = true;
+    element('result-confetti').replaceChildren();
+    element('result-fun-score').textContent = (this.celebrated?.judgeScore ?? 0).toLocaleString(this.i18n.current);
   }
 
   private card(inc: Incident,index: number,last: boolean): HTMLElement {
@@ -236,16 +326,26 @@ export class ReviewScreens {
     const heading = node('h3', String(index + 1).padStart(2, '0') + '  ' + this.t(incidents[inc.type]));
     if (inc.pairedWith) heading.append(node('span', this.t('dualHazardTag'), 'paired-tag'));
     title.append(heading,
-      node('small',this.t(segments[inc.biome ?? 'plain']) + ' · ' + inc.speedKmh + ' km/h'));
+      node('small',this.t(segments[inc.biome ?? 'plain']) + ' · ' + (inc.speedKmh?.toFixed(0) ?? '—') + ' km/h'));
     header.append(visual,title,node('strong',this.outcome(inc),inc.outcome));
     const track = node('div','','event-track');
     const action = inc.action === 'brake' ? 'keyBrake' : inc.action ?? 'noAction';
     const first = inc.firstVisible ?? inc.start;
-    track.append(stat(time(first),this.t(incidents[inc.type] + 'Desc')),
-      stat(inc.firstInput === null ? '—' : '+' + reaction(inc),this.t(action)),
-      stat(time(inc.contact ?? inc.end ?? first),this.outcome(inc) + ' · ' + this.t('retryDamage') + ' ' + pct(inc.damageDelta)));
+    const pursuit = inc.type === 'pursuit';
+    if (pursuit) {
+      track.append(
+        stat(time(inc.start), this.t('judgeWarrant')),
+        stat(inc.firstInput === null ? '—' : time(inc.firstInput), this.t(inc.firstInput === null ? 'judgeMissed' : 'judgeFirstHit')),
+        stat(time(inc.end ?? first), this.t(inc.pursuitOutcome === 'capture' ? 'judgeExplosion' : 'judgeEscaped')),
+      );
+    } else {
+      track.append(stat(time(first),this.t(incidents[inc.type] + 'Desc')),
+        stat(inc.firstInput === null ? '—' : '+' + reaction(inc),this.t(action)),
+        stat(time(inc.contact ?? inc.end ?? first),this.outcome(inc) + ' · ' + this.t('retryDamage') + ' ' + pct(inc.damageDelta)));
+    }
     const bottom = node('footer');
-    const audit = node('small',this.t('eventBill',{
+    const audit = node('small',pursuit ? this.t(inc.bounty === 2 ? 'judgeElite' : 'judgeRegular')
+      + ' · ' + this.t('retryDamage') + ' ' + pct(inc.damageDelta) : this.t('eventBill',{
       reaction: inc.reactionPoints ?? 0,
       maneuver: inc.maneuverPoints ?? 0,
     }));
@@ -266,7 +366,7 @@ export class ReviewScreens {
     body.append(node('span',this.t(incidents[original.type])),node('strong',this.t('retryOriginal')),node('strong',this.t('retryCurrent')));
     for (const [label,format] of [
       ['retryDamage',(i: Incident) => pct(i.damageDelta)],
-      ['retryReaction',reaction],
+      [original.type === 'pursuit' ? 'judgeFirstHit' : 'retryReaction',reaction],
       ['retryOutcome',(i: Incident) => i === attempt && stoppedByPolice(result) ? this.t(reasons[result.reason]) : this.outcome(i)],
     ] as const) body.append(node('span',this.t(label)),node('b',format(original)),node('b',format(attempt)));
     element('practice-comparison').replaceChildren(body);
@@ -300,8 +400,14 @@ export class ReviewScreens {
       label.addEventListener('click',() => this.commands.seekReplay(progress));
       markers.append(label);
     };
-    if (stoppedByPolice(r)) {
-      point(reasons[r.reason], s.replayStart + s.replayDuration);
+    if (stoppedByPolice(r) || r.reason === 'exit') {
+      point(r.reason === 'exit' ? 'judgeOffRamp' : reasons[r.reason], s.replayStart + s.replayDuration);
+      return;
+    }
+    if (i?.type === 'pursuit') {
+      point('judgeWarrant', i.start);
+      point('judgeFirstHit', i.firstInput);
+      point(i.pursuitOutcome === 'capture' ? 'judgeCaught' : 'judgeEscaped', i.end);
       return;
     }
     point('markerStart',i?.firstVisible ?? r.risk?.firstVisible);
@@ -317,16 +423,28 @@ export class ReviewScreens {
     element('records-empty').hidden = !!records.recent.length;
     element('records-content').hidden = !records.recent.length;
     const best = records.best;
-    const arcadeFocus = s.gameMode === 'arcade' || best.funScore !== undefined;
-    element('records-bests').replaceChildren(
-      arcadeFocus
-        ? stat(this.t('bestDistance'), km(best.distanceMeters))
-        : stat(this.t('bestScore'), String(best.score ?? '—')),
-      arcadeFocus
-        ? stat(this.t('bestFunScore'), best.funScore !== undefined ? best.funScore.toLocaleString() : '—')
-        : stat(this.t('bestDistance'), km(best.distanceMeters)),
-      stat(this.t('bestAvoided'), String(best.avoided)),
-    );
+    const arcadeFocus = s.gameMode === 'arcade' || best.judgeScore !== undefined;
+    const unknown = this.t('judgeUnknown');
+    const label = (value?: number) => value?.toLocaleString(this.i18n.current) ?? unknown;
+    const legacy = element('records-legacy');
+    legacy.hidden = !arcadeFocus;
+    if (arcadeFocus) {
+      element('records-bests').replaceChildren(
+        stat(this.t('judgeBestScore'), label(best.judgeScore)),
+        stat(this.t('judgeBestStage'), this.stageName(best.stageReached)),
+        stat(this.t('judgeBestCaptures'), label(best.captureCount)),
+      );
+      legacy.textContent = [
+        this.t('bestDistance') + ' ' + km(best.distanceMeters),
+        this.t('bestAvoided') + ' ' + best.avoided,
+      ].join(' · ');
+    } else {
+      element('records-bests').replaceChildren(
+        stat(this.t('bestScore'), String(best.score ?? '—')),
+        stat(this.t('bestDistance'), km(best.distanceMeters)),
+        stat(this.t('bestAvoided'), String(best.avoided)),
+      );
+    }
     const date = new Intl.DateTimeFormat(this.i18n.current,{ dateStyle:'short',timeStyle:'short' });
     element('records-list').replaceChildren(...records.recent.map(r => {
       const row = node('div','','history-row');
@@ -336,13 +454,21 @@ export class ReviewScreens {
       if (r.personaId) heading.append(node('span',this.t(persona(r.personaId).titleKey),'history-title'));
       desc.append(heading,node('small',[
         ...(r.vehicle ? [this.t(vehicles[r.vehicle])] : []),
-        this.t(reasons[r.reason]),
+        this.t(reasons[r.reason], { km: r.exitedAt ?? '—' }),
         r.lastType ? this.t(incidents[r.lastType]) : (isArcadeRow ? this.t('modeArcade') : this.t('beforeIncident')),
         ...(r.topSpeedKmh ? [r.topSpeedKmh + ' km/h'] : []),
         this.t('hitCount',{ n:r.impacts }),
       ].join(' · ')));
-      const lead = isArcadeRow
-        ? node('b', (r.funScore ?? 0).toLocaleString(), 'arcade-pts-badge')
+      if (arcadeFocus) {
+        const stats = r.judgeScore === undefined
+          ? [this.t('judgeUnknownRun')]
+          : [this.stageName(r.stageReached), this.t('judgeCaptures') + ' ' + label(r.captureCount)];
+        desc.append(node('small', stats.join(' · '), 'history-judge'));
+      }
+      const lead = r.judgeScore !== undefined
+        ? node('b', label(r.judgeScore) + '  ' + r.grade, 'arcade-pts-badge')
+        : isArcadeRow
+        ? node('b', label(r.funScore), 'arcade-pts-badge')
         : node('b', r.score + '  ' + r.grade);
       row.append(lead, desc, stat(this.t('distance'),km(r.distanceMeters)),
         stat(this.t('damage'),pct(r.damagePct)),stat(this.t('avoided'),String(r.avoided)));

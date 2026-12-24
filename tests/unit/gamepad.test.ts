@@ -171,6 +171,8 @@ describe('GamepadDriver 多手柄与防穿透', () => {
         buttons: {
           [PAD_BUTTON.RT]: { value: 0.53 },
           [PAD_BUTTON.LT]: { value: 0.25 },
+          [PAD_BUTTON.A]: { pressed: true },
+          [PAD_BUTTON.LB]: { pressed: true },
           [PAD_BUTTON.RB]: { pressed: true },
           [PAD_BUTTON.Y]: { pressed: true },
           [PAD_BUTTON.X]: { pressed: true },
@@ -195,6 +197,8 @@ describe('GamepadDriver 多手柄与防穿透', () => {
       recover: true,
       siren: true,
       bgm: true,
+      useItem: true,
+      cycleItem: true,
     });
     expect(frame1.nav.x).toBe(true);
     expect(frame1.nav.select).toBe(true);
@@ -212,6 +216,8 @@ describe('GamepadDriver 多手柄与防穿透', () => {
       recover: false,
       siren: false,
       bgm: false,
+      useItem: false,
+      cycleItem: false,
     });
 
     // 松开后再次按下才触发新边沿。

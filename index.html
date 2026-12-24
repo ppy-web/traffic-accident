@@ -7,7 +7,7 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
-    <title>临界车距 · Critical Distance</title>
+    <title>高速判官 · Highway Judge</title>
     <style>
       /* 首屏关键样式：在 JS 与主样式表加载完成前即刻生效，彻底消除白屏闪烁与未样式化的错误提示 */
       html, body {
@@ -71,7 +71,8 @@
         </button>
         <div class="hero">
           <span class="brand-slashes"><i></i><i></i></span>
-          <h1>临界车距<span lang="en">Critical Distance</span></h1>
+          <h1>高速判官<span lang="en">Highway Judge</span></h1>
+          <div class="judge-intro" data-i18n="judgeIntro"></div>
           <div id="vehicle-picker" role="group" aria-labelledby="vehicle-title">
             <span id="vehicle-title" class="sr-only" data-i18n="chooseVehicle"></span>
             <div class="vehicle-options">
@@ -140,6 +141,8 @@
         </div>
 
         <div class="drive-notices">
+          <div id="pursuit-notice" hidden><span></span><i></i></div>
+          <div id="ramp-notice" hidden><span></span><i></i></div>
           <div id="police-wanted" role="status" hidden>
             <span data-icon="siren"></span>
             <span data-i18n="policeWantedBanner">您已被通缉</span>
@@ -152,8 +155,9 @@
           <div id="distance-hint" hidden></div>
         </div>
         <div id="practice-badge" data-i18n="practiceMode" hidden></div>
-        <button id="touch-slowmo" class="hud-btn chamfer slowmo-button" type="button" hidden><span data-i18n="slowmo"></span><kbd class="pad-chip">X / LB</kbd></button>
+        <button id="touch-slowmo" class="hud-btn chamfer slowmo-button" type="button" hidden><span data-i18n="slowmo"></span><kbd class="pad-chip">X</kbd></button>
         <!-- 底部叠层：车速/车损/里程紧贴触控区上方，竖屏双拇指触控区稳稳贴底 -->
+        <button id="capture-banner" type="button" hidden data-i18n="captureFlash"></button>
         <div class="hud-bottom-stack">
           <footer class="hud-bottom-row">
             <div id="hud-speed-box" class="hud-speed-box chamfer">
@@ -169,6 +173,13 @@
               </div>
             </div>
 
+            <div id="item-rack" hidden>
+              <kbd class="hud-kbd">Q</kbd>
+              <button type="button" class="item-slot" id="item-slot-0"></button>
+              <button type="button" class="item-slot" id="item-slot-1"></button>
+              <button type="button" class="item-slot" id="item-slot-2"></button>
+              <button type="button" id="touch-item" class="chamfer"><span data-i18n="useItem"></span><kbd class="hud-kbd">F</kbd></button>
+            </div>
             <div class="hud-right-cluster">
               <div class="hud-dist-box chamfer">
                 <span data-i18n="distance">里程</span>
@@ -249,6 +260,7 @@
       </section>
 
       <section id="result-overlay" hidden>
+        <div id="result-confetti" aria-hidden="true"></div>
         <div class="report">
           <header class="report-header">
             <h2 id="result-title"></h2>
@@ -268,6 +280,11 @@
                 <span class="pin" id="pin-left" hidden></span><span class="pin" id="pin-right" hidden></span>
               </div>
               <div id="damage-zones"></div>
+              <div id="result-driving-stats" hidden>
+                <span id="result-highlight-label"></span>
+                <strong id="result-highlight" class="tnum"></strong>
+                <span id="result-avg-speed" class="arcade-sub-stat tnum"></span>
+              </div>
             </section>
             <section id="result-scored">
               <div id="arcade-hero-panel" hidden>
@@ -275,14 +292,14 @@
                   <div class="arcade-hero-card primary">
                     <span data-i18n="funScoreTitle"></span>
                     <strong id="result-fun-score" class="tnum">0</strong>
-                    <span id="result-arcade-rank"></span>
+                    <span id="result-factor"></span>
                   </div>
                   <div class="arcade-hero-card distance">
-                    <span id="result-highlight-label"></span>
-                    <strong id="result-highlight" class="tnum"></strong>
-                    <span id="result-avg-speed" class="arcade-sub-stat tnum"></span>
+                    <span id="result-rating"></span>
+                    <span id="result-arcade-rank"></span>
                   </div>
                 </div>
+                <div id="judge-criteria"></div>
                 <div id="result-arcade-grid" class="arcade-grid"></div>
               </div>
               <div id="classic-score-panel">
@@ -296,6 +313,15 @@
             </section>
             <p id="result-early-persona" class="arcade-persona-note" hidden></p>
             <p id="result-unscored" data-i18n="unscoredNote" hidden></p>
+          </div>
+          <div id="result-extras" hidden>
+            <span id="result-badges" hidden></span>
+            <button id="btn-skip-celebration" class="chamfer-box" data-i18n="judgeSkip" hidden></button>
+            <details id="result-driving">
+              <summary tabindex="0" data-i18n="judgeDriving"></summary>
+              <div id="driving-stats"></div>
+              <div id="driving-components"></div>
+            </details>
           </div>
           <p id="result-incident"></p>
           <footer class="result-actions">
@@ -379,6 +405,7 @@
               <dt>Shift + W / ↑</dt><dd data-i18n="keyBoost"></dd>
               <dt>S / ↓</dt><dd id="key-stop"></dd>
               <dt>A D / ← →</dt><dd data-i18n="keySteer"></dd>
+              <dt>F / Q</dt><dd data-i18n="itemControls"></dd>
               <dt>R</dt><dd data-i18n="keyRecover"></dd>
               <dt id="key-siren-dt" hidden>H</dt><dd id="key-siren-dd" data-i18n="keySiren" hidden></dd>
               <dt>Space</dt><dd data-i18n="keySlowmo"></dd>
@@ -392,8 +419,9 @@
                 <dt>RT</dt><dd id="pad-drive" data-i18n="keyThrottle"></dd>
                 <dt>LT</dt><dd id="pad-stop" data-i18n="keyReverse"></dd>
                 <dt>LS / ←→</dt><dd data-i18n="keySteer"></dd>
-                <dt>A / RB</dt><dd data-i18n="keyBoost"></dd>
-                <dt>X / LB</dt><dd data-i18n="keySlowmo"></dd>
+                <dt>A</dt><dd data-i18n="keyBoost"></dd>
+                <dt>X</dt><dd data-i18n="keySlowmo"></dd>
+                <dt>RB / LB</dt><dd data-i18n="itemControls"></dd>
                 <dt>Y</dt><dd data-i18n="keyCam"></dd>
                 <dt>B / L3</dt><dd data-i18n="keySiren"></dd>
                 <dt>View</dt><dd data-i18n="keyRecover"></dd>
@@ -409,6 +437,7 @@
             <div id="records-content" hidden>
               <h3 data-i18n="personalBests"></h3>
               <div class="result-stats" id="records-bests"></div>
+              <p id="records-legacy" hidden></p>
               <h3 data-i18n="last10Title"></h3>
               <div id="records-list"></div>
             </div>
@@ -425,8 +454,8 @@
         <div class="loading-card chamfer">
           <h1 class="title-bilingual">
             <span class="brand-slashes"><i></i><i></i></span>
-            <span class="zh">临界车距</span>
-            <span class="en">Critical Distance</span>
+            <span class="zh">高速判官</span>
+            <span class="en">Highway Judge</span>
           </h1>
           <p data-i18n="loadingTitle">正在加载首段高速公路资源</p>
           <div class="loading-bar-track">
@@ -443,8 +472,8 @@
       <section id="error-overlay" class="overlay-screen hidden">
         <div class="loading-card chamfer">
           <h1 class="title-bilingual">
-            <span class="zh">临界车距</span>
-            <span class="en">Critical Distance</span>
+            <span class="zh">高速判官</span>
+            <span class="en">Highway Judge</span>
           </h1>
           <h2 style="color: var(--accent-red); font-size: 18px" data-i18n="errTitle">
             关键资源加载失败

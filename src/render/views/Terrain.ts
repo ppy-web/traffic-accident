@@ -54,7 +54,7 @@ function tunnelHill(): THREE.BufferGeometry {
 }
 
 interface Canopy { x: number; z: number; radius: number }
-function slope(key: number,textured: boolean, trees: Canopy[]): THREE.BufferGeometry {
+function slope(key: number,textured: boolean, trees: Canopy[], interchange: boolean): THREE.BufferGeometry {
   const positions: number[] = [], colors: number[] = [], uvs: number[] = [], indices: number[] = [];
   const tint = new THREE.Color();
   const rows = 50, width = distances.length;
@@ -64,7 +64,10 @@ function slope(key: number,textured: boolean, trees: Canopy[]): THREE.BufferGeom
       const z = chunkLength*(0.5-row/rows);
       for (let col=0;col<width;col++) {
         const i = positions.length/3, d = distances[col]!, x = side*d;
-        const h = terrainHeight(x,s);
+        const hill = terrainHeight(x,s);
+        const h = interchange && x > 0
+          ? THREE.MathUtils.lerp(Math.min(hill,-.2),hill,smoothstep(x,41,58))
+          : hill;
         const colorshift = 0.84+0.16*cos(2*PI*s/48+x*0.32)+0.1*sin(2*PI*s/120-x*0.81);
         const verge = d<16.5;
         const mountain = h>4;
@@ -152,11 +155,11 @@ export class Terrain {
     skyHaze(this.leaves,maps['day-sky']);
   }
 
-  build(key: number): {group: THREE.Group; forest: THREE.Mesh} {
+  build(key: number, interchange = false): {group: THREE.Group; forest: THREE.Mesh} {
     const result = new THREE.Group();
     const canopies: Canopy[] = [];
 
-    const covered = tunnelAt(key), fields = farmlandAt(key);
+    const covered = !interchange && tunnelAt(key), fields = farmlandAt(key);
     if (covered) {
       const cover = new THREE.Mesh(tunnelHill(),this.grass);
       cover.receiveShadow = true;
@@ -168,6 +171,7 @@ export class Terrain {
     const midpoint = (key+0.5)*chunkLength;
     const region = biomeAt(midpoint);
     const tree = (x: number,z: number,h: number,id: number,close: boolean,bush = false) => {
+      if (interchange && x > 0 && x < 58) return;
       const [left,top,right,bottom,stem] = species[id]!;
       const ground = terrainHeight(x,midpoint-z);
       const baseY = covered && abs(z)<66 ? Math.max(rockHeight(x,z),ground) : ground;
@@ -215,7 +219,7 @@ export class Terrain {
         tree(x,rand(-100,100),rand(7.8,17),rng.pick([0,1,2,3])!,false);
       }
     }
-    const earth = new THREE.Mesh(slope(key,!!this.grass.map,canopies),this.grass);
+    const earth = new THREE.Mesh(slope(key,!!this.grass.map,canopies,interchange),this.grass);
     earth.receiveShadow = true;
     earth.layers.set(3);
     result.add(earth,this.mirrorFields.clone());

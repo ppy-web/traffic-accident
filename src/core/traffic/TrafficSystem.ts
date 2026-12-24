@@ -29,6 +29,13 @@ export interface TrafficCar extends RoadUser {
   kind?: VehicleKind;
   /** 违规/乱入高速目标（电动三轮、二轮、农机、逆行、倒车、恶意加塞等） */
   rogue?: boolean;
+  /** 通缉期间保留同一辆交通车，避免距离回收将其突然传送。 */
+  bounty?: 2000 | 4000;
+  hp?: number;
+  counterCooldown?: number;
+  disabledSec?: number;
+  slipSec?: number;
+  punctureSec?: number;
   /** 危险报警双闪灯 */
   hazardLights?: boolean;
   /** 正在高速倒车 */
@@ -204,9 +211,11 @@ export class TrafficSystem {
     playerSpeedMs: number,
     playerX: number,
     explodeAtAge?: number,
+    allowPolice = false,
+    powerBoost = 1,
   ): TrafficCar | null {
     const car = this.cars.find(c => c.id === carId);
-    if (!car || car.smashed || car.kind === 'police') return null;
+    if (!car || car.smashed || (!allowPolice && car.kind === 'police')) return null;
     const spec = VEHICLE_KIND_SPECS[vehicleKind(car)];
     const lightBoost = spec.lightTarget ? 1.28 : 1.05;
     car.smashed = true;
@@ -219,9 +228,9 @@ export class TrafficSystem {
     car.launchY = 0.3;
     car.launchPitch = 0;
     car.launchRoll = 0;
-    car.launchVx = pushSide * (2.6 + Math.min(3.8, playerSpeedMs * 0.055)) * lightBoost;
-    car.launchVy = (11.5 + Math.min(8.5, playerSpeedMs * 0.14)) * lightBoost;
-    car.launchVz = Math.max(40, playerSpeedMs * 1.48 + 16);
+    car.launchVx = pushSide * (2.6 + Math.min(3.8, playerSpeedMs * 0.055)) * lightBoost * (0.85 + powerBoost * 0.45);
+    car.launchVy = (11.5 + Math.min(8.5, playerSpeedMs * 0.14)) * lightBoost * powerBoost;
+    car.launchVz = Math.max(40, playerSpeedMs * 1.48 + 16) * (0.75 + powerBoost * 0.35);
     return car;
   }
 
@@ -239,7 +248,7 @@ export class TrafficSystem {
     region?: DamageRegion,
   ): 'launched' | 'deflected' | null {
     const car = this.cars.find(c => c.id === carId);
-    if (!car || car.smashed || car.direction < 0) return null;
+    if (!car || car.smashed || car.direction < 0 || car.bounty) return null;
     const kind = vehicleKind(car);
     const isHeavy = kind === 'truck' || kind === 'bus';
     const isPolice = kind === 'police';
@@ -354,6 +363,24 @@ export class TrafficSystem {
         continue;
       }
 
+      // 失灵与打滑优先于险情的油门/转向覆盖，倒车与逆行仍按原方向减速。
+      if (car.disabledSec || car.slipSec) {
+        car.disabledSec = Math.max(0, (car.disabledSec ?? 0) - h);
+        car.slipSec = Math.max(0, (car.slipSec ?? 0) - h);
+        car.braking = true;
+        car.hazardLights = true;
+        car.speed = Math.max(0, car.speed - (car.disabledSec ? 13 : 8) * h);
+        car.s += car.speed * (car.wrongWay || car.reversing ? -1 : car.direction) * h;
+        const sway = car.slipSec ? 0.56 * Math.sin(car.slipSec * Math.PI * 2 / 1.5) : 0;
+        car.yaw = (car.wrongWay || car.direction < 0 ? Math.PI : 0) + sway;
+        const halfWidth = vehicleWidth(car) * 0.5 + 0.10;
+        const minX = car.direction > 0 ? HIGHWAY_SPEC.medianWidth / 2 + halfWidth : -TOTAL_ROAD_WIDTH / 2 + halfWidth;
+        const maxX = car.direction > 0 ? TOTAL_ROAD_WIDTH / 2 - halfWidth : -HIGHWAY_SPEC.medianWidth / 2 - halfWidth;
+        car.x = Math.min(maxX, Math.max(minX, car.x - Math.sin(sway) * Math.min(7, car.speed) * h));
+        if (!car.disabledSec && !car.slipSec) car.hazardLights = false;
+        continue;
+      }
+
       // 被撞偏离路线的大车或轻擦小车：横向甩偏、车身摇晃，随后稳住车身并入落点车道
       if ((car.knockTimer ?? 0) > 0) {
         const remaining = Math.max(0, (car.knockTimer ?? 0) - h);
@@ -458,8 +485,8 @@ export class TrafficSystem {
             (!leader || cargo.s < leader.s)) leader = cargo;
         let a = override?.ignoreLeader ? 0 : acceleration(car, leader);
         if (override?.approachSpeed !== undefined) {
-          const maxAccel = override.ignoreLeader ? 9.5 : 3.2;
-          const minAccel = override.ignoreLeader ? -6.0 : -3.8;
+          const maxAccel = override.ignoreLeader || car.bounty ? 9.5 : 3.2;
+          const minAccel = override.ignoreLeader || car.bounty ? -6.0 : -3.8;
           const desired = Math.max(minAccel, Math.min(maxAccel, (override.approachSpeed - car.speed) * 1.8));
           a = leader ? Math.min(desired, acceleration({ ...car, cruise: Math.max(42, override.approachSpeed) }, leader)) : desired;
         }
@@ -493,8 +520,8 @@ export class TrafficSystem {
       const frontEdge = Math.max(FRONT, player.speed * 9.5);
       const relative = car.s - player.s;
       const moveVel = (car.wrongWay || car.reversing) ? -car.speed : car.direction * car.speed;
-      if ((relative < -backEdge && moveVel < player.speed) ||
-          (relative > frontEdge && moveVel > player.speed)) {
+      if (!car.bounty && ((relative < -backEdge && moveVel < player.speed) ||
+          (relative > frontEdge && moveVel > player.speed))) {
         const edge = relative > frontEdge ? -backEdge : frontEdge;
         this.recycleCar(car, player, edge);
       }
@@ -514,6 +541,8 @@ export class TrafficSystem {
     car.prevS = car.s = s;
     car.prevX = car.x = laneCenter;
     car.speed = car.cruise;
+    car.bounty = car.hp = car.counterCooldown = undefined;
+    car.slipSec = car.disabledSec = undefined;
     car.loaded = car.truck;
     car.smashed = false;
     car.wrongWay = false;

@@ -10,7 +10,7 @@ const channel = process.env.BROWSER || 'chrome';
 const tasks = process.argv.slice(2);
 const reports = [];
 await mkdir(directory,{recursive:true});
-const server = await preview({base:'/critical-distance/',preview:{host:'127.0.0.1',port:5271,strictPort:false}});
+const server = await preview({base:'/highway-judge/',preview:{host:'127.0.0.1',port:5271,strictPort:false}});
 const origin = server.resolvedUrls.local[0];
 const url = origin + '?seed=1&scenario=A&mode=classic';
 let browser;
@@ -170,7 +170,7 @@ try {
         await see('#btn-start');
         report.loadMs=await page.evaluate(()=>Math.round(performance.now()));
         assert.deepEqual(await page.evaluate(()=>[typeof window.__M0_DEBUG__,typeof window.prepareDrive]),['undefined','undefined']);
-        assert.match((await el('#home h1').textContent()),/临界车距.*Critical Distance/);
+        assert.match((await el('#home h1').textContent()),/高速判官.*Highway Judge/);
         await click('#btn-lang');
         assert.match(await value('#btn-start'),/Start driving/i);
         await screenshot('home');

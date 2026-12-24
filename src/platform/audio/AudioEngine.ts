@@ -1,4 +1,5 @@
 import type { SimReadonlyState, MergedImpact } from '../../core/Simulation';
+import { nextExit } from '../../core/world/StageTimeline';
 import { BgmEngine } from './BgmEngine';
 
 interface Voice {
@@ -8,7 +9,7 @@ interface Voice {
   source: AudioBufferSourceNode;
 }
 
-/** 音源全部本地合成。持续音复用声道，碰撞与警示仅在正式驾驶/练习的事件边沿播放。 */
+/** 驾驶声与本站提供的短音效共用总线。持续音复用声道，碰撞与警示仅在正式驾驶/练习的事件边沿播放。 */
 export class AudioEngine {
   private ctx?: AudioContext;
   private bus?: GainNode;
@@ -20,6 +21,15 @@ export class AudioEngine {
   private passing: Voice[] = [];
   private siren?: { osc1: OscillatorNode; osc2: OscillatorNode; filter: BiquadFilterNode; gain: GainNode };
   private readonly bgm = new BgmEngine();
+  private readonly cues = new Map<string, AudioBuffer>();
+  private readonly playing = new Set<AudioBufferSourceNode>();
+  private voiceNode?: AudioBufferSourceNode;
+  private lastShot = 0;
+  private lastItemTotal = 0;
+  private lastPickupVoiceAt = -Infinity;
+  private lastWrongWayVoiceAt = -Infinity;
+  private lastMaxSpeedVoiceAt = -Infinity;
+  private endlessSpoken = false;
   private readonly warnedIds = new Set<string>();
   private lastRewardId = 0;
   private lastExplosionId = 0;
@@ -54,6 +64,13 @@ export class AudioEngine {
   }
 
   reset(): void {
+    this.stopCues();
+    this.lastShot = 0;
+    this.lastItemTotal = 0;
+    this.lastPickupVoiceAt = -Infinity;
+    this.lastWrongWayVoiceAt = -Infinity;
+    this.lastMaxSpeedVoiceAt = -Infinity;
+    this.endlessSpoken = false;
     this.warnedIds.clear();
     this.lastRewardId = 0;
     this.lastExplosionId = 0;
@@ -67,7 +84,118 @@ export class AudioEngine {
     this.mute();
   }
 
+  private cue(name: string, volume = 1): void {
+    const ctx = this.ctx;
+    const buffer = this.cues.get(name);
+    if (!ctx || !this.bus || !buffer) return;
+    const node = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    gain.gain.value = volume;
+    node.buffer = buffer;
+    node.connect(gain).connect(this.bus);
+    this.playing.add(node);
+    node.onended = () => this.playing.delete(node);
+    node.start();
+  }
+
+  cheer(): void { this.cue('cheer', 0.82); }
+
+  private speak(key: string, volume = 0.95): void {
+    const lang = document.documentElement.lang === 'en' ? 'en' : 'zh';
+    const buffer = this.cues.get(`${key}-${lang}`);
+    if (!this.ctx || !this.bus || !buffer) return;
+    if (this.voiceNode) {
+      try { this.voiceNode.stop(); } catch { /* 已结束 */ }
+      this.playing.delete(this.voiceNode);
+      this.voiceNode = undefined;
+    }
+    const node = this.ctx.createBufferSource();
+    const gain = this.ctx.createGain();
+    gain.gain.value = volume;
+    node.buffer = buffer;
+    node.connect(gain).connect(this.bus);
+    this.voiceNode = node;
+    this.playing.add(node);
+    node.onended = () => {
+      this.playing.delete(node);
+      if (this.voiceNode === node) this.voiceNode = undefined;
+    };
+    node.start();
+  }
+
+  private playMissileLaunch(): void {
+    if (!this.ctx || !this.bus) return;
+    const t = this.ctx.currentTime;
+    const whoosh = this.makeNoise(this.bus, 'bandpass', 1100, false);
+    whoosh.filter.frequency.exponentialRampToValueAtTime(280, t + 0.55);
+    whoosh.gain.gain.setValueAtTime(0.58, t);
+    whoosh.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.58);
+    whoosh.source.stop(t + 0.62);
+    this.pulse(0, 260, 48, 0.52, 0.32);
+  }
+
+  private playEmpBlast(): void {
+    if (!this.ctx || !this.bus) return;
+    const t = this.ctx.currentTime;
+    const zap = this.makeNoise(this.bus, 'highpass', 1400, false);
+    zap.gain.gain.setValueAtTime(0.36, t);
+    zap.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.65);
+    zap.source.stop(t + 0.68);
+    this.pulse(0, 420, 32, 0.72, 0.65);
+    this.pulse(0, 1280, 160, 0.28, 0.42, 0.03);
+  }
+
+  stopCues(): void {
+    for (const node of this.playing) {
+      try { node.stop(); } catch { /* 已结束 */ }
+    }
+    this.playing.clear();
+    this.voiceNode = undefined;
+  }
+
+  private judgeSounds(state: SimReadonlyState): void {
+    const t = state.simTime;
+    const exit = nextExit(state.distanceMeters);
+    if (exit && exit - state.distanceMeters <= 500 && !this.warnedIds.has('exit' + exit)) {
+      this.warnedIds.add('exit' + exit);
+      this.cue(document.documentElement.lang === 'en' ? 'exit-en' : 'exit-zh');
+    }
+    if (state.distanceMeters >= 30000 && !this.endlessSpoken) {
+      this.endlessSpoken = true;
+      this.speak('voice-endless');
+    }
+    const p = state.combat?.pursuit;
+    if (p) {
+      if (p.end === null && !this.warnedIds.has('wanted-' + p.id)) {
+        this.warnedIds.add('wanted-' + p.id);
+        this.speak('voice-wanted');
+      } else if (p.status === 'capture' && !this.warnedIds.has(p.id)) {
+        this.warnedIds.add(p.id);
+        this.cue('capture', 0.82);
+        this.speak('voice-captured');
+      } else if (p.status === 'escaped' && !this.warnedIds.has('esc-' + p.id)) {
+        this.warnedIds.add('esc-' + p.id);
+        this.speak('voice-escaped');
+      }
+    }
+    const total = (state.combat?.slots ?? []).reduce((sum, s) => sum + (s?.count ?? 0), 0);
+    if (total > this.lastItemTotal && t - this.lastPickupVoiceAt >= 6) {
+      this.lastPickupVoiceAt = t;
+      this.speak('voice-pickup');
+    }
+    this.lastItemTotal = total;
+    for (const shot of state.combat?.projectiles ?? []) {
+      if (this.lastShot < shot.id) {
+        this.lastShot = shot.id;
+        if (shot.kind === 'frog') this.cue('frog', 1.0);
+        else if (shot.kind === 'emp') this.playEmpBlast();
+        else this.playMissileLaunch();
+      }
+    }
+  }
+
   pause(): void {
+    this.stopCues();
     this.mute();
     this.bgm.setState({ ducked: true });
   }
@@ -88,6 +216,20 @@ export class AudioEngine {
 
   private build(ctx: AudioContext): void {
     this.ctx = ctx;
+    // 异步解码可选音效，网络或解码失败时保留 HUD，不能阻塞接管。
+    const voiceKeys = [
+      'voice-wanted', 'voice-captured', 'voice-escaped', 'voice-pickup',
+      'voice-endless', 'voice-wrongway', 'voice-brakefail', 'voice-blowout', 'voice-maxspeed',
+    ];
+    const audioFiles = [
+      'exit-zh', 'exit-en', 'frog', 'cheer', 'capture',
+      ...voiceKeys.flatMap(k => [`${k}-zh`, `${k}-en`]),
+    ];
+    for (const name of audioFiles) {
+      void fetch('./assets/audio/' + name + '.mp3').then(r => r.arrayBuffer())
+        .then(bytes => ctx.decodeAudioData(bytes))
+        .then(buffer => this.cues.set(name, buffer)).catch(() => {});
+    }
     this.bus = ctx.createGain();
     this.bus.gain.value = 0.46;
     const compressor = ctx.createDynamicsCompressor();
@@ -324,6 +466,7 @@ export class AudioEngine {
       smooth(this.running!.gain, 1);
       this.muted = false;
     }
+    if (state.mode === 'arcade') this.judgeSounds(state);
     const speed = state.pose.speedKmh;
     const load = Math.min(1.6, speed / 130);
     const highLoad = Math.max(0, Math.min(1, (speed - 120) / 129));
@@ -426,10 +569,15 @@ export class AudioEngine {
       this.playTruckAirHorn(pan, dist);
     }
 
-    // E 尊界 V800 断刹彩蛋声音报警：断裂瞬间崩断声 + 行驶期间周期性座舱报警音
+    if (state.wrongWayMeters >= 15 && t - this.lastWrongWayVoiceAt >= 8) {
+      this.lastWrongWayVoiceAt = t;
+      this.speak('voice-wrongway');
+    }
+    // E 尊界 V800 断刹彩蛋声音报警：断裂瞬间崩断声 + 语音警告 + 周期性座舱报警音
     const brakeFailed = !!state.pose.brakeFailed;
     if (brakeFailed && !this.prevBrakeFailed) {
       this.playBrakeSnapAlarm();
+      this.speak('voice-brakefail');
       this.lastBrakeAlarmAt = t;
     } else if (brakeFailed && speed > 18 && t - this.lastBrakeAlarmAt >= 2.2) {
       this.playBrakeBeep();
@@ -437,13 +585,16 @@ export class AudioEngine {
     }
     this.prevBrakeFailed = brakeFailed;
 
-    // D 险情：压中钉子泄气声 -> 延时爆胎爆响
+    // D 险情：压中钉子泄气声 -> 延时爆胎爆响 + 语音警告
     const punctured = !!state.pose.nailPunctured;
     if (punctured && !this.prevPunctured) this.playNailHiss();
     this.prevPunctured = punctured;
 
     const blowout = !!state.pose.tireBlowout;
-    if (blowout && !this.prevBlowout) this.playTireBlowout(state.pose.blowoutSide ?? 1);
+    if (blowout && !this.prevBlowout) {
+      this.playTireBlowout(state.pose.blowoutSide ?? 1);
+      this.speak('voice-blowout');
+    }
     this.prevBlowout = blowout;
 
     // K 险情：压中香蕉皮 / 积水 / 积雪侧滑音效
@@ -481,6 +632,10 @@ export class AudioEngine {
         this.pulse(0, 990 * comboLift, 1174 * comboLift, 0.12, 0.14, 0.07);
       } else {
         // 极速突破 / 完美避险提示音
+        if (popup.key === 'bonusMaxSpeed' && t - this.lastMaxSpeedVoiceAt >= 15) {
+          this.lastMaxSpeedVoiceAt = t;
+          this.speak('voice-maxspeed');
+        }
         this.pulse(0, 587 * comboLift, 880 * comboLift, 0.14, 0.16);
       }
     }

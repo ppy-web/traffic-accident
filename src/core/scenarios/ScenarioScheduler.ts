@@ -3,6 +3,8 @@ import type { ScenarioDef, ScenarioInstance, TrafficOverride, WorldQuery } from 
 import { areScenariosCompatible } from './advancedHazards';
 import { approach } from './encounter';
 import { difficultyAt } from './DifficultyCurve';
+import { exitSection, stageAt } from '../world/StageTimeline';
+import { nextTunnelBounds } from '../world/BiomeTimeline';
 
 export interface SchedulerOptions {
   /** 首次险情最早触发时间（s） */
@@ -26,6 +28,20 @@ export interface SchedulerOptions {
 }
 
 const MAX_CONCURRENT = 2;
+
+/** 仅用于无并发险情时发布的追击。保存调度游标，不把原局的计分事件带入练习。 */
+export interface SchedulerSnapshot {
+  pending: ScenarioType | null;
+  lastType: ScenarioType | null;
+  lastEndedAt: number;
+  lastEndedByType: [ScenarioType, number][];
+  completedCount: number;
+  drawn: ScenarioType[];
+  seq: number;
+  forcedScenario: ScenarioType | null;
+  forcedMultiHazard: boolean;
+  stageDistance: number;
+}
 
 function targetIdsOf(inc: Incident): Set<number> {
   const ids = new Set<number>();
@@ -55,6 +71,7 @@ export class ScenarioScheduler {
   private readonly multiHazardMinCompleted: number;
   forcedScenario: ScenarioType | null;
   forcedMultiHazard: boolean;
+  stageDistance = 0;
 
   private readonly activeInstances: ScenarioInstance[] = [];
   private readonly records: Incident[] = [];
@@ -66,6 +83,7 @@ export class ScenarioScheduler {
   private secondaryDeadline = 0;
   private readonly drawn = new Set<ScenarioType>();
   private seq = 0;
+  private previousCompleted = 0;
 
   constructor(defs: readonly ScenarioDef[], options?: SchedulerOptions) {
     this.defs = defs;
@@ -103,7 +121,38 @@ export class ScenarioScheduler {
   }
 
   get completedCount(): number {
-    return this.records.length - this.activeInstances.length;
+    return this.previousCompleted + this.records.length - this.activeInstances.length;
+  }
+
+  snapshotSchedule(): SchedulerSnapshot {
+    return {
+      pending: this.pending?.id ?? null, lastType: this.lastType, lastEndedAt: this.lastEndedAt,
+      lastEndedByType: [...this.lastEndedByType], completedCount: this.completedCount,
+      drawn: [...this.drawn], seq: this.seq, stageDistance: this.stageDistance,
+      forcedScenario: this.forcedScenario, forcedMultiHazard: this.forcedMultiHazard,
+    };
+  }
+
+  restoreSchedule(snapshot: SchedulerSnapshot): void {
+    this.reset();
+    this.pending = this.allDefs.find(def => def.id === snapshot.pending) ?? null;
+    this.lastType = snapshot.lastType;
+    this.lastEndedAt = snapshot.lastEndedAt;
+    for (const [type, end] of snapshot.lastEndedByType) this.lastEndedByType.set(type, end);
+    this.previousCompleted = snapshot.completedCount;
+    for (const type of snapshot.drawn) this.drawn.add(type);
+    this.seq = snapshot.seq;
+    this.stageDistance = snapshot.stageDistance;
+    this.forcedScenario = snapshot.forcedScenario;
+    this.forcedMultiHazard = snapshot.forcedMultiHazard;
+  }
+
+  private available(def: ScenarioDef, ctx: WorldQuery): boolean {
+    if (def.id === 'tunnelAccident' && ctx.mode === 'arcade') {
+      const center = nextTunnelBounds(ctx.playerS).centerS;
+      if (exitSection(this.stageDistance + center - ctx.playerS, true)) return false;
+    }
+    return def.isAvailable?.(ctx) ?? true;
   }
 
   private eligibleDefs(ctx: WorldQuery): ScenarioDef[] {
@@ -113,7 +162,7 @@ export class ScenarioScheduler {
     }
     const unlocked = this.defs.filter(d =>
       (this.completedCount > 0 || !this.unlockAfterFirst.has(d.id)) &&
-      (d.isAvailable ? d.isAvailable(ctx) : true),
+      this.available(d, ctx),
     );
     if (unlocked.length && unlocked.every(d => this.drawn.has(d.id))) this.drawn.clear();
     const ready = unlocked.filter((def) => {
@@ -161,7 +210,7 @@ export class ScenarioScheduler {
     const usedTargets = targetIdsOf(primary);
     const pool = (this.forcedMultiHazard ? this.allDefs : this.defs).filter(def => {
       if (!areScenariosCompatible(primary.type, def.id)) return false;
-      if (def.isAvailable && !def.isAvailable(ctx)) return false;
+      if (!this.available(def, ctx)) return false;
       const prev = this.lastEndedByType.get(def.id);
       return prev === undefined || ctx.simTime - prev >= def.cooldown * 0.5;
     });
@@ -218,11 +267,11 @@ export class ScenarioScheduler {
     if (ctx.playerPose.reversing || ctx.playerPose.linearVelocity.z > .1) return [];
 
     const gap = this.minGapSec ?? difficultyAt(this.completedCount).minGapSec;
-    const due = this.records.length === 0 ? this.firstDelaySec : this.lastEndedAt + gap;
+    const due = this.completedCount === 0 ? this.firstDelaySec : this.lastEndedAt + gap;
     const remaining = due - ctx.simTime;
-    if (this.records.length && ctx.simTime - this.lastEndedAt < Math.min(2, gap)) return [];
+    if (this.completedCount && ctx.simTime - this.lastEndedAt < Math.min(2, gap)) return [];
     if (this.forcedScenario && this.pending?.id !== this.forcedScenario) this.pending = null;
-    if (!this.forcedScenario && this.pending?.isAvailable && !this.pending.isAvailable(ctx)) {
+    if (!this.forcedScenario && this.pending && !this.available(this.pending, ctx)) {
       this.pending = null;
     }
     this.pending ??= ctx.rng.pick(this.eligibleDefs(ctx)) ?? null;
@@ -244,7 +293,8 @@ export class ScenarioScheduler {
       this.wantSecondary = true;
       this.secondaryDeadline = ctx.simTime + 3.2;
     } else if (this.enableMultiHazard && !this.forcedScenario && this.completedCount >= this.multiHazardMinCompleted) {
-      this.wantSecondary = ctx.rng.next() < this.multiHazardChance;
+      const chance = this.multiHazardChance * (stageAt(this.stageDistance) >= 3 ? 1.75 : 1);
+      this.wantSecondary = ctx.rng.next() < chance;
       this.secondaryDeadline = ctx.simTime + 2.4;
     } else {
       this.wantSecondary = false;
@@ -325,5 +375,7 @@ export class ScenarioScheduler {
     this.secondaryDeadline = 0;
     this.drawn.clear();
     this.seq = 0;
+    this.stageDistance = 0;
+    this.previousCompleted = 0;
   }
 }

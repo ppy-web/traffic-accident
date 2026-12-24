@@ -22,11 +22,12 @@ export class EndConditionResolver {
   }
 
   /** 在当前固定步末尾检查是否需要结束驾驶 */
-  resolve(damagePct: number, enforcement?: 'policeCrash' | 'arrested'): EndReason | null {
+  resolve(damagePct: number, enforcement?: 'policeCrash' | 'arrested', exited = false): EndReason | null {
     if (this.lockedReason) return null;
     if (enforcement) return this.lock(enforcement);
     if (this.pendingTotaled || damagePct >= 100) return this.lock('scrap');
     if (this.pendingSevere) return this.lock('severe');
+    if (exited) return this.lock('exit');
     return null;
   }
 

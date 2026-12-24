@@ -1,0 +1,96 @@
+import { nextExit, type AppCommands, type HudSnapshot, type ItemKind } from '../app/UIStore';
+import type { I18n } from '../platform/i18n/I18n';
+import { element } from './ReviewScreens';
+import './styles/judge.css';
+
+const icons: Record<ItemKind, string> = {
+  missile: '<path d="M8 15C9 8 15 4 21 3c0 6-4 12-11 13l-2-1Zm4-6-6 1-3 4 5 1m7-1-1 5-4 2v-5M6 18l-3 3"/><circle cx="16" cy="8" r="1.6"/>',
+  emp: '<path d="M14 2 7 13h4l-1 9 7-12h-4zM6 6a8 8 0 0 0 0 12m12 0a8 8 0 0 0 0-12"/>',
+  frog: '<path fill="#f5c542" d="M4 17C2 12 7 12 6 7 6 1 18 1 18 7c-1 5 4 5 2 10-1 5-15 5-16 0Z"/><path stroke="#432" d="M11 10h2"/><g fill="#14232e" stroke="#6ca65b"><circle cx="9" cy="7" r="1.6"/><circle cx="15" cy="7" r="1.6"/></g><ellipse fill="#efe0b9" cx="12" cy="16" rx="5" ry="3"/>',
+};
+
+function notice(box: HTMLElement, message: string, fraction: number): void {
+  box.hidden = !message;
+  if (!message) return;
+  const label = box.firstElementChild!;
+  if (label.textContent !== message) label.textContent = message;
+  box.style.setProperty('--portion', String(Math.max(0, Math.min(1, fraction))));
+}
+
+/** 仅显示固定步结果，不在界面推演弹道或更改积分。 */
+export class JudgeHud {
+  private readonly slots = [element('item-slot-0'), element('item-slot-1'), element('item-slot-2')];
+  private readonly use = element('touch-item') as HTMLButtonElement;
+  private readonly banner = element('capture-banner');
+  private readonly pursuit = element('pursuit-notice');
+  private readonly ramp = element('ramp-notice');
+  private skipped = '';
+
+  constructor(private readonly i18n: I18n, commands: AppCommands) {
+    this.slots.forEach((slot, i) => slot.onclick = () => commands.selectItem(i));
+    this.use.onclick = commands.useItem;
+    this.banner.onclick = () => {
+      this.skipped = this.banner.dataset.event ?? '';
+      this.banner.hidden = true;
+    };
+  }
+
+  render(s: HudSnapshot): void {
+    const c = s.combat;
+    const rack = element('item-rack');
+    const exit = s.result?.reason === 'exit';
+    if (s.highlight) {
+      const badge = document.querySelector<HTMLElement>('.crash-badge')!;
+      badge.classList.toggle('exit', exit);
+      badge.lastElementChild!.textContent = this.i18n.t(exit ? 'exitCoasting' : 'crashTag');
+    }
+    rack.hidden = !c || s.gameMode !== 'arcade' || s.home || (!!s.result && !s.replay);
+    if (!c || rack.hidden) {
+      this.skipped = '';
+      this.banner.hidden = this.pursuit.hidden = this.ramp.hidden = true;
+      return;
+    }
+    this.slots.forEach((slot, i) => {
+      const item = c.slots[i];
+      const label = item ? `${this.i18n.t('judgeItem-' + item.kind)} ×${item.count}` : this.i18n.t('judgeSlotEmpty');
+      const selected = i === c.selected;
+      if (slot.title !== label) {
+        slot.title = label;
+        slot.setAttribute('aria-label', label);
+        slot.innerHTML = item
+          ? '<svg viewBox="0 0 24 24" aria-hidden="true">' + icons[item.kind] + '</svg><span class="item-count">' + item.count + '</span>'
+          : String(i + 1);
+      }
+      if (slot.getAttribute('aria-pressed') !== String(selected)) slot.setAttribute('aria-pressed', String(selected));
+    });
+    const item = c.slots[c.selected];
+    this.use.disabled = !item || s.replay;
+    const name = this.i18n.t(item ? 'judgeItem-' + item.kind : 'useItem');
+    if (this.use.firstElementChild!.textContent !== name) this.use.firstElementChild!.textContent = name;
+    const p = c.pursuit;
+    this.banner.hidden = !p || p.status !== 'capture' || this.skipped === p.id || s.paused || s.replay || s.simTime - (p.end ?? 0) >= 1.85;
+    if (!this.banner.hidden && p) {
+      this.banner.dataset.event = p.id;
+      this.banner.classList.toggle('quiet', s.reducedMotion);
+    }
+    if (!p || p.end !== null) {
+      notice(this.pursuit, p?.status === 'escaped' ? this.i18n.t('targetEscaped') : '', 0);
+    } else {
+      const gap = s.targetGap ?? 0;
+      const headline = this.i18n.t('targetWanted', { kind: this.i18n.t('target-' + p.kind), bounty: p.bounty });
+      const detail = p.counter ? this.i18n.t('counter-' + p.counter) : (gap < 0 ? '▼ ' : '▲ ') + Math.abs(gap) + ' m';
+      notice(this.pursuit, headline + '  ·  ' + detail + '  ·  ' + Math.ceil(p.hp) + ' HP', p.hp / p.maxHp);
+    }
+
+    const meters = s.distanceKm * 1000;
+    const upcoming = nextExit(meters);
+    const remaining = upcoming === null ? Infinity : upcoming - meters;
+    if (s.rampMeters) {
+      notice(this.ramp, this.i18n.t('rampOn', { meters: Math.ceil(80 - s.rampMeters) }), s.rampMeters / 80);
+    } else if (remaining <= 2000) {
+      notice(this.ramp, '↗ ' + this.i18n.t('rampCountdown', { meters: Math.ceil(remaining) }), 1 - remaining / 2000);
+    } else {
+      notice(this.ramp, meters >= 30000 && meters < 30200 ? this.i18n.t('endlessAlert') : '', 1);
+    }
+  }
+}

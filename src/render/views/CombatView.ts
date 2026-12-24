@@ -1,0 +1,201 @@
+import * as THREE from 'three';
+import type { SimReadonlyState } from '../../core/Simulation';
+import type { ItemKind } from '../../core/combat/CombatSystem';
+import { vehicleHeight, vehicleWidth } from '../../core/traffic/TrafficSystem';
+import { MilkFrogMesh } from './MilkFrogMesh';
+import { StaticBatch } from './StaticBatch';
+
+const unlit = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+const ring = new THREE.RingGeometry(.92, 1, 32).rotateX(-Math.PI / 2);
+const ground = new THREE.MeshBasicMaterial({ color: 0xffda43, transparent: true, opacity: .72, depthWrite: false });
+const cube = new THREE.BoxGeometry(1.52, 1.52, 1.52);
+const sides = new THREE.EdgesGeometry(cube);
+const edge = new THREE.LineBasicMaterial({ color: 0xfff49a, toneMapped: false });
+const empDome = new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+const empRing = new THREE.RingGeometry(0.76, 1, 36).rotateX(-Math.PI / 2);
+
+function supply() {
+  const group = new THREE.Group();
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const pen = canvas.getContext('2d')!;
+  pen.fillStyle = '#ffd449';
+  pen.fillRect(0, 0, 128, 128);
+  pen.fillStyle = '#142c42';
+  pen.fillRect(7, 7, 114, 114);
+  pen.fillStyle = '#ffe260';
+  pen.textAlign = 'center';
+  pen.font = 'bold 108px sans-serif';
+  pen.fillText('?', 64, 103);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const box = new THREE.Mesh(cube, new THREE.MeshBasicMaterial({ map, toneMapped: false }));
+  box.add(new THREE.LineSegments(sides, edge));
+  const light = new THREE.Mesh(ring, ground);
+  light.position.y = .06;
+  group.add(box, light);
+  return group;
+}
+
+function projectile(kind: ItemKind): THREE.Object3D {
+  if (kind === 'frog') {
+    const group = new THREE.Group();
+    const frog = new MilkFrogMesh();
+    const shock = new THREE.Mesh(
+      ring,
+      new THREE.MeshBasicMaterial({ color: 0xffe252, transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
+    );
+    shock.position.y = 0.14;
+    shock.scale.setScalar(2.6);
+    group.add(frog, shock);
+    return group;
+  }
+  if (kind === 'emp') {
+    const group = new THREE.Group();
+    const dome = new THREE.Mesh(empDome, new THREE.MeshBasicMaterial({
+      color: 0x4ee8ff, transparent: true, opacity: 0.36, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false,
+    }));
+    const outer = new THREE.Mesh(empRing, new THREE.MeshBasicMaterial({
+      color: 0x9ef6ff, transparent: true, opacity: 0.92, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false,
+    }));
+    outer.position.y = 0.18;
+    const mid = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({
+      color: 0x22c8ff, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false,
+    }));
+    mid.position.y = 1.4;
+    mid.scale.setScalar(0.72);
+    group.add(dome, outer, mid);
+    return group;
+  }
+  const batch = new StaticBatch();
+  const barrel = new THREE.CylinderGeometry(.32, .34, 2.85, 10).rotateX(Math.PI / 2);
+  batch.add(barrel, 0xffede1, 0, 1.35, 0);
+  batch.add(new THREE.ConeGeometry(.36, 1.15, 10).rotateX(-Math.PI / 2), 0xff3b22, 0, 1.35, -1.95);
+  batch.add(new THREE.ConeGeometry(.36, 3.6, 10).rotateX(Math.PI / 2), 0xffbe22, 0, 1.35, 3.15);
+  batch.add(new THREE.TorusGeometry(0.55, 0.08, 6, 16), 0xff7020, 0, 1.35, 0.9);
+  batch.box(0xff3020, 0, 1.35, 1.15, 1.45, .14, .85);
+  batch.box(0xff3020, 0, 1.35, 1.15, .14, 1.45, .85);
+  const group = new THREE.Group();
+  group.add(batch.mesh(unlit));
+  return group;
+}
+
+// 在主相机和镜面通道中共用同一标记。远处适当放大，避免血条缩成一个像素。
+function marker() {
+  const g = new THREE.Group();
+  const triangle = new THREE.ConeGeometry(.32, .42, 4).rotateZ(Math.PI);
+  const red = new THREE.MeshBasicMaterial({ color: 0xff3739, toneMapped: false, depthTest: false, depthWrite: false });
+  const pin = new THREE.Mesh(triangle, red);
+  const bar = new THREE.BoxGeometry(2.1, .165, .08);
+  const back = new THREE.Mesh(bar, new THREE.MeshBasicMaterial({ color: 0x230e0f, depthTest: false, depthWrite: false }));
+  const health = new THREE.Mesh(bar, red);
+  health.position.y = back.position.y = .42;
+  back.scale.set(1.05, 1.55, 1);
+  back.renderOrder = 8;
+  pin.renderOrder = health.renderOrder = 9;
+  g.add(pin, back, health);
+  return { g, health };
+}
+
+function reticle() {
+  const batch = new StaticBatch();
+  for (const x of [-1, 1]) for (const y of [-1, 1]) {
+    batch.box(0xffffff, x * .8, y, 0, .48, .068, .07);
+    batch.box(0xffffff, x, y * .8, 0, .068, .48, .07);
+  }
+  const mesh = batch.mesh(new THREE.MeshBasicMaterial({ depthTest: false, depthWrite: false, toneMapped: false }));
+  mesh.renderOrder = 7;
+  return mesh;
+}
+
+export class CombatView {
+  readonly root = new THREE.Group();
+  private readonly boxes: THREE.Group[] = [];
+  private readonly shots = new Map<ItemKind, THREE.Object3D[]>();
+  private readonly wanted = marker();
+  private readonly lock = reticle();
+
+  constructor() {
+    this.root.add(this.wanted.g, this.lock);
+  }
+
+  update(state: SimReadonlyState, reduced: boolean, visible: boolean): void {
+    const c = state.combat;
+    this.root.visible = !!c && visible && state.mode === 'arcade' && !state.demo;
+    if (!this.root.visible || !c) return;
+    const origin = state.originOffsetZ;
+    const s = origin - state.pose.position.z;
+    const time = reduced ? 0 : state.simTime;
+    for (const box of this.boxes) box.visible = false;
+    c.boxes.forEach((item, i) => {
+      if (Math.abs(item.s - s) > 310) return;
+      if (!this.boxes[i]) {
+        const box = this.boxes[0]?.clone() ?? supply();
+        this.boxes[i] = box;
+        this.root.add(box);
+      }
+      const box = this.boxes[i]!;
+      box.visible = true;
+      box.position.set(item.x, 0, origin - item.s);
+      box.children[0]!.position.y = 1.48 + Math.sin(time * 3.4) * .24;
+      box.children[0]!.rotation.y = time * 1.6;
+      box.children[1]!.scale.setScalar(1.48 + Math.sin(time * 4.2) * .22);
+    });
+    for (const pool of this.shots.values()) for (const shot of pool) shot.visible = false;
+    for (const p of c.projectiles) {
+      let pool = this.shots.get(p.kind);
+      if (!pool) this.shots.set(p.kind, pool = []);
+      let obj = pool.find(item => !item.visible);
+      if (!obj) {
+        obj = projectile(p.kind);
+        pool.push(obj);
+        this.root.add(obj);
+      }
+      obj.visible = true;
+      obj.position.set(p.x, 0, origin - p.s);
+      if (p.kind === 'frog') {
+        const frog = obj.children[0] as MilkFrogMesh;
+        const shock = obj.children[1] as THREE.Mesh;
+        frog.bounce(p.age, reduced);
+        const hop = (p.age * 3.15) % 1;
+        shock.scale.setScalar(2.2 + hop * 2.8);
+        (shock.material as THREE.MeshBasicMaterial).opacity = (reduced ? 0.3 : 0.72) * (1 - hop);
+      } else if (p.kind === 'emp') {
+        const progress = Math.min(1, p.age / 0.6);
+        const radius = 28 * (1 - (1 - progress) * (1 - progress));
+        const fade = Math.max(0, 1 - p.age / 0.85);
+        obj.scale.set(radius, Math.max(0.5, radius * 0.42), radius);
+        for (let cIdx = 0; cIdx < obj.children.length; cIdx++) {
+          const mat = (obj.children[cIdx] as THREE.Mesh).material as THREE.MeshBasicMaterial;
+          mat.opacity = (reduced ? 0.25 : cIdx === 0 ? 0.34 : 0.92) * fade;
+        }
+      } else {
+        obj.rotation.z = reduced ? 0 : p.age * 14;
+      }
+    }
+
+    this.wanted.g.visible = this.lock.visible = false;
+    const p = c.pursuit;
+    if (p?.end === null) {
+      const target = state.traffic.find(car => car.id === p.targetId);
+      if (target) {
+        const { g, health } = this.wanted;
+        const scale = Math.max(1, Math.abs(target.s - s) * .04);
+        g.visible = true;
+        g.position.set(target.x, vehicleHeight(target) + .44 * scale, origin - target.s);
+        g.scale.setScalar(scale);
+        health.scale.x = p.hp / p.maxHp;
+        health.position.x = (health.scale.x - 1) * 1.05;
+      }
+    }
+    if (c.lock) {
+      const target = state.traffic.find(car => car.id === c.lock!.targetId);
+      if (target) {
+        this.lock.visible = true;
+        this.lock.position.set(target.x, vehicleHeight(target) * .55, origin - target.s);
+        this.lock.scale.set(vehicleWidth(target) * .72, vehicleHeight(target) * .65, 1);
+        (this.lock.material as THREE.MeshBasicMaterial).color.setHex(0xff362e);
+      }
+    }
+  }
+}

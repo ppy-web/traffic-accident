@@ -1,4 +1,4 @@
-# 临界车距 · Critical Distance
+# 高速判官 · Highway Judge
 
 依据 [plan.md](../doc/plan.md) v1.0 绘制的首版高保真 UI 设计稿。双击 [index.html](index.html) 可在本机按布局、语言和流程筛选，预览任一状态并打开 PNG 原图。需要快速评审时可先看 [overview.png](overview.png)。
 

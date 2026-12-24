@@ -1,0 +1,105 @@
+import { SeededRandom } from '../rng/SeededRandom';
+import { getForwardLaneCenterX } from '../world/HighwayConfig';
+
+export const ITEM_KINDS = ['missile', 'emp', 'frog'] as const;
+export type ItemKind = typeof ITEM_KINDS[number];
+export const ITEM_SLOT_COUNT = 3;
+export type ItemSlotIndex = 0 | 1 | 2;
+
+export interface ItemBox {
+  id: number;
+  s: number;
+  x: number;
+  kind: ItemKind;
+}
+
+export const ITEM_PICKUP_COUNT = 10;
+export const MAX_ITEM_STACK = 99;
+
+export interface ItemSlot {
+  kind: ItemKind;
+  count: number;
+}
+
+export interface Inventory {
+  slots: [ItemSlot | null, ItemSlot | null, ItemSlot | null];
+  selected: ItemSlotIndex;
+  boxes: ItemBox[];
+}
+
+export interface SupplySchedule {
+  seed: number;
+  nextDistance: number;
+  nextId: number;
+}
+
+const lanes = [0, 1, 2] as const;
+
+/** 独立随机序列。前进里程只决定何时生成，投放后固定世界坐标，不随倒车、浮动原点移动。 */
+export class ItemSystem {
+  private readonly rng = new SeededRandom();
+  private nextDistance = 0;
+  private nextId = 1;
+
+  reset(seed: number): void {
+    this.rng.setState(seed ^ 0x2fa5b61);
+    this.nextDistance = this.rng.range(600, 800);
+    this.nextId = 1;
+  }
+
+  save(): SupplySchedule {
+    return { seed: this.rng.getState(), nextDistance: this.nextDistance, nextId: this.nextId };
+  }
+
+  restore(s: SupplySchedule): void {
+    this.rng.setState(s.seed);
+    this.nextDistance = s.nextDistance;
+    this.nextId = s.nextId;
+  }
+
+  supply(inv: Inventory, distance: number, s: number, x: number, pursuing: boolean, hazard: boolean): void {
+    if (pursuing && this.nextDistance > distance + 360 && !inv.boxes.some(b => b.s > s + 140)) {
+      this.nextDistance = distance + 360;
+    }
+    if (this.nextDistance > distance + 360 || inv.boxes.length >= 4) return;
+    const nearest = lanes.reduce((a, b) =>
+      Math.abs(getForwardLaneCenterX(b) - x) < Math.abs(getForwardLaneCenterX(a) - x) ? b : a);
+    const lane = pursuing && this.rng.next() < 0.55 ? nearest : this.rng.pick(lanes)!;
+    inv.boxes.push({
+      id: this.nextId++,
+      s: s + Math.max(0, this.nextDistance - distance),
+      x: getForwardLaneCenterX(lane),
+      kind: this.rng.pick(ITEM_KINDS)!,
+    });
+    const stage = Math.min(3, Math.floor(this.nextDistance / 10000));
+    const spacing = this.nextDistance < 2000 ? this.rng.range(600, 800)
+      : pursuing ? this.rng.range(145, 220) : this.rng.range(410, 570) - stage * 45;
+    this.nextDistance += (hazard && distance >= 2000 ? 1.35 : 1) * spacing;
+  }
+
+  pickUp(inv: Inventory, prevS: number, s: number, x: number): boolean {
+    let picked = false;
+    for (let i = inv.boxes.length - 1; i >= 0; i--) {
+      const box = inv.boxes[i]!;
+      if (box.s < s - 35 || box.s > s + 800) {
+        inv.boxes.splice(i, 1);
+        continue;
+      }
+      if (box.s < Math.min(prevS, s) - 2 || box.s > Math.max(prevS, s) + 2 || Math.abs(box.x - x) > 1.48) continue;
+      const existing = inv.slots.find(s => s?.kind === box.kind && s.count < MAX_ITEM_STACK);
+      if (existing) {
+        existing.count = Math.min(MAX_ITEM_STACK, existing.count + ITEM_PICKUP_COUNT);
+        inv.boxes.splice(i, 1);
+        picked = true;
+        continue;
+      }
+      const slot = inv.slots.indexOf(null);
+      if (slot < 0) continue;
+      inv.slots[slot] = { kind: box.kind, count: ITEM_PICKUP_COUNT };
+      if (!inv.slots[inv.selected]) inv.selected = slot as ItemSlotIndex;
+      inv.boxes.splice(i, 1);
+      picked = true;
+    }
+    return picked;
+  }
+}

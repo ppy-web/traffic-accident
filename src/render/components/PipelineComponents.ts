@@ -1,4 +1,5 @@
 import type { TrafficView } from '../views/TrafficView';
+import { CombatView } from '../views/CombatView';
 import * as THREE from 'three';
 import { Component } from '@xviewer.js/core';
 import type { UIStore } from '../../app/UIStore';
@@ -7,6 +8,7 @@ import { CollisionEffects } from '../effects/CollisionEffects';
 import { SpeedFx } from '../effects/SpeedFx';
 import { Showroom } from '../views/Showroom';
 import { tunnelCover } from '../views/Scenery';
+import { exitCoast } from '../views/ExitRamp';
 import { vehicleLength } from '../../core/traffic/TrafficSystem';
 import { HIGHWAY_SPEC } from '../../core/world/HighwayConfig';
 import type { Simulation, SimReadonlyState } from '../../core/Simulation';
@@ -76,6 +78,8 @@ export class InputComponent extends Component {
     if (frame.actions.switchView) {
       this.ctx.onToggleView();
     }
+    if (frame.actions.cycleItem) this.ctx.sim.cycleItem();
+    if (frame.actions.useItem) this.ctx.sim.useItem();
     if (frame.actions.slowmo) this.ctx.onSlowmo();
     if (frame.actions.recover) this.ctx.onRecover();
     if (frame.actions.siren) this.ctx.onToggleSiren();
@@ -123,6 +127,7 @@ export class PresenterComponent extends Component {
   private readonly ctx: PipelineContext;
   private hudTimer = 0;
   private readonly guides = new THREE.Group();
+  private readonly combat = new CombatView();
   private readonly effects = new CollisionEffects();
   private readonly speedFx = new SpeedFx();
   private guidesAdded = false;
@@ -144,7 +149,7 @@ export class PresenterComponent extends Component {
         line.position.set(side * HIGHWAY_SPEC.laneWidth / 2, 0.035, -23);
         this.guides.add(line);
       }
-      this.viewer.scene.add(this.guides, this.effects.root, this.speedFx.streaks);
+      this.viewer.scene.add(this.combat.root, this.guides, this.effects.root, this.speedFx.streaks);
       this.guidesAdded = true;
     }
     const lane = Math.max(0, Math.min(2, Math.floor((state.pose.position.x - HIGHWAY_SPEC.medianWidth / 2) / HIGHWAY_SPEC.laneWidth)));
@@ -154,9 +159,12 @@ export class PresenterComponent extends Component {
     const signalTime = screen.home ? state.realTime : state.simTime;
     this.ctx.carView.setVehicle(state.vehicle);
     const sirenLightsOn = screen.home || screen.policeSiren || state.policeAlert.status !== 'none';
+    const coasting = screen.highlight && screen.result?.reason === 'exit';
+    const pose = coasting ? exitCoast(state.pose, state.distanceMeters, this.ctx.session.highlightProgress,
+      this.ctx.sim.spec.wheelRadius) : state.pose;
     this.ctx.carView.syncPose(
-      state.prevPose,
-      state.pose,
+      coasting ? pose : state.prevPose,
+      pose,
       state.alpha,
       state.distanceMeters,
       signalTime,
@@ -168,23 +176,27 @@ export class PresenterComponent extends Component {
       !screen.highlight && !screen.replay && !screen.practiceOriginal;
     this.ctx.carView.root.visible = this.ctx.roadView.root.visible = this.ctx.trafficView.root.visible = !showroom;
     this.effects.count = this.ctx.quality.preset.shadowsEnabled ? 54 : 26;
+    this.combat.update(state, screen.reducedMotion, !showroom && !screen.highlight);
     this.effects.update(state, this.ctx.uiStore.snapshot.highlight ? this.ctx.session.impactTail : 0);
     this.ctx.effects = this.effects;
     this.ctx.speedFx = this.speedFx;
     this.speedFx.reducedMotion = screen.reducedMotion;
     const speedKmh = state.pose.speedKmh;
     const playerS = state.originOffsetZ - state.pose.position.z;
+    // 插值后车身比物理帧滞后，抵消这段差值使出口在世界坐标中保持固定。
+    const carZ = this.ctx.carView.root.position.z;
+    this.ctx.roadView.update(carZ, state.originOffsetZ, speedKmh,
+      state.mode === 'arcade' && !state.demo ? state.distanceMeters + state.pose.position.z - carZ : null);
     const activeDrive = !screen.home && !screen.paused && !screen.highlight && (!screen.result || screen.replay);
     const { exposureBoost, darkAdapt, glareAdapt } = this.speedFx.update(
       dt,
       state,
       this.ctx.carView.root,
       this.ctx.quality.preset.tier,
-      tunnelCover(playerS),
+      this.ctx.roadView.inInterchange ? 0 : tunnelCover(playerS),
       activeDrive,
     );
     const viewRange = 325 + Math.max(0, Math.min(1, (speedKmh - 120) / 129)) * 155;
-    this.ctx.roadView.update(this.ctx.carView.root.position.z, state.originOffsetZ, speedKmh);
     this.ctx.trafficView.update(state.traffic, state.originOffsetZ, state.alpha,
       playerS, state.cargo, viewRange, signalTime, screen.reducedMotion, state.roadHazards);
 
@@ -221,6 +233,11 @@ export class PresenterComponent extends Component {
         slowRemaining: state.slowRemaining, timeScale: state.timeScale,
         biome: state.biome, avoidedCount: state.avoidedCount,
         arcade: state.arcade,
+        combat: state.combat,
+        rampMeters: state.rampMeters,
+        targetGap: state.combat?.pursuit
+          ? Math.round((state.traffic.find(c => c.id === state.combat!.pursuit!.targetId)?.s ?? playerS) - playerS)
+          : undefined,
         simTime: state.simTime,
         gapMeters: (() => {
           const s = state.originOffsetZ - state.pose.position.z;
@@ -275,6 +292,12 @@ export class CameraRigComponent extends Component {
     const cam = this.viewer.camera;
     if (cam instanceof THREE.PerspectiveCamera) {
       if (this.ctx.uiStore.snapshot.highlight) {
+        if (this.ctx.uiStore.snapshot.result?.reason === 'exit') {
+          this.ctx.cameraRig.exitHighlight(this.ctx.carView.root, cam, this.ctx.session.highlightProgress,
+            this.ctx.uiStore.snapshot.reducedMotion);
+          this.ctx.carView.setCameraPerspective(false);
+          return;
+        }
         this.ctx.cameraRig.highlight(this.ctx.carView.root, cam, this.ctx.session.highlightProgress,
           this.ctx.latestSimState.impacts.at(-1)?.region ?? 'front');
         this.ctx.carView.setCameraPerspective(false);

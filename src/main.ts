@@ -189,6 +189,11 @@ async function bootstrap(): Promise<void> {
     },
     recoverVehicle: session.recover,
     toggleSiren: session.toggleSiren,
+    useItem: () => input.triggerAction('useItem'),
+    selectItem: slot => {
+      const s = uiStore.snapshot;
+      if (!s.home && !s.paused && !s.result) session.current.cycleItem(slot);
+    },
     setTouchButton: (button, pressed) => {
       input.setTouchButton(button, pressed);
     },
@@ -391,7 +396,7 @@ async function bootstrap(): Promise<void> {
       quality,
       uiStore,
       updateLighting: (s, speedKmh, exposureBoost = 0) => {
-        const cover = tunnelCover(s);
+        const cover = roadView.inInterchange ? 0 : tunnelCover(s);
         const maxFar = Math.min(quality.preset.farClip * 0.85, 460);
         light.update(carView.root.position, cover, s, speedKmh, maxFar);
         if (viewer) viewer.renderer.toneMappingExposure = Math.max(0.32, Math.min(2.15, 1.05 + exposureBoost));
@@ -399,7 +404,7 @@ async function bootstrap(): Promise<void> {
       },
       latestInput: {
         controls: { throttle: 0, brake: 0, steer: 0 },
-        actions: { switchView: false, pause: false, slowmo: false, recover: false, siren: false, bgm: false },
+        actions: { switchView: false, pause: false, slowmo: false, recover: false, siren: false, bgm: false, useItem: false, cycleItem: false },
       },
       latestSimState: initialState,
       executionOrderLog: [],

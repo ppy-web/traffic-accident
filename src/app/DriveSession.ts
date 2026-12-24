@@ -124,11 +124,13 @@ export class DriveSession {
     this.audio.reset();
     this.audio.setBgmContext({ ducked: true, speedKmh: 80 });
     const range = this.current.frameRing.getRange();
-    const highlight = !!range && result.severeImpact && !this.practice &&
+    const exit = result.reason === 'exit';
+    if (exit) this.audio.cheer();
+    const highlight = !!range && (result.severeImpact || exit) && !this.practice &&
       result.reason !== 'arrested' && result.reason !== 'policeCrash';
     if (range && highlight) {
       this.highlightEnd = range.end;
-      this.highlightStart = this.highlightTime = Math.max(range.start, range.end - 1.35);
+      this.highlightStart = this.highlightTime = exit ? range.end : Math.max(range.start, range.end - 1.35);
       this.current.seekHighlight(this.highlightTime);
     }
     this.records.finish(this.driveId, result, this.practice ? 'practice' : 'official');
@@ -178,6 +180,7 @@ export class DriveSession {
   skipHighlight = (): void => {
     if (!this.store.snapshot.highlight) return;
     this.official.exitReplay();
+    if (this.store.snapshot.result?.reason === 'exit') this.audio.stopCues();
     this.store.patch({ highlight: false });
   };
 
@@ -255,7 +258,7 @@ export class DriveSession {
   update(dt: number, throttle: number): SimReadonlyState {
     const s = this.store.snapshot;
     if (s.highlight) {
-      this.highlightTime += dt * 0.37;
+      this.highlightTime += dt * (s.result?.reason === 'exit' ? 0.14 : 0.37);
       if (this.highlightTime >= this.highlightEnd + 0.38) this.skipHighlight();
       else this.official.seekHighlight(Math.min(this.highlightTime, this.highlightEnd));
     } else if (s.replay && s.replayPlaying) {

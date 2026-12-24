@@ -9,6 +9,8 @@ export interface GamepadEdgeActions {
   recover: boolean;
   siren: boolean;
   bgm: boolean;
+  useItem: boolean;
+  cycleItem: boolean;
 }
 
 export interface GamepadNavEvents {
@@ -112,7 +114,7 @@ export function curveSteering(value: number, exponent = DEFAULT_CONFIG.steerExpo
 }
 
 function emptyActions(): GamepadEdgeActions {
-  return { switchView: false, pause: false, slowmo: false, recover: false, siren: false, bgm: false };
+  return { switchView: false, pause: false, slowmo: false, recover: false, siren: false, bgm: false, useItem: false, cycleItem: false };
 }
 
 function emptyNav(): GamepadNavEvents {
@@ -367,14 +369,14 @@ export class GamepadDriver {
 
     const throttle = isSuppressed(PAD_BUTTON.RT) ? 0 : applyTriggerDeadzone(buttonValue(pad, PAD_BUTTON.RT), this.cfg.triggerDeadzone);
     const brake = isSuppressed(PAD_BUTTON.LT) ? 0 : applyTriggerDeadzone(buttonValue(pad, PAD_BUTTON.LT), this.cfg.triggerDeadzone);
-    const boost =
-      (isPressed(PAD_BUTTON.A) && !isSuppressed(PAD_BUTTON.A)) ||
-      (isPressed(PAD_BUTTON.RB) && !isSuppressed(PAD_BUTTON.RB));
+    const boost = isPressed(PAD_BUTTON.A) && !isSuppressed(PAD_BUTTON.A);
 
     const actions: GamepadEdgeActions = {
       switchView: justPressed(PAD_BUTTON.Y),
       pause: justPressed(PAD_BUTTON.MENU),
-      slowmo: justPressed(PAD_BUTTON.X) || justPressed(PAD_BUTTON.LB),
+      slowmo: justPressed(PAD_BUTTON.X),
+      cycleItem: justPressed(PAD_BUTTON.LB),
+      useItem: justPressed(PAD_BUTTON.RB),
       recover: justPressed(PAD_BUTTON.VIEW),
       siren: justPressed(PAD_BUTTON.B) || justPressed(PAD_BUTTON.L3),
       bgm: justPressed(PAD_BUTTON.R3),
