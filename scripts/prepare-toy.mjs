@@ -53,7 +53,7 @@ const sections = await Promise.all(notices.map(async name => {
 }));
 await writeFile(new URL('licenses/index.html', dist), `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>素材与许可 · 临界车距</title><style>body{max-width:880px;margin:auto;padding:24px;background:#10191f;color:#eef5f8;font:16px/1.6 system-ui,sans-serif}a{color:#f5d94e}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.6 system-ui,sans-serif}section{border-top:1px solid #ffffff44}</style></head>
+<title>素材与许可 · 高速判官</title><style>body{max-width:880px;margin:auto;padding:24px;background:#10191f;color:#eef5f8;font:16px/1.6 system-ui,sans-serif}a{color:#f5d94e}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.6 system-ui,sans-serif}section{border-top:1px solid #ffffff44}</style></head>
 <body><a href="../index.html">← 返回游戏 / Back to game</a><h1>素材与许可 / Credits and licenses</h1>${sections.join('\n')}</body></html>\n`);
 
 const index = new URL('index.html', dist);

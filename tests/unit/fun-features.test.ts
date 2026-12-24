@@ -183,7 +183,7 @@ describe('趣味性增强 · 极速、新路人、新险情与地平线正向奖
     expect(exploded).toBeGreaterThan(0);
     expect(midAirExploded).toBeGreaterThan(0);
 
-    // 验证综合评分净收益 > 车损：5% 车损扣自车完好 2 分，但 2 次正义执行净加 8 分，直接反超回满分！
+    // 判官评级单独核算。5% 车损影响车况和驾驶明细，2 次清理计入战果。
     const { scoreSession } = await import('../../src/core/scoring/ScoringEngine');
     const scored = scoreSession({
       distanceMeters: 1200,
@@ -199,8 +199,11 @@ describe('趣味性增强 · 极速、新路人、新险情与地平线正向奖
       gameMode: 'arcade',
       arcadeStats: afterSmash.arcade,
     });
-    expect(scored.score).toBe(100);
-    expect(scored.grade).toBe('S');
+    expect(scored.components).toEqual([38, 25, 15, 10, 10]);
+    expect(scored.judgeScore).toBe(afterSmash.arcade.funScore);
+    expect(scored.judgeComponents).toEqual({ strikes: 10, condition: 28.5, achievements: 10 });
+    expect(scored.score).toBe(49);
+    expect(scored.grade).toBe('D');
   }, 12_000);
 
   it.each(['etrikeSwerve', 'ebikeWeave', 'wrongWay', 'reversingCar'] as ScenarioType[])(

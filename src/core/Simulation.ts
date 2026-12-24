@@ -1,3 +1,5 @@
+import { CombatSystem, type CombatState, type PursuitState, emptyCombatState } from './combat/CombatSystem';
+import { advanceRamp, EXIT_CONFIRM_METERS } from './world/StageTimeline';
 import { DamageModel } from './damage/DamageModel';
 import { EndConditionResolver } from './damage/EndConditionResolver';
 import { ImpactAggregator, type MergedImpact } from './damage/ImpactAggregator';
@@ -132,6 +134,8 @@ export interface SimReadonlyState {
   result: Result | null;
   replay: boolean;
   arcade: ArcadeStats;
+  combat?: CombatState;
+  rampMeters?: number;
   policeAlert: PoliceAlertState;
   lastSmash: SmashCue | null;
   lastExplosion: SmashCue | null;
@@ -154,6 +158,10 @@ export class Simulation {
   private readonly damageModel = new DamageModel();
   private readonly endResolver = new EndConditionResolver();
   private readonly arcadeRewards = new ArcadeRewards();
+  private readonly combat = new CombatSystem(this.traffic, this.arcadeRewards);
+  private readonly pursuits: Incident[] = [];
+  private pursuitPractice = false;
+  private rampMeters = 0;
   private scheduler: ScenarioScheduler;
   private readonly recorder = new Recorder({
     sampleRateHz: 30,
@@ -309,6 +317,10 @@ export class Simulation {
     this.impacts.reset();
     this.endResolver.reset();
     this.arcadeRewards.reset();
+    this.combat.reset(this.currentSeed);
+    this.pursuits.length = 0;
+    this.pursuitPractice = false;
+    this.rampMeters = 0;
     this.scheduler.reset();
     this.recorder.reset();
     this.result = null;
@@ -347,6 +359,10 @@ export class Simulation {
     this.impacts.reset();
     this.endResolver.reset();
     this.arcadeRewards.reset();
+    this.combat.reset(this.currentSeed);
+    this.pursuits.length = 0;
+    this.pursuitPractice = false;
+    this.rampMeters = 0;
     this.scheduler.reset();
     this.recorder.reset();
     this.roadHazards.length = 0;
@@ -361,6 +377,14 @@ export class Simulation {
     this.input = { throttle: 0, brake: 0, steer: 0 };
     this.prevPose = this.currentPose;
     this.alpha = 1;
+  }
+
+  useItem(): void {
+    if (this.mode === 'arcade' && !this.demo && !this.result && !this.replaySample) this.combat.use();
+  }
+
+  cycleItem(slot?: number): void {
+    if (this.mode === 'arcade' && !this.demo && !this.result && !this.replaySample) this.combat.cycle(slot);
   }
 
   setInput(input: ControlInput): void {
@@ -384,7 +408,8 @@ export class Simulation {
       playerS: this.originOffsetZ - pose.position.z,
       playerPose: pose,
       input: this.input,
-      traffic: this.traffic.cars,
+      traffic: this.combat.state.pursuit?.end === null
+        ? this.traffic.cars.filter(c => !c.bounty) : this.traffic.cars,
       cargo: this.cargo,
       roadHazards: this.roadHazards,
       damagePct: this.damageModel.total,
@@ -410,6 +435,43 @@ export class Simulation {
     if (this.slowMode === 'auto') this.activateSlowmo();
   }
 
+  private combatContext(pose: VehiclePose) {
+    return {
+      time: this.clock.simTime, distance: this.distanceMeters,
+      s: this.originOffsetZ - pose.position.z, x: pose.position.x,
+      speed: pose.forwardSpeedMs, damage: this.damageModel.total, incidents: this.scheduler.activeIncidents,
+    };
+  }
+
+  private registerPursuit(p: PursuitState): void {
+    this.pursuits.push({
+      id: p.id, type: 'pursuit', targetId: p.targetId, bounty: p.bounty === 4000 ? 2 : 1,
+      start: p.start, firstVisible: p.start, firstInput: null, contact: null, end: null, outcome: 'active',
+      damageAtStart: this.damagePct, damageDelta: 0, speedKmh: this.currentPose.speedKmh,
+    });
+    this.recorder.onIncidentStart(p.start);
+  }
+
+  private updatePursuit(): boolean {
+    const p = this.combat.state.pursuit;
+    const event = this.pursuits.at(-1);
+    if (!p || !event || event.id !== p.id || event.end !== null) return false;
+    event.firstInput = p.firstHit;
+    event.damageDelta = this.damagePct - event.damageAtStart;
+    if (p.end === null) return false;
+    event.end = p.end;
+    event.pursuitOutcome = p.status === 'capture' ? 'capture' : 'escaped';
+    event.outcome = p.status === 'capture' ? 'avoided' : 'interrupted';
+    if (!this.scheduler.active) this.recorder.onIncidentEnd(p.end);
+    return true;
+  }
+
+  private get history(): readonly Incident[] {
+    return this.pursuits.length
+      ? [...this.scheduler.history, ...this.pursuits].sort((a, b) => a.start - b.start)
+      : this.scheduler.history;
+  }
+
   private fixedStep(h: number): void {
     if (this.result) return;
     this.prevPose = this.currentPose;
@@ -420,12 +482,21 @@ export class Simulation {
     }
 
     const isArcade = this.mode === 'arcade';
+    const judging = isArcade && !this.demo;
+    this.scheduler.stageDistance = judging ? this.distanceMeters : 0;
     if (!this.demo) {
-      const difficulty = difficultyAt(this.completedBefore + this.scheduler.completedCount);
+      const difficulty = difficultyAt(this.completedBefore + this.scheduler.completedCount, this.scheduler.stageDistance);
       const targetCount = isArcade ? difficulty.cars + 3 : difficulty.cars;
       this.traffic.growTo(targetCount, playerS, this.rng, isArcade, biomeAt(playerS));
     }
-    const hadActiveBefore = this.scheduler.activeIncidents.length > 0;
+    const announced = judging && !this.practice
+      ? this.combat.announce(this.distanceMeters, playerS, this.clock.simTime, this.damagePct, this.scheduler.activeIncidents)
+      : null;
+    if (announced) {
+      this.registerPursuit(announced);
+      this.captureIncidentSnapshot(announced.id);
+    }
+    const hadActiveBefore = this.scheduler.activeIncidents.length > 0 || this.combat.state.pursuit?.end === null;
     const overrides = this.demo
       ? undefined
       : this.scheduler.beforeStep(
@@ -444,9 +515,10 @@ export class Simulation {
         x: this.prevPose.position.x,
         speed: -this.prevPose.linearVelocity.z,
       },
-      overrides,
+      judging ? this.combat.beforeStep(h, this.combatContext(this.prevPose), overrides) : overrides,
       this.cargo,
     );
+    this.physics.syncExitRamp?.(judging ? this.distanceMeters : null, this.prevPose.position.z);
     this.physics.syncTraffic(this.traffic.cars, this.originOffsetZ, playerS, isArcade);
     const activeInput = this.policeAlert.status === 'arrested'
       ? { throttle: 0, brake: this.spec.fragileBrakes ? 0 : 0.75, steer: 0 }
@@ -454,7 +526,7 @@ export class Simulation {
     this.physics.setVehicleControls(activeInput, h);
     this.physics.step(h);
 
-    let exact = this.scheduler.activeIncidents.some(inc => inc.start === this.clock.simTime);
+    let exact = !!announced || this.scheduler.activeIncidents.some(inc => inc.start === this.clock.simTime);
     const steppedPose = this.physics.getVehiclePose();
     const steppedPlayerS = this.originOffsetZ - steppedPose.position.z;
 
@@ -491,7 +563,7 @@ export class Simulation {
       const sMax = Math.max(playerS, steppedPlayerS) + this.spec.chassisSize.length * 0.5;
       const px = steppedPose.position.x;
       for (const car of this.traffic.cars) {
-        if (car.direction < 0 || !car.rogue || car.smashed) continue;
+        if (car.direction < 0 || !car.rogue || car.bounty || car.smashed) continue;
         const halfL = vehicleLength(car) * 0.5 + 0.15;
         const halfW = vehicleWidth(car) * 0.5 + this.spec.chassisSize.width * 0.5 + 0.08;
         if (car.s + halfL >= sMin && car.s - halfL <= sMax && Math.abs(car.x - px) <= halfW) {
@@ -586,11 +658,14 @@ export class Simulation {
         const hitCar = upd.record.kind === 'traffic' && upd.record.actorId !== undefined
           ? this.traffic.cars.find(c => c.id === upd.record.actorId)
           : undefined;
+        if (isArcade && hitCar && upd.isNew) {
+          if (hitCar.bounty) this.combat.ram(hitCar, upd.record.peakImpulse / this.spec.massKg);
+          else if (!hitCar.rogue && !hitCar.smashed) this.arcadeRewards.onNormalCollision();
+        }
         const isPatrol = hitCar?.kind === 'police';
 
         // 巡逻警车碰撞分级：轻微剐蹭触发红光闪烁 + 警笛 +「您已被通缉」（可继续开），重撞撞飞后数秒内弹出「您已被逮捕」
         if (isPatrol && upd.record.actorId !== undefined) {
-          if (isArcade && (upd.isNew || applied.delta > 0)) this.arcadeRewards.onNormalCollision();
           const reaction = this.traffic.reactToImpact(
             upd.record.actorId,
             Math.max(12, steppedPose.forwardSpeedMs),
@@ -619,8 +694,7 @@ export class Simulation {
 
         if (upd.isNew || applied.delta > 0) {
           this.scheduler.onImpact(this.clock.simTime, applied.delta);
-          if (!isPatrol && isArcade && upd.record.kind === 'traffic') {
-            this.arcadeRewards.onNormalCollision();
+          if (!isPatrol && !hitCar?.bounty && !hitCar?.smashed && isArcade && upd.record.kind === 'traffic') {
             if (upd.record.actorId !== undefined && (upd.isNew || applied.delta > 2)) {
               const reaction = this.traffic.reactToImpact(
                 upd.record.actorId,
@@ -661,6 +735,7 @@ export class Simulation {
     if (!this.demo) {
       // 用换原点前的道路位移判断方向。车头被撞反后挂 R 顺行也可解围。
       if (deltaZ > 0) this.distanceMeters += deltaZ;
+      if (isArcade) this.rampMeters = advanceRamp(this.rampMeters, this.distanceMeters, nextPose.position.x, deltaZ);
       if (deltaZ < -0.001) this.wrongWayMeters -= deltaZ;
       else if (deltaZ > 0.005) this.wrongWayMeters = 0;
       recordHighlights(this.highlights, this.spec, this.prevPose, nextPose, h, this.wrongWayMeters, this.impacts.records.length > 0);
@@ -697,6 +772,33 @@ export class Simulation {
     }
 
     const nextPlayerS = this.originOffsetZ - nextPose.position.z;
+    let pursuitFinished = false;
+    if (isArcade) {
+      const fx = this.combat.afterStep(h, this.combatContext(nextPose));
+      if (fx.nails) {
+        const lane = ([0, 1, 2] as const).reduce((a, b) =>
+          Math.abs(fx.nails!.x - getForwardLaneCenterX(a)) < Math.abs(fx.nails!.x - getForwardLaneCenterX(b)) ? a : b);
+        this.roadHazards.push({ id: ++this.hazardSeq, kind: 'nails', lane, ...fx.nails,
+          width: 2.5, length: 1.5, redLaneHint: true });
+      }
+      if (fx.playerHit) {
+        const damage = this.damageModel.clone();
+        damage.rear += Math.min(6, 100 - this.damagePct);
+        this.damageModel.setDamage(damage);
+        this.physics.triggerSkid('puddle', nextPose.position.x > getForwardLaneCenterX(1) ? -1 : 1, 0.65);
+      }
+      if (fx.policeHit) this.triggerPoliceWanted();
+      if (fx.blast || fx.smash) {
+        const x = fx.blast?.x ?? fx.smash!.x;
+        const s = fx.blast?.s ?? fx.smash!.s;
+        const explosive = fx.blast?.explosive ?? !!fx.smash?.exploded;
+        const scale = fx.blast?.scale ?? (explosive ? 2.2 : 1.5);
+        this.lastSmash = { id: ++this.smashSeq, at: this.clock.simTime, x, s, y: 1.1, explosive, scale };
+        if (explosive) this.lastExplosion = this.lastSmash;
+      }
+      pursuitFinished = this.updatePursuit();
+      exact ||= fx.changed || pursuitFinished;
+    }
     this.arcadeRewards.step(
       h,
       this.clock.simTime,
@@ -720,7 +822,7 @@ export class Simulation {
           }
         }
       }
-      if (this.scheduler.activeIncidents.length === 0) {
+      if (!this.scheduler.active && this.combat.state.pursuit?.end !== null) {
         this.recorder.onIncidentEnd(this.clock.simTime);
       }
     }
@@ -770,6 +872,7 @@ export class Simulation {
       exact,
       this.wrongWayMeters,
       this.roadHazards,
+      this.mode === 'arcade' ? this.combat.state : undefined,
     );
 
     const arrestDone = this.policeAlert.status === 'arrested' && this.policeAlert.remaining <= 0;
@@ -777,10 +880,10 @@ export class Simulation {
       || (this.policeAlert.status === 'arrested' && this.policeAlert.remaining > 0);
     const enforcement = arrestDone ? 'policeCrash'
       : (!arrestPending && this.wrongWayMeters >= WRONG_WAY_LIMIT_METERS ? 'arrested' : undefined);
-    const endReason = arrestPending ? null : this.endResolver.resolve(this.damageModel.total, enforcement);
+    const endReason = arrestPending ? null : this.endResolver.resolve(this.damageModel.total, enforcement, this.rampMeters >= EXIT_CONFIRM_METERS);
     if (endReason) {
       this.endDrive(endReason);
-    } else if (!arrestPending && this.practice && endedIncidents.length > 0 && this.scheduler.activeIncidents.length === 0) {
+    } else if (!arrestPending && this.practice && (this.pursuitPractice ? pursuitFinished : endedIncidents.length > 0 && !this.scheduler.active)) {
       this.endDrive();
     }
   }
@@ -856,6 +959,7 @@ export class Simulation {
       true,
       this.wrongWayMeters,
       this.roadHazards,
+      this.mode === 'arcade' ? this.combat.state : undefined,
     );
     return true;
   }
@@ -921,6 +1025,8 @@ export class Simulation {
     const lockedReason = this.endResolver.lock(reason);
     const enforcement = lockedReason === 'arrested' || lockedReason === 'policeCrash';
     this.scheduler.interruptActive(this.clock.simTime);
+    this.combat.finish(this.clock.simTime);
+    this.updatePursuit();
 
     this.recorder.onSessionEnd(
       this.clock.simTime,
@@ -933,8 +1039,9 @@ export class Simulation {
       this.cargo,
       this.input,
       this.wrongWayMeters,
-      enforcement,
+      enforcement || lockedReason === 'exit',
       this.roadHazards,
+      this.mode === 'arcade' ? this.combat.state : undefined,
     );
 
     this.result = scoreSession({
@@ -943,7 +1050,7 @@ export class Simulation {
       distanceMeters: this.distanceMeters,
       damage: this.damageModel.clone(),
       damagePct: this.damageModel.total,
-      incidents: this.scheduler.history,
+      incidents: this.history,
       impacts: this.impacts.records,
       reason: lockedReason,
       massKg: this.spec.massKg,
@@ -951,7 +1058,7 @@ export class Simulation {
       gameMode: this.mode === 'arcade' ? 'arcade' : undefined,
       arcadeStats: this.mode === 'arcade' ? this.arcadeRewards.snapshot() : undefined,
       durationSec: this.clock.simTime,
-      risk: !this.scheduler.history.length && lockedReason !== 'normal' && lockedReason !== 'arrested'
+      risk: !this.history.length && lockedReason !== 'exit' && lockedReason !== 'normal' && lockedReason !== 'arrested'
         ? traceRisk(this.frameRing, this.spec, this.impacts.records.at(-1))
         : undefined,
     });
@@ -971,7 +1078,7 @@ export class Simulation {
 
   /** 特写取终局前的实时环，独立于已封存的上一场险情。 */
   seekHighlight(time: number): boolean {
-    if (!this.result?.severeImpact) return false;
+    if (!this.result?.severeImpact && this.result?.reason !== 'exit') return false;
     this.replaySample = this.frameRing.sampleAt(time, this.spec);
     return !!this.replaySample;
   }
@@ -985,6 +1092,9 @@ export class Simulation {
     this.recorder.snapshots.save({
       highlights: { ...this.highlights },
       incidentId,
+      combat: this.mode === 'arcade' ? this.combat.snapshot() : undefined,
+      schedule: this.combat.state.pursuit?.id === incidentId ? this.scheduler.snapshotSchedule() : undefined,
+      rampMeters: this.rampMeters,
       wrongWayMeters: this.wrongWayMeters,
       physics: snap,
       originOffsetZ: this.originOffsetZ,
@@ -1017,6 +1127,10 @@ export class Simulation {
     practice.practice = true;
     practice.slowMode = this.slowMode;
     // 恢复时先展示触发前的原始车流。货物脱离与车流覆盖都从第一个驾驶步开始。
+    if (original.type === 'pursuit') {
+      practice.pursuitPractice = true;
+      return practice;
+    }
     practice.practiceTrigger = practice.scheduler.startPractice(practice.buildWorldQuery(practice.currentPose), original);
     return practice;
   }
@@ -1032,6 +1146,10 @@ export class Simulation {
     this.impacts.reset();
     this.endResolver.reset();
     this.arcadeRewards.reset();
+    this.combat.reset(this.currentSeed);
+    this.pursuits.length = 0;
+    this.pursuitPractice = false;
+    this.rampMeters = 0;
     this.scheduler.reset();
     this.lastSmash = null;
     this.lastExplosion = null;
@@ -1060,10 +1178,18 @@ export class Simulation {
     this.wrongWayMeters = entry.wrongWayMeters ?? 0;
     this.flippedSec = 0;
     this.highlights = entry.highlights ? { ...entry.highlights } : emptyHighlights();
+    this.rampMeters = entry.rampMeters ?? 0;
+    if (entry.schedule) {
+      this.scheduler.restoreSchedule(entry.schedule);
+      this.completedBefore = 0;
+    }
+    if (entry.combat) this.combat.restore(entry.combat);
     this.clock.simTime = entry.physics.capturedAtSimTime;
     this.currentPose = this.physics.getVehiclePose();
     this.prevPose = this.currentPose;
     this.alpha = 1;
+    const pursuit = this.combat.state.pursuit;
+    if (pursuit && pursuit.id === entry.incidentId) this.registerPursuit(pursuit);
   }
 
   getReadonlyState(): SimReadonlyState {
@@ -1097,7 +1223,9 @@ export class Simulation {
       damagePct: damageTotal(damage),
       incident: this.scheduler.last,
       activeIncidents: this.scheduler.activeIncidents,
-      incidents: this.scheduler.history,
+      incidents: this.history,
+      combat: replay ? replay.combat ?? emptyCombatState() : this.combat.state,
+      rampMeters: this.rampMeters,
       impacts: this.impacts.records,
       result: this.result,
       replay: replay !== null,

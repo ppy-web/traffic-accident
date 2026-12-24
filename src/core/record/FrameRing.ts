@@ -1,3 +1,5 @@
+import type { CombatSnapshot, CombatState } from '../combat/CombatSystem';
+import type { SchedulerSnapshot } from '../scenarios/ScenarioScheduler';
 import type { Damage } from '../model';
 import type { DrivingHighlights } from '../scoring/DrivingHighlights';
 import type { PhysicsSnapshot } from '../physics/PhysicsAdapter';
@@ -24,6 +26,7 @@ export interface ReplayActorSample {
 }
 
 export interface ReplaySample {
+  combat?: CombatState;
   time: number;
   originOffsetZ: number;
   distanceMeters: number;
@@ -40,7 +43,7 @@ const FLOATS_PER_ACTOR = 10; // id, x, y, z, qx, qy, qz, qw, speedMs, flags
 const DAMAGE_FLOATS = 4; // front, rear, left, right
 const WHEELS_OFFSET = 19; // 转角、车速、接地位掩码、输入(3)、货物(9)、逆行距离、世界速度(3)
 const HAZARDS_OFFSET = WHEELS_OFFSET + 4 * 2; // 27
-const MAX_RECORDED_HAZARDS = 2;
+const MAX_RECORDED_HAZARDS = 4;
 const FLOATS_PER_HAZARD = 8; // id, kindIdx, lane, x, localZ, width, length, flags
 const PLAYER_EXTRA_FLOATS = HAZARDS_OFFSET + MAX_RECORDED_HAZARDS * FLOATS_PER_HAZARD;
 
@@ -141,6 +144,7 @@ export class FrameRing {
   private readonly damages: Float32Array;
   private readonly playerExtra: Float32Array;
   private readonly data: Float32Array;
+  private readonly combat: (CombatState | undefined)[];
   private readonly pinned?: Uint8Array;
   private writeIndex = 0;
   private count = 0;
@@ -151,6 +155,7 @@ export class FrameRing {
     this.maxActors = options?.maxActors ?? 40;
     this.capacity = Math.ceil(this.sampleRateHz * this.durationSec);
 
+    this.combat = new Array(this.capacity);
     this.timestamps = new Float64Array(this.capacity);
     this.originOffsets = new Float64Array(this.capacity);
     this.distances = new Float64Array(this.capacity);
@@ -193,6 +198,7 @@ export class FrameRing {
       this.originOffsets[write] = this.originOffsets[read]!;
       this.distances[write] = this.distances[read]!;
       this.actorCounts[write] = this.actorCounts[read]!;
+      this.combat[write] = this.combat[read];
       pinned[write] = pinned[read]!;
       this.damages.copyWithin(write * DAMAGE_FLOATS, read * DAMAGE_FLOATS, (read+1) * DAMAGE_FLOATS);
       this.playerExtra.copyWithin(write * PLAYER_EXTRA_FLOATS, read * PLAYER_EXTRA_FLOATS, (read+1) * PLAYER_EXTRA_FLOATS);
@@ -223,6 +229,7 @@ export class FrameRing {
     exact = false,
     wrongWayMeters = 0,
     roadHazards?: readonly RoadHazard[],
+    combat?: CombatState,
   ): void {
     const { slot, overwrite } = this.nextWriteSlot(simTime);
     if (this.pinned && (!overwrite || exact)) this.pinned[slot] = Number(exact);
@@ -232,6 +239,7 @@ export class FrameRing {
     this.originOffsets[slot] = originOffsetZ;
     this.distances[slot] = distanceMeters;
     this.actorCounts[slot] = n;
+    this.combat[slot] = combat;
 
     const dBase = slot * DAMAGE_FLOATS;
     this.damages[dBase] = damage.front;
@@ -325,7 +333,7 @@ export class FrameRing {
         (car.smashed ? 16384 : 0) |
         (car.honking ? 32768 : 0) |
         (car.blockade ? 65536 : 0) |
-        (car.wrecked ? 131072 : 0);
+        (car.wrecked ? 131072 : 0) | (car.exploded ? 262144 : 0);
       this.data[o] = car.id;
       this.data[o + 1] = car.x;
       this.data[o + 2] = car.launchY ?? 0;
@@ -355,6 +363,7 @@ export class FrameRing {
       this.timestamps[dstSlot] = source.timestamps[srcSlot]!;
       this.originOffsets[dstSlot] = source.originOffsets[srcSlot]!;
       this.distances[dstSlot] = source.distances[srcSlot]!;
+      this.combat[dstSlot] = source.combat[srcSlot];
       this.actorCounts[dstSlot] = source.actorCounts[srcSlot]!;
 
       const sd = srcSlot * DAMAGE_FLOATS;
@@ -618,6 +627,7 @@ export class FrameRing {
         honking: (flags & 32768) !== 0,
         blockade: (flags & 65536) !== 0,
         wrecked: (flags & 131072) !== 0,
+        exploded: (flags & 262144) !== 0,
         launchY,
         launchPitch,
         launchRoll,
@@ -625,7 +635,27 @@ export class FrameRing {
       });
     }
 
+    // 离散事件从发生帧起生效，飞行中的弹道按绝对路程插值。
+    const older = this.combat[slotA];
+    const newer = this.combat[slotB];
+    const combat = older && copyCombat(older);
+    if (combat?.pursuit && combat.pursuit.end === null) {
+      const target = traffic.find(c => c.id === combat.pursuit!.targetId);
+      if (target) {
+        target.bounty = combat.pursuit.bounty;
+        target.hp = combat.pursuit.hp;
+      }
+    }
+    if (combat && newer) for (const shot of combat.projectiles) {
+      const next = newer.projectiles.find(p => p.id === shot.id);
+      if (next) {
+        shot.s = lerp(shot.s, next.s, t);
+        shot.x = lerp(shot.x, next.x, t);
+        shot.age = lerp(shot.age, next.age, t);
+      }
+    }
     return {
+      combat,
       time: lerp(this.timestamps[slotA]!, this.timestamps[slotB]!, t),
       originOffsetZ,
       distanceMeters,
@@ -657,12 +687,31 @@ export class FrameRing {
   }
 
   clear(): void {
+    this.combat.fill(undefined);
     this.writeIndex = 0;
     this.count = 0;
   }
 }
 
+/** 同一采样的两个回放缓冲区共享一份只读数据。 */
+export function copyCombat(state: CombatState): CombatState {
+  return {
+    slots: [
+      state.slots[0] ? { ...state.slots[0] } : null,
+      state.slots[1] ? { ...state.slots[1] } : null,
+      state.slots[2] ? { ...state.slots[2] } : null,
+    ], selected: state.selected,
+    boxes: state.boxes.map(box => ({ ...box })),
+    projectiles: state.projectiles.map(p => ({ ...p })),
+    pursuit: state.pursuit && { ...state.pursuit },
+    lock: state.lock && { ...state.lock },
+  };
+}
+
 export interface IncidentSnapshotEntry {
+  combat?: CombatSnapshot;
+  schedule?: SchedulerSnapshot;
+  rampMeters?: number;
   highlights?: DrivingHighlights;
   incidentId: string;
   wrongWayMeters?: number;

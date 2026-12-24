@@ -19,7 +19,7 @@ async function collect(prefix = '') {
 await collect();
 assert(files['index.html'] && files['licenses/ASSETS.md'] && files['README.txt']);
 await mkdir(output,{recursive:true});
-const archiveName = isToy ? 'critical-distance-bilibili-toy.zip' : 'critical-distance-v1.zip';
+const archiveName = isToy ? 'highway-judge-bilibili-toy.zip' : 'highway-judge-v2.zip';
 const target = new URL(archiveName, output);
 await writeFile(target,zipSync(files,{level:6,mtime:new Date(2026,11,19)}));
 const archive = await readFile(target);

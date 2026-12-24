@@ -1,5 +1,6 @@
 import { PLAYER_VEHICLES, WRONG_WAY_LIMIT_METERS, type AppCommands, type HudSnapshot, type PlayerVehicle, type UIStore } from '../app/UIStore';
 import type { I18n } from '../platform/i18n/I18n';
+import { JudgeHud } from './JudgeHud';
 import { iconMarkup } from './icons';
 
 import type { GamepadScreenKey } from '../platform/input/GamepadUiNavigator';
@@ -14,6 +15,7 @@ export class GameHud {
   private readonly distance = element('hud-dist-val');
   private readonly damage = element('hud-damage-val');
   private readonly view = element('view-btn-label');
+  private readonly judge: JudgeHud;
   private readonly reviews: ReviewScreens;
   private readonly widePause = matchMedia('(min-width: 940px) and (min-height: 560px)');
   private readonly pointers = new Map<number, { button: HTMLElement; key: Parameters<AppCommands['setTouchButton']>[0] }>();
@@ -29,6 +31,7 @@ export class GameHud {
 
   constructor(store: UIStore, private readonly i18n: I18n, private readonly commands: AppCommands) {
     this.lastStoreSnap = store.snapshot;
+    this.judge = new JudgeHud(i18n, commands);
     this.reviews = new ReviewScreens(i18n,commands);
     this.injectIcons();
     this.widePause.addEventListener('change', () => this.render(store.snapshot));
@@ -179,8 +182,8 @@ export class GameHud {
         ['X', 'padHintBgm'], ['Y', 'padHintSettings'], ['View', 'padHintLang'], ['Menu', 'padHintStart']);
     } else if (screen === 'drive') {
       items.push(['RT', 'padHintGas'], ['LT', 'padHintBrake'], ['LS', 'padHintSteer'],
-        ['A / RB', 'padHintBoost']);
-      if (s.slowMode === 'manual') items.push(['X / LB', 'padHintSlowmo']);
+        ['A', 'padHintBoost'], ['LB', 'cycleItem'], ['RB', 'useItem']);
+      if (s.slowMode === 'manual') items.push(['X', 'padHintSlowmo']);
       if (s.vehicle === 'police') items.push(['B', 'padHintSiren']);
       items.push(['R3', 'padHintBgm']);
     } else if (screen === 'pause') {
@@ -271,6 +274,7 @@ export class GameHud {
     }
     this.renderVehiclePicker(snap.vehicle);
     this.reviews.render(snap);
+    this.judge.render(snap);
     this.hud.hidden = snap.home || (!!snap.result && !snap.replay);
     this.hud.classList.toggle('replaying',snap.replay);
     this.hud.inert = snap.paused || snap.replay;
@@ -410,7 +414,7 @@ export class GameHud {
     if (showToast && popup) {
       toast.dataset.tone = popup.tone;
       const comboSuffix = popup.combo > 1 ? `  ×${popup.combo}` : '';
-      const text = `${this.i18n.t(popup.key)}  +${popup.points}${comboSuffix}`;
+      const text = `${this.i18n.t(popup.key)}  ${popup.points > 0 ? '+' : ''}${popup.points}${comboSuffix}`;
       if (toast.textContent !== text) toast.textContent = text;
       if (popup.id !== this.lastToastId) {
         this.lastToastId = popup.id;

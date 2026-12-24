@@ -1,9 +1,9 @@
 {
-  "name": "critical-distance",
-  "version": "1.0.0",
+  "name": "highway-judge",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "临界车距 · Critical Distance — 高速公路事故应急处置模拟器",
+  "description": "高速判官 · Highway Judge — 高速公路执法与趣味驾驶游戏",
   "scripts": {
     "dev": "vite",
     "dev:lan": "vite --host 0.0.0.0 --port 5173",
@@ -19,6 +19,7 @@
     "test:long": "node tests/e2e/endurance.mjs",
     "test:seeds": "node tests/e2e/endurance.mjs --seeds",
     "test:sequence": "node tests/e2e/sequence.mjs",
+    "test:judge": "node tests/e2e/judge.mjs",
     "test:layout": "node tests/e2e/layout.mjs",
     "test:vehicles": "node tests/e2e/vehicles.mjs",
     "test:e2e": "npm run build && node tests/e2e/acceptance.mjs",

@@ -21,9 +21,10 @@ export type ScenarioType =
   | 'slowBlockade'
   | 'tunnelAccident'
   | 'rearTruck'
-  | 'slipperySkid';
+  | 'slipperySkid'
+  | 'pursuit';
 export type IncidentOutcome = 'active' | 'avoided' | 'collision' | 'interrupted';
-export type EndReason = 'normal' | 'severe' | 'scrap' | 'arrested' | 'policeCrash';
+export type EndReason = 'normal' | 'severe' | 'scrap' | 'arrested' | 'policeCrash' | 'exit';
 export type Grade = 'S' | 'A' | 'B' | 'C' | 'D';
 export type PoliceStatus = 'none' | 'wanted' | 'arresting' | 'arrested';
 
@@ -48,6 +49,8 @@ export interface RewardPopup {
 }
 
 export interface ArcadeStats {
+  captureCount?: number;
+  validHitCount?: number;
   funScore: number;
   combo: number;
   maxCombo: number;
@@ -70,6 +73,8 @@ export function damageTotal(damage: Damage): number {
 export interface Incident {
   id: string;
   type: ScenarioType;
+  pursuitOutcome?: 'capture' | 'escaped';
+  bounty?: 1 | 2;
   targetId: number;
   /** 多车类险情（如 F 龟速并排堵路）涉及的全部目标车 ID */
   targetIds?: number[];
@@ -116,7 +121,15 @@ export interface CollisionRisk {
   action?: Incident['action'];
 }
 
-export interface Result {
+/** V2 的本机摘要。旧局没有这些字段，null 表示本局没有驶出。 */
+export interface JudgeSummary {
+  stageReached?: 1 | 2 | 3 | 4;
+  exitedAt?: 10 | 20 | 30 | null;
+  captureCount?: number;
+  judgeScore?: number;
+}
+
+export interface Result extends JudgeSummary {
   vehicle?: PlayerVehicle;
   highlights?: DrivingHighlights;
   distanceMeters: number;
@@ -125,8 +138,12 @@ export interface Result {
   /** 最后一次险情（兼容 M2 结算页） */
   incident: Incident | null;
   incidents: Incident[];
+  /** 评级用的百分制分数。街机模式的最终判官积分见 judgeScore。 */
   score: number | null;
   grade: Grade | null;
+  stageMultiplier?: number;
+  validHitCount?: number;
+  judgeComponents?: { strikes: number; condition: number; achievements: number };
   /** 自车完好 40 / 乘员 25 / 他车 15 / 反应 10 / 操作 10 */
   components: number[];
   deductions: ScoreDeduction[];

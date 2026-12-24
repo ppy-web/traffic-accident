@@ -8,6 +8,8 @@ export interface EdgeActions {
   recover: boolean;
   siren: boolean;
   bgm: boolean;
+  useItem: boolean;
+  cycleItem: boolean;
 }
 
 export interface UnifiedInputFrame {
@@ -53,6 +55,8 @@ export class InputSystem {
     recover: false,
     siren: false,
     bgm: false,
+    useItem: false,
+    cycleItem: false,
   };
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
@@ -68,6 +72,10 @@ export class InputSystem {
     }
     if (!e.repeat) {
       this.taps.set(e.code, performance.now() + 75);
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.code === 'KeyF') this.pendingActions.useItem = true;
+        if (e.code === 'KeyQ') this.pendingActions.cycleItem = true;
+      }
       if (e.code === 'KeyC') this.pendingActions.switchView = true;
       if (e.code === 'Escape') this.pendingActions.pause = true;
       if (e.code === 'Space') this.pendingActions.slowmo = true;
@@ -83,7 +91,7 @@ export class InputSystem {
 
   readonly clear = (): void => {
     this.taps.clear();
-    this.pendingActions = { switchView: false, pause: false, slowmo: false, recover: false, siren: false, bgm: false };
+    this.pendingActions = { switchView: false, pause: false, slowmo: false, recover: false, siren: false, bgm: false, useItem: false, cycleItem: false };
     this.keysDown.clear();
     this.touchState.left = false;
     this.touchState.right = false;
@@ -172,6 +180,8 @@ export class InputSystem {
       slowmo: this.pendingActions.slowmo || (!uiActive && pad.actions.slowmo),
       recover: this.pendingActions.recover || (!uiActive && pad.actions.recover),
       siren: this.pendingActions.siren || (!uiActive && pad.actions.siren),
+      useItem: !uiActive && (this.pendingActions.useItem || pad.actions.useItem),
+      cycleItem: !uiActive && (this.pendingActions.cycleItem || pad.actions.cycleItem),
       bgm: this.pendingActions.bgm || (!uiActive && pad.actions.bgm),
     };
     this.pendingActions.switchView = false;
@@ -180,6 +190,8 @@ export class InputSystem {
     this.pendingActions.recover = false;
     this.pendingActions.siren = false;
     this.pendingActions.bgm = false;
+    this.pendingActions.useItem = false;
+    this.pendingActions.cycleItem = false;
 
     return {
       controls: {

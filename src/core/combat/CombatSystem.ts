@@ -1,0 +1,239 @@
+import type { Incident } from '../model';
+import type { TrafficOverride } from '../scenarios/types';
+import type { ArcadeRewards, RewardSnapshot } from '../scoring/ArcadeRewards';
+import type { TrafficCar, TrafficSystem } from '../traffic/TrafficSystem';
+import { ITEM_SLOT_COUNT, ItemSystem, type Inventory, type ItemKind, type ItemSlotIndex, type SupplySchedule } from './ItemSystem';
+import { identifyTarget } from './JudgeLedger';
+import { aimMissile, fire, stepProjectiles, type Projectile } from './Projectiles';
+import { announcePursuit, finishPursuit, pursuitOverride, type PursuitState } from './PursuitSystem';
+
+export type { ItemKind, PursuitState, Projectile };
+export { ITEM_PICKUP_COUNT, type ItemBox, type ItemSlot } from './ItemSystem';
+
+export interface CombatState extends Inventory {
+  projectiles: Projectile[];
+  lock: { targetId: number } | null;
+  pursuit: PursuitState | null;
+}
+
+export interface CombatSnapshot {
+  state: CombatState;
+  rewards: RewardSnapshot;
+  supply: SupplySchedule;
+  pursuitIndex: number;
+  shotId: number;
+  pendingUse: boolean;
+}
+
+export interface CombatContext {
+  time: number;
+  distance: number;
+  s: number;
+  x: number;
+  speed: number;
+  damage: number;
+  incidents: readonly Incident[];
+}
+
+export interface CombatEffects {
+  nails: { s: number; x: number } | null;
+  playerHit: boolean;
+  policeHit: boolean;
+  smash: TrafficCar | null;
+  blast: { x: number; s: number; scale: number; explosive: boolean } | null;
+  changed: boolean;
+}
+
+export function emptyCombatState(): CombatState {
+  return { slots: [null, null, null], selected: 0, boxes: [], projectiles: [], lock: null, pursuit: null };
+}
+
+const emptyEffects = (): CombatEffects =>
+  ({ nails: null, playerHit: false, policeHit: false, smash: null, blast: null, changed: false });
+
+/** 战斗使用独立的里程和随机序列。只有固定步能改变弹道、车流和判官积分。 */
+export class CombatSystem {
+  private readonly items = new ItemSystem();
+  private live = emptyCombatState();
+  private effects = emptyEffects();
+  private pursuitIndex = 0;
+  private shotId = 0;
+  private pendingUse = false;
+  private ramDamage = 0;
+  private prevS = 0;
+
+  constructor(private readonly traffic: TrafficSystem, private readonly rewards: ArcadeRewards) {}
+
+  get state(): CombatState { return this.live; }
+
+  reset(seed: number): void {
+    this.items.reset(seed);
+    this.live = emptyCombatState();
+    this.pursuitIndex = this.shotId = 0;
+    this.pendingUse = false;
+  }
+
+  snapshot(): CombatSnapshot {
+    return structuredClone({
+      state: this.live, rewards: this.rewards.save(), supply: this.items.save(),
+      pursuitIndex: this.pursuitIndex, shotId: this.shotId, pendingUse: this.pendingUse,
+    });
+  }
+
+  restore(snapshot: CombatSnapshot): void {
+    const s = structuredClone(snapshot);
+    this.live = s.state;
+    this.items.restore(s.supply);
+    this.rewards.restore(s.rewards);
+    this.pursuitIndex = s.pursuitIndex;
+    this.shotId = s.shotId;
+    this.pendingUse = s.pendingUse;
+  }
+
+  cycle(slot?: number): void {
+    this.live.selected = slot === 0 || slot === 1 || slot === 2
+      ? slot
+      : ((this.live.selected + 1) % ITEM_SLOT_COUNT) as ItemSlotIndex;
+  }
+
+  use(): void {
+    this.pendingUse = !!this.live.slots[this.live.selected];
+  }
+
+  announce(distance: number, s: number, time: number, damage: number, incidents: readonly Incident[]): PursuitState | null {
+    if (this.live.pursuit) return null;
+    const p = announcePursuit(this.traffic.cars, this.pursuitIndex, distance, s, time, damage, incidents);
+    if (p) {
+      this.pursuitIndex++;
+      this.live.pursuit = p;
+    }
+    return p;
+  }
+
+  beforeStep(h: number, ctx: CombatContext, overrides: readonly TrafficOverride[] = []): readonly TrafficOverride[] {
+    this.effects = emptyEffects();
+    this.ramDamage = 0;
+    this.prevS = ctx.s;
+    const { pursuit: p, slots, selected, projectiles } = this.live;
+    this.items.supply(this.live, ctx.distance, ctx.s, ctx.x, p?.end === null, !!ctx.incidents.length);
+    const slot = slots[selected];
+    if (this.pendingUse && slot && fire(projectiles, ++this.shotId, slot.kind, ctx.s, ctx.x)) {
+      slot.count--;
+      if (slot.count <= 0) {
+        slots[selected] = null;
+        const next = slots.findIndex(s => s !== null);
+        if (next >= 0) this.live.selected = next as ItemSlotIndex;
+      }
+      this.effects.changed = true;
+    }
+    this.pendingUse = false;
+
+    if (!ctx.incidents.length && !p) return overrides;
+    const combined = [...overrides];
+    // 指定肇事者（包含多车堵路）统一走软碰撞，不给普通车或通缉目标套用撞飞规则。
+    for (const incident of ctx.incidents) {
+      for (const id of incident.targetIds ?? [incident.targetId]) {
+        if (id <= 0) continue;
+        const car = this.traffic.cars.find(c => c.id === id);
+        if (!car || car.bounty || car.kind === 'police' || car.smashed) continue;
+        const index = combined.findIndex(o => o.id === id);
+        if (index === -1) combined.push({ id, rogue: true });
+        else combined[index] = { ...combined[index]!, rogue: true };
+      }
+    }
+    if (p && p.end !== null && ctx.time - p.end >= 3) this.live.pursuit = null;
+    if (p?.end === null) {
+      const car = this.traffic.cars.find(c => c.id === p.targetId);
+      if (car && !car.smashed && car.bounty) {
+        combined.unshift(pursuitOverride(p, car, h, ctx, kind => {
+          if (kind === 'nails') this.effects.nails = { s: car.s - 4, x: car.x };
+          else fire(projectiles, ++this.shotId, 'missile', car.s, car.x, true);
+          this.effects.changed = true;
+        }));
+      }
+    }
+    return combined;
+  }
+
+  /** 每个合并接触事件结算一次，避免持续贴车按帧刷分。 */
+  ram(car: TrafficCar, impulseRatio: number): void {
+    if (car.bounty && car.id === this.live.pursuit?.targetId && impulseRatio > 0) {
+      this.ramDamage = Math.max(this.ramDamage, Math.min(75, 10 + Math.round(impulseRatio * 2.4)));
+    }
+  }
+
+  afterStep(h: number, ctx: CombatContext): CombatEffects {
+    const state = this.live;
+    const fx = this.effects;
+    const cars = this.traffic.cars;
+    if (this.items.pickUp(state, this.prevS, ctx.s, ctx.x)) fx.changed = true;
+    const p = state.pursuit;
+    const target = p && p.end === null ? cars.find(c => c.id === p.targetId) : undefined;
+    if (target && p && this.ramDamage) this.damageTarget(p, target, this.ramDamage, ctx.time);
+
+    fx.playerHit = stepProjectiles(state.projectiles, h, cars, this.prevS, ctx.s, ctx.x, (car, kind) => {
+      const identity = identifyTarget(car, ctx.incidents);
+      fx.changed = true;
+      if (kind === 'emp') car.disabledSec = 3.5;
+      if (identity === 'wanted' && p) {
+        if (kind === 'frog') car.slipSec = 1.5;
+        if (kind !== 'missile') p.counter = null;
+        const damage = { missile: 35, frog: 45, emp: 25 }[kind];
+        fx.blast = { x: car.x, s: car.s, scale: kind === 'frog' ? 2.4 : kind === 'emp' ? 2.2 : 1.9, explosive: true };
+        this.damageTarget(p, car, damage, ctx.time);
+        return;
+      }
+      if (kind === 'missile' || kind === 'frog') {
+        const power = kind === 'frog' ? 2.1 : 1.65;
+        fx.smash = this.traffic.launchRogue(car.id, Math.max(24, ctx.speed), ctx.x, 0, true, power);
+        car.exploded = true;
+        fx.blast = { x: car.x, s: car.s, scale: kind === 'frog' ? 2.6 : 2.2, explosive: true };
+      } else {
+        fx.smash = this.traffic.launchRogue(car.id, Math.max(26, ctx.speed), ctx.x, 0, true, 1.55);
+        car.exploded = true;
+        fx.blast = { x: ctx.x, s: ctx.s, scale: 2.8, explosive: true };
+      }
+      if (identity === 'police') fx.policeHit = true;
+      this.rewards.onRogueSmash(car, ctx.time, false, kind === 'frog');
+    });
+
+    if (p && p.end === null) this.resolvePursuit(p, target, ctx);
+    if (fx.playerHit) fx.changed = true;
+    state.lock = state.slots[state.selected]?.kind === 'missile' ? aimMissile(cars, ctx.s, ctx.x) : null;
+    return fx;
+  }
+
+  private damageTarget(p: PursuitState, car: TrafficCar, damage: number, time: number): void {
+    if (p.hp <= 0 || p.end !== null) return;
+    p.firstHit ??= time;
+    p.hp = car.hp = Math.max(0, p.hp - damage);
+    this.rewards.onTargetHit(time);
+    this.effects.changed = true;
+  }
+
+  private resolvePursuit(p: PursuitState, car: TrafficCar | undefined, ctx: CombatContext): void {
+    if (!car || car.smashed || !car.bounty) {
+      this.finish(ctx.time);
+      return;
+    }
+    if (p.hp === 0) {
+      finishPursuit(p, car, ctx.time, true);
+      this.traffic.launchRogue(car.id, Math.max(24, ctx.speed), ctx.x, 0, true, 2.2);
+      car.exploded = true;
+      this.effects.smash = car;
+      this.effects.blast = { x: car.x, s: car.s, scale: 3.1, explosive: true };
+      this.effects.changed = true;
+      this.rewards.onCapture(ctx.time, p.bounty, ctx.damage - p.damageAtStart, ctx.time - p.start);
+    } else if (Math.abs(car.s - ctx.s) > 600 || ctx.time - p.start >= 90) {
+      this.finish(ctx.time);
+    }
+  }
+
+  finish(time: number): void {
+    const p = this.live.pursuit;
+    if (!p || p.end !== null) return;
+    finishPursuit(p, this.traffic.cars.find(c => c.id === p.targetId), time, false);
+    this.rewards.onNormalCollision();
+    this.effects.changed = true;
+  }
+}

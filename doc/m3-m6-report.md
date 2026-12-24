@@ -2,7 +2,7 @@
 
 2026-12-19 · v1.0.0 · [运行说明](../README.md) · [首版计划](plan.md) · [架构设计](architecture.md)
 
-首版包含 A 前车急刹、B 旁车加塞、C 货车掉落货物。D–L 和可切换的玩家车型保留在后续版本规划中。M0–M2 的过程与早期实测分别见 [M0](m0-report.md)、[M1](m1-report.md)、[M2](m2-report.md)。本报告使用调整后的桌面画质优先目标。
+首版包含 A 前车急刹、B 旁车加塞、C 货车掉落货物。D–L 和可切换的玩家车型当时保留在后续版本规划中（2026-12-24 更新：已全部实现，状态见 [plan.md §3.3](plan.md#33-事件库)）。M0–M2 的过程与早期实测分别见 [M0](m0-report.md)、[M1](m1-report.md)、[M2](m2-report.md)。本报告使用调整后的桌面画质优先目标。
 
 ## M3 连续驾驶与险情
 
@@ -57,8 +57,8 @@
 | T11 | 校验分项、合计和 54、55、69、70、84、85、94、95 分的评级边界 | [评分测试](../tests/unit/records-quality.test.ts) |
 | T12 | 回放 C 并检查装载、脱落、碰撞与车损恢复，暂停切镜后时刻保持。三次重试均可避开险情，原局成绩与历史条数保持 | [浏览器流程](../tests/e2e/sequence.mjs) · [时间轴](m6/sequence-timeline.png) |
 | T13 | 写入 11 局后重新创建存储实例，验证最新 10 条与三项独立最佳。浏览器核对刷新、重复写入与禁用存储时的内存记录 | [记录测试](../tests/unit/records-quality.test.ts) |
-| T14 | 在 Chromium 触屏模拟中完成横竖屏驾驶、旋转、结算、回放和重试。9 个视口、2 种语言、11 个状态共 198 组布局检查通过。iOS 与 Android 真机尚未验证 | [布局报告](m6/layout-ego.json) · [小横屏辅助提示](m6/assists-568-en.png) · [竖屏结算](m6/portrait-result.png) · [触屏记录](m6/release-ego.json) |
-| T15 | 三面镜开启，密集车流下经过路段边界和多次险情，监测帧时间与各档停留时间。真机结论保留 | [测试实现](../tests/e2e/benchmark.mjs) · [画质测试](../tests/unit/records-quality.test.ts) |
+| T14 | 在 Chromium 触屏模拟中完成横竖屏驾驶、旋转、结算、回放和重试。9 个视口、2 种语言、11 个状态共 198 组布局检查通过。iOS 与 Android 真机已于 2026-12-24 由项目负责人完成验证 | [布局报告](m6/layout-ego.json) · [小横屏辅助提示](m6/assists-568-en.png) · [竖屏结算](m6/portrait-result.png) · [触屏记录](m6/release-ego.json) |
+| T15 | 三面镜开启，密集车流下经过路段边界和多次险情，监测帧时间与各档停留时间。真机已于 2026-12-24 由项目负责人完成验证 | [测试实现](../tests/e2e/benchmark.mjs) · [画质测试](../tests/unit/records-quality.test.ts) |
 | T16 | 长局结束后重试第一次险情，确认正式结果不变。重开检查快照、环形缓冲、车损、事件及制动状态 | [长局数据](m6/endurance.json) · [断言](../tests/e2e/endurance.ts) |
 | T17 | 逐项核对资源清单、文件字节数、第三方授权、4 份 GLB 和 ZIP 解压后文件内容 | [资产说明](../public/licenses/ASSETS.md) · [资源清单](../public/assets/manifest.json) · [打包脚本](../scripts/package.mjs) |
 
@@ -133,6 +133,8 @@ Windows 11（10.0.26200），Core i5-10210U、32 GiB 内存，Intel UHD Graphics
 | [竖屏 390×844](m6/ego-portrait.json) | 2.835 s | 55.93 | 18.4 ms | 36.9 ms | Q2 2.63 s，Q3 57.38 s |
 | [横屏 844×390](m6/ego-landscape.json) | 3.384 s | 55.26 | 18.5 ms | 36.6 ms | Q2 2.73 s，Q3 57.28 s |
 
-### 仍需真机验证
+### 真机验证
 
-手机真机的 30 FPS 目标尚未验证。可用 `npm run preview:lan` 在可信局域网提供生产构建，通过 `?perf=1&seed=5` 打开采样面板。分别在 iOS Safari 和 Android Chrome 预热、横竖屏采集，记录设备型号、浏览器版本、网络、温度变化、视口和画质档位。双指转向与制动、旋转、重撞时松开油门、回放拖动和音频方位需要在设备上逐项体验。
+2026-12-24 更新：项目负责人已在 iOS Safari 与 Android Chrome 真机完成验证，全量测试（`npm test`、`test:seeds`、`test:layout`、`test:e2e`、`test:perf`）也已通过。具体设备数据未随本报告归档，以下保留原定的验证方法供复测参考。
+
+复测时可用 `npm run preview:lan` 在可信局域网提供生产构建，通过 `?perf=1&seed=5` 打开采样面板。分别在 iOS Safari 和 Android Chrome 预热、横竖屏采集，记录设备型号、浏览器版本、网络、温度变化、视口和画质档位。双指转向与制动、旋转、重撞时松开油门、回放拖动和音频方位需要在设备上逐项体验。

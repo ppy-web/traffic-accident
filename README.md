@@ -1,8 +1,8 @@
-# 临界车距 · Critical Distance
+# 高速判官 · Highway Judge
 
-一款可部署在静态站点的高速公路驾驶游戏。选车后以 80 km/h 接管车辆，在持续变化的车流中应对前车急刹、旁车加塞、掉落货物和突发逆行等险情。结束后可以查看专属驾驶称号和车损、回放最后一段，或从本局某次险情的起点重新练习。
+一款可部署在静态站点的高速公路驾驶游戏。选车后以 80 km/h 接管车辆，在持续变化的车流中应对前车急刹、旁车加塞、掉落货物和突发逆行等险情。结束后可以查看专属驾驶称号和车损、回放最后一段，或从本局某次险情的起点重新练习。后续玩法升级计划见 [judge-plan.md](doc/judge-plan.md)。
 
-![临界车距 · 高速公路驾驶实机截图](doc/visual/home.jpg)
+![高速判官 · 高速公路驾驶实机截图](doc/visual/home.jpg)
 
 [在线试玩](https://ppy-web.github.io/traffic-accident/) · [查看主车特写、驾驶舱与桥隧实景](doc/visual/README.md) · [车型与材质制作](scripts/art/README.md) · [素材授权](public/licenses/ASSETS.md)
 
@@ -51,7 +51,7 @@ npm run package
 npm run preview
 ```
 
-将 `output/critical-distance-v1.zip` 解压至静态 HTTP(S) 目录，或直接发布 `dist/` 的全部内容。支持子目录部署。保留资源、解码器及授权文件的相对路径。浏览器会限制通过 `file://` 启动，解压后的 [README.txt](public/README.txt) 提供本地 HTTP 服务命令。推送至 `main` 分支会通过 [deploy-pages.yml](.github/workflows/deploy-pages.yml) 自动构建并发布到 [GitHub Pages](https://ppy-web.github.io/traffic-accident/)。
+将 `output/highway-judge-v2.zip` 解压至静态 HTTP(S) 目录，或直接发布 `dist/` 的全部内容。支持子目录部署。保留资源、解码器及授权文件的相对路径。浏览器会限制通过 `file://` 启动，解压后的 [README.txt](public/README.txt) 提供本地 HTTP 服务命令。推送至 `main` 分支会通过 [deploy-pages.yml](.github/workflows/deploy-pages.yml) 自动构建并发布到 [GitHub Pages](https://ppy-web.github.io/traffic-accident/)。
 
 仅构建时运行 `npm run build`。真机联调可在构建后运行 `npm run preview:lan`，默认端口 4173。游戏运行时的资源全部由同一站点提供。更改模型、语言包等资源后用 `npm run sync:manifest` 更新清单，更新本地解码器时先运行 `npm run sync:vendor`。
 
@@ -65,7 +65,7 @@ npm run preview
 
 ## 复现与验收
 
-- `?vehicle=su7` 指定初始车型，也可用 `sedan-v1`、`police` 或 `v800`。默认使用极速狂飙模式，附加 `&mode=classic` 可切换至经典模式。
+- `?vehicle=su7` 指定初始车型，也可用 `sedan-v1`、`police` 或 `v800`。游戏只有极速狂飙一种模式；`&mode=classic` 仅供自动化测试使用，不对玩家开放。
 - `?seed=5` 固定随机种子。复现时保持相同的接管时间和控制输入。附加 `&scenario=A`、`B` 或 `C` 可限定险情类型，调度仍检查速度、间距与周围车流。
 - `?perf=1` 显示性能面板。预热后开始采样，连续行驶至少 60 秒再停止，可查看平均帧率、P95 帧耗时和画质变化。切换设备和浏览器时分别记录。
 

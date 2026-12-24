@@ -174,26 +174,26 @@ export class CollisionEffects {
         this.flash.scale.setScalar((0.7 + p * 2.8) * sc);
         (this.flash.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.95;
       }
-      if (t < 0.65) {
-        const p = t / 0.65;
+      if (t < 0.78) {
+        const p = t / 0.78;
         const ease = 1 - (1 - p) * (1 - p);
         this.fireball.visible = true;
-        this.fireball.position.set(originPos.x, originPos.y + 0.5 + ease * 2.4, worldZ);
-        this.fireball.rotation.set(t * 2.4, t * 3.1, 0);
-        this.fireball.scale.setScalar((0.9 + ease * 3.4) * sc);
+        this.fireball.position.set(originPos.x, originPos.y + 0.6 + ease * 3.4, worldZ);
+        this.fireball.rotation.set(t * 2.8, t * 3.5, 0);
+        this.fireball.scale.setScalar((1.15 + ease * 4.6) * sc);
         const fMat = this.fireball.material as THREE.MeshBasicMaterial;
-        fMat.color.setHex(p < 0.35 ? 0xff9a24 : 0xff3b14);
-        fMat.opacity = Math.max(0, (1 - p) * 0.86);
+        fMat.color.setHex(p < 0.35 ? 0xffae24 : 0xff3b14);
+        fMat.opacity = Math.max(0, (1 - p) * 0.92);
       }
-      if (t < 0.55) {
-        const p = t / 0.55;
+      if (t < 0.68) {
+        const p = t / 0.68;
         const ease = 1 - (1 - p) * (1 - p);
         this.ring.visible = true;
-        this.ring.position.set(originPos.x, Math.max(0.22, originPos.y), worldZ);
+        this.ring.position.set(originPos.x, Math.max(0.24, originPos.y), worldZ);
         // 空中爆炸时让冲击波微微面向玩家，高空爆破更醒目
         this.ring.rotation.x = originPos.y > 1.8 ? -Math.PI * 0.28 : -Math.PI / 2;
-        this.ring.scale.setScalar((1.0 + ease * 7.8) * sc);
-        (this.ring.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.88;
+        this.ring.scale.setScalar((1.2 + ease * 10.5) * sc);
+        (this.ring.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.92;
       }
       if (t < 1.45) {
         const p = t / 1.45;
@@ -217,11 +217,11 @@ export class CollisionEffects {
   }
 
   shake(camera: THREE.PerspectiveCamera): void {
-    if (this.smashBurst && this.age <= 0.34) {
-      const amp = (1 - this.age / 0.34) ** 2 * Math.min(1.3, this.smashScale);
-      camera.translateX(Math.cos(this.age * 96) * amp * 0.048);
-      camera.translateY(Math.sin(this.age * 78) * amp * 0.062);
-      camera.rotateZ(Math.cos(this.age * 88) * amp * 0.018);
+    if (this.smashBurst && this.age <= 0.42) {
+      const amp = (1 - this.age / 0.42) ** 2 * Math.min(1.65, this.smashScale);
+      camera.translateX(Math.cos(this.age * 96) * amp * 0.056);
+      camera.translateY(Math.sin(this.age * 78) * amp * 0.072);
+      camera.rotateZ(Math.cos(this.age * 88) * amp * 0.022);
       return;
     }
     if (!this.hit || this.age > 0.46) return;

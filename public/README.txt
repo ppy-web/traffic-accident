@@ -1,4 +1,4 @@
-临界车距 · Critical Distance 1.0
+高速判官 · Highway Judge 2.0
 
 解压后将 index.html 和其余文件一起放到同一个静态 HTTP(S) 目录，保留子目录结构。
 也可以在本目录启动本地服务器。安装 Python 3 后运行以下命令。

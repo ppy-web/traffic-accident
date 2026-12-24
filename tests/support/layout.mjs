@@ -1,18 +1,19 @@
 // 视口检查只依赖页面 DOM，浏览器自动化和交互调试共用同一组断言。
 export const sizes = [[320,568],[360,640],[375,667],[390,844],[568,320],[667,375],[844,390],[768,1024],[1024,768]];
 const mirrors = ['#mirror-left','#mirror-center','#mirror-right'];
+const items = ['#item-slot-0','#item-slot-1','#item-slot-2','#touch-item'];
 const screens = {
   home: ['#btn-lang','#home h1','#btn-start','#home [data-panel=settings]','#home [data-panel=controls]','#home [data-panel=records]'],
   settings: ['#menu-title','#settings [data-language]','#setting-warning','#setting-distance','#setting-lane','#setting-slowmo','#btn-close'],
   controls: ['#menu-title','.menu-heading [data-language]','#controls','#btn-close'],
-  drive: [...mirrors,'#btn-view','#btn-pause','#btn-recover','#hud-speed-box','.hud-dist-box','.hud-damage-box',
+  drive: [...mirrors,...items,'#btn-view','#btn-pause','#btn-recover','#hud-speed-box','.hud-dist-box','.hud-damage-box',
     '#touch-left','#touch-right','#touch-gas','#touch-brake'],
-  assists: [...mirrors,'#btn-view','#btn-pause','#btn-recover','#hud-speed-box','.hud-dist-box','.hud-damage-box',
+  assists: [...mirrors,...items,'#btn-view','#btn-pause','#btn-recover','#hud-speed-box','.hud-dist-box','.hud-damage-box',
     '#touch-left','#touch-right','#touch-gas','#touch-brake','#hazard-warning','#touch-slowmo','#slowmo-state','#distance-hint'],
   pause: ['#btn-resume','#btn-end','#btn-home','#pause-overlay [data-panel=controls]'],
   result: ['#showroom','#result-scored','#btn-restart','#btn-result-home','#btn-timeline','#btn-replay'],
   timeline: ['#timeline-title','#btn-close-timeline','#timeline [data-language]','#timeline-events'],
-  replay: [...mirrors,'.replay-stats','#btn-replay-exit','#replay-seek','#btn-replay-play',
+  replay: [...mirrors,...items.slice(0,3),'.replay-stats','#btn-replay-exit','#replay-seek','#btn-replay-play',
     '#replay-time','#replay-rate','#btn-replay-view','#replay-bar [data-language]'],
   comparison: ['#practice-comparison','#btn-practice-exit','#btn-practice-again','#practice-result [data-language]'],
   records: ['#menu-title','.menu-heading [data-language]','#records','#btn-close'],

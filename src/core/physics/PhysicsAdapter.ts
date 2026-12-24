@@ -21,6 +21,7 @@ export interface PhysicsSnapshot {
   controls?: DriveControlsState;
   distanceMeters: number;
   capturedAtSimTime: number;
+  rampSplitZ?: number;
   cargoHandle?: number;
 }
 
@@ -43,6 +44,8 @@ export interface PhysicsAdapter {
   readonly engineName: string;
   init(): Promise<void>;
   createRoadGround(width: number, length: number): void;
+  /** 用顺行里程把出口安放在当前物理坐标系。null 表示普通主路。 */
+  syncExitRamp?(distanceMeters: number | null, playerZ: number): void;
   spawnPlayerVehicle(spec: VehicleSpec, position: Vec3, initialSpeedKmh: number): void;
   /** 将翻覆或卡住的玩家车辆一键摆正到指定安全位置，不重置车流与车损 */
   recoverVehicle(position: Vec3, speedMs?: number): void;
