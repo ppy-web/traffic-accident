@@ -124,18 +124,20 @@ function rim(spec: VehicleSpec, reduced: boolean) {
     // 4. 中心尊界徽标轮心盖（深邃黑底 + 镜面银环 + 立体双菱形星标）
     section(blackGloss, [[.149, 0], [.149, .048], [.140, .054]]);
     section(mirrorAlloy, [[.150, .046], [.151, .056], [.143, .064]]);
-    // 尊界六边形/双菱形微雕轮心标
-    const crest = (radY: number, radZ: number, radTube: number) => {
-      parts.polyline(mirrorAlloy, [
-        v(.153, radY, 0), v(.153, radY * .45, radZ), v(.153, -radY * .45, radZ),
-        v(.153, -radY, 0), v(.153, -radY * .45, -radZ), v(.153, radY * .45, -radZ),
-      ], radTube, true);
-    };
-    crest(.034, .016, .0026);
-    if (!reduced) {
-      parts.polyline(mirrorAlloy, [v(.154, .031, 0), v(.154, -.031, 0)], .002);
-      parts.polyline(mirrorAlloy, [v(.154, .014, -.014), v(.154, -.014, .014)], .0018);
-      parts.polyline(mirrorAlloy, [v(.154, .014, .014), v(.154, -.014, -.014)], .0018);
+    // Toy 版不绘制品牌轮心标。
+    if (import.meta.env.MODE !== 'toy') {
+      const crest = (radY: number, radZ: number, radTube: number) => {
+        parts.polyline(mirrorAlloy, [
+          v(.153, radY, 0), v(.153, radY * .45, radZ), v(.153, -radY * .45, radZ),
+          v(.153, -radY, 0), v(.153, -radY * .45, -radZ), v(.153, radY * .45, -radZ),
+        ], radTube, true);
+      };
+      crest(.034, .016, .0026);
+      if (!reduced) {
+        parts.polyline(mirrorAlloy, [v(.154, .031, 0), v(.154, -.031, 0)], .002);
+        parts.polyline(mirrorAlloy, [v(.154, .014, -.014), v(.154, -.014, .014)], .0018);
+        parts.polyline(mirrorAlloy, [v(.154, .014, .014), v(.154, -.014, -.014)], .0018);
+      }
     }
   } else {
     // 小米 SU7 标志性 5 辐低风阻双色切割轮毂

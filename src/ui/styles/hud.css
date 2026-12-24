@@ -187,10 +187,10 @@
   z-index: 10;
   pointer-events: none;
   padding:
-    max(16px, env(safe-area-inset-top))
-    max(20px, env(safe-area-inset-right))
-    max(18px, env(safe-area-inset-bottom))
-    max(20px, env(safe-area-inset-left));
+    max(16px, var(--safe-area-top))
+    max(20px, var(--safe-area-right))
+    max(18px, var(--safe-area-bottom))
+    max(20px, var(--safe-area-left));
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -327,8 +327,8 @@
 .side-mirrors-row {
   position: absolute;
   top: 138px;
-  left: max(20px, env(safe-area-inset-left));
-  right: max(20px, env(safe-area-inset-right));
+  left: max(20px, var(--safe-area-left));
+  right: max(20px, var(--safe-area-right));
   display: flex;
   justify-content: space-between;
   pointer-events: none;
@@ -715,15 +715,15 @@
   /* 竖屏三面镜合并为顶部紧凑单排三联条（左 26% · 中 48% · 右 26%，高 54px） */
   .mirror-center {
     position: fixed;
-    top: calc(max(16px, env(safe-area-inset-top)) + 44px);
+    top: calc(max(16px, var(--safe-area-top)) + 44px);
     left: 28%;
     width: 44%;
     height: 54px;
   }
   .side-mirrors-row {
-    top: calc(max(16px, env(safe-area-inset-top)) + 44px);
-    left: max(10px, env(safe-area-inset-left));
-    right: max(10px, env(safe-area-inset-right));
+    top: calc(max(16px, var(--safe-area-top)) + 44px);
+    left: max(10px, var(--safe-area-left));
+    right: max(10px, var(--safe-area-right));
   }
   .mirror-side {
     width: 24%;

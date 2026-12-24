@@ -9,7 +9,9 @@ import { fileURLToPath } from 'node:url';
  */
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const distDir = path.join(root, 'dist');
+const isToy = process.argv.includes('--toy');
+const distDir = path.join(root, isToy ? 'dist-toy' : 'dist');
+const toySdkUrl = 'https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js';
 
 if (!fs.existsSync(distDir)) {
   console.error('[check-offline] 错误：dist/ 不存在，请先运行 npm run build。');
@@ -124,7 +126,7 @@ for (const file of files) {
 
   const urls = content.match(URL_REGEX) ?? [];
   for (const url of new Set(urls)) {
-    const isAllowed = ALLOWED_URL_PREFIXES.some((prefix) => url.startsWith(prefix));
+    const isAllowed = (isToy && url === toySdkUrl) || ALLOWED_URL_PREFIXES.some((prefix) => url.startsWith(prefix));
     if (!isAllowed) {
       violations.push({
         file: rel,
@@ -143,4 +145,4 @@ if (violations.length > 0) {
   process.exit(1);
 }
 
-console.log(`[check-offline] 已检查 ${entries.size} 项资产、授权声明与 ${files.length} 个文本产物，未发现外部运行时资源请求。`);
+console.log(`[check-offline] 已检查 ${entries.size} 项资产、授权声明与 ${files.length} 个文本产物，${isToy ? '仅允许官方 Toy SDK 外链' : '未发现外部运行时资源请求'}。`);

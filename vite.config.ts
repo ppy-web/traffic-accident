@@ -70,10 +70,17 @@ function dedupeThreeDecodersPlugin(): Plugin {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   base: './',
-  plugins: [xviewerCompatPlugin(), dedupeThreeDecodersPlugin()],
+  plugins: [xviewerCompatPlugin(), dedupeThreeDecodersPlugin(), ...(mode === 'toy' ? [{
+    name: 'bilibili-toy-sdk',
+    transformIndexHtml: {
+      order: 'pre' as const,
+      handler: () => [{ tag: 'script', attrs: { src: 'https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js', defer: true }, injectTo: 'head-prepend' as const }],
+    },
+  }] : [])],
   build: {
+    outDir: mode === 'toy' ? 'dist-toy' : 'dist',
     target: 'es2022',
     sourcemap: false,
     chunkSizeWarningLimit: 1800,
@@ -96,4 +103,4 @@ export default defineConfig({
     port: 4173,
     strictPort: false,
   },
-});
+}));

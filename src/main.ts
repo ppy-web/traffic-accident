@@ -14,6 +14,7 @@ import { randomSeed } from './core/rng/SeededRandom';
 import { Simulation, type GameMode, type ScenarioType } from './core/Simulation';
 import { isPlayerVehicle, PLAYER_VEHICLES } from './core/PlayerVehicles';
 import { AssetPipeline } from './platform/assets/AssetPipeline';
+import { connectToyContainer, type ToyContainerSdk } from './platform/bilibili/ToyContainer';
 import { I18n } from './platform/i18n/I18n';
 import { InputSystem } from './platform/input/InputSystem';
 import { GamepadHaptics } from './platform/input/GamepadHaptics';
@@ -72,6 +73,7 @@ function parseModeParam(raw: string | null): GameMode | null {
 
 declare global {
   interface Window {
+    toy?: ToyContainerSdk;
     __M0_DEBUG__?: {
       getSnapshot: () => UIStore['snapshot'];
       getSimulation: () => ReturnType<Simulation['getReadonlyState']>;
@@ -115,6 +117,14 @@ async function bootstrap(): Promise<void> {
   const perfOverlay = perfEnabled ? new PerfOverlay(uiStore,i18n,() => session.current?.seed ?? initialSeed) : null;
   let viewer: Viewer | null = null;
   let mirrors: MirrorSystem | null = null;
+  if (import.meta.env.MODE === 'toy') {
+    let resizeTimer = 0;
+    void connectToyContainer(window.toy, document.documentElement.style, () => {
+      window.requestAnimationFrame(() => viewer?.resize());
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => viewer?.resize(), 150);
+    });
+  }
   let slowModeCustom = false;
   try {
     const saved = JSON.parse(localStorage.getItem('cd_assists_v1') ?? '{}');

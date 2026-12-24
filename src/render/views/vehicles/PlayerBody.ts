@@ -717,20 +717,22 @@ class Body {
     b.skin(this.chrome, 56, 3, (u, t) => front(.885 * (2 * u - 1), lerp(.268, .295, t), .018 + .005 * Math.sin(Math.PI * t)));
     b.line(this.gloss, 50, .0055, u => front(.84 * (2 * u - 1), .350, .014));
 
-    // 2. 中央精致尊界双菱形水晶徽标（修长纤细，高浮雕镀铬线条）
-    const emblem: readonly [number, number][] = [
-      [0, .942], [.054, .864], [.054, .716], [0, .638], [-.054, .716], [-.054, .864],
-    ];
-    b.polygon(this.gloss, emblem, (x, y) => front(x, y, .010), {
-      corner: .05, border: this.chrome, radius: .0052, ringSteps: 1,
-    });
-    for (let i = 0; i < 3; i++) {
-      const mid = .714 + i * .076;
-      for (const dx of sides) for (const dy of sides) {
-        b.line(this.chrome, 2, .0032, t => front(dx * .048 * t, mid + dy * .060 * (1 - t), .017));
+    // 2. 原版徽标；Toy 版使用无标识的车身。
+    if (import.meta.env.MODE !== 'toy') {
+      const emblem: readonly [number, number][] = [
+        [0, .942], [.054, .864], [.054, .716], [0, .638], [-.054, .716], [-.054, .864],
+      ];
+      b.polygon(this.gloss, emblem, (x, y) => front(x, y, .010), {
+        corner: .05, border: this.chrome, radius: .0052, ringSteps: 1,
+      });
+      for (let i = 0; i < 3; i++) {
+        const mid = .714 + i * .076;
+        for (const dx of sides) for (const dy of sides) {
+          b.line(this.chrome, 2, .0032, t => front(dx * .048 * t, mid + dy * .060 * (1 - t), .017));
+        }
       }
+      b.line(this.chrome, 6, .0034, t => front(0, lerp(.646, .934, t), .018));
     }
-    b.line(this.chrome, 6, .0034, t => front(0, lerp(.646, .934, t), .018));
 
     for (const s of sides) {
       // 3. 左右双层倒 L 星河大灯（拆成两块纯凸四边形无缝拼接，彻底消除凹角斜三角畸变！）
@@ -860,6 +862,18 @@ class Body {
 
   private badges() {
     const { mpv } = this;
+    if (import.meta.env.MODE === 'toy') {
+      const plate = badge(mpv ? 'CHALLENGE' : 'GT', '#e9f2f6', {
+        background: '#111419', border: '#c4cdd688', width: 768, height: 168,
+        fontSize: 76, weight: 600, letterSpacing: 4, radius: 10,
+      });
+      for (const sign of sides) {
+        const y = mpv ? (sign === 1 ? .912 : .445) : (sign === 1 ? .362 : .422);
+        const out = mpv ? .018 : sign > 0 ? .034 : .018;
+        this.panel(sign, plate, y, .148, .258, .258, out);
+      }
+      return;
+    }
     // 尾部主字标：SU7 使用小写宽字距几何 `xiaomi`；V800 使用纤细清晰 `MAEXTRO`
     const mark = mpv
       ? badge('MAEXTRO', '#ffffff', { width: 820, height: 140, fontSize: 68, weight: 600, letterSpacing: 34, metalness: .25, roughness: .22 })

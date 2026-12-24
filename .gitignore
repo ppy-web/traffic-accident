@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-toy/
 .vite/
 *.local
 .DS_Store
@@ -16,6 +17,8 @@ output/benchmark/
 output/qa/
 output/critical-distance-v1.zip
 output/critical-distance-douyin.zip
+output/critical-distance-bilibili-toy.zip
+output/critical-distance-toy-poster.jpg
 
 # 抖音小站CLI 本地构建与上传缓存
 douyin-mini/.douyin-interact-bridge-cli/

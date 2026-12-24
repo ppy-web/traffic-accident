@@ -21,6 +21,10 @@
 }
 
 :root {
+  --safe-area-top: max(env(safe-area-inset-top, 0px), var(--toy-safe-top, 0px));
+  --safe-area-right: max(env(safe-area-inset-right, 0px), var(--toy-safe-right, 0px));
+  --safe-area-bottom: max(env(safe-area-inset-bottom, 0px), var(--toy-safe-bottom, 0px));
+  --safe-area-left: max(env(safe-area-inset-left, 0px), var(--toy-safe-left, 0px));
   --bg-deep: #10191f;
   --bg-dark: #12202a;
   --glass-bg: rgba(246, 251, 255, 0.14);
@@ -145,7 +149,7 @@ html:not(.has-gamepad) #gamepad-controls {
 
 #gamepad-toast {
   position: fixed;
-  top: max(62px, calc(env(safe-area-inset-top) + 52px));
+  top: max(62px, calc(var(--safe-area-top) + 52px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 60;
@@ -173,7 +177,7 @@ html:not(.has-gamepad) #gamepad-controls {
 #gamepad-prompt-bar {
   position: fixed;
   left: 50%;
-  bottom: max(10px, env(safe-area-inset-bottom));
+  bottom: max(10px, var(--safe-area-bottom));
   transform: translateX(-50%);
   z-index: 35;
   pointer-events: none;
@@ -215,12 +219,12 @@ html:not(.has-gamepad) #gamepad-controls {
 }
 
 #gamepad-prompt-bar[data-screen="drive"] {
-  bottom: max(18px, env(safe-area-inset-bottom));
+  bottom: max(18px, var(--safe-area-bottom));
   padding: 5px 14px;
 }
 
 #gamepad-prompt-bar[data-screen="replay"] {
-  top: max(16px, env(safe-area-inset-top));
+  top: max(16px, var(--safe-area-top));
   bottom: auto;
 }
 

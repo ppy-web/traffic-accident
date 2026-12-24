@@ -55,6 +55,14 @@ npm run preview
 
 仅构建时运行 `npm run build`。真机联调可在构建后运行 `npm run preview:lan`，默认端口 4173。游戏运行时的资源全部由同一站点提供。更改模型、语言包等资源后用 `npm run sync:manifest` 更新清单，更新本地解码器时先运行 `npm run sync:vendor`。
 
+### 哔哩哔哩 Toy
+
+[在哔哩哔哩 Toy 游玩](https://www.bilibili.com/toy/critical-distance/index.html)
+
+运行 `npm run package:toy` 生成 `output/critical-distance-bilibili-toy.zip`，压缩包根目录即为发布入口；标准站点仍使用原有构建命令。Toy 版使用虚构车型名称及无品牌车标，玩法不变；素材署名和完整许可可从游戏的操作说明中查看。它加载 B 站官方 Toy SDK 以跟随容器安全区；SDK 不可用时回退到浏览器布局，游戏资源仍随包提供。成绩和设置保存在本机浏览器，未接入云存档。
+
+`npm run test:toy` 会在 Toy 子路径下模拟桌面和手机容器并生成 4:3 封面 `output/critical-distance-toy-poster.jpg`。上传到 [Toy 发布平台](https://www.bilibili.com/toy/publish) 后，仍需在 B 站 App 真机检查画面、触控及横竖屏，并以平台审核结果为准。
+
 ## 复现与验收
 
 - `?vehicle=su7` 指定初始车型，也可用 `sedan-v1`、`police` 或 `v800`。默认使用极速狂飙模式，附加 `&mode=classic` 可切换至经典模式。

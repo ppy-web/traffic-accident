@@ -45,14 +45,14 @@ export class PerfOverlay {
     const applyPosition = () => {
       const portrait = window.innerWidth <= window.innerHeight && window.innerWidth < 700;
       if (portrait) {
-        this.root.style.top = 'max(122px, calc(env(safe-area-inset-top) + 114px))';
+        this.root.style.top = 'max(122px, calc(var(--safe-area-top) + 114px))';
         this.root.style.bottom = 'auto';
-        this.root.style.left = 'max(8px, env(safe-area-inset-left))';
+        this.root.style.left = 'max(8px, var(--safe-area-left))';
         this.root.style.transform = 'none';
       } else {
         // 横屏与桌面放底部正中，避开左右后视镜和两侧触控踏板
         this.root.style.top = 'auto';
-        this.root.style.bottom = 'max(14px, env(safe-area-inset-bottom))';
+        this.root.style.bottom = 'max(14px, var(--safe-area-bottom))';
         this.root.style.left = '50%';
         this.root.style.transform = 'translateX(-50%)';
       }
