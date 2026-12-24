@@ -5,7 +5,7 @@ import { difficultyAt } from '../../src/core/scenarios/DifficultyCurve';
 import { Simulation } from '../../src/core/Simulation';
 import { getForwardLaneCenterX } from '../../src/core/world/HighwayConfig';
 import {
-  advanceRamp, EXIT_METERS, nextExit, rampAt, rampCenterX, ROAD_EDGE, stageAt,
+  advanceRamp, EXIT_METERS, nextExit, rampAt, rampCenterX, ROAD_EDGE, stageAt, tunnelBlockedByInterchange,
 } from '../../src/core/world/StageTimeline';
 import { exitCoast } from '../../src/render/views/ExitRamp';
 
@@ -17,6 +17,13 @@ describe('阶段、匝道与无尽', () => {
     expect(difficultyAt(7, 10000).cars).toBeGreaterThan(difficultyAt(7).cars);
     expect(difficultyAt(7, 30000)).toEqual(difficultyAt(1000, 250000));
     expect(difficultyAt(7, 30000).cars + 3).toBeLessThanOrEqual(43);
+  });
+
+  it('出口预告牌或匝道与一公里隧道任意位置重合时，整条隧道一致让开', () => {
+    expect(tunnelBlockedByInterchange(1500)).toBe(false);
+    expect(tunnelBlockedByInterchange(8500)).toBe(true);
+    expect(tunnelBlockedByInterchange(10200)).toBe(true);
+    expect(tunnelBlockedByInterchange(35000)).toBe(false);
   });
 
   it('压导流线、回到主路或倒车不触发驶出，跨越分流点时只计过线部分', () => {

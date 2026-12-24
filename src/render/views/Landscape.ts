@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { makeDaylight } from './Daylight';
 
-const textures = ['day-sky','country-light','asphalt','asphalt-normal','embankment','roadside-trees'] as const;
+const textures = ['day-sky','country-light','asphalt','asphalt-normal','embankment','roadside-trees',
+  'billboard-gx-blue','billboard-gx-red','billboard-tts','billboard-frog-group'] as const;
 export type Landscape = Partial<Record<typeof textures[number],THREE.Texture>>;
 export const HIGHWAY_FOG_END = 320;
 export const HIGHWAY_FOG_MAX = 460;
@@ -21,6 +22,7 @@ export async function loadLandscape(resolve: (id: string) => string | undefined)
         map.wrapS = map.wrapT = THREE.RepeatWrapping;
         map.anisotropy = id === 'asphalt' ? 8 : 2;
       }
+      if (id.startsWith('billboard-')) map.anisotropy = 4;
       result[id] = map;
     } catch {
       console.warn('[Landscape] Using built-in fallback for',id);

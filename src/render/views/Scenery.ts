@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SeededRandom } from '../../core/rng/SeededRandom';
-import { biomeAt, TUNNEL_CHUNK_KEY, tunnelCoverAt } from '../../core/world/BiomeTimeline';
+import { biomeAt, TUNNEL_CHUNK_COUNT, TUNNEL_CHUNK_KEY, tunnelCoverAt } from '../../core/world/BiomeTimeline';
 import { HIGHWAY_SPEC } from '../../core/world/HighwayConfig';
 import { skyHaze } from './Landscape';
 import { StaticBatch } from './StaticBatch';
@@ -8,9 +8,11 @@ import { overpass, tunnel } from './Crossings';
 
 const length = HIGHWAY_SPEC.chunkLength;
 const tunnelKey = TUNNEL_CHUNK_KEY;
-export const tunnelAt = (key: number) => key === tunnelKey;
-export const bridgeAt = (key: number) => key === 4 || key === 8 || key === 10;
+export const tunnelAt = (key: number) => key >= tunnelKey && key < tunnelKey + TUNNEL_CHUNK_COUNT;
+export const bridgeAt = (key: number) => key === 4 || key === 10;
 export const farmlandAt = (key: number) => key === 1 || key === 2;
+/** 广告门架避开跨线桥，同时供道路两侧的树木预留净空。 */
+export const billboardOffset = (key: number) => key === 1 ? 0 : key === 4 ? 65 : key === 10 ? -65 : null;
 
 /** 隧道口按绝对坐标过渡，回放和重试不依赖上一帧光照。 */
 export function tunnelCover(s: number): number {
@@ -46,7 +48,7 @@ export class Scenery {
       group.add(channel.mesh(this.water));
     }
     if (biome === 'suburb') city(near,detail,glass,rng);
-    if (tunnelAt(key)) tunnel(near,lining,lights);
+    if (tunnelAt(key)) tunnel(near,lining,lights,key === tunnelKey,key === tunnelKey + TUNNEL_CHUNK_COUNT - 1);
     if (bridgeAt(key)) overpass(near,detail);
     for (const [pieces,material,layer] of [
       [near,this.surface,0],[detail,this.surface,3],[glass,this.windows,0],
@@ -191,12 +193,12 @@ function detailSurface(mat: THREE.Material, texture: THREE.Texture | undefined, 
       diffuseColor.rgb *= clamp(1.+(stone-.11)*1.1+(streak-.11)*1.32,.66,1.24);
     ` : '';
     const shade = tunnel ? `
-      vec2 d = vec2(abs(abs(abs(point.x)-8.4)-4.7),abs(mod(point.z+5.,10.)-5.));
+      vec2 d = vec2(abs(abs(abs(point.x)-8.4)-4.7),abs(mod(point.z,10.)-5.));
       float strip = max(0.,1.-smoothstep(1.2,5.,d.y));
       float arc = smoothstep(3.4,6.5,point.y);
       float halo = max(0.,1.-smoothstep(.17,2.6,d.x))*arc;
       float warm = strip*(.32+.68*halo);
-      float ceiling = 1.-smoothstep(.08,.29,abs(mod(point.z+2.5,5.)-2.5));
+      float ceiling = 1.-smoothstep(.08,.29,abs(mod(point.z,5.)-2.5));
       float tile = 1.-smoothstep(.007,.021,abs(mod(point.y,.30)-.15));
       diffuseColor.rgb *= mix(.36,.28,arc)+warm*.86;
       diffuseColor.rgb *= 1.-mix(.17*tile,.26*ceiling,arc);

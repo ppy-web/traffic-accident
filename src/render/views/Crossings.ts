@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getForwardLaneCenterX } from '../../core/world/HighwayConfig';
+import { HIGHWAY_SPEC, getForwardLaneCenterX } from '../../core/world/HighwayConfig';
 import { StaticBatch } from './StaticBatch';
 
 /** 预制箱梁、支座、检修栏杆和上方的隔离网。 */
@@ -31,19 +31,23 @@ export function overpass(structure: StaticBatch, fittings: StaticBatch): void {
 }
 
 /** 双孔隧道的内壁、拱顶与端墙使用同一截面。洞内的灯光、轮廓标和消防箱按里程布置。 */
-export function tunnel(shell: StaticBatch, interior: StaticBatch, lights: StaticBatch): void {
+export function tunnel(shell: StaticBatch, interior: StaticBatch, lights: StaticBatch, entrance: boolean, exit: boolean): void {
+  const span = HIGHWAY_SPEC.chunkLength;
+  const half = span / 2;
+  // 沿行车方向，入口位于正 Z 端，出口位于负 Z 端；中间分段不生成端墙。
+  const portals = [entrance ? 1 : 0, exit ? -1 : 0].filter(end => end !== 0);
   const wall = 0xb5b4aa;
   const masonry = new THREE.Color(wall);
   const soffit = new THREE.Color(0x252c31);
   const edge = new THREE.Color(0x444b4e);
-  shell.box(wall,0,5.3,0,2.26,10.6,132);
+  shell.box(wall,0,5.3,0,2.26,10.6,span);
   for (const side of [-1,1]) {
     const axis = 8.4*side;
-    shell.box(wall,16.7*side,5.3,0,2.06,10.6,132);
-    shell.box(0x787f73,axis,9.85,0,18.6,1.5,131.8);
-    for (const end of [-1,1]) {
-      shell.box(0x777c78,axis,10.46,66.08*end,18.6,0.26,0.52);
-      shell.box(0x949791,axis,9.17,66.014*end,18.6,0.12,0.13);
+    shell.box(wall,16.7*side,5.3,0,2.06,10.6,span);
+    shell.box(0x787f73,axis,9.85,0,18.6,1.5,span);
+    for (const end of portals) {
+      shell.box(0x777c78,axis,10.46,(half+0.08)*end,18.6,0.26,0.52);
+      shell.box(0x949791,axis,9.17,(half+0.014)*end,18.6,0.12,0.13);
     }
     const crossSection = (i: number) => {
       const angle = i*Math.PI/24;
@@ -51,9 +55,9 @@ export function tunnel(shell: StaticBatch, interior: StaticBatch, lights: Static
     };
     for (let j=0;j<24;j++) {
       const a = crossSection(j), b = crossSection(j+1);
-      interior.quad([a.x,a.y,66],[b.x,b.y,66],[b.x,b.y,-66],[a.x,a.y,-66],
+      interior.quad([a.x,a.y,half],[b.x,b.y,half],[b.x,b.y,-half],[a.x,a.y,-half],
         j<4 || j>=20 ? edge : soffit);
-      for (const z of [-66,66]) {
+      for (const z of portals.map(end => half*end)) {
         shell.quad([a.x,a.y,z],[b.x,b.y,z],[b.x,10.6,z],[a.x,10.6,z],masonry);
         const lineZ = z+Math.sign(z)*0.012;
         const band = new THREE.Color(0x575e5a);
@@ -62,29 +66,29 @@ export function tunnel(shell: StaticBatch, interior: StaticBatch, lights: Static
     }
     for (const offset of [-1,1]) {
       const x = axis+offset*7.25;
-      interior.box(0x3e4340,x,2.11,0,0.071,4.23,132);
-      interior.box(0x808684,x-0.043*offset,2.19,0,0.048,2.25,132);
-      interior.box(0x1a6661,x-0.06*offset,3.44,0,0.06,0.23,132);
-      lights.box(0xe8bd59,x-0.06*offset,1.13,0,0.06,0.117,132);
-      for (let i=-65;i<=65;i+=5) {
+      interior.box(0x3e4340,x,2.11,0,0.071,4.23,span);
+      interior.box(0x808684,x-0.043*offset,2.19,0,0.048,2.25,span);
+      interior.box(0x1a6661,x-0.06*offset,3.44,0,0.06,0.23,span);
+      lights.box(0xe8bd59,x-0.06*offset,1.13,0,0.06,0.117,span);
+      for (let i=-half+2.5;i<half;i+=5) {
         interior.box(0x606864,x-0.081*offset,2.21,i,0.03,2.02,0.044);
         lights.box(0xfff3c5,x-0.071*offset,1.13,i,0.052,0.16,0.43);
       }
-      for (const i of [-44,14,56]) {
+      for (const i of [-75,-25,25,75]) {
         interior.box(0x30393d,x-0.093*offset,2.03,i,0.17,1.49,1.16);
         lights.box(0xb33a2c,x-0.19*offset,2.03,i,0.035,1.24,1);
         lights.box(0xf3efd6,x-0.216*offset,2.25,i,0.04,0.16,0.64);
       }
       const rail = axis+offset*4.7;
-      interior.box(0x303538,rail,6.72,0,0.53,0.31,132);
-      for (let i=-60;i<=60;i+=10) {
+      interior.box(0x303538,rail,6.72,0,0.53,0.31,span);
+      for (let i=-half+5;i<half;i+=10) {
         lights.box(0xfff1c6,rail,6.536,i,0.35,0.078,3.2);
         lights.box(0xb7b4a5,rail+offset*0.19,6.512,i,0.071,0.083,3.31);
       }
-      for (let i=-65;i<=65;i+=5) interior.box(0x181f21,axis+offset*2.42,7.13,i,3.35,0.097,0.17);
+      for (let i=-half+2.5;i<half;i+=5) interior.box(0x181f21,axis+offset*2.42,7.13,i,3.35,0.097,0.17);
     }
-    for (const end of [-1,1]) {
-      const z = 66.08*end;
+    for (const end of portals) {
+      const z = (half+0.08)*end;
       for (const lane of [0,1,2] as const) {
         const x = side*getForwardLaneCenterX(lane);
         shell.box(0x182624,x,8.36,z,1.1,0.72,0.12);

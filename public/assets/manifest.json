@@ -2,6 +2,42 @@
   "version": 1,
   "assets": [
     {
+      "id": "billboard-gx-blue",
+      "path": "./assets/billboards/gx-blue.webp",
+      "type": "texture",
+      "group": "firstDrive",
+      "critical": false,
+      "licenseId": "user-provided",
+      "bytes": 278930
+    },
+    {
+      "id": "billboard-gx-red",
+      "path": "./assets/billboards/gx-red.webp",
+      "type": "texture",
+      "group": "firstDrive",
+      "critical": false,
+      "licenseId": "user-provided",
+      "bytes": 280456
+    },
+    {
+      "id": "billboard-tts",
+      "path": "./assets/billboards/tts.webp",
+      "type": "texture",
+      "group": "firstDrive",
+      "critical": false,
+      "licenseId": "user-provided",
+      "bytes": 215838
+    },
+    {
+      "id": "billboard-frog-group",
+      "path": "./assets/billboards/frog-group.webp",
+      "type": "texture",
+      "group": "firstDrive",
+      "critical": false,
+      "licenseId": "user-provided",
+      "bytes": 278802
+    },
+    {
       "id": "locale-zh",
       "path": "./locales/zh-CN.json",
       "type": "json",

@@ -239,6 +239,10 @@ export class RapierAdapter implements PhysicsAdapter {
     this.controls.triggerSkid(kind, dir, durationSec);
   }
 
+  triggerRearImpact(dir: -1 | 1, closingSpeedMs: number): void {
+    this.controls.triggerRearImpact(dir, closingSpeedMs);
+  }
+
   setVehicleControls(input: ControlInput, dt: number): void {
     if (!this.vehicle || !this.chassisBody || !this.spec) return;
 
@@ -255,6 +259,10 @@ export class RapierAdapter implements PhysicsAdapter {
       skidDir,
       skidKind,
       skidImpulse,
+      impactSpinFactor,
+      impactSpinDir,
+      impactSpinStrength,
+      impactSpinImpulse,
     } = this.controls.step(input, forwardSpeedMs, spec, dt);
     // 碰撞反弹时仍用起步扭矩脱困，挂入倒挡后按倒车速度计算转角与阻力。
     const speedKmh = Math.max(0, this.controls.reversing ? -forwardSpeedMs : forwardSpeedMs) * 3.6;
@@ -299,6 +307,12 @@ export class RapierAdapter implements PhysicsAdapter {
         slip *= 1 - drop * skidFactor;
         sideStiff *= 1 - Math.min(0.8, (drop + 0.08) * skidFactor);
       }
+      if (impactSpinFactor > 0) {
+        // 追尾甩尾独立于路面障碍，后轮抓地力短暂降低后自然恢复。
+        const drop = i < 2 ? 0.25 : 0.72;
+        slip *= 1 - drop * impactSpinFactor;
+        sideStiff *= 1 - drop * impactSpinFactor;
+      }
       this.vehicle.setWheelFrictionSlip(i, Math.max(0.25, slip));
       this.vehicle.setWheelSideFrictionStiffness(i, Math.max(0.22, sideStiff));
     }
@@ -317,6 +331,18 @@ export class RapierAdapter implements PhysicsAdapter {
         { x: lv.x - skidDir * 2.2 * intensity * speedScale, y: lv.y, z: lv.z },
         true,
       );
+    }
+
+    if (impactSpinImpulse) {
+      const av = this.chassisBody.angvel();
+      const lv = this.chassisBody.linvel();
+      this.chassisBody.setAngvel({ x: av.x, y: av.y + impactSpinDir * 0.9 * impactSpinStrength, z: av.z }, true);
+      this.chassisBody.setLinvel({ x: lv.x - impactSpinDir * 2.8 * impactSpinStrength, y: lv.y, z: lv.z }, true);
+    }
+    if (impactSpinFactor > 0 && speedKmh > 15) {
+      const av = this.chassisBody.angvel();
+      const spin = impactSpinDir * 0.7 * impactSpinStrength * impactSpinFactor;
+      this.chassisBody.setAngvel({ x: av.x, y: av.y + (spin - av.y) * Math.min(1, dt * 9), z: av.z }, true);
     }
 
     // 多段动力曲线，115 km/h 以上逐步切入高速挡。

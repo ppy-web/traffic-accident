@@ -92,7 +92,7 @@ export function pavement(maps: Landscape): THREE.MeshStandardMaterial {
 }
 
 /** 路面顶点色烘焙高架桥与隧道的遮光，关闭阴影时洞内灯池仍可见。 */
-export function roadSurface(section: 'open'|'bridge'|'tunnel'): THREE.BufferGeometry {
+export function roadSurface(section: 'open'|'bridge'|'tunnel', portal?: 'entrance'|'exit'): THREE.BufferGeometry {
   const covered = section !== 'open';
   const road = new THREE.PlaneGeometry(TOTAL_ROAD_WIDTH,chunkLength,section === 'tunnel' ? 14 : 1,covered ? 100 : 1);
   road.rotateX(-Math.PI/2);
@@ -104,8 +104,10 @@ export function roadSurface(section: 'open'|'bridge'|'tunnel'): THREE.BufferGeom
     if (section === 'bridge') {
       k = 0.48+0.52*THREE.MathUtils.smoothstep(Math.abs(z+4.5),6.3,8.7);
     } else if (section === 'tunnel') {
-      const shade = 1-THREE.MathUtils.smoothstep(Math.abs(z),62,69);
-      const light = (1+Math.cos(z*Math.PI/5))*0.5;
+      const half = chunkLength/2;
+      const shade = portal === 'entrance' ? 1-THREE.MathUtils.smoothstep(z,half-14,half)
+        : portal === 'exit' ? THREE.MathUtils.smoothstep(z,-half,-half+14) : 1;
+      const light = (1-Math.cos(z*Math.PI/5))*0.5;
       pool = light * shade * (0.3+0.7*Math.cos((x-3.5)*Math.PI/9.5)**2);
       k = 1-shade*0.31;
     }

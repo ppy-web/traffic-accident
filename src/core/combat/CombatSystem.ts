@@ -130,15 +130,16 @@ export class CombatSystem {
 
     if (!ctx.incidents.length && !p) return overrides;
     const combined = [...overrides];
-    // 指定肇事者（包含多车堵路）统一走软碰撞，不给普通车或通缉目标套用撞飞规则。
+    // 大多数肇事者使用可撞飞的软碰撞；后方追尾货车保留实体碰撞以推动玩家。
     for (const incident of ctx.incidents) {
       for (const id of incident.targetIds ?? [incident.targetId]) {
         if (id <= 0) continue;
         const car = this.traffic.cars.find(c => c.id === id);
         if (!car || car.bounty || car.kind === 'police' || car.smashed) continue;
         const index = combined.findIndex(o => o.id === id);
-        if (index === -1) combined.push({ id, rogue: true });
-        else combined[index] = { ...combined[index]!, rogue: true };
+        const rogue = incident.type !== 'rearTruck';
+        if (index === -1) combined.push({ id, rogue });
+        else combined[index] = { ...combined[index]!, rogue };
       }
     }
     if (p && p.end !== null && ctx.time - p.end >= 3) this.live.pursuit = null;

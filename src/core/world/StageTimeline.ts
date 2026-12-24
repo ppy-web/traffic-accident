@@ -1,4 +1,5 @@
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from './HighwayConfig';
+import { TUNNEL_HALF_LENGTH } from './BiomeTimeline';
 
 export const EXIT_METERS = [10_000, 20_000, 30_000] as const;
 export const RAMP_APPROACH = 85;
@@ -39,6 +40,16 @@ export function exitSection(centerMeters: number, covered: boolean): boolean {
     const gap = exit - centerMeters;
     if (gap > 2000 + reach || gap < -RAMP_LENGTH - reach) continue;
     if (gap < RAMP_APPROACH + reach || (covered && EXIT_SIGNS.some(m => Math.abs(gap - m) < 82))) return true;
+  }
+  return false;
+}
+
+/** 隧道是连续的整体；出口或预告牌占用其中一段时，整条隧道让开，避免悬空洞口。 */
+export function tunnelBlockedByInterchange(centerMeters: number): boolean {
+  for (const exit of EXIT_METERS) {
+    if (centerMeters + TUNNEL_HALF_LENGTH >= exit - RAMP_APPROACH - 10 &&
+        centerMeters - TUNNEL_HALF_LENGTH <= exit + RAMP_LENGTH + 10) return true;
+    if (EXIT_SIGNS.some(meters => Math.abs(centerMeters - (exit - meters)) <= TUNNEL_HALF_LENGTH + 85)) return true;
   }
   return false;
 }

@@ -3,7 +3,7 @@ import type { ScenarioDef, ScenarioInstance, TrafficOverride, WorldQuery } from 
 import { areScenariosCompatible } from './advancedHazards';
 import { approach } from './encounter';
 import { difficultyAt } from './DifficultyCurve';
-import { exitSection, stageAt } from '../world/StageTimeline';
+import { stageAt, tunnelBlockedByInterchange } from '../world/StageTimeline';
 import { nextTunnelBounds } from '../world/BiomeTimeline';
 
 export interface SchedulerOptions {
@@ -150,7 +150,7 @@ export class ScenarioScheduler {
   private available(def: ScenarioDef, ctx: WorldQuery): boolean {
     if (def.id === 'tunnelAccident' && ctx.mode === 'arcade') {
       const center = nextTunnelBounds(ctx.playerS).centerS;
-      if (exitSection(this.stageDistance + center - ctx.playerS, true)) return false;
+      if (tunnelBlockedByInterchange(this.stageDistance + center - ctx.playerS)) return false;
     }
     return def.isAvailable?.(ctx) ?? true;
   }

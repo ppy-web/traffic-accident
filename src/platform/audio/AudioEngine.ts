@@ -187,7 +187,7 @@ export class AudioEngine {
     for (const shot of state.combat?.projectiles ?? []) {
       if (this.lastShot < shot.id) {
         this.lastShot = shot.id;
-        if (shot.kind === 'frog') this.cue('frog', 1.0);
+        if (shot.kind === 'frog') this.cue('frog', 0.35);
         else if (shot.kind === 'emp') this.playEmpBlast();
         else this.playMissileLaunch();
       }

@@ -22,6 +22,10 @@ export interface DriveControlsState {
   skidDir: -1 | 1;
   skidKind: SlipperyKind | null;
   skidImpulsePending: boolean;
+  impactSpinTimer: number;
+  impactSpinDir: -1 | 1;
+  impactSpinStrength: number;
+  impactSpinImpulsePending: boolean;
 }
 
 export interface DriveStepOutput {
@@ -36,6 +40,10 @@ export interface DriveStepOutput {
   skidDir: -1 | 1;
   skidKind: SlipperyKind | null;
   skidImpulse: boolean;
+  impactSpinFactor: number;
+  impactSpinDir: -1 | 1;
+  impactSpinStrength: number;
+  impactSpinImpulse: boolean;
 }
 
 /** 换挡和故障只按物理步推进。油门、制动代表踏板意图，输出为带方向的驱动力比例、有效制动及临时故障扰动。 */
@@ -59,6 +67,10 @@ export class DriveControls {
       skidDir: 1,
       skidKind: null,
       skidImpulsePending: false,
+      impactSpinTimer: 0,
+      impactSpinDir: 1,
+      impactSpinStrength: 0,
+      impactSpinImpulsePending: false,
     };
   }
 
@@ -90,6 +102,13 @@ export class DriveControls {
     this.state.skidImpulsePending = true;
   }
 
+  triggerRearImpact(dir: -1 | 1, closingSpeedMs: number): void {
+    this.state.impactSpinDir = dir;
+    this.state.impactSpinStrength = Math.max(0.55, Math.min(1.3, closingSpeedMs / 20));
+    this.state.impactSpinTimer = 2.2;
+    this.state.impactSpinImpulsePending = true;
+  }
+
   /** 车辆一键复位时退出倒挡并清除临时失控抖动，但保留本局已触发的 V800 断刹状态。 */
   recover(): void {
     this.state.reversing = false;
@@ -104,6 +123,8 @@ export class DriveControls {
     this.state.skidTimer = 0;
     this.state.skidKind = null;
     this.state.skidImpulsePending = false;
+    this.state.impactSpinTimer = 0;
+    this.state.impactSpinImpulsePending = false;
   }
 
   step(input: ControlInput, speedMs: number, spec: VehicleSpec, dt: number): DriveStepOutput {
@@ -193,6 +214,11 @@ export class DriveControls {
       if (s.skidTimer === 0) s.skidKind = null;
     }
 
+    const impactSpinImpulse = s.impactSpinImpulsePending && s.impactSpinTimer > 0;
+    s.impactSpinImpulsePending = false;
+    const impactSpinFactor = Math.min(1, s.impactSpinTimer / 0.9);
+    s.impactSpinTimer = Math.max(0, s.impactSpinTimer - dt);
+
     return {
       drive,
       brake,
@@ -205,6 +231,10 @@ export class DriveControls {
       skidDir: s.skidDir,
       skidKind: s.skidKind,
       skidImpulse,
+      impactSpinFactor,
+      impactSpinDir: s.impactSpinDir,
+      impactSpinStrength: s.impactSpinStrength,
+      impactSpinImpulse,
     };
   }
 }

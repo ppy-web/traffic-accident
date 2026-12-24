@@ -152,7 +152,6 @@
           <div id="hazard-warning-secondary" role="status" hidden></div>
           <div id="arcade-toast" role="status" hidden></div>
           <div id="slowmo-state" hidden><span data-icon="slowmo"></span><span id="slowmo-text"></span><i></i></div>
-          <div id="distance-hint" hidden></div>
         </div>
         <div id="practice-badge" data-i18n="practiceMode" hidden></div>
         <button id="touch-slowmo" class="hud-btn chamfer slowmo-button" type="button" hidden><span data-i18n="slowmo"></span><kbd class="pad-chip">X</kbd></button>
@@ -181,6 +180,7 @@
               <button type="button" id="touch-item" class="chamfer"><span data-i18n="useItem"></span><kbd class="hud-kbd">F</kbd></button>
             </div>
             <div class="hud-right-cluster">
+              <div id="distance-hint" class="tnum" hidden></div>
               <div class="hud-dist-box chamfer">
                 <span data-i18n="distance">里程</span>
                 <span id="hud-dist-val" class="hud-dist-val tnum">0.00 km</span>

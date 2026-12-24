@@ -526,7 +526,9 @@ export class Simulation {
     this.physics.setVehicleControls(activeInput, h);
     this.physics.step(h);
 
-    let exact = !!announced || this.scheduler.activeIncidents.some(inc => inc.start === this.clock.simTime);
+    const activeIncidents = this.scheduler.activeIncidents;
+    const rearTruckId = activeIncidents.find(inc => inc.type === 'rearTruck')?.targetId;
+    let exact = !!announced || activeIncidents.some(inc => inc.start === this.clock.simTime);
     const steppedPose = this.physics.getVehiclePose();
     const steppedPlayerS = this.originOffsetZ - steppedPose.position.z;
 
@@ -564,6 +566,7 @@ export class Simulation {
       const px = steppedPose.position.x;
       for (const car of this.traffic.cars) {
         if (car.direction < 0 || !car.rogue || car.bounty || car.smashed) continue;
+        if (car.id === rearTruckId) continue;
         const halfL = vehicleLength(car) * 0.5 + 0.15;
         const halfW = vehicleWidth(car) * 0.5 + this.spec.chassisSize.width * 0.5 + 0.08;
         if (car.s + halfL >= sMin && car.s - halfL <= sMax && Math.abs(car.x - px) <= halfW) {
@@ -663,6 +666,17 @@ export class Simulation {
           else if (!hitCar.rogue && !hitCar.smashed) this.arcadeRewards.onNormalCollision();
         }
         const isPatrol = hitCar?.kind === 'police';
+        const rearTruckImpact = !!hitCar && hitCar.id === rearTruckId && hitCar.prevS < playerS;
+        if (rearTruckImpact && upd.isNew) {
+          const offset = hitCar.x - this.prevPose.position.x;
+          const roadCenter = (HIGHWAY_SPEC.medianWidth + TOTAL_ROAD_WIDTH) / 4;
+          const direction: -1 | 1 = Math.abs(offset) > 0.12 ? (offset > 0 ? 1 : -1)
+            : this.prevPose.position.x < roadCenter ? -1 : 1;
+          const closingSpeed = Math.max(0, hitCar.speed + this.prevPose.linearVelocity.z);
+          this.physics.triggerRearImpact(direction, closingSpeed);
+          // 接触后货车减速，让被推开的玩家有空间甩尾，而不是被运动学碰撞体一直顶住。
+          hitCar.speed = Math.min(hitCar.speed, Math.max(8, -steppedPose.linearVelocity.z - 6));
+        }
 
         // 巡逻警车碰撞分级：轻微剐蹭触发红光闪烁 + 警笛 +「您已被通缉」（可继续开），重撞撞飞后数秒内弹出「您已被逮捕」
         if (isPatrol && upd.record.actorId !== undefined) {
@@ -694,7 +708,7 @@ export class Simulation {
 
         if (upd.isNew || applied.delta > 0) {
           this.scheduler.onImpact(this.clock.simTime, applied.delta);
-          if (!isPatrol && !hitCar?.bounty && !hitCar?.smashed && isArcade && upd.record.kind === 'traffic') {
+          if (!isPatrol && !rearTruckImpact && !hitCar?.bounty && !hitCar?.smashed && isArcade && upd.record.kind === 'traffic') {
             if (upd.record.actorId !== undefined && (upd.isNew || applied.delta > 2)) {
               const reaction = this.traffic.reactToImpact(
                 upd.record.actorId,

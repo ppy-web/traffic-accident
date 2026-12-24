@@ -159,3 +159,39 @@ export function overheadSigns(): Record<Biome,THREE.Group> {
   };
   return {plain:make('plain'),mountain:make('mountain'),suburb:make('suburb')};
 }
+
+/** 四张 3:1 宽幅海报共用全跨门架。画面以两根立柱为中心，覆盖行车道和应急车道。 */
+export function overheadBillboards(textures: readonly THREE.Texture[]): THREE.Group[] {
+  if (!textures.length) return [];
+  const left = 0.54, right = edge + 0.83;
+  const centerX = (left + right) / 2, width = right - left, height = width / 3;
+  const bottom = 4.35, top = bottom + height, centerY = (bottom + top) / 2;
+  const parts = new StaticBatch();
+  const column = new THREE.CylinderGeometry(0.20,0.25,top,12);
+  for (const x of [left,right]) {
+    parts.add(column,steel,x,top/2,0);
+    parts.box(0x93938c,x,0.58,0,0.82,1.16,0.94);
+    for (const y of [1.18,bottom-0.24]) parts.box(frame,x,y,0,0.52,0.12,0.54);
+  }
+  for (const y of [bottom+0.12,top-0.12]) {
+    parts.box(steel,centerX,y,0,width,0.22,0.48);
+  }
+  for (let j=0;j<8;j++) {
+    const x = left + j*width/8;
+    parts.beam(frame,[x,j%2 ? bottom : top,0],[x+width/8,j%2 ? top : bottom,0],0.11);
+  }
+  parts.box(0x283239,centerX,centerY,0.38,width+0.24,height+0.24,0.28);
+  const support = parts.mesh(new THREE.MeshStandardMaterial({vertexColors:true,metalness:0.42,roughness:0.54}),3);
+  support.castShadow = true;
+  const panel = new THREE.PlaneGeometry(width,height);
+  return textures.map((map, index) => {
+    const group = new THREE.Group();
+    group.name = `BillboardPoster-${index}`;
+    const face = new THREE.Mesh(panel,new THREE.MeshBasicMaterial({map,toneMapped:false}));
+    face.name = 'BillboardArtwork';
+    face.position.set(centerX,centerY,0.54);
+    face.layers.set(3);
+    group.add(support.clone(),face);
+    return group;
+  });
+}

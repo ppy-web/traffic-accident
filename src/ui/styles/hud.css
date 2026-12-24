@@ -493,6 +493,7 @@
 }
 
 .hud-right-cluster {
+  position: relative;
   display: flex;
   align-items: flex-end;
   gap: 10px;

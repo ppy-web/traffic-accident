@@ -33,6 +33,8 @@
 | `embankment.webp` | [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock) · Rob Tuytel | [CC0](https://polyhaven.com/license)，调整饱和度及分辨率 |
 | `roadside-trees.webp` | 为本项目使用 OpenAI 图像生成工具制作的透明树木图集 | 四种树形合图，保留透明通道并转为 WebP |
 
+`public/assets/billboards/` 的 GX API、dsh-xiaomi-tts 和奶蛙集团海报以用户提供的素材为参考，由 OpenAI 图像生成工具制作，并转为适合游戏加载的 WebP；素材及其中品牌、角色的权利归相应权利人所有。
+
 ## 3. 字体资产
 
 | 名称 | 本地路径 | 许可 | 署名 / 许可文件 |

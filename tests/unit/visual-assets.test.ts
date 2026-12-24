@@ -2,12 +2,14 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SEDAN_SPEC } from '../../src/core/types';
+import { VEHICLE_KIND_SPECS } from '../../src/core/traffic/VehicleKinds';
 import { BIOME_LENGTH, BIOMES } from '../../src/core/world/BiomeTimeline';
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../../src/core/world/HighwayConfig';
 import { fitSedan, rollWheel, sedanWheels } from '../../src/render/views/SedanRig';
-import { barriers } from '../../src/render/views/RoadFurniture';
+import { barriers, overheadBillboards } from '../../src/render/views/RoadFurniture';
 import { roadSurface } from '../../src/render/views/Pavement';
-import { tunnelCover } from '../../src/render/views/Scenery';
+import { billboardOffset, tunnelAt, tunnelCover } from '../../src/render/views/Scenery';
+import { billboardVariant } from '../../src/render/views/HighwayView';
 import { terrainHeight } from '../../src/render/views/Terrain';
 
 interface Primitive {
@@ -120,10 +122,51 @@ describe('道路流式分段', () => {
       for (let i=0;i<p.count;i++) {
         if (Math.abs(p.getZ(i))!==HIGHWAY_SPEC.chunkLength/2) continue;
         expect(geo.getAttribute('normal').getY(i)).toBeCloseTo(1);
-        expect(geo.getAttribute('color').getX(i)).toBe(1);
+        if (kind !== 'tunnel') expect(geo.getAttribute('color').getX(i)).toBe(1);
         expect(geo.getAttribute('uv').getY(i)).toBe(p.getZ(i)<0 ? 1 : 0);
       }
     }
+  });
+
+  it('一公里隧道的五个分段无中途洞口，洞内路面与两端渐变连续', () => {
+    expect(Array.from({ length: 12 }, (_, key) => tunnelAt(key)))
+      .toEqual([false,false,false,false,false,true,true,true,true,true,false,false]);
+    const entrance = roadSurface('tunnel','entrance');
+    const middle = roadSurface('tunnel');
+    const exit = roadSurface('tunnel','exit');
+    const edgeColors = (geo: THREE.BufferGeometry, z: number) => {
+      const p = geo.getAttribute('position'), color = geo.getAttribute('color');
+      return Array.from({length:p.count}, (_, i) => i).filter(i => p.getZ(i) === z)
+        .map(i => [color.getX(i),color.getY(i),color.getZ(i)]);
+    };
+    const half = HIGHWAY_SPEC.chunkLength / 2;
+    expect(edgeColors(entrance,half).every(c => c.every(v => v === 1))).toBe(true);
+    expect(edgeColors(entrance,-half)).toEqual(edgeColors(middle,half));
+    expect(edgeColors(middle,-half)).toEqual(edgeColors(exit,half));
+    expect(edgeColors(exit,-half).every(c => c.every(v => v === 1))).toBe(true);
+  });
+
+  it('广告按绝对路段稳定随机，长距离可见四种海报', () => {
+    const choices = Array.from({length:120}, (_, i) => i)
+      .filter(i => billboardOffset(i % 12) !== null).map(i => billboardVariant(i, 4));
+    expect(new Set(choices)).toEqual(new Set([0,1,2,3]));
+    expect(billboardVariant(13, 4)).toBe(choices[3]);
+    expect(billboardVariant(1, 0)).toBe(-1);
+  });
+
+  it('宽幅画面覆盖正向全幅路面，降低门架后最高车辆仍可通过', () => {
+    const [poster] = overheadBillboards([new THREE.Texture()]);
+    const face = poster!.getObjectByName('BillboardArtwork')!;
+    const bounds = new THREE.Box3().setFromObject(face);
+    const size = bounds.getSize(new THREE.Vector3());
+    expect(bounds.min.x).toBeLessThanOrEqual(HIGHWAY_SPEC.medianWidth / 2);
+    expect(bounds.max.x).toBeGreaterThanOrEqual(TOTAL_ROAD_WIDTH / 2);
+    expect(size.x / size.y).toBeCloseTo(3);
+    expect(bounds.min.y).toBeLessThanOrEqual(4.5);
+    const tallest = Math.max(...Object.values(VEHICLE_KIND_SPECS).map(kind => kind.height));
+    const ray = new THREE.Raycaster(new THREE.Vector3(7,tallest,5),new THREE.Vector3(0,0,-1));
+    expect(ray.intersectObject(poster!,true)).toHaveLength(0);
+    expect(bounds.min.y).toBeGreaterThan(tallest);
   });
 
   it('中央分隔带两侧的路缘石各有一个朝外的立面', () => {
@@ -146,7 +189,7 @@ describe('道路流式分段', () => {
     }
     expect(tunnelCover(1100)).toBe(1);
     expect(tunnelCover(980)).toBe(0);
-    expect(tunnelCover(1035)).toBeGreaterThan(0);
-    expect(tunnelCover(1035)).toBeCloseTo(tunnelCover(1165));
+    expect(tunnelCover(1000)).toBeGreaterThan(0);
+    expect(tunnelCover(1000)).toBeCloseTo(tunnelCover(2000));
   });
 });

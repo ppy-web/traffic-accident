@@ -6,8 +6,9 @@ export type Biome = typeof BIOMES[number];
 export const BIOME_LENGTH = 4 * HIGHWAY_SPEC.chunkLength;
 export const BIOME_CYCLE_LENGTH = BIOMES.length * BIOME_LENGTH;
 export const TUNNEL_CHUNK_KEY = 5;
-export const TUNNEL_HALF_LENGTH = 66;
-export const TUNNEL_CENTER_PHASE = (TUNNEL_CHUNK_KEY + 0.5) * HIGHWAY_SPEC.chunkLength;
+export const TUNNEL_CHUNK_COUNT = 5;
+export const TUNNEL_HALF_LENGTH = TUNNEL_CHUNK_COUNT * HIGHWAY_SPEC.chunkLength / 2;
+export const TUNNEL_CENTER_PHASE = TUNNEL_CHUNK_KEY * HIGHWAY_SPEC.chunkLength + TUNNEL_HALF_LENGTH;
 
 function smoothstep(x: number, edge0: number, edge1: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));

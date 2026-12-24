@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { SeededRandom } from '../../core/rng/SeededRandom';
-import { BIOME_LENGTH, BIOMES, biomeAt, biomeWeight } from '../../core/world/BiomeTimeline';
+import { BIOME_LENGTH, BIOMES, TUNNEL_CENTER_PHASE, TUNNEL_HALF_LENGTH, biomeAt, biomeWeight } from '../../core/world/BiomeTimeline';
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../../core/world/HighwayConfig';
-import { bridgeAt, farmlandAt, tunnelAt } from './Scenery';
+import { billboardOffset, bridgeAt, farmlandAt, tunnelAt } from './Scenery';
 import { StaticBatch } from './StaticBatch';
 import { skyHaze, type Landscape } from './Landscape';
 
@@ -30,23 +30,24 @@ export function terrainHeight(x: number,s: number): number {
 }
 
 /** 洞口以上的山体衔接侧坡，顶点落在拱顶之外，避免穿进隧道内壁。 */
-function rockHeight(x: number,z: number): number {
-  const crest = 10.52+smoothstep(66-abs(z),0,47)*
-    (16+4*sin(0.09*x+0.07*z)+1.45*cos(x*0.35+z*0.17));
-  const outer = 18+28*smoothstep(66-abs(z),0,23);
+function rockHeight(x: number,s: number): number {
+  const inside = TUNNEL_HALF_LENGTH - abs(s - TUNNEL_CENTER_PHASE);
+  const crest = 10.52+smoothstep(inside,0,47)*
+    (16+4*sin(0.09*x+0.07*s)+1.45*cos(x*0.35+s*0.17));
+  const outer = 18+28*smoothstep(inside,0,23);
   return crest*(1-smoothstep(abs(x),16,outer))-smoothstep(abs(x),16,outer);
 }
 
-function tunnelHill(): THREE.BufferGeometry {
-  const hill = new THREE.PlaneGeometry(92,132,46,44).rotateX(-PI/2);
+function tunnelHill(key: number): THREE.BufferGeometry {
+  const hill = new THREE.PlaneGeometry(92,chunkLength,46,50).rotateX(-PI/2);
   const pos = hill.getAttribute('position');
   const colors = new THREE.BufferAttribute(new Float32Array(3*pos.count),3);
   const uv = hill.getAttribute('uv');
   for (let i=0;i<pos.count;i++) {
-    const x = pos.getX(i), z = pos.getZ(i);
-    pos.setY(i,rockHeight(x,z));
+    const x = pos.getX(i), z = pos.getZ(i), s = (key+0.5)*chunkLength-z;
+    pos.setY(i,rockHeight(x,s));
     colors.setXYZ(i,0.63,0.91,1.1);
-    uv.setXY(i,x/15,z/15);
+    uv.setXY(i,x/15,s/15);
   }
   hill.setAttribute('color',colors);
   hill.computeVertexNormals();
@@ -161,7 +162,7 @@ export class Terrain {
 
     const covered = !interchange && tunnelAt(key), fields = farmlandAt(key);
     if (covered) {
-      const cover = new THREE.Mesh(tunnelHill(),this.grass);
+      const cover = new THREE.Mesh(tunnelHill(key),this.grass);
       cover.receiveShadow = true;
       result.add(cover);
     }
@@ -170,11 +171,13 @@ export class Terrain {
     const rand = (a: number,b: number) => rng.range(a,b);
     const midpoint = (key+0.5)*chunkLength;
     const region = biomeAt(midpoint);
+    const posterZ = interchange ? null : billboardOffset(key);
     const tree = (x: number,z: number,h: number,id: number,close: boolean,bush = false) => {
       if (interchange && x > 0 && x < 58) return;
+      if (posterZ !== null && x > 0 && abs(z-posterZ) < 12) x = Math.max(x,26);
       const [left,top,right,bottom,stem] = species[id]!;
       const ground = terrainHeight(x,midpoint-z);
-      const baseY = covered && abs(z)<66 ? Math.max(rockHeight(x,z),ground) : ground;
+      const baseY = covered ? Math.max(rockHeight(x,midpoint-z),ground) : ground;
       if (close && !bush && baseY===ground) canopies.push({x,z,radius:2.8+0.29*h});
       const y = baseY - (bush ? 0.45*h : close ? 0.25 : 1.55);
       const scale = h/(bottom-top)*rand(0.81,1.12)*(bush ? 1.45 : 1);
