@@ -129,25 +129,32 @@ export function computeDetailLayout(safe) {
     right: { x: x0 + sideMW + centerMW + 24, y: mirrorY, w: sideMW, h: 104 },
   };
 
-  // 底部触屏操控键（均 ≥ 88×88，拇指友好）
+  // 底部触屏操控键（按可用宽度自适应，确保在任何 safeArea / avoidAreas 下零重叠且均 ≥ 88×88）
   const padY = bot - 144;
-  const steerW = 140;
+  const sideGap = 12;
+  const midGap = w >= 600 ? 44 : 18;
+  const btnUnit = Math.floor(Math.max(88, (w - sideGap * 2 - midGap) / 4));
+  const steerW = Math.min(140, btnUnit);
+  const brakeW = Math.min(134, btnUnit);
+  const gasW = Math.min(144, btnUnit);
   const touchLeft = { x: x0, y: padY + 12, w: steerW, h: 124 };
-  const touchRight = { x: x0 + steerW + 14, y: padY + 12, w: steerW, h: 124 };
-  const gasW = 144;
+  const touchRight = { x: x0 + steerW + sideGap, y: padY + 12, w: steerW, h: 124 };
   const touchGas = { x: HUD_W - safe.right - gasW, y: padY - 10, w: gasW, h: 146 };
-  const touchBrake = { x: HUD_W - safe.right - gasW - 14 - 134, y: padY + 12, w: 134, h: 124 };
-  const touchSlowmo = { x: HUD_W - safe.right - 148, y: padY - 122, w: 148, h: 88 };
+  const touchBrake = { x: touchGas.x - sideGap - brakeW, y: padY + 12, w: brakeW, h: 124 };
+  const touchSlowmo = { x: HUD_W - safe.right - Math.min(148, w), y: padY - 122, w: Math.min(148, w), h: 88 };
 
-  // 高速判官 V2：3 格道具栏 + 发射道具大按钮（≥ 88×88，避开底栏踏板）
+  // 高速判官 V2：3 格道具栏 + 发射道具大按钮（≥ 88×88，自适应避开窄视口右侧安全区）
   const itemRowY = padY - 230;
+  const fireW = Math.min(156, Math.max(120, w - 288));
+  const slotW = Math.min(92, Math.max(88, Math.floor((w - fireW - 24) / 3)));
+  const slotGap = Math.max(4, Math.min(8, Math.floor((w - fireW - 12 - slotW * 3) / 2)));
   const itemSlots = [0, 1, 2].map((i) => ({
-    x: x0 + i * 100,
+    x: x0 + i * (slotW + slotGap),
     y: itemRowY,
-    w: 92,
+    w: slotW,
     h: 88,
   }));
-  const touchItem = { x: HUD_W - safe.right - 156, y: itemRowY, w: 156, h: 88 };
+  const touchItem = { x: HUD_W - safe.right - fireW, y: itemRowY, w: fireW, h: 88 };
 
   // --- 弹层面板通用矩形 ---
   const panel = { x: x0 + 18, y: top + 120, w: w - 36, h: Math.max(760, bot - top - 160) };

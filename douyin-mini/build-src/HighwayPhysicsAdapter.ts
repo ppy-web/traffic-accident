@@ -324,7 +324,8 @@ export class HighwayPhysicsAdapter implements PhysicsAdapter {
     const totalEngine = drive * (drive < 0 ? reverseForce : spec.maxEngineForce * engineScale * boostScale);
 
     const brakeBoost = speedKmh > 110 ? 1 + clamp((speedKmh - 110) / 139, 0, 1) * 1.4 : 1;
-    const totalBrake = brake * spec.maxBrakeForce * brakeBoost * 1.65;
+    // Rapier 的 maxBrakeForce 是单轮制动脉冲（110~185），纯 JS 适配器需换算为整车制动力（N）
+    const totalBrake = brake * spec.maxBrakeForce * 120 * brakeBoost;
 
     const aeroBlend = clamp((speedKmh - 110) / 90, 0, 1);
     const dragCoeff = 0.36 - aeroBlend * 0.1;
