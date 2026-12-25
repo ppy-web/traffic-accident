@@ -3,13 +3,45 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import type { GLTFAsset, Viewer } from '@xviewer.js/core';
 import { SedanRig } from './SedanRig';
 import { bindPolicePaint, PoliceLights } from './PoliceCar';
-import { PlayerBody } from './vehicles/PlayerBody';
+import { MilkFrogMesh } from './MilkFrogMesh';
+import { PlayerBody, rideHeight } from './vehicles/PlayerBody';
 import { plateTexture, SedanDisplays } from './SedanDisplays';
 import type { ModelMode } from '../../app/UIStore';
 import { BodyDamage } from '../effects/BodyDamage';
 import type { Damage } from '../../core/Simulation';
 import type { PlayerVehicle, VehiclePose } from '../../core/types';
 import { PLAYER_VEHICLES } from '../../core/PlayerVehicles';
+
+export const MILK_FROG_HEIGHT = 2.408;
+
+export interface DriverSeatTransform {
+  position: [number, number, number];
+  scale: number;
+}
+
+/** 计算奶蛙司机在车辆局部坐标系（CarView.root）下的端坐位置与缩放。 */
+export function driverSeatTransform(
+  vehicle: PlayerVehicle,
+  mode: ModelMode,
+  eye?: THREE.Vector3,
+): DriverSeatTransform {
+  const spec = PLAYER_VEHICLES[vehicle];
+  if (vehicle === 'su7') {
+    const scale = 0.37;
+    const yGround = 1.33 - MILK_FROG_HEIGHT * scale;
+    return { position: [-0.365, yGround + 0.006 - rideHeight(spec), -0.09], scale };
+  }
+  if (vehicle === 'v800') {
+    const scale = 0.46;
+    const yGround = 1.78 - MILK_FROG_HEIGHT * scale;
+    return { position: [-0.405, yGround + 0.006 - rideHeight(spec), -0.73], scale };
+  }
+  if (mode === 'glb' && eye) {
+    const scale = 0.38;
+    return { position: [eye.x, eye.y - 2.18 * scale, eye.z - 0.06], scale };
+  }
+  return { position: [-0.36, -0.34, 0.08], scale: 0.36 };
+}
 
 /**
  * 玩家车辆视图（对应 doc/architecture.md §5.1 & §5.12）
@@ -23,6 +55,8 @@ export class CarView {
   private readonly glbWrapper = new THREE.Group();
   private readonly fallbackGroup = new THREE.Group();
   private readonly cockpitRig = new THREE.Group();
+  private readonly driverRig = new THREE.Group();
+  private readonly driverFrog = new MilkFrogMesh();
   private readonly fallbackWheels: THREE.Group[] = [];
   private readonly bodyDamage: BodyDamage;
   private readonly displays = new SedanDisplays();
@@ -60,6 +94,11 @@ export class CarView {
     this.root.add(this.glbWrapper);
     this.root.add(this.fallbackGroup);
     this.root.add(this.cockpitRig);
+    this.driverRig.name = 'MilkFrogDriverRig';
+    this.driverRig.rotation.y = Math.PI;
+    this.driverFrog.name = 'MilkFrogDriver';
+    this.driverRig.add(this.driverFrog);
+    this.root.add(this.driverRig);
     this.root.add(this.patrolLights.root, this.reverseLamps);
     this.reverseLamps.visible = false;
     const reverse = new THREE.MeshBasicMaterial({ color: 0xe1f6ff, toneMapped: false });
@@ -108,7 +147,14 @@ export class CarView {
     this.bodyDamage.bind(this.fallbackGroup,this.root);
     this.policePaint.push(bindPolicePaint(this.fallbackGroup, .731));
     this.buildCockpitInterior();
+    this.positionDriver();
     this.setMode('fallback');
+  }
+
+  private positionDriver(): void {
+    const { position, scale } = driverSeatTransform(this.vehicle, this.mode, this.rigs[0]?.eye);
+    this.driverRig.position.set(position[0], position[1], position[2]);
+    this.driverRig.scale.setScalar(scale);
   }
 
   get isGlbLoaded(): boolean {
@@ -128,6 +174,7 @@ export class CarView {
       await viewer.compiler.add(holder);
 
       this.glbReady = true;
+      this.positionDriver();
       this.setMode('glb');
       return true;
     } catch (err) {
@@ -190,6 +237,7 @@ export class CarView {
     }
     const size = this.spec.chassisSize;
     this.contact.scale.set(size.width / 1.8, 1, size.length / 4.4);
+    this.positionDriver();
     this.setCameraPerspective(this.inside);
   }
 
@@ -197,11 +245,13 @@ export class CarView {
 
   setMode(mode: ModelMode): void {
     this.mode = this.glbReady ? mode : 'fallback';
+    this.positionDriver();
     this.setCameraPerspective(this.inside);
   }
 
   setCameraPerspective(isCockpit: boolean, inTransit = false): void {
     this.inside = isCockpit;
+    this.driverRig.visible = !inTransit && !isCockpit;
     this.patrolLights.root.visible = this.vehicle === 'police' && !isCockpit && !inTransit;
     this.patrolLights.root.position.y = this.mode === 'glb' ? .625 : .755;
     this.cockpitRig.visible = !inTransit && isCockpit && this.mode === 'fallback';
@@ -264,6 +314,17 @@ export class CarView {
     if (this.vehicle === 'police') this.patrolLights.update(simTime, reducedMotion, 0, sirenActive, sirenActive);
     this.reverseLamps.visible = !!curr.reversing && (this.vehicle === 'sedan-v1' || this.vehicle === 'police');
     this.reverseLamps.position.z = this.mode === 'glb' ? 0 : .085;
+    if (this.driverRig.visible) {
+      if (reducedMotion) {
+        this.driverFrog.position.set(0, 0, 0);
+        this.driverFrog.rotation.set(0, 0, 0);
+      } else {
+        const steer = THREE.MathUtils.lerp(prev.steerAngle, curr.steerAngle, alpha);
+        this.driverFrog.rotation.z = THREE.MathUtils.clamp(-steer * 0.24, -0.10, 0.10);
+        this.driverFrog.rotation.y = THREE.MathUtils.clamp(steer * 0.30, -0.14, 0.14);
+        this.driverFrog.position.y = Math.sin(simTime * (4.5 + Math.min(curr.speedKmh, 240) * 0.025)) * 0.015;
+      }
+    }
     this.body?.update(prev, curr, alpha);
     for (const rig of this.rigs) {
       if (rig.root.visible && this.glbWrapper.visible) rig.update(prev,curr,alpha);

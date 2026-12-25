@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Coachwork, clearcoatFinish, finish, lerp, v } from './Coachwork';
+import { Coachwork, clearcoatFinish, finish, lerp, miBadge, v } from './Coachwork';
 import type { VehicleSpec, WheelPose } from '../../../core/types';
 
 /** 胎面绕 X 轴旋转，制动钳只随悬挂和转向移动。局部 +X 为轮辋外侧。 */
@@ -9,21 +9,22 @@ function rim(spec: VehicleSpec, reduced: boolean) {
 
   const rubber = finish(0x16181c, .04, .78, 'Tire');
   const sidewall = finish(0x1d2025, .06, .68, 'Tire');
-  const disk = finish(0x7e8389, .78, .32);
-  const darkCavity = finish(0x14171c, .42, .42);
-  const graphite = finish(0x373e47, .78, .24);
-  const brushed = clearcoatFinish(mpv ? 0xd9d6d0 : 0xcdd6df, .86, .19, .55, .12);
-  const mirrorAlloy = clearcoatFinish(mpv ? 0xe8e4dc : 0xe0e8f0, .92, .13, .75, .08);
-  const satinChampagne = clearcoatFinish(0xcbc5ba, .84, .22, .45, .14);
-  const blackGloss = clearcoatFinish(0x12161c, .38, .26, .85, .10);
+  const disk = finish(0x9aa0a8, .82, .28);
+  const diskHat = finish(0x2c323b, .62, .42);
+  const darkCavity = finish(0x14171c, .42, .46);
+  const graphite = finish(0x2b313a, .72, .26);
+  const brushed = clearcoatFinish(mpv ? 0xd9d6d0 : 0xd0d8e0, .86, .18, .55, .12);
+  const mirrorAlloy = clearcoatFinish(mpv ? 0xe5e3dd : 0xe2eaf2, .90, .14, .72, .09);
+  const satinChampagne = clearcoatFinish(0xc8c1b5, .82, .24, .42, .16);
+  const blackGloss = clearcoatFinish(0x12161c, .38, .24, .88, .08);
 
-  brushed.envMapIntensity = 1.35;
-  mirrorAlloy.envMapIntensity = 1.5;
-  satinChampagne.envMapIntensity = 1.35;
+  brushed.envMapIntensity = 1.28;
+  mirrorAlloy.envMapIntensity = mpv ? 1.26 : 1.38;
+  satinChampagne.envMapIntensity = 1.18;
 
   const wheel = new THREE.Group();
   const parts = new Coachwork(reduced);
-  const latheSegs = reduced ? 24 : 48;
+  const latheSegs = reduced ? 20 : 32;
 
   const section = (material: THREE.Material, points: readonly (readonly number[])[]) => {
     const ring = points.map(([x, radius]) => new THREE.Vector2(radius!, x!));
@@ -31,11 +32,11 @@ function rim(spec: VehicleSpec, reduced: boolean) {
   };
 
   const outer = mpv ? 0.308 : 0.294;
-  const halfW = mpv ? 0.132 : 0.128;
+  const halfW = mpv ? 0.136 : 0.134;
 
-  // 胎面、四道排水槽与饱满圆弧胎肩
+  // 饱满胎面、排水槽与圆弧胎肩
   section(rubber, [
-    [-halfW + .004, outer - .03],
+    [-halfW + .004, outer - .028],
     [-halfW - .002, r - .036],
     [-halfW + .008, r - .014],
     [-halfW + .03, r],
@@ -48,7 +49,7 @@ function rim(spec: VehicleSpec, reduced: boolean) {
     [halfW - .004, outer + .004],
   ]);
 
-  // 外侧胎壁微光装饰圈（区分胎肩与轮缘）
+  // 外侧胎壁微光过渡圈
   section(sidewall, [
     [halfW + .001, r - .034],
     [halfW + .006, lerp(outer, r, 0.45)],
@@ -56,131 +57,147 @@ function rim(spec: VehicleSpec, reduced: boolean) {
     [halfW - .008, outer - .002],
   ]);
 
-  // 外翻抛光轮缘与深色轮桶
+  // 外翻连续亮银抛光轮唇环
   section(mirrorAlloy, [
-    [halfW - .025, outer - .016],
-    [halfW - .004, outer - .010],
-    [halfW + .005, outer - .004],
+    [halfW - .026, outer - .016],
+    [halfW - .005, outer - .010],
+    [halfW + .005, outer - .003],
     [halfW + .007, outer + .003],
     [halfW - .002, outer + .008],
     [halfW - .026, outer + .004],
   ]);
+
+  // 深色轮桶退至刹车盘后方，避免遮挡金属刹车盘与卡钳
   section(darkCavity, [
-    [halfW - .02, outer - .015],
+    [halfW - .022, outer - .015],
+    [.025, outer - .015],
     [-halfW + .02, outer - .015],
-    [-halfW + .02, .01],
+    [-halfW + .02, .025],
   ]);
 
-  // 通风金属刹车盘
+  // 清晰可见的大尺寸通风金属刹车盘与中心盘帽
   section(disk, [
-    [.028, .05], [.028, outer * 0.72], [.052, outer * 0.72], [.052, .05],
+    [.044, .062], [.044, outer * 0.78], [.064, outer * 0.78], [.064, .062],
+  ]);
+  section(diskHat, [
+    [.058, .020], [.058, .092], [.076, .092], [.076, .052],
   ]);
 
   const polar = (depth: number, rad: number, angle: number) =>
     v(depth, rad * Math.cos(angle), rad * Math.sin(angle));
 
   if (mpv) {
-    // 尊界 V800 标志性 20 孔雕塑镜面大饼轮毂
-    // 1. 内层深邃阴影衬盘，让外圈 20 个窗孔产生真实纵深感
+    // 尊界 V800 标志性 20 孔一体微凹锻造镜面大饼轮毂
+    // 1. 内层深邃阴影衬盘，为外圈 20 个封闭窗孔提供立体纵深
     section(darkCavity, [
-      [.088, .02], [.088, outer - .016], [.118, outer - .012],
+      [.088, .02], [.088, outer - .016], [.114, outer - .012],
     ]);
-    // 2. 中央镜面微拱大饼主体（内凹过渡 → 饱满中环 → 外缘阶梯）
+    // 2. 大面积一体微凹锻造镜面圆盘（占轮毂直径 ~61%）
     section(mirrorAlloy, [
-      [.138, .002],
-      [.138, .056],
-      [.146, .068],
-      [.144, .106],
-      [.138, .138],
-      [.133, .156],
+      [.139, .002],
+      [.139, .062],
+      [.137, .078],
+      [.131, .118],
+      [.133, .158],
+      [.137, .178],
+      [.135, .188],
     ]);
-    // 中环精致拉丝台阶槽
+    // 大饼外缘精致倒角台阶
     section(satinChampagne, [
-      [.133, .154], [.128, .162], [.132, .172],
+      [.135, .186], [.130, .191], [.132, .197],
     ]);
-    // 3. 外圈 20 根修长楔形立体抛光辐条 + 侧壁倒角（更贴近尊界原厂细密大饼比例）
+    // 3. 外圈连续亮银轮缘面，使 20 个窗孔成为真正的封闭铣削孔
+    section(mirrorAlloy, [
+      [.131, outer - .024], [.134, outer - .018], [.134, outer - .004], [.128, outer + .004],
+    ]);
+    // 4. 20 根厚实倒角辐桥（占扇区 ~62%，留下 20 个紧致精致窄窗孔）
     const spokes = 20;
     for (let i = 0; i < spokes; i++) {
       const a = (i * 2 * Math.PI) / spokes;
       const spokeFace = (u: number, t: number, depthOff: number, widthScale: number) => {
-        const rad = lerp(.156, outer - .009, t);
-        const halfAng = lerp(.095, .066, t) * widthScale;
-        const depth = lerp(.133, .129, t) + Math.sin(t * Math.PI) * .005 + depthOff;
+        const rad = lerp(.185, outer - .020, t);
+        const halfAng = lerp(.104, .092, t) * widthScale;
+        const depth = lerp(.134, .131, t) + Math.sin(t * Math.PI) * .0035 + depthOff;
         return polar(depth, rad, a + (u - .5) * 2 * halfAng);
       };
-      parts.skin(mirrorAlloy, 2, 3, (u, t) => spokeFace(u, t, 0, 1));
+      parts.skin(mirrorAlloy, 2, 2, (u, t) => spokeFace(u, t, 0, 1));
       if (!reduced) {
         for (const edge of [0, 1]) {
-          parts.skin(satinChampagne, 1, 3, (u, t) =>
-            spokeFace(edge, t, 0, 1).lerp(spokeFace(edge, t, -.020, 1.15), u),
+          parts.skin(satinChampagne, 1, 2, (u, t) =>
+            spokeFace(edge, t, 0, 1).lerp(spokeFace(edge, t, -.020, 1.12), u),
           );
         }
-        const midA = a + Math.PI / spokes;
-        parts.skin(brushed, 3, 2, (u, t) =>
-          polar(lerp(.127, .130, t), lerp(outer - .022, outer - .007, t), midA + (u - .5) * .13),
-        );
       }
     }
-    // 4. 中心尊界徽标轮心盖（深邃黑底 + 镜面银环 + 立体双菱形星标）
-    section(blackGloss, [[.149, 0], [.149, .048], [.140, .054]]);
-    section(mirrorAlloy, [[.150, .046], [.151, .056], [.143, .064]]);
-    // 尊界六边形/双菱形微雕轮心标
+    // 5. 中心尊界黑底亮银外圈徽标盖 + 立体双菱形星标
+    section(blackGloss, [[.147, 0], [.147, .048], [.139, .054]]);
+    section(mirrorAlloy, [[.148, .046], [.149, .056], [.142, .064]]);
     const crest = (radY: number, radZ: number, radTube: number) => {
       parts.polyline(mirrorAlloy, [
-        v(.153, radY, 0), v(.153, radY * .45, radZ), v(.153, -radY * .45, radZ),
-        v(.153, -radY, 0), v(.153, -radY * .45, -radZ), v(.153, radY * .45, -radZ),
+        v(.151, radY, 0), v(.151, radY * .45, radZ), v(.151, -radY * .45, radZ),
+        v(.151, -radY, 0), v(.151, -radY * .45, -radZ), v(.151, radY * .45, -radZ),
       ], radTube, true);
     };
     crest(.034, .016, .0026);
     if (!reduced) {
-      parts.polyline(mirrorAlloy, [v(.154, .031, 0), v(.154, -.031, 0)], .002);
-      parts.polyline(mirrorAlloy, [v(.154, .014, -.014), v(.154, -.014, .014)], .0018);
-      parts.polyline(mirrorAlloy, [v(.154, .014, .014), v(.154, -.014, -.014)], .0018);
+      parts.polyline(mirrorAlloy, [v(.152, .031, 0), v(.152, -.031, 0)], .002);
+      parts.polyline(mirrorAlloy, [v(.152, .014, -.014), v(.152, -.014, .014)], .0018);
+      parts.polyline(mirrorAlloy, [v(.152, .014, .014), v(.152, -.014, -.014)], .0018);
     }
   } else {
-    // 小米 SU7 标志性 5 辐低风阻双色切割轮毂
-    // 1. 深枪灰内层风道底环（不过度死黑，保留运动机械质感）
-    section(darkCavity, [[.084, .04], [.084, outer - .02], [.104, outer - .014]]);
-    // 2. 五片宽大双色扇形低风阻叶片
+    // 小米 SU7 5 辐低风阻双色切割轮毂：
+    // 亮银切削宽辐条 + 两侧微凹枪灰低风阻饰板 + 5 个清晰 V 形镂空透出刹车盘与红卡钳
+    section(graphite, [
+      [.102, outer - .019], [.122, outer - .014], [.122, outer - .007],
+    ]);
+    // 中心连接盘（枪灰低层）
+    section(graphite, [
+      [.096, .040], [.118, .072], [.118, .086],
+    ]);
+
     for (let i = 0; i < 5; i++) {
       const a = (2 * Math.PI * i) / 5;
-      // 外层亮银切削主面 + 下层枪灰双色斜切衬面（更接近 SU7 宽叶片低风阻双色轮毂）
+
+      // 亮银切削主叶片（微拱折面 + 清晰外扩比例）
       const silverFace = (u: number, t: number) => {
-        const rad = lerp(.074, outer - .009, t);
-        const span = lerp(.68, .82, t);
-        const depth = .125 + .011 * Math.sin(t * 2.4) - .015 * (u - .5) ** 2;
-        return polar(depth, rad, a + (u - .5) * span);
+        const rad = lerp(.078, outer - .010, t);
+        const halfSpan = lerp(.175, .245, t);
+        const crown = .006 * Math.sin(t * 2.3) - .009 * (u - .5) ** 2;
+        return polar(.129 + crown, rad, a + (u - .5) * 2 * halfSpan);
       };
-      const bevelFace = (u: number, t: number) => {
-        const rad = lerp(.068, outer - .010, t);
-        const span = lerp(.84, .96, t);
-        const depth = .110 + .009 * Math.sin(t * 2.4) - .011 * (u - .5) ** 2;
-        return polar(depth, rad, a + (u - .5) * span);
-      };
+      parts.skin(brushed, 4, 3, silverFace);
 
-      // 枪灰斜切底层叶片
-      parts.skin(graphite, 6, 4, bevelFace);
-      // 亮银拉丝切削表层叶片
-      parts.skin(brushed, 6, 5, silverFace);
-
-      // 两侧清晰的金属切角棱线，增强立体雕刻感
-      for (const edge of [0, 1]) {
-        parts.skin(graphite, 1, 5, (u, t) => silverFace(edge, t).lerp(bevelFace(edge, t), u));
-        parts.line(mirrorAlloy, 6, .0024, t => silverFace(edge, t));
+      // 两侧退让的深枪灰斜切饰板（阶梯凹入，中间留出 5 个深 V 镂空窗口）
+      for (const sideDir of [-1, 1] as const) {
+        const edgeU = sideDir < 0 ? 0 : 1;
+        const insertFace = (u: number, t: number) => {
+          const rad = lerp(.076, outer - .011, t);
+          const innerAng = a + sideDir * lerp(.175, .245, t);
+          const outerAng = a + sideDir * lerp(.285, .395, t);
+          const ang = lerp(innerAng, outerAng, u);
+          const depth = lerp(.116, .109, u) + .004 * Math.sin(t * 2.2);
+          return polar(depth, rad, ang);
+        };
+        parts.skin(graphite, 2, 3, insertFace);
+        // 亮银辐条到枪灰阶梯之间的斜切竖壁
+        parts.skin(graphite, 1, 3, (u, t) => silverFace(edgeU, t).lerp(insertFace(0, t), u));
+        // 锋利亮银切角棱线
+        parts.line(mirrorAlloy, 4, .0022, t => silverFace(edgeU, t));
       }
 
-      // 中心螺栓孔（嵌在 5 片叶片的黑色交汇凹槽里）
+      // 中心黑盖外缘辐间螺栓点缀
       const boltA = a + Math.PI / 5;
-      const bolt = polar(.131, .054, boltA);
-      parts.add(graphite, new THREE.CylinderGeometry(.009, .009, .010, 8)
+      const bolt = polar(.124, .062, boltA);
+      parts.add(darkCavity, new THREE.CylinderGeometry(.008, .008, .012, 8)
         .rotateZ(Math.PI / 2).translate(bolt.x, bolt.y, bolt.z));
     }
 
-    // 3. 精致暗色中心盖 + 亮银装饰环 + 小米极简 mi 中心点
-    section(blackGloss, [[.134, 0], [.134, .064], [.122, .076]]);
-    section(mirrorAlloy, [[.136, .034], [.136, .040], [.132, .044]]);
-    section(blackGloss, [[.137, 0], [.137, .034]]);
-    parts.box(mirrorAlloy, v(.139, 0, 0), v(.004, .016, .022), .002);
+    // 精致深亮黑中心盖 + 细亮银外圈 + mi 中心标（正确 UV 平面）
+    section(blackGloss, [[.134, 0], [.134, .066], [.120, .078]]);
+    section(mirrorAlloy, [[.135, .064], [.136, .073], [.126, .079]]);
+    const logoMat = miBadge();
+    const capGeo = new THREE.PlaneGeometry(.056, .056).rotateY(Math.PI / 2);
+    parts.add(logoMat, capGeo.translate(.138, 0, 0));
   }
 
   parts.build(wheel);
@@ -192,9 +209,13 @@ export class AlloyWheels {
   constructor(group: THREE.Group, spec: VehicleSpec, reduced: boolean) {
     const template = rim(spec, reduced);
     const caliper = new Coachwork(reduced);
-    // SU7 配鲜红 4 活塞圆弧卡钳，V800 配低调枪灰卡钳
-    const calMat = clearcoatFinish(spec.id === 'su7' ? 0xd81f18 : 0x3b424d, .42, .26, .8, .12);
-    caliper.box(calMat, v(.058, .015, .172), v(.038, .185, .062), .018);
+    // SU7 配加大饱满鲜红 4 活塞卡钳（透过 5 个 V 形镂空清晰可见），V800 配低调枪灰卡钳
+    const calMat = clearcoatFinish(spec.id === 'su7' ? 0xe11f18 : 0x3b424d, .42, .25, .82, .12);
+    if (spec.id === 'su7') {
+      caliper.box(calMat, v(.056, .02, .175), v(.048, .205, .074), .020);
+    } else {
+      caliper.box(calMat, v(.056, .015, .175), v(.038, .185, .062), .018);
+    }
     const brake = new THREE.Group();
     caliper.build(brake);
     for (let i = 0; i < 4; i++) {

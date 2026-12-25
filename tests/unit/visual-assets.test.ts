@@ -2,9 +2,13 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SEDAN_SPEC } from '../../src/core/types';
+import { PLAYER_VEHICLES } from '../../src/core/PlayerVehicles';
 import { VEHICLE_KIND_SPECS } from '../../src/core/traffic/VehicleKinds';
 import { BIOME_LENGTH, BIOMES } from '../../src/core/world/BiomeTimeline';
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../../src/core/world/HighwayConfig';
+import { driverSeatTransform, MILK_FROG_HEIGHT } from '../../src/render/views/CarView';
+import { MilkFrogMesh } from '../../src/render/views/MilkFrogMesh';
+import { rideHeight } from '../../src/render/views/vehicles/PlayerBody';
 import { fitSedan, rollWheel, sedanWheels } from '../../src/render/views/SedanRig';
 import { barriers, overheadBillboards } from '../../src/render/views/RoadFurniture';
 import { roadSurface } from '../../src/render/views/Pavement';
@@ -191,5 +195,29 @@ describe('道路流式分段', () => {
     expect(tunnelCover(980)).toBe(0);
     expect(tunnelCover(1000)).toBeGreaterThan(0);
     expect(tunnelCover(1000)).toBeCloseTo(tunnelCover(2000));
+  });
+});
+
+describe('奶蛙司机模型与车顶净空', () => {
+  it('MilkFrogMesh 足底贴地且缩放后在 SU7 与 V800 车顶以下留有净空', () => {
+    const frog = new MilkFrogMesh();
+    const box = new THREE.Box3().setFromObject(frog);
+    expect(box.min.y).toBeCloseTo(0, 3);
+    expect(box.max.y).toBeCloseTo(MILK_FROG_HEIGHT, 1);
+
+    const su7Seat = driverSeatTransform('su7', 'glb');
+    const su7TopY = su7Seat.position[1] + box.max.y * su7Seat.scale + rideHeight(PLAYER_VEHICLES.su7) - 0.006;
+    expect(su7TopY).toBeLessThan(1.445);
+    expect(su7TopY).toBeGreaterThan(1.30);
+
+    const v800Seat = driverSeatTransform('v800', 'glb');
+    const v800TopY = v800Seat.position[1] + box.max.y * v800Seat.scale + rideHeight(PLAYER_VEHICLES.v800) - 0.006;
+    expect(v800TopY).toBeLessThan(1.936);
+    expect(v800TopY).toBeGreaterThan(1.70);
+
+    const eye = new THREE.Vector3(-0.33, 0.362, 0.184);
+    const sedanSeat = driverSeatTransform('sedan-v1', 'glb', eye);
+    expect(sedanSeat.position[0]).toBeCloseTo(eye.x);
+    expect(sedanSeat.position[1] + box.max.y * sedanSeat.scale).toBeLessThan(eye.y + 0.15);
   });
 });
