@@ -13,23 +13,47 @@ const sides = new THREE.EdgesGeometry(cube);
 const edge = new THREE.LineBasicMaterial({ color: 0xfff49a, toneMapped: false });
 const empDome = new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2);
 const empRing = new THREE.RingGeometry(0.76, 1, 36).rotateX(-Math.PI / 2);
+let supplyMatCache: THREE.MeshBasicMaterial | null = null;
+let missileGeoCache: THREE.BufferGeometry | null = null;
+
+function getSupplyMaterial(): THREE.MeshBasicMaterial {
+  if (!supplyMatCache) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 128;
+    const pen = canvas.getContext('2d')!;
+    pen.fillStyle = '#ffd449';
+    pen.fillRect(0, 0, 128, 128);
+    pen.fillStyle = '#142c42';
+    pen.fillRect(7, 7, 114, 114);
+    pen.fillStyle = '#ffe260';
+    pen.textAlign = 'center';
+    pen.font = 'bold 108px sans-serif';
+    pen.fillText('?', 64, 103);
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    supplyMatCache = new THREE.MeshBasicMaterial({ map, toneMapped: false });
+  }
+  return supplyMatCache;
+}
+
+function getMissileGeometry(): THREE.BufferGeometry {
+  if (!missileGeoCache) {
+    const batch = new StaticBatch();
+    const barrel = new THREE.CylinderGeometry(.32, .34, 2.85, 10).rotateX(Math.PI / 2);
+    batch.add(barrel, 0xffede1, 0, 1.35, 0);
+    batch.add(new THREE.ConeGeometry(.36, 1.15, 10).rotateX(-Math.PI / 2), 0xff3b22, 0, 1.35, -1.95);
+    batch.add(new THREE.ConeGeometry(.36, 3.6, 10).rotateX(Math.PI / 2), 0xffbe22, 0, 1.35, 3.15);
+    batch.add(new THREE.TorusGeometry(0.55, 0.08, 6, 16), 0xff7020, 0, 1.35, 0.9);
+    batch.box(0xff3020, 0, 1.35, 1.15, 1.45, .14, .85);
+    batch.box(0xff3020, 0, 1.35, 1.15, .14, 1.45, .85);
+    missileGeoCache = batch.geometry();
+  }
+  return missileGeoCache;
+}
 
 function supply() {
   const group = new THREE.Group();
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 128;
-  const pen = canvas.getContext('2d')!;
-  pen.fillStyle = '#ffd449';
-  pen.fillRect(0, 0, 128, 128);
-  pen.fillStyle = '#142c42';
-  pen.fillRect(7, 7, 114, 114);
-  pen.fillStyle = '#ffe260';
-  pen.textAlign = 'center';
-  pen.font = 'bold 108px sans-serif';
-  pen.fillText('?', 64, 103);
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  const box = new THREE.Mesh(cube, new THREE.MeshBasicMaterial({ map, toneMapped: false }));
+  const box = new THREE.Mesh(cube, getSupplyMaterial());
   box.add(new THREE.LineSegments(sides, edge));
   const light = new THREE.Mesh(ring, ground);
   light.position.y = .06;
@@ -67,16 +91,8 @@ function projectile(kind: ItemKind): THREE.Object3D {
     group.add(dome, outer, mid);
     return group;
   }
-  const batch = new StaticBatch();
-  const barrel = new THREE.CylinderGeometry(.32, .34, 2.85, 10).rotateX(Math.PI / 2);
-  batch.add(barrel, 0xffede1, 0, 1.35, 0);
-  batch.add(new THREE.ConeGeometry(.36, 1.15, 10).rotateX(-Math.PI / 2), 0xff3b22, 0, 1.35, -1.95);
-  batch.add(new THREE.ConeGeometry(.36, 3.6, 10).rotateX(Math.PI / 2), 0xffbe22, 0, 1.35, 3.15);
-  batch.add(new THREE.TorusGeometry(0.55, 0.08, 6, 16), 0xff7020, 0, 1.35, 0.9);
-  batch.box(0xff3020, 0, 1.35, 1.15, 1.45, .14, .85);
-  batch.box(0xff3020, 0, 1.35, 1.15, .14, 1.45, .85);
   const group = new THREE.Group();
-  group.add(batch.mesh(unlit));
+  group.add(new THREE.Mesh(getMissileGeometry(), unlit));
   return group;
 }
 
@@ -127,20 +143,22 @@ export class CombatView {
     const s = origin - state.pose.position.z;
     const time = reduced ? 0 : state.simTime;
     for (const box of this.boxes) box.visible = false;
-    c.boxes.forEach((item, i) => {
-      if (Math.abs(item.s - s) > 310) return;
-      if (!this.boxes[i]) {
-        const box = this.boxes[0]?.clone() ?? supply();
-        this.boxes[i] = box;
+    let boxUsed = 0;
+    for (let i = 0; i < c.boxes.length; i++) {
+      const item = c.boxes[i]!;
+      if (Math.abs(item.s - s) > 310) continue;
+      let box = this.boxes[boxUsed++];
+      if (!box) {
+        box = supply();
+        this.boxes.push(box);
         this.root.add(box);
       }
-      const box = this.boxes[i]!;
       box.visible = true;
       box.position.set(item.x, 0, origin - item.s);
       box.children[0]!.position.y = 1.48 + Math.sin(time * 3.4) * .24;
       box.children[0]!.rotation.y = time * 1.6;
       box.children[1]!.scale.setScalar(1.48 + Math.sin(time * 4.2) * .22);
-    });
+    }
     for (const pool of this.shots.values()) for (const shot of pool) shot.visible = false;
     for (const p of c.projectiles) {
       let pool = this.shots.get(p.kind);

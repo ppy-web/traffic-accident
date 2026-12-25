@@ -31,7 +31,7 @@ import {
 import { MirrorSystem } from './render/mirrors/MirrorSystem';
 import { QUALITY_PRESETS, QualityManager } from './render/quality/QualityManager';
 import { CarView } from './render/views/CarView';
-import { daylight, loadLandscape } from './render/views/Landscape';
+import { daylight, loadBillboards, loadLandscape } from './render/views/Landscape';
 import { tunnelCover } from './render/views/Scenery';
 import { HighwayView } from './render/views/HighwayView';
 import { GameHud } from './ui/GameHud';
@@ -227,6 +227,7 @@ async function bootstrap(): Promise<void> {
     uiStore.patch({ loadingProgress: 0.15, loadingStatus: 'loadingTitle' });
     await i18n.loadAll('./locales');
     i18n.applyToDom();
+    i18n.onChange(() => audio.ensureLocale(i18n.current === 'en' ? 'en' : 'zh'));
     uiStore.patch({ loadingStatus: 'manifest' });
     await assets.loadManifest('./assets/manifest.json');
     const landscape = loadLandscape(id => assets.getEntry(id)?.path);
@@ -288,13 +289,21 @@ async function bootstrap(): Promise<void> {
     const sedanEntry = assets.getEntry(quality.isMobile ? 'player-sedan-mobile' : 'player-sedan');
     const truckEntry = assets.getEntry(quality.isMobile ? 'traffic-truck-mobile' : 'traffic-truck');
     const mobileUrl = assets.getEntry('player-sedan-mobile')?.path ?? './assets/models/player-sedan-mobile.glb';
-    const [glbLoaded, trafficLoaded, lightModel] = await Promise.all([
+    const [glbLoaded, trafficLoaded] = await Promise.all([
       carView.loadGlbModel(viewer, sedanEntry?.path ?? './assets/models/player-sedan-draco.glb'),
       trafficView.models.load(viewer, truckEntry?.path ?? './assets/models/traffic-truck-mobile.glb',
         assets.getEntry('traffic-sedan')?.path ?? './assets/models/traffic-sedan.glb'),
-      quality.isMobile ? null : viewer.resources.load<GLTFAsset>({url:mobileUrl}).catch(() => null),
     ]);
-    if (lightModel) carView.addLightModel(lightModel.scene);
+    let lightModelPromise: Promise<void> | null = null;
+    const ensureLightModel = () => {
+      if (quality.isMobile || lightModelPromise || !viewer) return;
+      lightModelPromise = viewer.resources.load<GLTFAsset>({ url: mobileUrl })
+        .then(asset => {
+          carView.addLightModel(asset.scene);
+          carView.setDetail(quality.preset.tier === 'Q1' || quality.preset.tier === 'Q0');
+        })
+        .catch(() => { lightModelPromise = null; });
+    };
     uiStore.patch({
       glbLoaded: glbLoaded && trafficLoaded,
       modelMode: carView.currentMode,
@@ -308,7 +317,9 @@ async function bootstrap(): Promise<void> {
       mirrors?.applyQuality(preset);
       roadView.detail = preset.sceneryDetail;
       trafficView.models.detailRange = preset.trafficModelRange;
-      carView.setDetail(quality.isMobile || preset.tier === 'Q1' || preset.tier === 'Q0');
+      const lowDetail = quality.isMobile || preset.tier === 'Q1' || preset.tier === 'Q0';
+      if (!quality.isMobile && lowDetail) ensureLightModel();
+      carView.setDetail(lowDetail);
       sunLight.shadow.intensity = preset.shadowsEnabled ? 1 : 0;
       if (sunLight.shadow.mapSize.x !== preset.shadowSize) {
         sunLight.shadow.map?.dispose();
@@ -446,6 +457,10 @@ async function bootstrap(): Promise<void> {
     viewer.start();
     perfOverlay?.setBootMs(performance.now());
     uiStore.patch({ loading: false, loadingProgress: 1, loadingStatus: 'loadReady' });
+    // 首屏完成后再后台拉取跨路海报贴图，避免 ~1 MB 非首屏大图阻塞进入首页
+    void loadBillboards(id => assets.getEntry(id)?.path).then(list => {
+      if (list.length) roadView.setBillboards(list);
+    });
 
     // 暴露轻量调试句柄供自动化验收检查组件执行顺序、快照与画质指标
     if (import.meta.env.DEV) window.__M0_DEBUG__ = {
@@ -494,3 +509,15 @@ async function bootstrap(): Promise<void> {
 }
 
 void bootstrap();
+
+if (
+  import.meta.env.PROD &&
+  'serviceWorker' in navigator &&
+  (window.location.protocol === 'https:' ||
+    window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1')
+) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+  });
+}

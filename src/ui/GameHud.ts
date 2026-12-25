@@ -15,6 +15,63 @@ export class GameHud {
   private readonly distance = element('hud-dist-val');
   private readonly damage = element('hud-damage-val');
   private readonly view = element('view-btn-label');
+  private readonly loadingOverlay = element('loading-overlay');
+  private readonly errorOverlay = element('error-overlay');
+  private readonly loadingBarFill = element('loading-bar-fill');
+  private readonly loadingStatus = element('loading-status');
+  private readonly errorBody = element('error-body');
+  private readonly settingsEl = element('settings');
+  private readonly inlineSettings = element('inline-settings');
+  private readonly controlsEl = element('controls');
+  private readonly settingWarning = element('setting-warning') as HTMLInputElement;
+  private readonly settingDistance = element('setting-distance') as HTMLInputElement;
+  private readonly settingLane = element('setting-lane') as HTMLInputElement;
+  private readonly settingReducedMotion = element('setting-reduced-motion') as HTMLInputElement;
+  private readonly settingBgm = element('setting-bgm') as HTMLInputElement;
+  private readonly settingSlowmo = element('setting-slowmo') as HTMLSelectElement;
+  private readonly bgmLabel = element('bgm-pill-label');
+  private readonly bgmBtn = element('btn-bgm');
+  private readonly touchSlowmo = element('touch-slowmo');
+  private readonly drivingAlert = element('driving-alert');
+  private readonly recoverBtn = element('btn-recover');
+  private readonly sirenBtn = element('btn-siren');
+  private readonly sirenLabel = element('siren-btn-label');
+  private readonly policeAtmo = element('police-atmosphere');
+  private readonly policeWanted = element('police-wanted');
+  private readonly arrestOverlay = element('arrest-overlay');
+  private readonly brakeWarn = element('hud-brake-warn');
+  private readonly mirrorCenter = element('mirror-center');
+  private readonly visionAdapt = element('vision-adapt');
+  private readonly reverseGear = element('reverse-gear');
+  private readonly brakeLabel = element('brake-label');
+  private readonly touchBrake = element('touch-brake');
+  private readonly hazardWarning = element('hazard-warning');
+  private readonly hazardWarningSecondary = element('hazard-warning-secondary');
+  private readonly arcadeToast = element('arcade-toast');
+  private readonly arcadeStrip = element('arcade-strip');
+  private readonly arcadeMult = element('arcade-mult');
+  private readonly arcadePts = element('arcade-pts');
+  private readonly practiceBadge = element('practice-badge');
+  private readonly slowmoState = element('slowmo-state');
+  private readonly slowmoText = element('slowmo-text');
+  private readonly distanceHint = element('distance-hint');
+  private readonly fallbackBanner = element('fallback-banner');
+  private readonly speedBox = element('hud-speed-box');
+  private readonly damageBarFill = document.querySelector<HTMLElement>('.hud-bar-fill')!;
+  private readonly damageBox = document.querySelector<HTMLElement>('.hud-damage-box');
+  private readonly tripKm = element('trip-km');
+  private readonly tripBiome = element('trip-biome');
+  private readonly tripFunWrap = element('trip-fun-wrap');
+  private readonly tripFun = element('trip-fun');
+  private readonly tripDamage = element('trip-damage');
+  private readonly tripAvoided = element('trip-avoided');
+  private readonly btnHomeLabel = element('btn-home-label');
+  private readonly btnEndLabel = element('btn-end-label');
+  private readonly dragCaption = element('drag-caption');
+  private lastDamagePct = -1;
+  private lastSpeedBand = -1;
+  private lastVeilMode: 'none' | 'glare' | 'dark' = 'none';
+  private lastVeilOpacity = '0';
   private readonly judge: JudgeHud;
   private readonly reviews: ReviewScreens;
   private readonly widePause = matchMedia('(min-width: 940px) and (min-height: 560px)');
@@ -250,16 +307,16 @@ export class GameHud {
   }
 
   private render(snap: HudSnapshot): void {
-    element('loading-overlay').classList.toggle('hidden', !snap.loading);
-    element('error-overlay').classList.toggle('hidden', !snap.errorModule);
+    this.loadingOverlay.classList.toggle('hidden', !snap.loading);
+    this.errorOverlay.classList.toggle('hidden', !snap.errorModule);
     if (snap.loading) {
-      element('loading-bar-fill').style.width = Math.round(snap.loadingProgress * 100) + '%';
+      this.loadingBarFill.style.width = Math.round(snap.loadingProgress * 100) + '%';
       const status = this.i18n.t(snap.loadingStatus);
-      element('loading-status').textContent = status === snap.loadingStatus ? '…' : status;
+      this.loadingStatus.textContent = status === snap.loadingStatus ? '…' : status;
       return;
     }
     if (snap.errorModule) {
-      element('error-body').textContent = this.i18n.t('errBody', { module: snap.errorModule });
+      this.errorBody.textContent = this.i18n.t('errBody', { module: snap.errorModule });
       return;
     }
 
@@ -279,64 +336,70 @@ export class GameHud {
     this.hud.classList.toggle('replaying',snap.replay);
     this.hud.inert = snap.paused || snap.replay;
     const inline = snap.paused && this.widePause.matches;
-    const settings = element('settings');
-    if (inline && settings.parentElement !== element('inline-settings') && !this.menu.open) {
-      element('inline-settings').append(settings);
-      settings.hidden = false;
-    } else if (!inline && settings.parentElement === element('inline-settings')) {
-      element('controls').before(settings);
-      settings.hidden = true;
+    if (inline && this.settingsEl.parentElement !== this.inlineSettings && !this.menu.open) {
+      this.inlineSettings.append(this.settingsEl);
+      this.settingsEl.hidden = false;
+    } else if (!inline && this.settingsEl.parentElement === this.inlineSettings) {
+      this.controlsEl.before(this.settingsEl);
+      this.settingsEl.hidden = true;
     }
-    (element('setting-warning') as HTMLInputElement).checked = snap.warning;
-    (element('setting-distance') as HTMLInputElement).checked = snap.distanceHint;
-    (element('setting-lane') as HTMLInputElement).checked = snap.laneAssist;
-    (element('setting-reduced-motion') as HTMLInputElement).checked = snap.reducedMotion;
-    (element('setting-bgm') as HTMLInputElement).checked = snap.bgm;
-    (element('setting-slowmo') as HTMLSelectElement).value = snap.slowMode;
-    const bgmLabel = element('bgm-pill-label');
+    if (this.settingWarning.checked !== snap.warning) this.settingWarning.checked = snap.warning;
+    if (this.settingDistance.checked !== snap.distanceHint) this.settingDistance.checked = snap.distanceHint;
+    if (this.settingLane.checked !== snap.laneAssist) this.settingLane.checked = snap.laneAssist;
+    if (this.settingReducedMotion.checked !== snap.reducedMotion) this.settingReducedMotion.checked = snap.reducedMotion;
+    if (this.settingBgm.checked !== snap.bgm) this.settingBgm.checked = snap.bgm;
+    if (this.settingSlowmo.value !== snap.slowMode) this.settingSlowmo.value = snap.slowMode;
     const bgmText = this.i18n.t(snap.bgm ? 'bgmOn' : 'bgmOff');
-    if (bgmLabel.textContent !== bgmText) bgmLabel.textContent = bgmText;
-    element('btn-bgm').classList.toggle('is-on', snap.bgm);
-    element('touch-slowmo').hidden = snap.slowMode !== 'manual' || snap.replay;
-    const alert = element('driving-alert');
+    if (this.bgmLabel.textContent !== bgmText) this.bgmLabel.textContent = bgmText;
+    this.bgmBtn.classList.toggle('is-on', snap.bgm);
+    this.touchSlowmo.hidden = snap.slowMode !== 'manual' || snap.replay;
+    const alert = this.drivingAlert;
     const wrongWay = snap.wrongWayMeters >= 1;
     const flipped = snap.flipped && !snap.replay;
     const faultDanger = snap.tireBlowout || snap.nailPunctured || snap.skidding;
     const danger = wrongWay || flipped || faultDanger || snap.brakeFailed;
-    element('btn-recover').classList.toggle('is-alert', flipped && !snap.home && !snap.paused && !snap.result);
-    const sirenBtn = element('btn-siren');
-    sirenBtn.hidden = snap.vehicle !== 'police' || snap.replay;
-    sirenBtn.classList.toggle('is-on', snap.policeSiren);
-    sirenBtn.setAttribute('aria-pressed', String(snap.policeSiren));
-    const sirenLabel = element('siren-btn-label');
+    this.recoverBtn.classList.toggle('is-alert', flipped && !snap.home && !snap.paused && !snap.result);
+    this.sirenBtn.hidden = snap.vehicle !== 'police' || snap.replay;
+    this.sirenBtn.classList.toggle('is-on', snap.policeSiren);
+    this.sirenBtn.setAttribute('aria-pressed', String(snap.policeSiren));
     const sirenText = this.i18n.t(snap.policeSiren ? 'sirenOn' : 'sirenOff');
-    if (sirenLabel.textContent !== sirenText) sirenLabel.textContent = sirenText;
+    if (this.sirenLabel.textContent !== sirenText) this.sirenLabel.textContent = sirenText;
 
     const activePolice = !snap.home && !snap.paused && !snap.result && !snap.replay && !snap.highlight;
     const policeStatus = activePolice ? snap.policeAlert.status : 'none';
-    const atmo = element('police-atmosphere');
-    if (atmo.dataset.mode !== policeStatus) atmo.dataset.mode = policeStatus;
-    atmo.classList.toggle('reduced', snap.reducedMotion);
-    element('police-wanted').hidden = policeStatus !== 'wanted';
-    element('arrest-overlay').hidden = policeStatus !== 'arrested';
+    if (this.policeAtmo.dataset.mode !== policeStatus) this.policeAtmo.dataset.mode = policeStatus;
+    this.policeAtmo.classList.toggle('reduced', snap.reducedMotion);
+    this.policeWanted.hidden = policeStatus !== 'wanted';
+    this.arrestOverlay.hidden = policeStatus !== 'arrested';
 
-    element('hud-brake-warn').hidden = !snap.brakeFailed || snap.home || (!!snap.result && !snap.replay);
-    element('mirror-center').classList.toggle(
+    this.brakeWarn.hidden = !snap.brakeFailed || snap.home || (!!snap.result && !snap.replay);
+    this.mirrorCenter.classList.toggle(
       'is-danger',
       !snap.home && !snap.result && (snap.rearTruckHonking || snap.activeIncidents.some(i => i.type === 'rearTruck')),
     );
 
-    // I 险情：进隧道暗适应黑洞效应与出隧道强光闪眼慢慢恢复
-    const veil = element('vision-adapt');
+    // I 险情：进隧道暗适应黑洞效应与出隧道强光闪眼慢慢恢复（仅模式或透明度变化时写入样式）
     const showVeil = !snap.home && (!snap.result || snap.replay) && !snap.highlight;
+    let nextVeilMode: 'none' | 'glare' | 'dark' = 'none';
+    let nextVeilOpacity = '0';
     if (showVeil && snap.glareAdapt > 0.015) {
-      veil.style.background = 'radial-gradient(circle at 50% 42%, #ffffff 0%, #fff6dd 65%, #ffecc4 100%)';
-      veil.style.opacity = String(Math.min(0.92, snap.glareAdapt * 0.92));
+      nextVeilMode = 'glare';
+      nextVeilOpacity = Math.min(0.92, snap.glareAdapt * 0.92).toFixed(3);
     } else if (showVeil && snap.darkAdapt > 0.015) {
-      veil.style.background = 'radial-gradient(circle at 50% 48%, rgba(8, 12, 16, 0.86) 0%, rgba(4, 7, 10, 0.96) 100%)';
-      veil.style.opacity = String(Math.min(0.84, snap.darkAdapt * 0.84));
-    } else {
-      veil.style.opacity = '0';
+      nextVeilMode = 'dark';
+      nextVeilOpacity = Math.min(0.84, snap.darkAdapt * 0.84).toFixed(3);
+    }
+    if (nextVeilMode !== this.lastVeilMode) {
+      this.lastVeilMode = nextVeilMode;
+      if (nextVeilMode === 'glare') {
+        this.visionAdapt.style.background = 'radial-gradient(circle at 50% 42%, #ffffff 0%, #fff6dd 65%, #ffecc4 100%)';
+      } else if (nextVeilMode === 'dark') {
+        this.visionAdapt.style.background = 'radial-gradient(circle at 50% 48%, rgba(8, 12, 16, 0.86) 0%, rgba(4, 7, 10, 0.96) 100%)';
+      }
+    }
+    if (nextVeilOpacity !== this.lastVeilOpacity) {
+      this.lastVeilOpacity = nextVeilOpacity;
+      this.visionAdapt.style.opacity = nextVeilOpacity;
     }
 
     alert.hidden = !danger || snap.home || !!snap.result && !snap.replay;
@@ -360,18 +423,17 @@ export class GameHud {
                 : this.i18n.t('brakeFailure');
       if (alert.textContent !== text) alert.textContent = text;
     }
-    element('reverse-gear').hidden = !snap.reversing;
-    const brakeLabel = element('brake-label');
+    this.reverseGear.hidden = !snap.reversing;
     const pedal = this.i18n.t(snap.brakeFailed ? 'brokenBtn' : snap.reversing ? 'reverseBtn' : 'brakeBtn');
-    if (brakeLabel.textContent !== pedal) brakeLabel.textContent = pedal;
-    element('touch-brake').classList.toggle('broken', snap.brakeFailed);
+    if (this.brakeLabel.textContent !== pedal) this.brakeLabel.textContent = pedal;
+    this.touchBrake.classList.toggle('broken', snap.brakeFailed);
 
     const activeList = snap.activeIncidents.length
       ? snap.activeIncidents.filter(i => i.outcome === 'active')
       : (snap.incident?.outcome === 'active' ? [snap.incident] : []);
     const showWarning = !wrongWay && activeList.length > 0 && snap.warning && !snap.result;
-    const risk = element('hazard-warning');
-    const risk2 = element('hazard-warning-secondary');
+    const risk = this.hazardWarning;
+    const risk2 = this.hazardWarningSecondary;
     risk.hidden = !showWarning;
     risk2.hidden = !(showWarning && activeList.length > 1);
     const formatWarning = (event: HudSnapshot['activeIncidents'][number], dualPrefix = false) => {
@@ -409,7 +471,7 @@ export class GameHud {
     const popup = snap.arcade.popup;
     const showToast = !danger && snap.gameMode === 'arcade' && !snap.home && !snap.paused && !snap.result &&
       !!popup && snap.simTime - popup.at >= 0 && snap.simTime - popup.at < 2.4;
-    const toast = element('arcade-toast');
+    const toast = this.arcadeToast;
     toast.hidden = !showToast;
     if (showToast && popup) {
       toast.dataset.tone = popup.tone;
@@ -423,62 +485,67 @@ export class GameHud {
         toast.classList.add('pop');
       }
     }
-    const strip = element('arcade-strip');
     const showStrip = snap.gameMode === 'arcade' && !snap.home && !snap.replay;
-    strip.hidden = !showStrip;
+    this.arcadeStrip.hidden = !showStrip;
     if (showStrip) {
       const multText = snap.arcade.combo > 1
         ? `${snap.arcade.speedMult.toFixed(1)}× · C${snap.arcade.combo}`
         : `${snap.arcade.speedMult.toFixed(1)}×`;
       const ptsText = snap.arcade.funScore.toLocaleString();
-      if (element('arcade-mult').textContent !== multText) element('arcade-mult').textContent = multText;
-      if (element('arcade-pts').textContent !== ptsText) element('arcade-pts').textContent = ptsText;
+      if (this.arcadeMult.textContent !== multText) this.arcadeMult.textContent = multText;
+      if (this.arcadePts.textContent !== ptsText) this.arcadePts.textContent = ptsText;
     }
-    element('practice-badge').hidden = !snap.practiceOriginal || !!snap.result;
-    const slow = element('slowmo-state');
-    slow.hidden = snap.slowRemaining <= 0 || snap.paused || !!snap.result;
-    if (!slow.hidden) {
-      element('slowmo-text').textContent = this.i18n.t('slowmoActive',{ scale: snap.timeScale.toFixed(2) });
-      slow.style.setProperty('--remaining',snap.slowRemaining / 3 * 100 + '%');
+    this.practiceBadge.hidden = !snap.practiceOriginal || !!snap.result;
+    this.slowmoState.hidden = snap.slowRemaining <= 0 || snap.paused || !!snap.result;
+    if (!this.slowmoState.hidden) {
+      const slowText = this.i18n.t('slowmoActive', { scale: snap.timeScale.toFixed(2) });
+      if (this.slowmoText.textContent !== slowText) this.slowmoText.textContent = slowText;
+      this.slowmoState.style.setProperty('--remaining', snap.slowRemaining / 3 * 100 + '%');
     }
-    const hint = element('distance-hint');
-    hint.hidden = danger || snap.reversing || !snap.distanceHint || snap.gapMeters === null || !!snap.result;
-    if (!hint.hidden) hint.textContent = this.i18n.t(snap.gapMeters! < Math.max(10, snap.speedKmh / 3.6 * 1.5) ? 'distDanger' : 'distSafe', { meters: Math.round(snap.gapMeters!) });
+    this.distanceHint.hidden = danger || snap.reversing || !snap.distanceHint || snap.gapMeters === null || !!snap.result;
+    if (!this.distanceHint.hidden) {
+      const distHintText = this.i18n.t(snap.gapMeters! < Math.max(10, snap.speedKmh / 3.6 * 1.5) ? 'distDanger' : 'distSafe', { meters: Math.round(snap.gapMeters!) });
+      if (this.distanceHint.textContent !== distHintText) this.distanceHint.textContent = distHintText;
+    }
     this.pause.hidden = !snap.paused;
     if (snap.paused || snap.home || snap.result) this.resetPointers();
-    element('fallback-banner').classList.toggle('visible', (!snap.glbLoaded || snap.modelMode === 'fallback') && !snap.paused && !snap.result);
+    this.fallbackBanner.classList.toggle('visible', (!snap.glbLoaded || snap.modelMode === 'fallback') && !snap.paused && !snap.result);
     const cockpit = snap.cameraMode === 'cockpit';
-    const speedBox = element('hud-speed-box');
-    speedBox.classList.toggle('is-hidden', cockpit);
-    speedBox.classList.toggle('speed-fast', snap.speedKmh >= 160 && snap.speedKmh < 200);
-    speedBox.classList.toggle('speed-super', snap.speedKmh >= 200 && snap.speedKmh < 240);
-    speedBox.classList.toggle('speed-max', snap.speedKmh >= 240);
-    speedBox.classList.toggle('brake-failed', snap.brakeFailed);
+    this.speedBox.classList.toggle('is-hidden', cockpit);
+    const speedBand = snap.speedKmh >= 240 ? 3 : snap.speedKmh >= 200 ? 2 : snap.speedKmh >= 160 ? 1 : 0;
+    if (speedBand !== this.lastSpeedBand) {
+      this.lastSpeedBand = speedBand;
+      this.speedBox.classList.toggle('speed-fast', speedBand === 1);
+      this.speedBox.classList.toggle('speed-super', speedBand === 2);
+      this.speedBox.classList.toggle('speed-max', speedBand === 3);
+    }
+    this.speedBox.classList.toggle('brake-failed', snap.brakeFailed);
     const update = (el: HTMLElement, text: string) => {
       if (el.textContent !== text) el.textContent = text;
     };
     update(this.view, this.i18n.t(cockpit ? 'view3rd' : 'view1st'));
     update(this.speed, String(snap.speedKmh));
     update(this.distance, snap.distanceKm.toFixed(2) + ' km');
-    update(this.damage, snap.damagePct + '%');
-    (document.querySelector('.hud-bar-fill') as HTMLElement).style.width = snap.damagePct + '%';
-    this.damage.classList.toggle('negative', snap.damagePct > 0);
-    document.querySelector('.hud-damage-box')?.classList.toggle('damage-critical', snap.damagePct >= 80 && snap.damagePct < 100);
-    if (snap.paused) {
-      update(element('trip-km'), this.distance.textContent!);
-      update(element('trip-biome'),this.i18n.t(segments[snap.biome]));
-      const funWrap = element('trip-fun-wrap');
-      funWrap.hidden = snap.gameMode !== 'arcade';
-      if (!funWrap.hidden) update(element('trip-fun'), snap.arcade.funScore.toLocaleString());
-      update(element('trip-damage'),snap.damagePct + '%');
-      update(element('trip-avoided'),String(snap.avoidedCount));
-      update(element('btn-home-label'),this.i18n.t(snap.practiceOriginal ? 'backResult' : 'backHome'));
-      update(element('btn-end-label'),this.i18n.t(snap.practiceOriginal ? 'endPractice' : 'endDrive'));
+    if (snap.damagePct !== this.lastDamagePct) {
+      this.lastDamagePct = snap.damagePct;
+      update(this.damage, snap.damagePct + '%');
+      this.damageBarFill.style.width = snap.damagePct + '%';
+      this.damage.classList.toggle('negative', snap.damagePct > 0);
+      this.damageBox?.classList.toggle('damage-critical', snap.damagePct >= 80 && snap.damagePct < 100);
     }
-    const showroomCaption = document.getElementById('drag-caption');
-    if (showroomCaption && snap.result) {
+    if (snap.paused) {
+      update(this.tripKm, this.distance.textContent!);
+      update(this.tripBiome, this.i18n.t(segments[snap.biome]));
+      this.tripFunWrap.hidden = snap.gameMode !== 'arcade';
+      if (!this.tripFunWrap.hidden) update(this.tripFun, snap.arcade.funScore.toLocaleString());
+      update(this.tripDamage, snap.damagePct + '%');
+      update(this.tripAvoided, String(snap.avoidedCount));
+      update(this.btnHomeLabel, this.i18n.t(snap.practiceOriginal ? 'backResult' : 'backHome'));
+      update(this.btnEndLabel, this.i18n.t(snap.practiceOriginal ? 'endPractice' : 'endDrive'));
+    }
+    if (snap.result) {
       const key = this.gamepadConnected ? 'drag360Pad' : (snap.result.damagePct > 0 ? 'drag360' : 'drag360Clean');
-      update(showroomCaption, this.i18n.t(key));
+      update(this.dragCaption, this.i18n.t(key));
     }
     if (this.gamepadConnected) this.renderGamepadPrompts();
   }

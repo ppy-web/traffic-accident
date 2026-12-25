@@ -22,6 +22,7 @@ export class AudioEngine {
   private siren?: { osc1: OscillatorNode; osc2: OscillatorNode; filter: BiquadFilterNode; gain: GainNode };
   private readonly bgm = new BgmEngine();
   private readonly cues = new Map<string, AudioBuffer>();
+  private readonly loadedLangs = new Set<'zh' | 'en'>();
   private readonly playing = new Set<AudioBufferSourceNode>();
   private voiceNode?: AudioBufferSourceNode;
   private lastShot = 0;
@@ -102,6 +103,7 @@ export class AudioEngine {
 
   private speak(key: string, volume = 0.95): void {
     const lang = document.documentElement.lang === 'en' ? 'en' : 'zh';
+    this.ensureLocale(lang);
     const buffer = this.cues.get(`${key}-${lang}`);
     if (!this.ctx || !this.bus || !buffer) return;
     if (this.voiceNode) {
@@ -158,7 +160,9 @@ export class AudioEngine {
     const exit = nextExit(state.distanceMeters);
     if (exit && exit - state.distanceMeters <= 500 && !this.warnedIds.has('exit' + exit)) {
       this.warnedIds.add('exit' + exit);
-      this.cue(document.documentElement.lang === 'en' ? 'exit-en' : 'exit-zh');
+      const lang = document.documentElement.lang === 'en' ? 'en' : 'zh';
+      this.ensureLocale(lang);
+      this.cue(`exit-${lang}`);
     }
     if (state.distanceMeters >= 30000 && !this.endlessSpoken) {
       this.endlessSpoken = true;
@@ -214,22 +218,30 @@ export class AudioEngine {
     this.muted = true;
   }
 
+  private loadCue(ctx: AudioContext, name: string): void {
+    void fetch('./assets/audio/' + name + '.mp3').then(r => r.arrayBuffer())
+      .then(bytes => ctx.decodeAudioData(bytes))
+      .then(buffer => this.cues.set(name, buffer)).catch(() => {});
+  }
+
+  /** 按当前语言懒加载对应语音包，避免首屏同时下载并解码中英文两套音频。 */
+  ensureLocale(lang?: 'zh' | 'en'): void {
+    if (!this.ctx) return;
+    const target = lang ?? (document.documentElement.lang === 'en' ? 'en' : 'zh');
+    if (this.loadedLangs.has(target)) return;
+    this.loadedLangs.add(target);
+    const localized = [
+      'exit', 'voice-wanted', 'voice-captured', 'voice-escaped', 'voice-pickup',
+      'voice-endless', 'voice-wrongway', 'voice-brakefail', 'voice-blowout', 'voice-maxspeed',
+    ];
+    for (const key of localized) this.loadCue(this.ctx, `${key}-${target}`);
+  }
+
   private build(ctx: AudioContext): void {
     this.ctx = ctx;
     // 异步解码可选音效，网络或解码失败时保留 HUD，不能阻塞接管。
-    const voiceKeys = [
-      'voice-wanted', 'voice-captured', 'voice-escaped', 'voice-pickup',
-      'voice-endless', 'voice-wrongway', 'voice-brakefail', 'voice-blowout', 'voice-maxspeed',
-    ];
-    const audioFiles = [
-      'exit-zh', 'exit-en', 'frog', 'cheer', 'capture',
-      ...voiceKeys.flatMap(k => [`${k}-zh`, `${k}-en`]),
-    ];
-    for (const name of audioFiles) {
-      void fetch('./assets/audio/' + name + '.mp3').then(r => r.arrayBuffer())
-        .then(bytes => ctx.decodeAudioData(bytes))
-        .then(buffer => this.cues.set(name, buffer)).catch(() => {});
-    }
+    for (const name of ['frog', 'cheer', 'capture']) this.loadCue(ctx, name);
+    this.ensureLocale();
     this.bus = ctx.createGain();
     this.bus.gain.value = 0.46;
     const compressor = ctx.createDynamicsCompressor();

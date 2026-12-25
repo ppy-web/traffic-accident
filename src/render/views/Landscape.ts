@@ -1,18 +1,18 @@
 import * as THREE from 'three';
 import { makeDaylight } from './Daylight';
 
-const textures = ['day-sky','country-light','asphalt','asphalt-normal','embankment','roadside-trees',
-  'billboard-gx-blue','billboard-gx-red','billboard-tts','billboard-frog-group'] as const;
-export type Landscape = Partial<Record<typeof textures[number],THREE.Texture>>;
+const CORE_TEXTURES = ['day-sky','country-light','asphalt','asphalt-normal','embankment','roadside-trees'] as const;
+const BILLBOARD_TEXTURES = ['billboard-gx-blue','billboard-gx-red','billboard-tts','billboard-frog-group'] as const;
+export type Landscape = Partial<Record<typeof CORE_TEXTURES[number] | typeof BILLBOARD_TEXTURES[number], THREE.Texture>>;
 export const HIGHWAY_FOG_END = 320;
 export const HIGHWAY_FOG_MAX = 460;
 const haze = 0xc7d8e1;
 
-/** 各张贴图独立降级。只接收启动模块从站内清单解析的路径。 */
+/** 各张首屏核心贴图独立降级，不含大尺寸跨路海报以免阻塞进入首页。 */
 export async function loadLandscape(resolve: (id: string) => string | undefined): Promise<Landscape> {
   const loader = new THREE.TextureLoader();
   const result: Landscape = {};
-  await Promise.all(textures.map(async id => {
+  await Promise.all(CORE_TEXTURES.map(async id => {
     const url = resolve(id);
     if (!url) return;
     try {
@@ -22,13 +22,31 @@ export async function loadLandscape(resolve: (id: string) => string | undefined)
         map.wrapS = map.wrapT = THREE.RepeatWrapping;
         map.anisotropy = id === 'asphalt' ? 8 : 2;
       }
-      if (id.startsWith('billboard-')) map.anisotropy = 4;
       result[id] = map;
     } catch {
       console.warn('[Landscape] Using built-in fallback for',id);
     }
   }));
   return result;
+}
+
+/** 后台懒加载跨路广告牌贴图，单张失败静默跳过。 */
+export async function loadBillboards(resolve: (id: string) => string | undefined): Promise<THREE.Texture[]> {
+  const loader = new THREE.TextureLoader();
+  const loaded = await Promise.all(BILLBOARD_TEXTURES.map(async id => {
+    const url = resolve(id);
+    if (!url) return null;
+    try {
+      const map = await loader.loadAsync(url);
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.anisotropy = 4;
+      return map;
+    } catch {
+      console.warn('[Landscape] Skipping billboard texture', id);
+      return null;
+    }
+  }));
+  return loaded.filter((map): map is NonNullable<typeof map> => !!map);
 }
 
 /**

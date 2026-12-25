@@ -8,7 +8,7 @@
 
 | 名称 | 版本 | 许可 | 来源 | 用途 |
 |---|---|---|---|---|
-| `three` | 0.187.0 | MIT | https://github.com/mrdoob/three.js | 3D 渲染内核及站内 Draco / Basis 解码器 |
+| `three` | 0.187.0 | MIT | https://github.com/mrdoob/three.js | 3D 渲染内核及站内 Draco 解码器 |
 | `@xviewer.js/core` | 1.0.7 | MIT | https://www.npmjs.com/package/@xviewer.js/core | Three.js 插件式组件渲染框架 |
 | `@dimforge/rapier3d-compat` | 0.21.0 | Apache-2.0 | https://github.com/dimforge/rapier.js | WASM 刚体与射线车辆物理引擎（含原生快照） |
 
@@ -48,9 +48,8 @@
 | 名称 | 本地路径 | 许可 | 来源 |
 |---|---|---|---|
 | Draco glTF WASM Decoder | `public/vendor/draco/` | Apache-2.0 | 复制自 `node_modules/three/examples/jsm/libs/draco/gltf/`（three@0.187.0） |
-| Basis / KTX2 Transcoder | `public/vendor/basis/` | Apache-2.0 | 复制自 `node_modules/three/examples/jsm/libs/basis/`（three@0.187.0） |
 
-[Google Draco](https://github.com/google/draco) 和 [Binomial Basis Universal](https://github.com/BinomialLLC/basis_universal) 共用随包的 [Apache 2.0 文本](Apache-2.0.txt)。当前五个 GLB 使用 Draco 网格，部分包含 WebP 贴图，Basis 作为框架的可选解码器保留。
+[Google Draco](https://github.com/google/draco) 使用随包的 [Apache 2.0 文本](Apache-2.0.txt)。当前五个 GLB 使用 Draco 网格，部分包含 WebP 贴图，不再随包部署未使用的 Basis/KTX2 转码器。
 
 ## 5. 车模署名与项目自制部分
 

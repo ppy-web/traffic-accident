@@ -31,7 +31,7 @@ export class HighwayView {
   private readonly exit: ExitRamp;
   inInterchange = false;
   private readonly signs = overheadSigns();
-  private readonly billboards: THREE.Group[];
+  private billboards: THREE.Group[];
   private readonly surfaces = {
     open: roadSurface('open'), bridge: roadSurface('bridge'), tunnel: roadSurface('tunnel'),
     tunnelEntrance: roadSurface('tunnel','entrance'), tunnelExit: roadSurface('tunnel','exit'),
@@ -101,6 +101,23 @@ export class HighwayView {
     }
   }
 
+  setBillboards(textures: readonly THREE.Texture[]): void {
+    if (!textures.length) return;
+    this.billboards = overheadBillboards(textures);
+    for (const section of this.sections.values()) {
+      if (section.interchange || section.billboard) continue;
+      const offset = billboardOffset(section.key);
+      if (offset === null) continue;
+      const billboard = new THREE.Group();
+      billboard.name = 'OverheadBillboard';
+      billboard.position.z = offset;
+      billboard.add(...this.billboards.map(poster => poster.clone()));
+      section.group.add(billboard);
+      section.billboard = billboard;
+      section.posterIndex = NaN;
+    }
+  }
+
   private build(key: number, interchange: boolean, gap: boolean) {
     const {group, forest} = this.terrain.build(key, interchange);
     group.name = 'Highway-'+key;
@@ -132,6 +149,6 @@ export class HighwayView {
       billboard.add(...this.billboards.map(poster => poster.clone()));
       group.add(billboard);
     }
-    return {group,forest,sign,billboard,posterIndex: NaN};
+    return {group,forest,sign,billboard,posterIndex: NaN,key,interchange};
   }
 }

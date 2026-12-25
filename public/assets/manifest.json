@@ -226,36 +226,6 @@
       "bytes": 192420
     },
     {
-      "id": "basis-transcoder-js",
-      "path": "./vendor/basis/basis_transcoder.js",
-      "type": "js",
-      "group": "deferred",
-      "critical": false,
-      "fallback": "procedural-vehicles",
-      "licenseId": "apache-2.0",
-      "bytes": 57529
-    },
-    {
-      "id": "basis-transcoder-wasm",
-      "path": "./vendor/basis/basis_transcoder.wasm",
-      "type": "wasm",
-      "group": "deferred",
-      "critical": false,
-      "fallback": "procedural-vehicles",
-      "licenseId": "apache-2.0",
-      "bytes": 527333
-    },
-    {
-      "id": "judge-alert",
-      "path": "./assets/audio/alert.mp3",
-      "type": "audio",
-      "group": "deferred",
-      "critical": false,
-      "fallback": "visual-cue",
-      "licenseId": "project-internal",
-      "bytes": 7965
-    },
-    {
       "id": "judge-capture",
       "path": "./assets/audio/capture.mp3",
       "type": "audio",

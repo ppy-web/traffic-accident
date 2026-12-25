@@ -55,6 +55,8 @@ export interface PipelineContext {
 export class InputComponent extends Component {
   order = 0;
   private readonly ctx: PipelineContext;
+  private menuDialog: HTMLDialogElement | null = null;
+  private timelineDialog: HTMLDialogElement | null = null;
 
   constructor(ctx: PipelineContext) {
     super();
@@ -66,7 +68,9 @@ export class InputComponent extends Component {
       this.ctx.executionOrderLog.push('Input(0)');
     }
     const s = this.ctx.uiStore.snapshot;
-    const dialogOpen = !!document.querySelector('dialog[open]');
+    if (!this.menuDialog) this.menuDialog = document.getElementById('menu') as HTMLDialogElement | null;
+    if (!this.timelineDialog) this.timelineDialog = document.getElementById('timeline') as HTMLDialogElement | null;
+    const dialogOpen = Boolean(this.menuDialog?.open || this.timelineDialog?.open);
     const uiActive = s.home || s.paused || !!s.result || s.highlight || s.replay || !!s.errorModule || dialogOpen;
     const frame = this.ctx.input.sample({ uiActive });
     this.ctx.latestInput = frame;
@@ -241,12 +245,20 @@ export class PresenterComponent extends Component {
         simTime: state.simTime,
         gapMeters: (() => {
           const s = state.originOffsetZ - state.pose.position.z;
-          const gaps = state.traffic.filter(c => c.direction === 1 && !c.smashed && Math.abs(c.x - state.pose.position.x) < 1.8 && c.s > s)
-            .map(c => c.s - s - (vehicleLength(c) + this.ctx.sim.spec.chassisSize.length) / 2);
-          if (state.cargo && state.cargo.s > s && Math.abs(state.cargo.x - state.pose.position.x) < 1.6) {
-            gaps.push(state.cargo.s - s - 2.825);
+          const px = state.pose.position.x;
+          const halfPlayerLen = this.ctx.sim.spec.chassisSize.length / 2;
+          let minGap = Infinity;
+          for (let i = 0; i < state.traffic.length; i++) {
+            const c = state.traffic[i]!;
+            if (c.direction !== 1 || c.smashed || c.s <= s || Math.abs(c.x - px) >= 1.8) continue;
+            const g = c.s - s - (vehicleLength(c) / 2 + halfPlayerLen);
+            if (g < minGap) minGap = g;
           }
-          return gaps.length ? Math.max(0, Math.min(...gaps)) : null;
+          if (state.cargo && state.cargo.s > s && Math.abs(state.cargo.x - px) < 1.6) {
+            const cg = state.cargo.s - s - 2.825;
+            if (cg < minGap) minGap = cg;
+          }
+          return minGap === Infinity ? null : Math.max(0, minGap);
         })(),
         distanceKm: state.distanceMeters / 1000,
         braking: state.pose.braking,
@@ -361,6 +373,7 @@ export class MirrorComponent extends Component {
   order = 90;
   private readonly showroom = new Showroom();
   private readonly ctx: PipelineContext;
+  private wasMirrorsVisible = false;
 
   constructor(ctx: PipelineContext) {
     super();
@@ -373,11 +386,19 @@ export class MirrorComponent extends Component {
     }
     const s = this.ctx.uiStore.snapshot;
     if (s.result && s.result.score !== null && !s.highlight && !s.replay && !s.practiceOriginal) {
+      this.wasMirrorsVisible = false;
       this.showroom.render(this.viewer.renderer, this.ctx.carView, this.viewer.scene.environment, s.result);
       return;
     }
     if (!s.result && !s.practiceOriginal) this.showroom.reset();
-    if (s.home || s.highlight || (s.result && !s.replay)) return;
+    if (s.home || s.highlight || (s.result && !s.replay)) {
+      this.wasMirrorsVisible = false;
+      return;
+    }
+    if (!this.wasMirrorsVisible) {
+      this.wasMirrorsVisible = true;
+      this.ctx.mirrors.invalidateRects();
+    }
     this.ctx.mirrors.renderMirrors(this.ctx.carView.root);
   }
 }
