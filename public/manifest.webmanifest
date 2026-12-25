@@ -1,0 +1,19 @@
+{
+  "name": "高速判官 · Highway Judge",
+  "short_name": "高速判官",
+  "description": "高速公路执法与趣味驾驶游戏",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#0b151e",
+  "theme_color": "#0b151e",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

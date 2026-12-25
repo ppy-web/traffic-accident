@@ -408,7 +408,11 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 12px 24px; font
   box-shadow: 0 0 34px rgba(255, 74, 54, 0.6), 0 8px 24px rgba(0, 0, 0, 0.52);
 }
 #slowmo-state { display: flex; gap: 8px; align-items: center; font-size: 16px; border-left: 3px solid var(--accent-yellow); }
-#distance-hint { font-size: 15px; border-left: 3px solid #68d8ff; }
+#distance-hint {
+  position: absolute; bottom: calc(100% + 8px); right: 0;
+  padding: 7px 14px; background: #111e2be8; border-left: 3px solid #68d8ff;
+  color: white; font-size: 15px; font-weight: 700; white-space: nowrap;
+}
 #slowmo-state i { position: absolute; background: var(--accent-yellow); height: 2px; bottom: 0; left: 0; width: var(--remaining); }
 #slowmo-state svg { width: 16px; height: 16px; }
 #practice-badge {
@@ -428,7 +432,9 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 12px 24px; font
   .drive-notices { top: calc(max(16px,env(safe-area-inset-top)) + 108px); font-size: 13px; gap: 6px; }
   #hazard-warning, #hazard-warning-secondary { font-size: 15px; padding: 6px 12px; animation: none; }
   #arcade-toast { font-size: 19px; padding: 8px 16px; }
-  #slowmo-state, #distance-hint { font-size: 13px; padding: 6px 12px; }
+  #slowmo-state { font-size: 13px; padding: 6px 12px; }
+  .hud-right-cluster:has(#distance-hint:not([hidden])) { padding-top: 26px; }
+  #distance-hint { top: 0; bottom: auto; font-size: 12px; line-height: 16px; padding: 2px 8px; }
   #practice-badge { top: auto; bottom: calc(max(12px,env(safe-area-inset-bottom)) + 157px); left: 12px; }
   .fallback-banner { top: auto; bottom: 26%; }
   .slowmo-button { top: auto; bottom: calc(max(12px,env(safe-area-inset-bottom)) + 148px); }

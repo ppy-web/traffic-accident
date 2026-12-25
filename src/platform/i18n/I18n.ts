@@ -28,14 +28,14 @@ export class I18n {
     // 启动词条随入口发布，即使语言包本身缺失也可按上次选择显示重试界面。
     this.dicts.set('zh-CN', {
       loadingTitle: '正在加载首段高速公路资源',
-      loadingSub: '资源由本站提供，声音在设备上合成。',
+      loadingSub: '所有资源与音效均由本站提供。',
       errTitle: '关键资源加载失败',
       errBody: '无法加载语言包，请检查网络连接并重试。',
       errRetry: '重新加载资源',
     });
     this.dicts.set('en', {
       loadingTitle: 'Loading the highway',
-      loadingSub: 'All assets are local. Audio is synthesized on your device.',
+      loadingSub: 'All assets and sound effects are local.',
       errTitle: 'Critical resource unavailable',
       errBody: 'Unable to load language files. Check your connection and try again.',
       errRetry: 'Retry',

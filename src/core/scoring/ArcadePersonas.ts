@@ -13,6 +13,7 @@ const tiers = {
   onDuty: 'S', speedTrap: 'A', quietShift: 'A', redline: 'A',
   vintageSprint: 'S', fullCombo: 'S', parcel: 'A', reverseReader: 'A',
   twoDirections: 'A', marketDay: 'A', gapKeeper: 'A',
+  eagleEye: 'A', ironJudge: 'S', bountyHunter: 'A', lastRamp: 'A',
 } as const;
 
 export type PersonaId = keyof typeof tiers;
@@ -41,7 +42,7 @@ export function isPersonaId(value: unknown): value is PersonaId {
 type PersonaInput = Pick<Result,
   'distanceMeters' | 'damagePct' | 'avoidedCount' | 'collisionCount' | 'lastImpact' |
   'topSpeedKmh' | 'avgSpeedKmh' | 'highSpeedSec' | 'nearMissCount' | 'maxCombo' | 'rogueClearedCount' |
-  'vehicle' | 'highlights'
+  'vehicle' | 'highlights' | 'captureCount' | 'validHitCount' | 'exitedAt'
 > & Partial<Pick<Result, 'reason' | 'incidents'>>;
 
 export function personaValues(r: PersonaInput) {
@@ -56,6 +57,8 @@ export function personaValues(r: PersonaInput) {
     sway: Math.round(h?.swaySeconds ?? 0),
     swayAt: PLAYER_VEHICLES.v800.swayAboveKmh!,
     rogue: r.rogueClearedCount ?? 0,
+    captures: r.captureCount ?? 0,
+    hits: r.validHitCount ?? 0,
     combo: r.maxCombo ?? 1,
     near: r.nearMissCount ?? 0,
   };
@@ -64,7 +67,7 @@ export function personaValues(r: PersonaInput) {
 /** 两种模式共享。优先评价真正结束本局的事件，其次是脱困、车型挑战与驾驶习惯。 */
 export function pickArcadePersona(r: PersonaInput): ArcadePersona {
   const { vehicle, highlights: h, distanceMeters: distance, damagePct, collisionCount } = r;
-  const { speed, cap, rogue, combo, near } = personaValues(r);
+  const { speed, cap, rogue, combo, near, captures, hits } = personaValues(r);
   const clean = collisionCount === 0 && damagePct <= 5 && rogue === 0;
   if (r.reason === 'arrested') {
     if (vehicle === 'police') return persona('selfArrest');
@@ -76,6 +79,10 @@ export function pickArcadePersona(r: PersonaInput): ArcadePersona {
     if (vehicle === 'v800' && h?.brakeFailed) return persona('patrolBrake');
     return persona(speed >= 250 ? 'expressTicket' : 'doorstep');
   }
+  if (captures >= 2) return persona('ironJudge');
+  if (captures) return persona('bountyHunter');
+  if (hits >= 3) return persona('eagleEye');
+  if (r.exitedAt === 30) return persona('lastRamp');
   if (h?.recovery === 'recovered') return persona('comeback');
   if (h?.returnedToLane && h.longestWrongWay >= WRONG_WAY_LIMIT_METERS * .75) return persona('lastSecond');
   if (h && h.reverseMeters >= 200) return persona('rearview');

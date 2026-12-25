@@ -1,3 +1,7 @@
+import { CombatSystem, type CombatState, type PursuitState, emptyCombatState } from './combat/CombatSystem';
+import { EMPTY_POLICE_ALERT, PoliceEnforcement, POLICE_ARREST_BANNER_SEC, POLICE_ARREST_DELAY_SEC, POLICE_WANTED_SEC } from './enforcement/PoliceEnforcement';
+import { findSafeRecoverySpot, isPoseFlipped, resolveArcadeRogueSmashes, resolveRoadHazardStrikes } from './simulation/StepResolvers';
+import { advanceRamp, EXIT_CONFIRM_METERS } from './world/StageTimeline';
 import { DamageModel } from './damage/DamageModel';
 import { EndConditionResolver } from './damage/EndConditionResolver';
 import { ImpactAggregator, type MergedImpact } from './damage/ImpactAggregator';
@@ -46,10 +50,11 @@ import { emptyHighlights, recordHighlights } from './scoring/DrivingHighlights';
 import { scoreSession } from './scoring/ScoringEngine';
 import { SimClock } from './SimClock';
 import { WRONG_WAY_LIMIT_METERS } from './PlayerVehicles';
-import { TrafficSystem, vehicleKind, vehicleLength, vehicleWidth, type TrafficCar } from './traffic/TrafficSystem';
-import { VEHICLE_KIND_SPECS } from './traffic/VehicleKinds';
+import { TrafficSystem, type TrafficCar } from './traffic/TrafficSystem';
 import { DEFAULT_SEDAN_SPEC, type CargoPose, type ControlInput, type RoadHazard, type VehiclePose, type VehicleSpec } from './types';
 import { getForwardLaneCenterX, HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from './world/HighwayConfig';
+
+export { POLICE_ARREST_BANNER_SEC, POLICE_ARREST_DELAY_SEC, POLICE_WANTED_SEC };
 
 export type {
   ArcadeStats,
@@ -66,15 +71,6 @@ export type {
   ScenarioType,
   SlowMode,
 };
-
-/** 轻微剐蹭警车：红光轻微闪烁 + 警笛 + 「您已被通缉」持续秒数（可继续驾驶） */
-export const POLICE_WANTED_SEC = 3.8;
-/** 撞飞警车后：屏幕持续闪烁红光 + 警笛，经此延时后屏幕正中弹出「您已被逮捕」 */
-export const POLICE_ARREST_DELAY_SEC = 2.4;
-/** 屏幕正中「您已被逮捕」停留秒数，随后自动进入结算页 */
-export const POLICE_ARREST_BANNER_SEC = 1.8;
-
-const EMPTY_POLICE_ALERT: PoliceAlertState = { status: 'none', remaining: 0, duration: 0, seq: 0 };
 
 export interface SimulationOptions {
   /** 随机种子（默认 1，保证测试默认可复现；正式游玩由应用层传入随机或 URL 种子） */
@@ -132,6 +128,8 @@ export interface SimReadonlyState {
   result: Result | null;
   replay: boolean;
   arcade: ArcadeStats;
+  combat?: CombatState;
+  rampMeters?: number;
   policeAlert: PoliceAlertState;
   lastSmash: SmashCue | null;
   lastExplosion: SmashCue | null;
@@ -154,6 +152,10 @@ export class Simulation {
   private readonly damageModel = new DamageModel();
   private readonly endResolver = new EndConditionResolver();
   private readonly arcadeRewards = new ArcadeRewards();
+  private readonly combat = new CombatSystem(this.traffic, this.arcadeRewards);
+  private readonly pursuits: Incident[] = [];
+  private pursuitPractice = false;
+  private rampMeters = 0;
   private scheduler: ScenarioScheduler;
   private readonly recorder = new Recorder({
     sampleRateHz: 30,
@@ -192,7 +194,7 @@ export class Simulation {
   private smashSeq = 0;
   private lastSmash: SmashCue | null = null;
   private lastExplosion: SmashCue | null = null;
-  private policeAlert: PoliceAlertState = { ...EMPTY_POLICE_ALERT };
+  private readonly police = new PoliceEnforcement();
   slowMode: SlowMode = 'manual';
 
   constructor(
@@ -309,6 +311,10 @@ export class Simulation {
     this.impacts.reset();
     this.endResolver.reset();
     this.arcadeRewards.reset();
+    this.combat.reset(this.currentSeed);
+    this.pursuits.length = 0;
+    this.pursuitPractice = false;
+    this.rampMeters = 0;
     this.scheduler.reset();
     this.recorder.reset();
     this.result = null;
@@ -316,7 +322,7 @@ export class Simulation {
     this.slowRemaining = 0;
     this.lastSmash = null;
     this.lastExplosion = null;
-    this.policeAlert = { ...EMPTY_POLICE_ALERT };
+    this.police.reset();
     this.input = { throttle: 0, brake: 0, steer: 0 };
     this.traffic.reset(this.rng, this.mode === 'arcade');
     this.lastSnapshotId = null;
@@ -347,6 +353,10 @@ export class Simulation {
     this.impacts.reset();
     this.endResolver.reset();
     this.arcadeRewards.reset();
+    this.combat.reset(this.currentSeed);
+    this.pursuits.length = 0;
+    this.pursuitPractice = false;
+    this.rampMeters = 0;
     this.scheduler.reset();
     this.recorder.reset();
     this.roadHazards.length = 0;
@@ -357,10 +367,18 @@ export class Simulation {
     this.lastSnapshotId = null;
     this.lastSmash = null;
     this.lastExplosion = null;
-    this.policeAlert = { ...EMPTY_POLICE_ALERT };
+    this.police.reset();
     this.input = { throttle: 0, brake: 0, steer: 0 };
     this.prevPose = this.currentPose;
     this.alpha = 1;
+  }
+
+  useItem(): void {
+    if (this.mode === 'arcade' && !this.demo && !this.result && !this.replaySample) this.combat.use();
+  }
+
+  cycleItem(slot?: number): void {
+    if (this.mode === 'arcade' && !this.demo && !this.result && !this.replaySample) this.combat.cycle(slot);
   }
 
   setInput(input: ControlInput): void {
@@ -384,7 +402,8 @@ export class Simulation {
       playerS: this.originOffsetZ - pose.position.z,
       playerPose: pose,
       input: this.input,
-      traffic: this.traffic.cars,
+      traffic: this.combat.state.pursuit?.end === null
+        ? this.traffic.cars.filter(c => !c.bounty) : this.traffic.cars,
       cargo: this.cargo,
       roadHazards: this.roadHazards,
       damagePct: this.damageModel.total,
@@ -410,6 +429,43 @@ export class Simulation {
     if (this.slowMode === 'auto') this.activateSlowmo();
   }
 
+  private combatContext(pose: VehiclePose) {
+    return {
+      time: this.clock.simTime, distance: this.distanceMeters,
+      s: this.originOffsetZ - pose.position.z, x: pose.position.x,
+      speed: pose.forwardSpeedMs, damage: this.damageModel.total, incidents: this.scheduler.activeIncidents,
+    };
+  }
+
+  private registerPursuit(p: PursuitState): void {
+    this.pursuits.push({
+      id: p.id, type: 'pursuit', targetId: p.targetId, bounty: p.bounty === 4000 ? 2 : 1,
+      start: p.start, firstVisible: p.start, firstInput: null, contact: null, end: null, outcome: 'active',
+      damageAtStart: this.damagePct, damageDelta: 0, speedKmh: this.currentPose.speedKmh,
+    });
+    this.recorder.onIncidentStart(p.start);
+  }
+
+  private updatePursuit(): boolean {
+    const p = this.combat.state.pursuit;
+    const event = this.pursuits.at(-1);
+    if (!p || !event || event.id !== p.id || event.end !== null) return false;
+    event.firstInput = p.firstHit;
+    event.damageDelta = this.damagePct - event.damageAtStart;
+    if (p.end === null) return false;
+    event.end = p.end;
+    event.pursuitOutcome = p.status === 'capture' ? 'capture' : 'escaped';
+    event.outcome = p.status === 'capture' ? 'avoided' : 'interrupted';
+    if (!this.scheduler.active) this.recorder.onIncidentEnd(p.end);
+    return true;
+  }
+
+  private get history(): readonly Incident[] {
+    return this.pursuits.length
+      ? [...this.scheduler.history, ...this.pursuits].sort((a, b) => a.start - b.start)
+      : this.scheduler.history;
+  }
+
   private fixedStep(h: number): void {
     if (this.result) return;
     this.prevPose = this.currentPose;
@@ -420,12 +476,21 @@ export class Simulation {
     }
 
     const isArcade = this.mode === 'arcade';
+    const judging = isArcade && !this.demo;
+    this.scheduler.stageDistance = judging ? this.distanceMeters : 0;
     if (!this.demo) {
-      const difficulty = difficultyAt(this.completedBefore + this.scheduler.completedCount);
+      const difficulty = difficultyAt(this.completedBefore + this.scheduler.completedCount, this.scheduler.stageDistance);
       const targetCount = isArcade ? difficulty.cars + 3 : difficulty.cars;
       this.traffic.growTo(targetCount, playerS, this.rng, isArcade, biomeAt(playerS));
     }
-    const hadActiveBefore = this.scheduler.activeIncidents.length > 0;
+    const announced = judging && !this.practice
+      ? this.combat.announce(this.distanceMeters, playerS, this.clock.simTime, this.damagePct, this.scheduler.activeIncidents)
+      : null;
+    if (announced) {
+      this.registerPursuit(announced);
+      this.captureIncidentSnapshot(announced.id);
+    }
+    const hadActiveBefore = this.scheduler.activeIncidents.length > 0 || this.combat.state.pursuit?.end === null;
     const overrides = this.demo
       ? undefined
       : this.scheduler.beforeStep(
@@ -444,103 +509,49 @@ export class Simulation {
         x: this.prevPose.position.x,
         speed: -this.prevPose.linearVelocity.z,
       },
-      overrides,
+      judging ? this.combat.beforeStep(h, this.combatContext(this.prevPose), overrides) : overrides,
       this.cargo,
     );
+    this.physics.syncExitRamp?.(judging ? this.distanceMeters : null, this.prevPose.position.z);
     this.physics.syncTraffic(this.traffic.cars, this.originOffsetZ, playerS, isArcade);
-    const activeInput = this.policeAlert.status === 'arrested'
+    const activeInput = this.police.status === 'arrested'
       ? { throttle: 0, brake: this.spec.fragileBrakes ? 0 : 0.75, steer: 0 }
       : this.input;
     this.physics.setVehicleControls(activeInput, h);
     this.physics.step(h);
 
-    let exact = this.scheduler.activeIncidents.some(inc => inc.start === this.clock.simTime);
+    const activeIncidents = this.scheduler.activeIncidents;
+    const rearTruckId = activeIncidents.find(inc => inc.type === 'rearTruck')?.targetId;
+    let exact = !!announced || activeIncidents.some(inc => inc.start === this.clock.simTime);
     const steppedPose = this.physics.getVehiclePose();
     const steppedPlayerS = this.originOffsetZ - steppedPose.position.z;
 
     // D / K 路面障碍物碾压判定：压中钉子触发几秒后延时爆胎，压中香蕉皮/积水/积雪触发明显侧滑失控
-    if (!this.demo && this.roadHazards.length) {
-      const sMin = Math.min(playerS, steppedPlayerS) - this.spec.chassisSize.length * 0.45;
-      const sMax = Math.max(playerS, steppedPlayerS) + this.spec.chassisSize.length * 0.45;
-      const px = steppedPose.position.x;
-      const halfCarW = this.spec.chassisSize.width * 0.46;
-      for (const hz of this.roadHazards) {
-        if (hz.triggered) continue;
-        const halfL = hz.length * 0.5;
-        const halfW = hz.width * 0.5 + halfCarW;
-        if (hz.s + halfL >= sMin && hz.s - halfL <= sMax && Math.abs(hz.x - px) <= halfW) {
-          hz.triggered = true;
-          if (hz.kind === 'nails') {
-            const side: -1 | 1 = this.rng.next() < 0.5 ? -1 : 1;
-            this.physics.triggerNailPuncture(side, 2.2);
-          } else {
-            const dir: -1 | 1 = Math.abs(this.input.steer) > 0.1
-              ? (this.input.steer < 0 ? 1 : -1)
-              : (this.rng.next() < 0.5 ? -1 : 1);
-            this.physics.triggerSkid(hz.kind, dir, hz.kind === 'banana' ? 2.6 : 3.0);
-          }
-          exact = true;
-        }
-      }
+    if (!this.demo && resolveRoadHazardStrikes(this.roadHazards, this.spec, playerS, steppedPose, steppedPlayerS, this.input, this.rng, this.physics)) {
+      exact = true;
     }
 
-    // 街机模式“正义执行”：撞飞（主概率 60%）> 爆炸（约 40%，其中 25% 空中延时爆炸 + 15% 当场爆炸）
-    // 飞出方向沿车头正前方高抛，车损大幅降低（1%–4%），奖励收益远大于车损！
+    // 街机模式“正义执行”：撞飞与空中延时爆炸判定
     if (!this.demo && isArcade) {
-      const sMin = Math.min(playerS, steppedPlayerS) - this.spec.chassisSize.length * 0.5;
-      const sMax = Math.max(playerS, steppedPlayerS) + this.spec.chassisSize.length * 0.5;
-      const px = steppedPose.position.x;
-      for (const car of this.traffic.cars) {
-        if (car.direction < 0 || !car.rogue || car.smashed) continue;
-        const halfL = vehicleLength(car) * 0.5 + 0.15;
-        const halfW = vehicleWidth(car) * 0.5 + this.spec.chassisSize.width * 0.5 + 0.08;
-        if (car.s + halfL >= sMin && car.s - halfL <= sMax && Math.abs(car.x - px) <= halfW) {
-          const spec = VEHICLE_KIND_SPECS[vehicleKind(car)];
-          const reducedScratch = car.wrongWay ? 4 : car.reversing ? 3 : spec.justiceDamagePct;
-          this.damageModel.applyReducedScratch('front', reducedScratch);
-          // 撞飞概率（72% 纯高飞）显著高于爆炸概率（18% 飞行途中延时爆炸 + 10% 当场爆炸）
-          const roll = this.rng.next();
-          const explodeAtAge = roll < 0.72 ? undefined : roll < 0.90 ? this.rng.range(0.32, 0.62) : 0;
-          this.traffic.launchRogue(car.id, Math.max(24, steppedPose.forwardSpeedMs), px, explodeAtAge);
-          this.arcadeRewards.onRogueSmash(car, this.clock.simTime);
-          const cue: SmashCue = {
-            id: ++this.smashSeq,
-            at: this.clock.simTime,
-            x: car.x,
-            y: 1.0,
-            s: car.s,
-            explosive: explodeAtAge === 0,
-            scale: spec.lightTarget ? 1.15 : 1.65,
-          };
-          this.lastSmash = cue;
-          if (explodeAtAge === 0) {
-            car.exploded = true;
-            this.lastExplosion = cue;
-          }
-          exact = true;
-        }
-      }
-
-      // 检查正在往前飞的违规目标是否到达“空中延时爆炸”时刻
-      for (const car of this.traffic.cars) {
-        if (!car.smashed || car.exploded || car.explodeAtAge === undefined) continue;
-        if ((car.launchAge ?? 0) >= car.explodeAtAge) {
-          car.exploded = true;
-          const spec = VEHICLE_KIND_SPECS[vehicleKind(car)];
-          const boomCue: SmashCue = {
-            id: ++this.smashSeq,
-            at: this.clock.simTime,
-            x: car.x,
-            y: Math.max(0.85, car.launchY ?? 1.2),
-            s: car.s,
-            explosive: true,
-            scale: spec.lightTarget ? 1.25 : 1.75,
-          };
-          this.lastExplosion = boomCue;
-          this.lastSmash = boomCue;
-          exact = true;
-        }
-      }
+      const smashOutcome = resolveArcadeRogueSmashes(
+        this.traffic,
+        this.damageModel,
+        this.arcadeRewards,
+        this.rng,
+        this.spec,
+        playerS,
+        steppedPose,
+        steppedPlayerS,
+        rearTruckId,
+        this.clock.simTime,
+        this.smashSeq,
+        this.lastSmash,
+        this.lastExplosion,
+      );
+      this.smashSeq = smashOutcome.smashSeq;
+      this.lastSmash = smashOutcome.lastSmash;
+      this.lastExplosion = smashOutcome.lastExplosion;
+      exact ||= smashOutcome.exact;
     }
 
     if (!this.demo) {
@@ -586,11 +597,25 @@ export class Simulation {
         const hitCar = upd.record.kind === 'traffic' && upd.record.actorId !== undefined
           ? this.traffic.cars.find(c => c.id === upd.record.actorId)
           : undefined;
+        if (isArcade && hitCar && upd.isNew) {
+          if (hitCar.bounty) this.combat.ram(hitCar, upd.record.peakImpulse / this.spec.massKg);
+          else if (!hitCar.rogue && !hitCar.smashed) this.arcadeRewards.onNormalCollision();
+        }
         const isPatrol = hitCar?.kind === 'police';
+        const rearTruckImpact = !!hitCar && hitCar.id === rearTruckId && hitCar.prevS < playerS;
+        if (rearTruckImpact && upd.isNew) {
+          const offset = hitCar.x - this.prevPose.position.x;
+          const roadCenter = (HIGHWAY_SPEC.medianWidth + TOTAL_ROAD_WIDTH) / 4;
+          const direction: -1 | 1 = Math.abs(offset) > 0.12 ? (offset > 0 ? 1 : -1)
+            : this.prevPose.position.x < roadCenter ? -1 : 1;
+          const closingSpeed = Math.max(0, hitCar.speed + this.prevPose.linearVelocity.z);
+          this.physics.triggerRearImpact(direction, closingSpeed);
+          // 接触后货车减速，让被推开的玩家有空间甩尾，而不是被运动学碰撞体一直顶住。
+          hitCar.speed = Math.min(hitCar.speed, Math.max(8, -steppedPose.linearVelocity.z - 6));
+        }
 
         // 巡逻警车碰撞分级：轻微剐蹭触发红光闪烁 + 警笛 +「您已被通缉」（可继续开），重撞撞飞后数秒内弹出「您已被逮捕」
         if (isPatrol && upd.record.actorId !== undefined) {
-          if (isArcade && (upd.isNew || applied.delta > 0)) this.arcadeRewards.onNormalCollision();
           const reaction = this.traffic.reactToImpact(
             upd.record.actorId,
             Math.max(12, steppedPose.forwardSpeedMs),
@@ -619,8 +644,7 @@ export class Simulation {
 
         if (upd.isNew || applied.delta > 0) {
           this.scheduler.onImpact(this.clock.simTime, applied.delta);
-          if (!isPatrol && isArcade && upd.record.kind === 'traffic') {
-            this.arcadeRewards.onNormalCollision();
+          if (!isPatrol && !rearTruckImpact && !hitCar?.bounty && !hitCar?.smashed && isArcade && upd.record.kind === 'traffic') {
             if (upd.record.actorId !== undefined && (upd.isNew || applied.delta > 2)) {
               const reaction = this.traffic.reactToImpact(
                 upd.record.actorId,
@@ -644,7 +668,7 @@ export class Simulation {
             }
           }
         }
-        const arrestActive = this.policeAlert.status === 'arresting' || this.policeAlert.status === 'arrested';
+        const arrestActive = this.police.isArrestActive;
         // 街机模式只有累计车损满 100% 才结束游戏，撞一次大车不会直接结束；经典安全模式保留单次重撞终局
         // 若正在播警车撞飞逮捕流程，优先完成红光闪烁与「您已被逮捕」提示，不被提前截断
         if (applied.severe) {
@@ -661,6 +685,7 @@ export class Simulation {
     if (!this.demo) {
       // 用换原点前的道路位移判断方向。车头被撞反后挂 R 顺行也可解围。
       if (deltaZ > 0) this.distanceMeters += deltaZ;
+      if (isArcade) this.rampMeters = advanceRamp(this.rampMeters, this.distanceMeters, nextPose.position.x, deltaZ);
       if (deltaZ < -0.001) this.wrongWayMeters -= deltaZ;
       else if (deltaZ > 0.005) this.wrongWayMeters = 0;
       recordHighlights(this.highlights, this.spec, this.prevPose, nextPose, h, this.wrongWayMeters, this.impacts.records.length > 0);
@@ -697,6 +722,33 @@ export class Simulation {
     }
 
     const nextPlayerS = this.originOffsetZ - nextPose.position.z;
+    let pursuitFinished = false;
+    if (isArcade) {
+      const fx = this.combat.afterStep(h, this.combatContext(nextPose));
+      if (fx.nails) {
+        const lane = ([0, 1, 2] as const).reduce((a, b) =>
+          Math.abs(fx.nails!.x - getForwardLaneCenterX(a)) < Math.abs(fx.nails!.x - getForwardLaneCenterX(b)) ? a : b);
+        this.roadHazards.push({ id: ++this.hazardSeq, kind: 'nails', lane, ...fx.nails,
+          width: 2.5, length: 1.5, redLaneHint: true });
+      }
+      if (fx.playerHit) {
+        const damage = this.damageModel.clone();
+        damage.rear += Math.min(6, 100 - this.damagePct);
+        this.damageModel.setDamage(damage);
+        this.physics.triggerSkid('puddle', nextPose.position.x > getForwardLaneCenterX(1) ? -1 : 1, 0.65);
+      }
+      if (fx.policeHit) this.triggerPoliceWanted();
+      if (fx.blast || fx.smash) {
+        const x = fx.blast?.x ?? fx.smash!.x;
+        const s = fx.blast?.s ?? fx.smash!.s;
+        const explosive = fx.blast?.explosive ?? !!fx.smash?.exploded;
+        const scale = fx.blast?.scale ?? (explosive ? 2.2 : 1.5);
+        this.lastSmash = { id: ++this.smashSeq, at: this.clock.simTime, x, s, y: 1.1, explosive, scale };
+        if (explosive) this.lastExplosion = this.lastSmash;
+      }
+      pursuitFinished = this.updatePursuit();
+      exact ||= fx.changed || pursuitFinished;
+    }
     this.arcadeRewards.step(
       h,
       this.clock.simTime,
@@ -720,7 +772,7 @@ export class Simulation {
           }
         }
       }
-      if (this.scheduler.activeIncidents.length === 0) {
+      if (!this.scheduler.active && this.combat.state.pursuit?.end !== null) {
         this.recorder.onIncidentEnd(this.clock.simTime);
       }
     }
@@ -737,25 +789,7 @@ export class Simulation {
     }
 
     // 推进警车通缉 / 撞飞逮捕倒计时状态机
-    if (this.policeAlert.status === 'wanted') {
-      this.policeAlert.remaining = Math.max(0, this.policeAlert.remaining - h);
-      if (this.policeAlert.remaining <= 0) {
-        this.policeAlert = { status: 'none', remaining: 0, duration: 0, seq: this.policeAlert.seq };
-      }
-    } else if (this.policeAlert.status === 'arresting') {
-      this.policeAlert.remaining = Math.max(0, this.policeAlert.remaining - h);
-      if (this.policeAlert.remaining <= 0) {
-        this.policeAlert = {
-          status: 'arrested',
-          remaining: POLICE_ARREST_BANNER_SEC,
-          duration: POLICE_ARREST_BANNER_SEC,
-          seq: this.policeAlert.seq + 1,
-        };
-        exact = true;
-      }
-    } else if (this.policeAlert.status === 'arrested') {
-      this.policeAlert.remaining = Math.max(0, this.policeAlert.remaining - h);
-    }
+    if (this.police.step(h)) exact = true;
 
     // 30 Hz 单份 TypedArray 环形缓存采样
     this.recorder.maybeSample(
@@ -770,39 +804,27 @@ export class Simulation {
       exact,
       this.wrongWayMeters,
       this.roadHazards,
+      this.mode === 'arcade' ? this.combat.state : undefined,
     );
 
-    const arrestDone = this.policeAlert.status === 'arrested' && this.policeAlert.remaining <= 0;
-    const arrestPending = this.policeAlert.status === 'arresting'
-      || (this.policeAlert.status === 'arrested' && this.policeAlert.remaining > 0);
+    const arrestDone = this.police.isArrestDone;
+    const arrestPending = this.police.isArrestPending;
     const enforcement = arrestDone ? 'policeCrash'
       : (!arrestPending && this.wrongWayMeters >= WRONG_WAY_LIMIT_METERS ? 'arrested' : undefined);
-    const endReason = arrestPending ? null : this.endResolver.resolve(this.damageModel.total, enforcement);
+    const endReason = arrestPending ? null : this.endResolver.resolve(this.damageModel.total, enforcement, this.rampMeters >= EXIT_CONFIRM_METERS);
     if (endReason) {
       this.endDrive(endReason);
-    } else if (!arrestPending && this.practice && endedIncidents.length > 0 && this.scheduler.activeIncidents.length === 0) {
+    } else if (!arrestPending && this.practice && (this.pursuitPractice ? pursuitFinished : endedIncidents.length > 0 && !this.scheduler.active)) {
       this.endDrive();
     }
   }
 
   private triggerPoliceWanted(): void {
-    if (this.policeAlert.status === 'arresting' || this.policeAlert.status === 'arrested') return;
-    this.policeAlert = {
-      status: 'wanted',
-      remaining: POLICE_WANTED_SEC,
-      duration: POLICE_WANTED_SEC,
-      seq: this.policeAlert.seq + 1,
-    };
+    this.police.triggerWanted();
   }
 
   private triggerPoliceArrest(): void {
-    if (this.policeAlert.status === 'arresting' || this.policeAlert.status === 'arrested') return;
-    this.policeAlert = {
-      status: 'arresting',
-      remaining: POLICE_ARREST_DELAY_SEC,
-      duration: POLICE_ARREST_DELAY_SEC,
-      seq: this.policeAlert.seq + 1,
-    };
+    this.police.triggerArrest();
   }
 
   setSlowMode(mode: SlowMode): void {
@@ -831,10 +853,10 @@ export class Simulation {
    * 保留当前里程、车损和故障状态，避免翻车后无法继续游戏。
    */
   recoverVehicle(): boolean {
-    if (this.demo || this.result || this.replaySample || this.policeAlert.status === 'arrested') return false;
+    if (this.demo || this.result || this.replaySample || this.police.status === 'arrested') return false;
     const pose = this.currentPose;
     const playerS = this.originOffsetZ - pose.position.z;
-    const { x: safeX, s: safeS } = this.findSafeRecoverySpot(pose.position.x, playerS);
+    const { x: safeX, s: safeS } = findSafeRecoverySpot(this.traffic.cars, this.cargo, this.spec, pose.position.x, playerS);
 
     this.physics.recoverVehicle({ x: safeX, y: 0, z: this.originOffsetZ - safeS }, 0);
     this.flippedSec = 0;
@@ -856,64 +878,9 @@ export class Simulation {
       true,
       this.wrongWayMeters,
       this.roadHazards,
+      this.mode === 'arcade' ? this.combat.state : undefined,
     );
     return true;
-  }
-
-  private findSafeRecoverySpot(currentX: number, playerS: number): { x: number; s: number } {
-    const myHalfW = this.spec.chassisSize.width * 0.5;
-    const myHalfL = this.spec.chassisSize.length * 0.5;
-    const lanes: (0 | 1 | 2)[] = [0, 1, 2];
-
-    const clearanceAt = (x: number, s: number): number => {
-      let minGap = Infinity;
-      for (const car of this.traffic.cars) {
-        if (car.smashed || car.direction < 0) continue;
-        if (Math.abs(car.x - x) < vehicleWidth(car) * 0.5 + myHalfW + 0.7) {
-          const gap = Math.abs(car.s - s) - (vehicleLength(car) * 0.5 + myHalfL);
-          if (gap < minGap) minGap = gap;
-        }
-      }
-      if (this.cargo && Math.abs(this.cargo.x - x) < 0.65 + myHalfW + 0.6) {
-        const gap = Math.abs(this.cargo.s - s) - (0.65 + myHalfL);
-        if (gap < minGap) minGap = gap;
-      }
-      return minGap;
-    };
-
-    // 优先在 3 条正向行车道（避开应急车道巡逻警车）中选净空充足且离当前位置最近的一条
-    const candidates = lanes.map((lane) => {
-      const x = getForwardLaneCenterX(lane);
-      return { x, clearance: clearanceAt(x, playerS), dist: Math.abs(x - currentX) };
-    });
-    const comfortable = candidates.filter((c) => c.clearance >= 10).sort((a, b) => a.dist - b.dist);
-    if (comfortable.length > 0) {
-      return { x: comfortable[0]!.x, s: playerS };
-    }
-
-    candidates.sort((a, b) => b.clearance - a.clearance || a.dist - b.dist);
-    let bestX = candidates[0]!.x;
-    let bestS = playerS;
-    let bestClearance = candidates[0]!.clearance;
-
-    // 若三条车道同纵向断面都被近距离占满，优先小幅后退避开直接重叠（不前移刷里程）
-    if (bestClearance < 3) {
-      for (const offset of [-4, -8, -12, -16, 4]) {
-        const s = playerS + offset;
-        for (const lane of lanes) {
-          const x = getForwardLaneCenterX(lane);
-          const gap = clearanceAt(x, s);
-          if (gap > bestClearance) {
-            bestClearance = gap;
-            bestX = x;
-            bestS = s;
-          }
-        }
-        if (bestClearance >= 8) break;
-      }
-    }
-
-    return { x: bestX, s: bestS };
   }
 
   endDrive(reason: EndReason = 'normal'): Result {
@@ -921,6 +888,8 @@ export class Simulation {
     const lockedReason = this.endResolver.lock(reason);
     const enforcement = lockedReason === 'arrested' || lockedReason === 'policeCrash';
     this.scheduler.interruptActive(this.clock.simTime);
+    this.combat.finish(this.clock.simTime);
+    this.updatePursuit();
 
     this.recorder.onSessionEnd(
       this.clock.simTime,
@@ -933,8 +902,9 @@ export class Simulation {
       this.cargo,
       this.input,
       this.wrongWayMeters,
-      enforcement,
+      enforcement || lockedReason === 'exit',
       this.roadHazards,
+      this.mode === 'arcade' ? this.combat.state : undefined,
     );
 
     this.result = scoreSession({
@@ -943,7 +913,7 @@ export class Simulation {
       distanceMeters: this.distanceMeters,
       damage: this.damageModel.clone(),
       damagePct: this.damageModel.total,
-      incidents: this.scheduler.history,
+      incidents: this.history,
       impacts: this.impacts.records,
       reason: lockedReason,
       massKg: this.spec.massKg,
@@ -951,7 +921,7 @@ export class Simulation {
       gameMode: this.mode === 'arcade' ? 'arcade' : undefined,
       arcadeStats: this.mode === 'arcade' ? this.arcadeRewards.snapshot() : undefined,
       durationSec: this.clock.simTime,
-      risk: !this.scheduler.history.length && lockedReason !== 'normal' && lockedReason !== 'arrested'
+      risk: !this.history.length && lockedReason !== 'exit' && lockedReason !== 'normal' && lockedReason !== 'arrested'
         ? traceRisk(this.frameRing, this.spec, this.impacts.records.at(-1))
         : undefined,
     });
@@ -971,7 +941,7 @@ export class Simulation {
 
   /** 特写取终局前的实时环，独立于已封存的上一场险情。 */
   seekHighlight(time: number): boolean {
-    if (!this.result?.severeImpact) return false;
+    if (!this.result?.severeImpact && this.result?.reason !== 'exit') return false;
     this.replaySample = this.frameRing.sampleAt(time, this.spec);
     return !!this.replaySample;
   }
@@ -985,6 +955,9 @@ export class Simulation {
     this.recorder.snapshots.save({
       highlights: { ...this.highlights },
       incidentId,
+      combat: this.mode === 'arcade' ? this.combat.snapshot() : undefined,
+      schedule: this.combat.state.pursuit?.id === incidentId ? this.scheduler.snapshotSchedule() : undefined,
+      rampMeters: this.rampMeters,
       wrongWayMeters: this.wrongWayMeters,
       physics: snap,
       originOffsetZ: this.originOffsetZ,
@@ -1017,6 +990,10 @@ export class Simulation {
     practice.practice = true;
     practice.slowMode = this.slowMode;
     // 恢复时先展示触发前的原始车流。货物脱离与车流覆盖都从第一个驾驶步开始。
+    if (original.type === 'pursuit') {
+      practice.pursuitPractice = true;
+      return practice;
+    }
     practice.practiceTrigger = practice.scheduler.startPractice(practice.buildWorldQuery(practice.currentPose), original);
     return practice;
   }
@@ -1032,10 +1009,14 @@ export class Simulation {
     this.impacts.reset();
     this.endResolver.reset();
     this.arcadeRewards.reset();
+    this.combat.reset(this.currentSeed);
+    this.pursuits.length = 0;
+    this.pursuitPractice = false;
+    this.rampMeters = 0;
     this.scheduler.reset();
     this.lastSmash = null;
     this.lastExplosion = null;
-    this.policeAlert = { ...EMPTY_POLICE_ALERT };
+    this.police.reset();
     this.input = { throttle: 0, brake: 0, steer: 0 };
     this.slowRemaining = 0;
     this.completedBefore = entry.completedCount ?? 0;
@@ -1060,10 +1041,18 @@ export class Simulation {
     this.wrongWayMeters = entry.wrongWayMeters ?? 0;
     this.flippedSec = 0;
     this.highlights = entry.highlights ? { ...entry.highlights } : emptyHighlights();
+    this.rampMeters = entry.rampMeters ?? 0;
+    if (entry.schedule) {
+      this.scheduler.restoreSchedule(entry.schedule);
+      this.completedBefore = 0;
+    }
+    if (entry.combat) this.combat.restore(entry.combat);
     this.clock.simTime = entry.physics.capturedAtSimTime;
     this.currentPose = this.physics.getVehiclePose();
     this.prevPose = this.currentPose;
     this.alpha = 1;
+    const pursuit = this.combat.state.pursuit;
+    if (pursuit && pursuit.id === entry.incidentId) this.registerPursuit(pursuit);
   }
 
   getReadonlyState(): SimReadonlyState {
@@ -1097,12 +1086,14 @@ export class Simulation {
       damagePct: damageTotal(damage),
       incident: this.scheduler.last,
       activeIncidents: this.scheduler.activeIncidents,
-      incidents: this.scheduler.history,
+      incidents: this.history,
+      combat: replay ? replay.combat ?? emptyCombatState() : this.combat.state,
+      rampMeters: this.rampMeters,
       impacts: this.impacts.records,
       result: this.result,
       replay: replay !== null,
       arcade: this.arcadeRewards.snapshot(),
-      policeAlert: replay ? { ...EMPTY_POLICE_ALERT } : { ...this.policeAlert },
+      policeAlert: replay ? { ...EMPTY_POLICE_ALERT } : this.police.snapshot(),
       lastSmash: this.lastSmash,
       lastExplosion: this.lastExplosion,
     };
@@ -1112,11 +1103,4 @@ export class Simulation {
     this.physics.dispose();
     this.recorder.reset();
   }
-}
-
-/** 根据四元数判断车辆是否严重侧翻/四轮朝天（局部 +Y 轴的世界上分量 < 0.55，约倾斜 56° 以上）或异常离地 */
-function isPoseFlipped(pose: VehiclePose): boolean {
-  const { x, z } = pose.rotation;
-  const upY = 1 - 2 * (x * x + z * z);
-  return upY < 0.55 || pose.position.y < -0.5 || pose.position.y > 4.5;
 }

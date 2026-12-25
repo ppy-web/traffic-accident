@@ -8,5 +8,6 @@ export { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH, getForwardLaneCenterX } from '../../src
 export { AudioPool } from './AudioPool';
 export { CloudStorage } from './CloudStorage';
 export { TrafficSystem } from '../../src/core/traffic/TrafficSystem';
+export { nextExit, EXIT_CONFIRM_METERS } from '../../src/core/world/StageTimeline';
 export type { SimReadonlyState, GameMode, ScenarioType, Result } from '../../src/core/Simulation';
 export type { PlayerVehicle, VehicleSpec, ControlInput } from '../../src/core/types';

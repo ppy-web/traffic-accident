@@ -8,6 +8,7 @@ import { emptyDamage, type ScenarioType } from '../../src/core/model';
 import { DEFAULT_SEDAN_SPEC, type RoadHazard, type VehiclePose } from '../../src/core/types';
 import { getForwardLaneCenterX } from '../../src/core/world/HighwayConfig';
 import { nextTunnelBounds, tunnelCoverAt } from '../../src/core/world/BiomeTimeline';
+import { tunnelAccidentSite } from '../../src/core/scenarios/encounter';
 import { RecordsStore } from '../../src/platform/storage/RecordsStore';
 import { SpeedFx } from '../../src/render/effects/SpeedFx';
 
@@ -208,14 +209,22 @@ describe('E / D / K / F / I / J / L · 全部剩余 7 项险情完整闭环', ()
     expect(passed.result).toBeNull();
   }, 20_000);
 
+  it('I · 一公里隧道分开调度入口与出口事故，洞内中段不会占用险情调度', () => {
+    expect(tunnelAccidentSite(900, 30)?.s).toBe(1056);
+    expect(tunnelAccidentSite(1030, 30)).toBeNull();
+    expect(tunnelAccidentSite(1500, 30)).toBeNull();
+    expect(tunnelAccidentSite(1900, 30)?.s).toBe(2058);
+    expect(tunnelAccidentSite(3300, 30)?.s).toBe(3456);
+  });
+
   it('I · 隧道明暗适应（进洞黑洞暗适应 + 出洞强光闪眼慢慢恢复）与隧道事故车', async () => {
     // 1. 隧道坐标真源与 SpeedFx 进洞暗适应/出洞强光闪眼曲线校验
     const tunnel = nextTunnelBounds(0);
-    expect(tunnel.enterS).toBe(1034);
-    expect(tunnel.exitS).toBe(1166);
+    expect(tunnel.enterS).toBe(1000);
+    expect(tunnel.exitS).toBe(2000);
     expect(tunnelCoverAt(980)).toBe(0);
     expect(tunnelCoverAt(1100)).toBe(1);
-    expect(tunnelCoverAt(1220)).toBe(0);
+    expect(tunnelCoverAt(2020)).toBe(0);
 
     const fx = new SpeedFx();
     const dummyObj = new THREE.Object3D();
@@ -229,22 +238,22 @@ describe('E / D / K / F / I / J / L · 全部剩余 7 项险情完整闭环', ()
       pose: { ...baseState.pose, position: { ...baseState.pose.position, z: 0 } },
     });
     // 洞外 -> 刚入洞：触发强暗适应并在 2 秒内缓慢恢复
-    fx.update(1 / 60, mkState(1020), dummyObj, 'Q0', tunnelCoverAt(1020), true);
-    const entered = fx.update(1 / 60, mkState(1042), dummyObj, 'Q0', tunnelCoverAt(1042), true);
+    fx.update(1 / 60, mkState(986), dummyObj, 'Q0', tunnelCoverAt(986), true);
+    const entered = fx.update(1 / 60, mkState(1008), dummyObj, 'Q0', tunnelCoverAt(1008), true);
     expect(entered.darkAdapt).toBeGreaterThan(0.85);
     expect(entered.exposureBoost).toBeLessThan(-0.5);
     let afterDark = entered;
-    for (let i = 0; i < 60; i++) afterDark = fx.update(1 / 60, mkState(1065), dummyObj, 'Q0', 1, true);
+    for (let i = 0; i < 60; i++) afterDark = fx.update(1 / 60, mkState(1031), dummyObj, 'Q0', 1, true);
     expect(afterDark.darkAdapt).toBeGreaterThan(0.25);
     expect(afterDark.darkAdapt).toBeLessThan(entered.darkAdapt);
 
     // 洞内 -> 刚出洞：触发强光闪眼并缓慢恢复（Q0 档也生效）
-    fx.update(1 / 60, mkState(1155), dummyObj, 'Q0', tunnelCoverAt(1155), true);
-    const exited = fx.update(1 / 60, mkState(1176), dummyObj, 'Q0', tunnelCoverAt(1176), true);
+    fx.update(1 / 60, mkState(1989), dummyObj, 'Q0', tunnelCoverAt(1989), true);
+    const exited = fx.update(1 / 60, mkState(2010), dummyObj, 'Q0', tunnelCoverAt(2010), true);
     expect(exited.glareAdapt).toBeGreaterThan(0.85);
     expect(exited.exposureBoost).toBeGreaterThan(0.6);
     let afterGlare = exited;
-    for (let i = 0; i < 60; i++) afterGlare = fx.update(1 / 60, mkState(1210), dummyObj, 'Q0', 0, true);
+    for (let i = 0; i < 60; i++) afterGlare = fx.update(1 / 60, mkState(2044), dummyObj, 'Q0', 0, true);
     expect(afterGlare.glareAdapt).toBeGreaterThan(0.3);
     expect(afterGlare.glareAdapt).toBeLessThan(exited.glareAdapt);
 
@@ -323,6 +332,42 @@ describe('E / D / K / F / I / J / L · 全部剩余 7 项险情完整闭环', ()
     expect(out.pose.skidding).toBe(true);
     expect(out.pose.skidKind).toBe('snow');
     expect(out.roadHazards[0]).toMatchObject({ id: 7, kind: 'nails', redLaneHint: true });
+  }, 18_000);
+
+  it('J · 后方货车追尾时玩家车辆被撞偏并甩尾，货车不会被当作违规车辆撞飞', async () => {
+    sim = new Simulation(new RapierAdapter(), undefined, { seed: 9, mode: 'arcade', forcedScenario: 'rearTruck' });
+    await sim.init(95);
+    sim.setSlowMode('off');
+    const started = advance(sim, 20, steerToX(getForwardLaneCenterX(1), 0.25), s => !!s.incident);
+    expect(started.incident?.type).toBe('rearTruck');
+    const truck = started.traffic.find(c => c.id === started.incident!.targetId)!;
+    const playerS = started.originOffsetZ - started.pose.position.z;
+    for (const car of started.traffic) {
+      if (car.id === truck.id || car.direction < 0 || car.kind === 'police') continue;
+      car.s = car.prevS = playerS - 240;
+      car.lane = 2;
+      car.x = car.prevX = getForwardLaneCenterX(2);
+      car.cooldown = 30;
+    }
+    truck.s = truck.prevS = playerS - 13;
+    truck.x = truck.prevX = started.pose.position.x;
+    truck.speed = truck.cruise = started.pose.forwardSpeedMs + 25;
+    // 原车可能残留违规状态；追尾事件应恢复为有物理碰撞体的货车。
+    truck.rogue = true;
+    truck.wrongWay = true;
+    truck.reversing = true;
+    truck.blockade = true;
+    const initialX = started.pose.position.x;
+    const hit = advance(sim, 3, () => coast, s => s.impacts.some(impact => impact.actorId === truck.id));
+    expect(hit.impacts.some(impact => impact.actorId === truck.id)).toBe(true);
+    expect(hit.incident?.contact).not.toBeNull();
+    expect(hit.traffic.find(c => c.id === truck.id)).toMatchObject({ rogue: false, wrongWay: false });
+    expect(hit.traffic.find(c => c.id === truck.id)?.smashed).toBeFalsy();
+    expect(hit.arcade.rogueClearedCount).toBe(0);
+    const after = advance(sim, 0.8, () => coast);
+    expect(Math.abs(after.pose.position.x - initialX)).toBeGreaterThan(0.5);
+    expect(Math.abs(after.pose.rotation.y)).toBeGreaterThan(0.03);
+    expect(after.traffic.find(c => c.id === truck.id)?.smashed).toBeFalsy();
   }, 18_000);
 
   it('L · 多重险情最多同时叠加 2 个兼容事件且有独立快照；RecordsStore 兼容全部新险情类型', async () => {

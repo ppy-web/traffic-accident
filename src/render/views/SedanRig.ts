@@ -90,12 +90,12 @@ export class SedanRig {
           }
           break;
         case 'Glass':
-          mat.opacity = 0.7;
+          mat.opacity = 0.48;
           mat.depthWrite = false;
           mat.roughness = 0.105;
           mat.metalness = 0.18;
           mat.color.setHex(0x182e38);
-          mat.envMapIntensity = 1.96;
+          mat.envMapIntensity = 1.35;
           if (mat instanceof THREE.MeshPhysicalMaterial) mat.transmission = 0;
           mat.side = THREE.FrontSide;
           this.windows.push(node);

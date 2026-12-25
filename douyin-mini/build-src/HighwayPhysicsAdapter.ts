@@ -7,6 +7,7 @@ import {
 } from '../../src/core/traffic/TrafficSystem';
 import { CARGO_EDGE, DEFAULT_SEDAN_SPEC, type CargoPose, type ControlInput, type Quat, type VehiclePose, type VehicleSpec, type Vec3, type WheelPose } from '../../src/core/types';
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../../src/core/world/HighwayConfig';
+import { GORE_WIDTH, RAMP_APPROACH, RAMP_HALF_WIDTH, RAMP_LENGTH, ROAD_EDGE, rampAt, rampCenterX, rampOuterX } from '../../src/core/world/StageTimeline';
 import type { DamageRegion } from '../../src/core/model';
 import type { Impact, PhysicsAdapter, PhysicsSnapshot } from '../../src/core/physics/PhysicsAdapter';
 import { DriveControls, REVERSE_LIMIT_MS, type SlipperyKind } from '../../src/core/physics/DriveControls';
@@ -61,6 +62,7 @@ interface SavedState {
   cargo: CargoBody | null;
   distanceMeters: number;
   capturedAtSimTime: number;
+  rampSplitZ?: number;
 }
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
@@ -144,6 +146,7 @@ export class HighwayPhysicsAdapter implements PhysicsAdapter {
   private cargo: CargoBody | null = null;
   private stepImpacts: Impact[] = [];
   private hitCooldown = new Map<number, number>();
+  private rampSplitZ: number | undefined;
 
   async init(): Promise<void> {
     this.dispose();
@@ -152,6 +155,12 @@ export class HighwayPhysicsAdapter implements PhysicsAdapter {
   createRoadGround(width: number, length: number): void {
     this.groundHalfWidth = width / 2;
     this.groundHalfLength = length / 2;
+    this.rampSplitZ = undefined;
+  }
+
+  syncExitRamp(distanceMeters: number | null, playerZ: number): void {
+    const exit = distanceMeters === null ? null : rampAt(distanceMeters);
+    this.rampSplitZ = exit === null ? undefined : playerZ - (exit - distanceMeters!);
   }
 
   spawnPlayerVehicle(spec: VehicleSpec, position: Vec3, initialSpeedKmh: number): void {
@@ -223,6 +232,10 @@ export class HighwayPhysicsAdapter implements PhysicsAdapter {
     this.controls.triggerSkid(kind, dir, durationSec);
   }
 
+  triggerRearImpact(dir: -1 | 1, closingSpeedMs: number): void {
+    this.controls.triggerRearImpact(dir, closingSpeedMs);
+  }
+
   private getForwardDir(): { x: number; z: number } {
     return { x: -Math.sin(this.yaw), z: -Math.cos(this.yaw) };
   }
@@ -254,6 +267,10 @@ export class HighwayPhysicsAdapter implements PhysicsAdapter {
       skidDir,
       skidKind,
       skidImpulse,
+      impactSpinFactor,
+      impactSpinDir,
+      impactSpinStrength,
+      impactSpinImpulse,
     } = this.controls.step(input, forwardSpeedMs, spec, dt);
     this.currentBraking = brake > 0.05;
 
@@ -283,6 +300,16 @@ export class HighwayPhysicsAdapter implements PhysicsAdapter {
       const speedScale = clamp(speedKmh / 110, 0.55, 1.35);
       this.omegaY += skidDir * 0.78 * intensity * speedScale;
       this.vx -= skidDir * 2.2 * intensity * speedScale;
+    }
+
+    // 失控货车追尾甩尾脉冲
+    if (impactSpinImpulse) {
+      this.omegaY += impactSpinDir * 0.9 * impactSpinStrength;
+      this.vx -= impactSpinDir * 2.8 * impactSpinStrength;
+    }
+    if (impactSpinFactor > 0 && speedKmh > 15) {
+      const spin = impactSpinDir * 0.7 * impactSpinStrength * impactSpinFactor;
+      this.omegaY += (spin - this.omegaY) * Math.min(1, dt * 9);
     }
 
     // 纵向驱动力与制动力（对齐 RapierAdapter 多段动力曲线）
@@ -394,7 +421,25 @@ export class HighwayPhysicsAdapter implements PhysicsAdapter {
     const sinY = Math.abs(Math.sin(this.yaw));
     const pHalfX = halfW * cosY + halfL * sinY;
     const leftRailX = HIGHWAY_SPEC.medianWidth / 2;
-    const rightRailX = TOTAL_ROAD_WIDTH / 2;
+    let rightRailX = TOTAL_ROAD_WIDTH / 2;
+    if (this.rampSplitZ !== undefined) {
+      const start = this.rampSplitZ + RAMP_APPROACH;
+      const end = this.rampSplitZ - RAMP_LENGTH;
+      if (this.z <= start && this.z >= this.rampSplitZ) {
+        rightRailX = rampOuterX(this.z - this.rampSplitZ);
+      } else if (this.z < this.rampSplitZ && this.z >= end) {
+        const offset = this.rampSplitZ - this.z;
+        const inner = rampCenterX(offset) - RAMP_HALF_WIDTH;
+        const outer = rampOuterX(offset);
+        if (this.x > ROAD_EDGE + GORE_WIDTH * 0.5) {
+          if (this.x - pHalfX < inner) {
+            this.x = inner + pHalfX;
+            if (this.vx < 0) this.vx = -this.vx * 0.25;
+          }
+          rightRailX = outer;
+        }
+      }
+    }
 
     if (this.x - pHalfX < leftRailX) {
       const pen = leftRailX - (this.x - pHalfX);
@@ -682,6 +727,7 @@ export class HighwayPhysicsAdapter implements PhysicsAdapter {
 
   shiftOrigin(offsetZ: number): void {
     this.z += offsetZ;
+    if (this.rampSplitZ !== undefined) this.rampSplitZ += offsetZ;
     if (this.cargo) this.cargo.z += offsetZ;
     for (const box of this.traffic.values()) {
       box.z += offsetZ;
@@ -715,6 +761,7 @@ export class HighwayPhysicsAdapter implements PhysicsAdapter {
       cargo: this.cargo ? { ...this.cargo, rot: { ...this.cargo.rot } } : null,
       distanceMeters,
       capturedAtSimTime: simTime,
+      rampSplitZ: this.rampSplitZ,
     };
     return {
       worldBytes: encodeJsonBytes(saved),
@@ -725,6 +772,7 @@ export class HighwayPhysicsAdapter implements PhysicsAdapter {
       controls: saved.controls,
       distanceMeters,
       capturedAtSimTime: simTime,
+      rampSplitZ: this.rampSplitZ,
       cargoHandle: this.cargo ? 2 : undefined,
     };
   }
@@ -748,6 +796,7 @@ export class HighwayPhysicsAdapter implements PhysicsAdapter {
     this.wheelRoll = saved.wheelRoll;
     this.currentBraking = saved.braking;
     this.controls.reset(saved.controls);
+    this.rampSplitZ = saved.rampSplitZ ?? snapshot.rampSplitZ;
     this.cargo = saved.cargo ? { ...saved.cargo, rot: { ...saved.cargo.rot } } : null;
     this.traffic.clear();
     this.stepImpacts = [];

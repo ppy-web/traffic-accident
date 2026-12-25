@@ -8,7 +8,7 @@
 
 | 名称 | 版本 | 许可 | 来源 | 用途 |
 |---|---|---|---|---|
-| `three` | 0.187.0 | MIT | https://github.com/mrdoob/three.js | 3D 渲染内核及站内 Draco / Basis 解码器 |
+| `three` | 0.187.0 | MIT | https://github.com/mrdoob/three.js | 3D 渲染内核及站内 Draco 解码器 |
 | `@xviewer.js/core` | 1.0.7 | MIT | https://www.npmjs.com/package/@xviewer.js/core | Three.js 插件式组件渲染框架 |
 | `@dimforge/rapier3d-compat` | 0.21.0 | Apache-2.0 | https://github.com/dimforge/rapier.js | WASM 刚体与射线车辆物理引擎（含原生快照） |
 
@@ -33,6 +33,8 @@
 | `embankment.webp` | [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock) · Rob Tuytel | [CC0](https://polyhaven.com/license)，调整饱和度及分辨率 |
 | `roadside-trees.webp` | 为本项目使用 OpenAI 图像生成工具制作的透明树木图集 | 四种树形合图，保留透明通道并转为 WebP |
 
+`public/assets/billboards/` 的 GX API、dsh-xiaomi-tts 和奶蛙集团海报以用户提供的素材为参考，由 OpenAI 图像生成工具制作，并转为适合游戏加载的 WebP；素材及其中品牌、角色的权利归相应权利人所有。
+
 ## 3. 字体资产
 
 | 名称 | 本地路径 | 许可 | 署名 / 许可文件 |
@@ -46,9 +48,8 @@
 | 名称 | 本地路径 | 许可 | 来源 |
 |---|---|---|---|
 | Draco glTF WASM Decoder | `public/vendor/draco/` | Apache-2.0 | 复制自 `node_modules/three/examples/jsm/libs/draco/gltf/`（three@0.187.0） |
-| Basis / KTX2 Transcoder | `public/vendor/basis/` | Apache-2.0 | 复制自 `node_modules/three/examples/jsm/libs/basis/`（three@0.187.0） |
 
-[Google Draco](https://github.com/google/draco) 和 [Binomial Basis Universal](https://github.com/BinomialLLC/basis_universal) 共用随包的 [Apache 2.0 文本](Apache-2.0.txt)。当前五个 GLB 使用 Draco 网格，部分包含 WebP 贴图，Basis 作为框架的可选解码器保留。
+[Google Draco](https://github.com/google/draco) 使用随包的 [Apache 2.0 文本](Apache-2.0.txt)。当前五个 GLB 使用 Draco 网格，部分包含 WebP 贴图，不再随包部署未使用的 Basis/KTX2 转码器。
 
 ## 5. 车模署名与项目自制部分
 

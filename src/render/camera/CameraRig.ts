@@ -60,6 +60,20 @@ export class CameraRig {
     this.initialized = false;
   }
 
+  exitHighlight(root: THREE.Object3D, camera: THREE.PerspectiveCamera, progress: number,
+    reducedMotion: boolean): void {
+    const t = reducedMotion ? .5 : THREE.MathUtils.smoothstep(progress, 0, 1);
+    const portrait = camera.aspect < .9;
+    camera.position.copy(root.position);
+    camera.position.x -= (portrait ? 5 : 4.5) + 1.9 * t;
+    camera.position.y += 2.2 - .45 * t;
+    camera.position.z += (portrait ? 9 : 6.6) - 1.45 * t;
+    camera.lookAt(root.position.x + .18, root.position.y + .4, root.position.z - .65);
+    camera.fov = portrait ? 68 : 43;
+    camera.updateProjectionMatrix();
+    this.initialized = false;
+  }
+
   snap(carRoot: THREE.Object3D, camera: THREE.PerspectiveCamera, spec: VehicleSpec): void {
     this.initialized = false;
     this.blend = this.mode === 'cockpit' ? 1 : 0;

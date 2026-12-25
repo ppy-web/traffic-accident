@@ -12,6 +12,19 @@ export function currentLane(ctx: WorldQuery): 0 | 1 | 2 | null {
   return Math.abs(x - getForwardLaneCenterX(lane)) < 1.45 ? lane : null;
 }
 
+/** 只在接近洞口且仍有反应距离时调度事故车，隧道中段留给其他险情。 */
+export function tunnelAccidentSite(playerS: number, speed: number) {
+  const { enterS, exitS } = nextTunnelBounds(playerS);
+  const near = Math.max(34, speed * 1.35);
+  if (enterS - playerS <= Math.max(360, speed * 8) && enterS + 56 - playerS >= near) {
+    return { s: enterS + 56, yaw: 0.34 };
+  }
+  if (exitS - playerS <= Math.max(320, speed * 7) && exitS + 58 - playerS >= near) {
+    return { s: exitS + 58, yaw: -0.32 };
+  }
+  return null;
+}
+
 /** 在道路坐标中检查驾驶员向前视锥，以及视线至目标车之间是否有遮挡。 */
 function visible(ctx: WorldQuery, target: TrafficCar): boolean {
   const ds = target.s - ctx.playerS;
@@ -186,12 +199,11 @@ export function approach(ctx: WorldQuery, type: ScenarioType, remaining: number)
 
   // I 险情：靠近山区隧道时提前在洞内或出洞口放置静止双闪事故车
   if (type === 'tunnelAccident') {
-    const tunnel = nextTunnelBounds(ctx.playerS);
-    const distToEnter = tunnel.enterS - ctx.playerS;
-    if (distToEnter > Math.max(390, speed * 8.5)) return [];
+    const site = tunnelAccidentSite(ctx.playerS, speed);
+    if (!site) return [];
     const existing = ctx.traffic.find(c =>
       c.direction > 0 && !c.smashed && c.wrecked && c.lane === lane &&
-      c.s >= tunnel.enterS + 20 && c.s <= tunnel.exitS + 115);
+      Math.abs(c.s - site.s) < 1);
     if (existing) {
       return [{ id: existing.id, wrecked: true, hazardLights: true, fixedYaw: existing.yaw }];
     }
@@ -199,20 +211,17 @@ export function approach(ctx: WorldQuery, type: ScenarioType, remaining: number)
       c.direction > 0 && !c.smashed && c.kind !== 'police' && !c.wrecked &&
       Math.abs(c.s - ctx.playerS) > Math.max(260, speed * 5.8));
     if (!donor) return remaining <= 0 ? freeDistantSlot(ctx, speed) : [];
-    // 若距离洞口还够远，随机决定“进洞暗适应事故”或“出洞强光闪眼事故”；已在洞内则放于出洞口
-    const useExit = ctx.playerS > tunnel.enterS + 10 || ctx.rng.next() < 0.45;
-    const wreckS = useExit ? tunnel.exitS + 58 : tunnel.enterS + 56;
     const x = getForwardLaneCenterX(lane);
     donor.lane = lane;
     donor.x = donor.prevX = x;
-    donor.s = donor.prevS = wreckS;
+    donor.s = donor.prevS = site.s;
     donor.kind = 'sedan';
     donor.truck = donor.loaded = false;
     donor.wrongWay = donor.reversing = donor.blockade = donor.rogue = false;
     donor.wrecked = true;
     donor.hazardLights = true;
     donor.speed = 0;
-    donor.yaw = useExit ? -0.32 : 0.34;
+    donor.yaw = site.yaw;
     return [{ id: donor.id, wrecked: true, hazardLights: true, fixedYaw: donor.yaw }];
   }
 
@@ -252,6 +261,10 @@ export function approach(ctx: WorldQuery, type: ScenarioType, remaining: number)
       targetLane: lane,
       approachSpeed: chaseSpeed,
       hazardLights: true,
+      wrongWay: false,
+      reversing: false,
+      blockade: false,
+      rogue: false,
       ignoreLeader: true,
     }];
   }

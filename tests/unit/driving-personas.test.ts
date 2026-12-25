@@ -15,6 +15,10 @@ const avoided = (...types: ScenarioType[]): Incident[] => types.map((type, i) =>
   contact: null, outcome: 'avoided', damageAtStart: 0, damageDelta: 0,
 }));
 const cases: [PersonaId, Partial<Input>][] = [
+  ['eagleEye', { validHitCount: 3 }],
+  ['ironJudge', { captureCount: 2 }],
+  ['bountyHunter', { captureCount: 1, validHitCount: 5 }],
+  ['lastRamp', { reason: 'exit', exitedAt: 30 }],
   ['selfArrest', { reason: 'arrested', vehicle: 'police', rogueClearedCount: 7 }],
   ['reverseBooked', { reason: 'arrested', highlights: stats({ reversing: true, reverseWrongWayMeters: 2000 }) }],
   ['wrongExit', { reason: 'arrested', highlights: stats({ reversing: true, reverseMeters: 10 }) }],

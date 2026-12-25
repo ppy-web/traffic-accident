@@ -319,6 +319,9 @@
     return host.reportScene({ sceneId: 7001, costTime, dimension: {}, metric: {}, ...callbacks });
   }
   function safeArea(host) {
+    const BOUNDS_EPSILON = 2;
+    const RESIZE_THRESHOLD = 16;
+    const STALE_POLL_DELAYS = [32, 80, 160, 160];
     const listeners = new Map();
     let current = null;
     let receive = null;
@@ -327,6 +330,8 @@
     let dispatch = null;
     let verifyNotifications = false;
     let confirmation;
+    let settled = null;
+    let stalePoll = null;
 
     // Web 预览会把受限宿主（如全局 tt）做成访问即抛的代理；探测失败时降级为无订阅，保留初始快照路径。
     function hostMethod(name) {
@@ -351,12 +356,21 @@
       try { return getSystemInfo.call(host); } catch (_) { return null; }
     }
 
+    function windowSize(info) {
+      const width = Number.isFinite(info?.windowWidth) && info.windowWidth > 0 ? info.windowWidth : null;
+      const height = Number.isFinite(info?.windowHeight) && info.windowHeight > 0 ? info.windowHeight : null;
+      return width !== null && height !== null ? { width, height } : null;
+    }
+
     function applyFallback(rect, raw, sysInfo) {
       const info = sysInfo !== undefined ? sysInfo : (readSystemInfo() || raw);
       if (!info || !/^(android|ios)$/i.test(info.platform)) return rect;
-      const landscape = info.deviceOrientation === 'landscape';
       const width = Number.isFinite(info?.windowWidth) && info.windowWidth > 0 ? info.windowWidth : null;
       const height = Number.isFinite(info?.windowHeight) && info.windowHeight > 0 ? info.windowHeight : null;
+      // Android 横屏详情下宿主 deviceOrientation 字段可能仍报 "portrait"，优先以实际视口宽高判横竖屏。
+      const landscape = (width !== null && height !== null && width !== height)
+        ? width > height
+        : info.deviceOrientation === 'landscape';
       const insetX = landscape ? 30 : 20;
       const insetY = landscape ? 20 : 30;
       let { left, top, right, bottom } = rect;
@@ -369,14 +383,88 @@
       return Object.freeze({ left, top, right, bottom, width: right - left, height: bottom - top });
     }
 
-    function snapshot(raw, sysInfo) {
-      const safeArea = rectangle(raw && raw.safeArea);
-      if (!safeArea) return null;
+    function isOutOfBounds(rawRect, win) {
+      if (!rawRect || !win) return false;
+      return rawRect.left < -BOUNDS_EPSILON || rawRect.top < -BOUNDS_EPSILON ||
+        rawRect.right > win.width + BOUNDS_EPSILON || rawRect.bottom > win.height + BOUNDS_EPSILON;
+    }
+
+    function isStaleAfterResize(rawRect, rawKey, win) {
+      if (!rawRect || !rawKey || !win || !settled || !settled.win) return false;
+      const prev = settled.win;
+      const dw = Math.abs(win.width - prev.width);
+      const dh = Math.abs(win.height - prev.height);
+      if (dw <= RESIZE_THRESHOLD && dh <= RESIZE_THRESHOLD) return false;
+      if (rawKey !== settled.rawKey) return false;
+      // 窗口显著扩大后，safeArea 仍与旧快照逐字段相同且右/底边滞留在旧窗口内，判定为切页过渡残留。
+      const grewW = win.width > prev.width + RESIZE_THRESHOLD;
+      const grewH = win.height > prev.height + RESIZE_THRESHOLD;
+      return (grewW && rawRect.right <= prev.width + BOUNDS_EPSILON) ||
+        (grewH && rawRect.bottom <= prev.height + BOUNDS_EPSILON);
+    }
+
+    function evaluate(raw, sysInfo, allowStale = false) {
+      const rawRect = rectangle(raw && raw.safeArea);
+      if (!rawRect) return { status: 'invalid', value: null, win: null, rawKey: null };
       const avoidAreas = Array.isArray(raw.avoidAreas) ? raw.avoidAreas.map(rectangle).filter(Boolean) : [];
-      return Object.freeze({ safeArea: applyFallback(safeArea, raw, sysInfo), avoidAreas: Object.freeze(avoidAreas), hasAvoidAreas: avoidAreas.length > 0 });
+      const info = sysInfo !== undefined ? sysInfo : (readSystemInfo() || raw);
+      const win = windowSize(info);
+      const rawKey = JSON.stringify({ safeArea: rawRect, avoidAreas });
+      if (isOutOfBounds(rawRect, win)) {
+        return { status: 'out_of_bounds', value: null, win, rawKey };
+      }
+      const value = Object.freeze({
+        safeArea: applyFallback(rawRect, raw, info),
+        avoidAreas: Object.freeze(avoidAreas),
+        hasAvoidAreas: avoidAreas.length > 0,
+      });
+      if (!allowStale && isStaleAfterResize(rawRect, rawKey, win)) {
+        return { status: 'stale', value, win, rawKey };
+      }
+      return { status: 'ok', value, win, rawKey };
+    }
+
+    function recordSettled(res) {
+      if (res && res.win && res.rawKey) settled = { win: res.win, rawKey: res.rawKey };
+    }
+
+    function cancelStalePoll() {
+      if (!stalePoll) return;
+      clearTimeout(stalePoll.timer);
+      stalePoll = null;
+    }
+
+    function startStalePoll(allowFallbackRelease) {
+      if (typeof setTimeout !== 'function' || !hostMethod('getSystemInfoSync')) return;
+      cancelStalePoll();
+      const poll = { timer: undefined, attempt: 0, allowFallbackRelease };
+      stalePoll = poll;
+      function step() {
+        if (stalePoll !== poll) return;
+        poll.timer = undefined;
+        const isFinal = poll.attempt >= STALE_POLL_DELAYS.length;
+        const before = revision;
+        let info;
+        try { info = host.getSystemInfoSync(); } catch (_) {}
+        if (stalePoll !== poll || before !== revision) return;
+        const res = evaluate(info, info, isFinal && poll.allowFallbackRelease);
+        if (res.status === 'ok') {
+          cancelStalePoll();
+          recordSettled(res);
+          if (JSON.stringify(current) !== JSON.stringify(res.value)) publish(res.value);
+          return;
+        }
+        if (isFinal) {
+          stalePoll = null;
+          return;
+        }
+        poll.timer = setTimeout(step, STALE_POLL_DELAYS[poll.attempt++]);
+      }
+      poll.timer = setTimeout(step, STALE_POLL_DELAYS[poll.attempt++]);
     }
 
     function publish(value, excluded) {
+      if (value !== null) cancelStalePoll();
       if (confirmation) {
         confirmation.candidates.delete(JSON.stringify(value));
         if (!confirmation.candidates.size) cancelConfirmation();
@@ -402,8 +490,18 @@
       const before = revision;
       try {
         const info = host.getSystemInfoSync();
-        const value = snapshot(info, info);
-        if (before === revision) current = value;
+        const res = evaluate(info, info);
+        if (before !== revision) return;
+        if (res.status === 'ok') {
+          cancelStalePoll();
+          recordSettled(res);
+          current = res.value;
+        } else if (res.status === 'out_of_bounds' || res.status === 'stale') {
+          current = null;
+          startStalePoll(res.status === 'stale');
+        } else {
+          current = null;
+        }
       } catch (_) { /* An event-only host can still supply the cached snapshot. */ }
     }
 
@@ -435,14 +533,16 @@
         if (confirmation !== pending) return;
         pending.timer = undefined;
         const before = revision;
-        let latest;
+        let res;
         try {
           const info = host.getSystemInfoSync();
-          latest = snapshot(info, info);
+          res = evaluate(info, info);
         } catch (_) {}
         if (confirmation !== pending) return;
+        const latest = res && res.status === 'ok' ? res.value : null;
         const key = JSON.stringify(latest);
         if (before === revision && latest && pending.candidates.delete(key)) {
+          recordSettled(res);
           if (key !== JSON.stringify(current)) publish(latest);
         }
         if (confirmation === pending && pending.timer === undefined) scheduleConfirmation(pending);
@@ -457,7 +557,7 @@
       function changed(raw) {
         if (receive !== changed) return;
         if (!rectangle(raw && raw.safeArea)) return;
-        let value;
+        let res;
         if (verifyNotifications) {
           const before = revision;
           const getSystemInfo = hostMethod('getSystemInfoSync');
@@ -465,24 +565,48 @@
           let info;
           try { info = getSystemInfo.call(host); } catch (_) {}
           if (before !== revision || receive !== changed) return;
-          value = snapshot(raw, info);
-          const confirmed = snapshot(info, info);
-          if (!value) return;
-          if (JSON.stringify(confirmed) !== JSON.stringify(value)) {
-            confirmLater(value, changed);
+          res = evaluate(raw, info);
+          const confirmedRes = evaluate(info, info);
+          if (res.status === 'invalid') return;
+          if (res.status === 'out_of_bounds' || res.status === 'stale') {
+            if (subscribing) {
+              current = null;
+              replayed = true;
+              startStalePoll(res.status === 'stale');
+            } else if (confirmedRes.status === 'out_of_bounds' || confirmedRes.status === 'stale') {
+              startStalePoll(confirmedRes.status === 'stale');
+              if (current !== null) publish(null);
+            }
             return;
           }
-          if (JSON.stringify(current) === JSON.stringify(value)) return;
+          const confirmed = confirmedRes.status === 'ok' ? confirmedRes.value : null;
+          if (JSON.stringify(confirmed) !== JSON.stringify(res.value)) {
+            confirmLater(res.value, changed);
+            return;
+          }
+          if (JSON.stringify(current) === JSON.stringify(res.value)) return;
         } else {
-          value = snapshot(raw);
-          if (!value) return;
+          res = evaluate(raw);
+          if (res.status === 'invalid') return;
+          if (res.status === 'out_of_bounds' || res.status === 'stale') {
+            startStalePoll(res.status === 'stale');
+            if (subscribing) {
+              current = null;
+              replayed = true;
+            } else if (current !== null) {
+              publish(null);
+            }
+            return;
+          }
         }
+        cancelStalePoll();
+        recordSettled(res);
         if (subscribing) {
           // A synchronous replay is part of the refresh, not a new dispatch to the same listeners.
-          current = value;
+          current = res.value;
           replayed = true;
         } else {
-          publish(value);
+          publish(res.value);
         }
       }
       receive = changed;
@@ -513,6 +637,7 @@
       const previous = current;
       const previousDispatch = dispatch;
       const version = ++revision;
+      cancelStalePoll();
       verifyNotifications = true;
       current = null;
       const unsubscribe = hostMethod('offSafeAreaChange');
@@ -569,6 +694,7 @@
           const unsubscribeHost = hostMethod('offSafeAreaChange');
           if (!unsubscribeHost) return;
           cancelConfirmation();
+          cancelStalePoll();
           const previous = receive;
           receive = null;
           listening = false;

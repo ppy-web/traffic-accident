@@ -128,12 +128,12 @@ var SedanRig = class {
 					}
 					break;
 				case "Glass":
-					mat.opacity = .7;
+					mat.opacity = .48;
 					mat.depthWrite = false;
 					mat.roughness = .105;
 					mat.metalness = .18;
 					mat.color.setHex(1584696);
-					mat.envMapIntensity = 1.96;
+					mat.envMapIntensity = 1.35;
 					if (mat instanceof THREE.MeshPhysicalMaterial) mat.transmission = 0;
 					mat.side = THREE.FrontSide;
 					this.windows.push(node);
@@ -382,6 +382,293 @@ var PoliceLights = class {
 			glow.scale.set(size, size * .72, 1);
 			glow.material.opacity = reduced ? .28 : lit ? .91 : .035;
 		});
+	}
+};
+// src/render/views/MilkFrogMesh.ts
+const YELLOW_HEX = 0xf6c43e;
+const BROWN_HEX = 5979677;
+/** 懒加载并缓存躯干贴图，把暖蛋黄与圆润淡奶油椭圆肚皮无缝画在梨形 UV 上（零穿模硬边）。 */
+let cachedTorsoMat;
+function getTorsoMaterial() {
+	if (cachedTorsoMat) return cachedTorsoMat;
+	if (typeof document !== "undefined") {
+		const size = 512;
+		const canvas = document.createElement("canvas");
+		canvas.width = canvas.height = size;
+		const ctx = canvas.getContext("2d");
+		if (ctx) {
+			ctx.fillStyle = "#f6c43e";
+			ctx.fillRect(0, 0, size, size);
+			ctx.save();
+			ctx.translate(size * .5, size * .59);
+			const rx = size * .145;
+			const ry = size * .215;
+			const grad = ctx.createRadialGradient(0, 0, rx * .86, 0, 0, rx * 1.06);
+			grad.addColorStop(0, "#ecd3a2");
+			grad.addColorStop(.76, "#ecd3a2");
+			grad.addColorStop(1, "#f6c43e");
+			ctx.scale(1, ry / rx);
+			ctx.fillStyle = grad;
+			ctx.beginPath();
+			ctx.arc(0, 0, rx * 1.06, 0, Math.PI * 2);
+			ctx.fill();
+			ctx.restore();
+			const map = new THREE.CanvasTexture(canvas);
+			map.colorSpace = THREE.SRGBColorSpace;
+			map.anisotropy = 4;
+			cachedTorsoMat = new THREE.MeshStandardMaterial({
+				map,
+				roughness: .78,
+				metalness: .02
+			});
+			return cachedTorsoMat;
+		}
+	}
+	cachedTorsoMat = new THREE.MeshStandardMaterial({
+		color: YELLOW_HEX,
+		roughness: .78,
+		metalness: .02
+	});
+	return cachedTorsoMat;
+}
+const limbMat = new THREE.MeshStandardMaterial({
+	vertexColors: true,
+	roughness: .78,
+	metalness: .02,
+	side: THREE.DoubleSide
+});
+const brownMat = new THREE.MeshStandardMaterial({
+	color: BROWN_HEX,
+	roughness: .76,
+	metalness: .02
+});
+const eyeGreenMat = new THREE.MeshStandardMaterial({
+	color: 7186521,
+	roughness: .45,
+	metalness: .02
+});
+const pupilMat = new THREE.MeshStandardMaterial({
+	color: 1053200,
+	roughness: .12,
+	metalness: .08
+});
+const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+const mouthMat = new THREE.MeshStandardMaterial({
+	color: 3876369,
+	roughness: .7
+});
+/** 构造平滑变半径弯曲手臂，清晰绕过圆滚肚皮外侧，并赋予暖黄→巧克力棕顶点色渐变。 */
+function buildTaperedArm(sign) {
+	const curve = new THREE.CatmullRomCurve3([
+		new THREE.Vector3(.24 * sign, 1.66, -.02),
+		new THREE.Vector3(.51 * sign, 1.5, .11),
+		new THREE.Vector3(.64 * sign, 1.33, .35),
+		new THREE.Vector3(.54 * sign, 1.24, .56),
+		new THREE.Vector3(.35 * sign, 1.21, .66)
+	]);
+	const segs = 18;
+	const radial = 14;
+	const frames = curve.computeFrenetFrames(segs, false);
+	const positions = [];
+	const colors = [];
+	const indices = [];
+	const cYellow = new THREE.Color(YELLOW_HEX);
+	const cBrown = new THREE.Color(BROWN_HEX);
+	const cTmp = new THREE.Color();
+	const pt = new THREE.Vector3();
+	const vPos = new THREE.Vector3();
+	for (let i = 0; i <= segs; i++) {
+		const t = i / segs;
+		curve.getPointAt(t, pt);
+		const radius = THREE.MathUtils.lerp(.145, .09, Math.pow(t, .85)) + .018 * Math.sin(t * Math.PI);
+		const blend = THREE.MathUtils.smoothstep(t, .66, .96);
+		cTmp.copy(cYellow).lerp(cBrown, blend);
+		const N = frames.normals[i];
+		const B = frames.binormals[i];
+		for (let j = 0; j <= radial; j++) {
+			const theta = j / radial * Math.PI * 2;
+			const cos = Math.cos(theta);
+			const sin = Math.sin(theta);
+			vPos.copy(pt).addScaledVector(N, cos * radius).addScaledVector(B, sin * radius);
+			positions.push(vPos.x, vPos.y, vPos.z);
+			colors.push(cTmp.r, cTmp.g, cTmp.b);
+			if (i < segs && j < radial) {
+				const a = i * 15 + j;
+				const b = (i + 1) * 15 + j;
+				indices.push(a, a + 1, b, b, a + 1, b + 1);
+			}
+		}
+	}
+	const geo = new THREE.BufferGeometry();
+	geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+	geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+	geo.setIndex(indices);
+	geo.computeVertexNormals();
+	return geo;
+}
+/** 构造平滑梨形躯干（36 边旋转体，正面朝 +Z，u=0.5 精确对准 +Z 肚皮中心）。 */
+function buildTorsoGeometry() {
+	const geo = new THREE.LatheGeometry([
+		[0, .54],
+		[.18, .55],
+		[.34, .61],
+		[.47, .72],
+		[.57, .87],
+		[.62, 1.04],
+		[.625, 1.2],
+		[.59, 1.37],
+		[.52, 1.53],
+		[.43, 1.68],
+		[.34, 1.82],
+		[.275, 1.96],
+		[.235, 2.09],
+		[.215, 2.2],
+		[.188, 2.3],
+		[.15, 2.36],
+		[.098, 2.392],
+		[.045, 2.404],
+		[0, 2.408]
+	].map(([r, y]) => new THREE.Vector2(r, y)), 36, -Math.PI, Math.PI * 2);
+	const pos = geo.getAttribute("position");
+	const uv = geo.getAttribute("uv");
+	for (let i = 0; i < pos.count; i++) {
+		const x = pos.getX(i);
+		const y = pos.getY(i);
+		const z = pos.getZ(i);
+		const headForward = Math.max(0, y - 1.65) * .16;
+		const bellyPush = .08 * Math.exp(-(((y - 1.08) / .42) ** 2)) * (z > 0 ? 1 : .45);
+		const snout = z > .05 ? .052 * Math.exp(-(((y - 2.13) / .065) ** 2)) * Math.exp(-((x / .14) ** 2)) : 0;
+		const newZ = z + headForward + bellyPush + snout;
+		pos.setXYZ(i, x * 1.01, y, newZ * .96);
+		const u = .5 + Math.atan2(x, newZ) / (Math.PI * 2);
+		const v = THREE.MathUtils.clamp((y - .54) / (2.408 - .54), 0, 1);
+		uv.setXY(i, u, v);
+	}
+	geo.computeVertexNormals();
+	return geo;
+}
+/** 构造粗短渐变小腿（脚踝处平滑过渡到巧克力棕）。 */
+function buildLegGeometry() {
+	const geo = new THREE.LatheGeometry([
+		new THREE.Vector2(.085, .06),
+		new THREE.Vector2(.082, .16),
+		new THREE.Vector2(.115, .34),
+		new THREE.Vector2(.168, .54),
+		new THREE.Vector2(.215, .78)
+	], 20);
+	const pos = geo.getAttribute("position");
+	const colors = new Float32Array(pos.count * 3);
+	const cYellow = new THREE.Color(YELLOW_HEX);
+	const cBrown = new THREE.Color(BROWN_HEX);
+	const cTmp = new THREE.Color();
+	for (let i = 0; i < pos.count; i++) {
+		const y = pos.getY(i);
+		const blend = 1 - THREE.MathUtils.smoothstep(y, .12, .42);
+		cTmp.copy(cYellow).lerp(cBrown, blend);
+		colors[i * 3] = cTmp.r;
+		colors[i * 3 + 1] = cTmp.g;
+		colors[i * 3 + 2] = cTmp.b;
+	}
+	geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+	geo.computeVertexNormals();
+	return geo;
+}
+const torsoGeo = buildTorsoGeometry();
+const legGeo = buildLegGeometry();
+const armLeftGeo = buildTaperedArm(-1);
+const armRightGeo = buildTaperedArm(1);
+const eyeGeo = new THREE.SphereGeometry(1, 20, 14);
+const pupilGeo = new THREE.SphereGeometry(1, 16, 12);
+const glintGeo = new THREE.SphereGeometry(1, 8, 6);
+const palmGeo = new THREE.SphereGeometry(1, 14, 10);
+const fingerGeo = new THREE.CapsuleGeometry(.032, .105, 6, 10);
+const thumbGeo = new THREE.CapsuleGeometry(.03, .068, 6, 10);
+const footBaseGeo = new THREE.SphereGeometry(1, 16, 10);
+const toeGeo = new THREE.CapsuleGeometry(.056, .115, 6, 10);
+const mouthGeo = new THREE.CapsuleGeometry(.009, .118, 4, 8).rotateZ(Math.PI / 2);
+/**
+* 黄色梨形生物（奶蛙）程序化 3D 模型。
+* 对照四视图比例：正面朝 +Z，足底严格贴 y = 0，总高 2.4 m。
+*/
+var MilkFrogMesh = class extends THREE.Group {
+	constructor() {
+		super();
+		const body = new THREE.Mesh(torsoGeo, getTorsoMaterial());
+		body.name = "MilkFrogBody";
+		this.add(body);
+		const mouth = new THREE.Mesh(mouthGeo, mouthMat);
+		mouth.position.set(0, 2.112, .326);
+		this.add(mouth);
+		for (const sign of [-1, 1]) {
+			const eyeGroup = new THREE.Group();
+			eyeGroup.position.set(sign * .128, 2.248, .256);
+			eyeGroup.rotation.y = sign * .24;
+			const eye = new THREE.Mesh(eyeGeo, eyeGreenMat);
+			eye.scale.set(.07, .074, .054);
+			eyeGroup.add(eye);
+			const pupil = new THREE.Mesh(pupilGeo, pupilMat);
+			pupil.scale.set(.038, .044, .025);
+			pupil.position.set(0, -.002, .04);
+			eyeGroup.add(pupil);
+			const glint = new THREE.Mesh(glintGeo, glintMat);
+			glint.scale.setScalar(.01);
+			glint.position.set(-sign * .012, .016, .06);
+			eyeGroup.add(glint);
+			this.add(eyeGroup);
+			const arm = new THREE.Mesh(sign < 0 ? armLeftGeo : armRightGeo, limbMat);
+			this.add(arm);
+			const hand = new THREE.Group();
+			hand.position.set(sign * .34, 1.21, .656);
+			hand.rotation.y = sign * .26;
+			const palm = new THREE.Mesh(palmGeo, brownMat);
+			palm.scale.set(.106, .095, .078);
+			hand.add(palm);
+			const thumb = new THREE.Mesh(thumbGeo, brownMat);
+			thumb.position.set(-sign * .052, .088, .012);
+			thumb.rotation.z = sign * .62;
+			hand.add(thumb);
+			for (let i = 0; i < 3; i++) {
+				const finger = new THREE.Mesh(fingerGeo, brownMat);
+				const yOff = (1 - i) * .052 - .012;
+				finger.position.set(-sign * (.098 - i * .008), yOff, .018 + (i === 1 ? .01 : 0));
+				finger.rotation.z = Math.PI / 2 + sign * (.06 - i * .14);
+				hand.add(finger);
+			}
+			this.add(hand);
+			const leg = new THREE.Mesh(legGeo, limbMat);
+			leg.position.set(sign * .255, 0, -.02);
+			this.add(leg);
+			const foot = new THREE.Group();
+			foot.position.set(sign * .275, 0, .03);
+			const heel = new THREE.Mesh(footBaseGeo, brownMat);
+			heel.scale.set(.145, .082, .175);
+			heel.position.set(0, .062, -.01);
+			foot.add(heel);
+			for (const toeIdx of [
+				-1,
+				0,
+				1
+			]) {
+				const toe = new THREE.Mesh(toeGeo, brownMat);
+				const splay = toeIdx * .3 + sign * .06;
+				toe.rotation.x = Math.PI / 2;
+				toe.rotation.z = -splay;
+				toe.position.set(Math.sin(splay) * .135, .056, .145 - Math.abs(toeIdx) * .018);
+				foot.add(toe);
+			}
+			this.add(foot);
+		}
+		const box = new THREE.Box3().setFromObject(this);
+		if (box.min.y !== 0) for (const child of this.children) child.position.y -= box.min.y;
+	}
+	bounce(age, reduced) {
+		const t = age * 3.15 % 1;
+		const lift = 4 * t * (1 - t);
+		const stretch = reduced ? 0 : .38 * lift - .26 * Math.pow(1 - lift, 3);
+		const base = 1.9;
+		this.scale.set(base * (1 - stretch * .46), base * (1 + stretch), base * (1 - stretch * .46));
+		this.position.y = .05 + lift * (reduced ? 1.1 : 4.2);
+		this.rotation.x = reduced ? 0 : -.24 * Math.sin(t * 2 * Math.PI);
 	}
 };
 // src/render/views/vehicles/Coachwork.ts
@@ -670,27 +957,28 @@ function rim(spec, reduced) {
 	const mpv = spec.id === "v800";
 	const rubber = finish(1447964, .04, .78, "Tire");
 	const sidewall = finish(1908773, .06, .68, "Tire");
-	const disk = finish(8291209, .78, .32);
-	const darkCavity = finish(1316636, .42, .42);
-	const graphite = finish(3620423, .78, .24);
-	const brushed = clearcoatFinish(mpv ? 0xd9d6d0 : 0xcdd6df, .86, .19, .55, .12);
-	const mirrorAlloy = clearcoatFinish(mpv ? 0xe8e4dc : 0xe0e8f0, .92, .13, .75, .08);
-	const satinChampagne = clearcoatFinish(0xcbc5ba, .84, .22, .45, .14);
-	const blackGloss = clearcoatFinish(1185308, .38, .26, .85, .1);
-	brushed.envMapIntensity = 1.35;
-	mirrorAlloy.envMapIntensity = 1.5;
-	satinChampagne.envMapIntensity = 1.35;
+	const disk = finish(0x9aa0a8, .82, .28);
+	const diskHat = finish(2896443, .62, .42);
+	const darkCavity = finish(1316636, .42, .46);
+	const graphite = finish(2830650, .72, .26);
+	const brushed = clearcoatFinish(mpv ? 0xd9d6d0 : 0xd0d8e0, .86, .18, .55, .12);
+	const mirrorAlloy = clearcoatFinish(mpv ? 0xe5e3dd : 0xe2eaf2, .9, .14, .72, .09);
+	const satinChampagne = clearcoatFinish(0xc8c1b5, .82, .24, .42, .16);
+	const blackGloss = clearcoatFinish(1185308, .38, .24, .88, .08);
+	brushed.envMapIntensity = 1.28;
+	mirrorAlloy.envMapIntensity = mpv ? 1.26 : 1.38;
+	satinChampagne.envMapIntensity = 1.18;
 	const wheel = new THREE.Group();
 	const parts = new Coachwork(reduced);
-	const latheSegs = reduced ? 24 : 48;
+	const latheSegs = reduced ? 20 : 32;
 	const section = (material, points) => {
 		const ring = points.map(([x, radius]) => new THREE.Vector2(radius, x));
 		parts.add(material, new THREE.LatheGeometry(ring, latheSegs).rotateZ(-Math.PI / 2));
 	};
 	const outer = mpv ? .308 : .294;
-	const halfW = mpv ? .132 : .128;
+	const halfW = mpv ? .136 : .134;
 	section(rubber, [
-		[-halfW + .004, outer - .03],
+		[-halfW + .004, outer - .028],
 		[-halfW - .002, r - .036],
 		[-halfW + .008, r - .014],
 		[-halfW + .03, r],
@@ -717,127 +1005,146 @@ function rim(spec, reduced) {
 		[halfW - .008, outer - .002]
 	]);
 	section(mirrorAlloy, [
-		[halfW - .025, outer - .016],
-		[halfW - .004, outer - .01],
-		[halfW + .005, outer - .004],
+		[halfW - .026, outer - .016],
+		[halfW - .005, outer - .01],
+		[halfW + .005, outer - .003],
 		[halfW + .007, outer + .003],
 		[halfW - .002, outer + .008],
 		[halfW - .026, outer + .004]
 	]);
 	section(darkCavity, [
-		[halfW - .02, outer - .015],
+		[halfW - .022, outer - .015],
+		[.025, outer - .015],
 		[-halfW + .02, outer - .015],
-		[-halfW + .02, .01]
+		[-halfW + .02, .025]
 	]);
 	section(disk, [
-		[.028, .05],
-		[.028, outer * .72],
-		[.052, outer * .72],
-		[.052, .05]
+		[.044, .062],
+		[.044, outer * .78],
+		[.064, outer * .78],
+		[.064, .062]
+	]);
+	section(diskHat, [
+		[.058, .02],
+		[.058, .092],
+		[.076, .092],
+		[.076, .052]
 	]);
 	const polar = (depth, rad, angle) => v$1(depth, rad * Math.cos(angle), rad * Math.sin(angle));
 	if (mpv) {
 		section(darkCavity, [
 			[.088, .02],
 			[.088, outer - .016],
-			[.118, outer - .012]
+			[.114, outer - .012]
 		]);
 		section(mirrorAlloy, [
-			[.138, .002],
-			[.138, .056],
-			[.146, .068],
-			[.144, .106],
-			[.138, .138],
-			[.133, .156]
+			[.139, .002],
+			[.139, .062],
+			[.137, .078],
+			[.131, .118],
+			[.133, .158],
+			[.137, .178],
+			[.135, .188]
 		]);
 		section(satinChampagne, [
-			[.133, .154],
-			[.128, .162],
-			[.132, .172]
+			[.135, .186],
+			[.13, .191],
+			[.132, .197]
+		]);
+		section(mirrorAlloy, [
+			[.131, outer - .024],
+			[.134, outer - .018],
+			[.134, outer - .004],
+			[.128, outer + .004]
 		]);
 		const spokes = 20;
 		for (let i = 0; i < spokes; i++) {
 			const a = i * 2 * Math.PI / spokes;
 			const spokeFace = (u, t, depthOff, widthScale) => {
-				const rad = lerp(.156, outer - .009, t);
-				const halfAng = lerp(.095, .066, t) * widthScale;
-				const depth = lerp(.133, .129, t) + Math.sin(t * Math.PI) * .005 + depthOff;
+				const rad = lerp(.185, outer - .02, t);
+				const halfAng = lerp(.104, .092, t) * widthScale;
+				const depth = lerp(.134, .131, t) + Math.sin(t * Math.PI) * .0035 + depthOff;
 				return polar(depth, rad, a + (u - .5) * 2 * halfAng);
 			};
-			parts.skin(mirrorAlloy, 2, 3, (u, t) => spokeFace(u, t, 0, 1));
-			if (!reduced) {
-				for (const edge of [0, 1]) parts.skin(satinChampagne, 1, 3, (u, t) => spokeFace(edge, t, 0, 1).lerp(spokeFace(edge, t, -.02, 1.15), u));
-				const midA = a + Math.PI / spokes;
-				parts.skin(brushed, 3, 2, (u, t) => polar(lerp(.127, .13, t), lerp(outer - .022, outer - .007, t), midA + (u - .5) * .13));
-			}
+			parts.skin(mirrorAlloy, 2, 2, (u, t) => spokeFace(u, t, 0, 1));
+			if (!reduced) for (const edge of [0, 1]) parts.skin(satinChampagne, 1, 2, (u, t) => spokeFace(edge, t, 0, 1).lerp(spokeFace(edge, t, -.02, 1.12), u));
 		}
 		section(blackGloss, [
-			[.149, 0],
-			[.149, .048],
-			[.14, .054]
+			[.147, 0],
+			[.147, .048],
+			[.139, .054]
 		]);
 		section(mirrorAlloy, [
-			[.15, .046],
-			[.151, .056],
-			[.143, .064]
+			[.148, .046],
+			[.149, .056],
+			[.142, .064]
 		]);
 		const crest = (radY, radZ, radTube) => {
 			parts.polyline(mirrorAlloy, [
-				v$1(.153, radY, 0),
-				v$1(.153, radY * .45, radZ),
-				v$1(.153, -radY * .45, radZ),
-				v$1(.153, -radY, 0),
-				v$1(.153, -radY * .45, -radZ),
-				v$1(.153, radY * .45, -radZ)
+				v$1(.151, radY, 0),
+				v$1(.151, radY * .45, radZ),
+				v$1(.151, -radY * .45, radZ),
+				v$1(.151, -radY, 0),
+				v$1(.151, -radY * .45, -radZ),
+				v$1(.151, radY * .45, -radZ)
 			], radTube, true);
 		};
 		crest(.034, .016, .0026);
 		if (!reduced) {
-			parts.polyline(mirrorAlloy, [v$1(.154, .031, 0), v$1(.154, -.031, 0)], .002);
-			parts.polyline(mirrorAlloy, [v$1(.154, .014, -.014), v$1(.154, -.014, .014)], .0018);
-			parts.polyline(mirrorAlloy, [v$1(.154, .014, .014), v$1(.154, -.014, -.014)], .0018);
+			parts.polyline(mirrorAlloy, [v$1(.152, .031, 0), v$1(.152, -.031, 0)], .002);
+			parts.polyline(mirrorAlloy, [v$1(.152, .014, -.014), v$1(.152, -.014, .014)], .0018);
+			parts.polyline(mirrorAlloy, [v$1(.152, .014, .014), v$1(.152, -.014, -.014)], .0018);
 		}
 	} else {
-		section(darkCavity, [
-			[.084, .04],
-			[.084, outer - .02],
-			[.104, outer - .014]
+		section(graphite, [
+			[.102, outer - .019],
+			[.122, outer - .014],
+			[.122, outer - .007]
+		]);
+		section(graphite, [
+			[.096, .04],
+			[.118, .072],
+			[.118, .086]
 		]);
 		for (let i = 0; i < 5; i++) {
 			const a = 2 * Math.PI * i / 5;
 			const silverFace = (u, t) => {
-				const rad = lerp(.074, outer - .009, t);
-				const span = lerp(.68, .82, t);
-				const depth = .125 + .011 * Math.sin(t * 2.4) - .015 * (u - .5) ** 2;
-				return polar(depth, rad, a + (u - .5) * span);
+				const rad = lerp(.078, outer - .01, t);
+				const halfSpan = lerp(.175, .245, t);
+				const crown = .006 * Math.sin(t * 2.3) - .009 * (u - .5) ** 2;
+				return polar(.129 + crown, rad, a + (u - .5) * 2 * halfSpan);
 			};
-			const bevelFace = (u, t) => {
-				const rad = lerp(.068, outer - .01, t);
-				const span = lerp(.84, .96, t);
-				const depth = .11 + .009 * Math.sin(t * 2.4) - .011 * (u - .5) ** 2;
-				return polar(depth, rad, a + (u - .5) * span);
-			};
-			parts.skin(graphite, 6, 4, bevelFace);
-			parts.skin(brushed, 6, 5, silverFace);
-			for (const edge of [0, 1]) {
-				parts.skin(graphite, 1, 5, (u, t) => silverFace(edge, t).lerp(bevelFace(edge, t), u));
-				parts.line(mirrorAlloy, 6, .0024, (t) => silverFace(edge, t));
+			parts.skin(brushed, 4, 3, silverFace);
+			for (const sideDir of [-1, 1]) {
+				const edgeU = sideDir < 0 ? 0 : 1;
+				const insertFace = (u, t) => {
+					const rad = lerp(.076, outer - .011, t);
+					const innerAng = a + sideDir * lerp(.175, .245, t);
+					const outerAng = a + sideDir * lerp(.285, .395, t);
+					const ang = lerp(innerAng, outerAng, u);
+					const depth = lerp(.116, .109, u) + .004 * Math.sin(t * 2.2);
+					return polar(depth, rad, ang);
+				};
+				parts.skin(graphite, 2, 3, insertFace);
+				parts.skin(graphite, 1, 3, (u, t) => silverFace(edgeU, t).lerp(insertFace(0, t), u));
+				parts.line(mirrorAlloy, 4, .0022, (t) => silverFace(edgeU, t));
 			}
-			const bolt = polar(.131, .054, a + Math.PI / 5);
-			parts.add(graphite, new THREE.CylinderGeometry(.009, .009, .01, 8).rotateZ(Math.PI / 2).translate(bolt.x, bolt.y, bolt.z));
+			const bolt = polar(.124, .062, a + Math.PI / 5);
+			parts.add(darkCavity, new THREE.CylinderGeometry(.008, .008, .012, 8).rotateZ(Math.PI / 2).translate(bolt.x, bolt.y, bolt.z));
 		}
 		section(blackGloss, [
 			[.134, 0],
-			[.134, .064],
-			[.122, .076]
+			[.134, .066],
+			[.12, .078]
 		]);
 		section(mirrorAlloy, [
-			[.136, .034],
-			[.136, .04],
-			[.132, .044]
+			[.135, .064],
+			[.136, .073],
+			[.126, .079]
 		]);
-		section(blackGloss, [[.137, 0], [.137, .034]]);
-		parts.box(mirrorAlloy, v$1(.139, 0, 0), v$1(.004, .016, .022), .002);
+		const logoMat = miBadge();
+		const capGeo = new THREE.PlaneGeometry(.056, .056).rotateY(Math.PI / 2);
+		parts.add(logoMat, capGeo.translate(.138, 0, 0));
 	}
 	parts.build(wheel);
 	return wheel;
@@ -847,8 +1154,9 @@ var AlloyWheels = class {
 	constructor(group, spec, reduced) {
 		const template = rim(spec, reduced);
 		const caliper = new Coachwork(reduced);
-		const calMat = clearcoatFinish(spec.id === "su7" ? 0xd81f18 : 3883597, .42, .26, .8, .12);
-		caliper.box(calMat, v$1(.058, .015, .172), v$1(.038, .185, .062), .018);
+		const calMat = clearcoatFinish(spec.id === "su7" ? 0xe11f18 : 3883597, .42, .25, .82, .12);
+		if (spec.id === "su7") caliper.box(calMat, v$1(.056, .02, .175), v$1(.048, .205, .074), .02);
+		else caliper.box(calMat, v$1(.056, .015, .175), v$1(.038, .185, .062), .018);
 		const brake = new THREE.Group();
 		caliper.build(brake);
 		for (let i = 0; i < 4; i++) {
@@ -873,97 +1181,97 @@ var AlloyWheels = class {
 		}
 	}
 };
-// src/render/views/vehicles/PlayerBody.ts
+// src/render/views/vehicles/vehicleProfiles.ts
 const su7 = [
 	[
 		-2.71,
-		.815,
-		.482,
-		.544
+		.812,
+		.468,
+		.534
 	],
 	[
 		-2.58,
-		.884,
-		.615,
-		.662
+		.886,
+		.602,
+		.652
 	],
 	[
 		-2.34,
-		.942,
-		.736,
-		.778
+		.944,
+		.728,
+		.77
 	],
 	[
 		-2.02,
-		.974,
-		.84,
-		.86
+		.976,
+		.834,
+		.856
 	],
 	[
 		-1.62,
-		.988,
-		.922,
-		.932
+		.99,
+		.92,
+		.93
 	],
 	[
 		-1.26,
 		.984,
-		.968,
-		.98
+		.966,
+		.978
 	],
 	[
 		-.86,
-		.952,
-		.982,
-		1.014
+		.954,
+		.98,
+		1.012
 	],
 	[
 		-.34,
-		.934,
-		.985,
-		1.02
+		.936,
+		.984,
+		1.018
 	],
 	[
 		.42,
-		.938,
-		1.014,
+		.942,
+		1.016,
 		1.052
 	],
 	[
 		1.08,
-		.974,
-		1.05,
+		.982,
+		1.054,
 		1.09
 	],
 	[
 		1.56,
-		.994,
-		1.086,
+		1,
+		1.088,
 		1.116
 	],
 	[
 		1.88,
-		.99,
+		.994,
 		1.088,
-		1.118
+		1.114
 	],
 	[
 		2.24,
-		.962,
-		1.048,
-		1.084
+		.966,
+		1.052,
+		1.082
 	],
 	[
 		2.52,
-		.916,
-		.994,
-		1.044
+		.918,
+		.998,
+		1.05
 	],
 	[
 		2.71,
 		.848,
-		.946,
-		1.012
+		.968,
+		1.032
 	]
 ];
 const v800 = [
@@ -1030,16 +1338,16 @@ const v800 = [
 ];
 const fastback = [
 	[-.98, .996],
-	[-.72, 1.144],
-	[-.32, 1.346],
+	[-.72, 1.148],
+	[-.32, 1.35],
 	[.04, 1.442],
-	[.38, 1.468],
-	[.7, 1.46],
-	[1.06, 1.418],
-	[1.44, 1.338],
-	[1.82, 1.22],
-	[2.18, 1.094],
-	[2.3, 1.06]
+	[.38, 1.466],
+	[.7, 1.454],
+	[1.06, 1.408],
+	[1.44, 1.326],
+	[1.82, 1.206],
+	[2.18, 1.092],
+	[2.34, 1.064]
 ];
 const vanRoof = [
 	[-1.85, 1.255],
@@ -1053,11 +1361,305 @@ const vanRoof = [
 	[2.55, 1.878],
 	[2.7, 1.248]
 ];
-const bayBlue = 5427149;
-const champagne = 0xe2d4be;
-const graphite = 3224635;
+const bayBlue = 4901062;
+const champagne = 0xc8baa2;
+const graphite = 4014666;
 const dark = 1053980;
-const sides = [-1, 1];
+const sides$1 = [-1, 1];
+// src/render/views/vehicles/su7Details.ts
+/** 小米 SU7 车型专属外观细节：进气大嘴、矩阵大灯、土星光环尾灯与后包围扩散器。 */
+function buildSportDetails(ctx) {
+	const { parts: b } = ctx;
+	const front = (x, y, d = .012) => ctx.end(-1, x, y, d);
+	const rear = (x, y, d = .012) => ctx.end(1, x, y, d);
+	b.polygon(ctx.matteBlack, [
+		[-.695, .172],
+		[-.635, .282],
+		[-.495, .348],
+		[.495, .348],
+		[.635, .282],
+		[.695, .172]
+	], (x, y, ins = 0) => front(x, y, .014 - ins * .004), {
+		corner: .14,
+		border: ctx.gloss,
+		radius: .007,
+		radialSteps: 4
+	});
+	for (const y of [
+		.212,
+		.258,
+		.302
+	]) {
+		const half = lerp(.56, .44, (y - .2) / .14);
+		b.line(ctx.gloss, 20, .0042, (u) => front(half * (2 * u - 1), y, .017));
+	}
+	b.line(ctx.gloss, 44, .011, (t) => front(lerp(-.78, .78, t), .166, .013));
+	for (const s of sides$1) {
+		b.polygon(ctx.paint, [
+			[.395, .195],
+			[.435, .288],
+			[.565, .29],
+			[.645, .206],
+			[.615, .185]
+		], (x, y, ins = 0) => front(s * x, y, .019 - ins * .002), {
+			corner: .18,
+			border: ctx.gloss,
+			radius: .004,
+			radialSteps: 3
+		});
+		b.polygon(ctx.matteBlack, [
+			[.438, .212],
+			[.458, .268],
+			[.55, .27],
+			[.596, .216]
+		], (x, y, ins = 0) => front(s * x, y, .022 - ins * .002), {
+			corner: .18,
+			radialSteps: 2
+		});
+		b.polygon(ctx.matteBlack, [
+			[.756, .456],
+			[.818, .472],
+			[.824, .348],
+			[.804, .248],
+			[.784, .256],
+			[.762, .372]
+		], (x, y, ins = 0) => front(s * x, y, .013 - ins * .003), {
+			corner: .14,
+			border: ctx.gloss,
+			radius: .0045,
+			radialSteps: 3
+		});
+		const project = (x, z, d = .008) => ctx.top(s * x, z, d);
+		b.polygon(ctx.gloss, [
+			[.472, -2.578],
+			[.576, -2.476],
+			[.714, -2.332],
+			[.852, -2.192],
+			[.904, -2.288],
+			[.882, -2.462],
+			[.808, -2.586],
+			[.668, -2.634],
+			[.528, -2.628]
+		], (x, z, ins = 0) => project(x, z, .011 - ins * .003), {
+			corner: .22,
+			border: ctx.alloy,
+			radius: .0045,
+			ringSteps: 3,
+			radialSteps: 4
+		});
+		b.tube(ctx.led, [
+			[.506, -2.592],
+			[.628, -2.548],
+			[.758, -2.482],
+			[.868, -2.388]
+		].map(([x, z]) => project(x, z, .017)), .0076);
+		for (const [px, pz, pw] of [
+			[
+				.682,
+				-2.426,
+				.058
+			],
+			[
+				.782,
+				-2.338,
+				.054
+			],
+			[
+				.682,
+				-2.566,
+				.056
+			],
+			[
+				.778,
+				-2.5,
+				.052
+			]
+		]) {
+			b.skin(ctx.alloy, 4, 2, (u, t) => project(px + pw * (u - .5), pz + .034 * (t - .5), .015));
+			b.line(ctx.led, 4, .0068, (u) => project(px + pw * .72 * (u - .5), pz, .02));
+		}
+		b.line(ctx.seam, 34, .0022, (u) => project(lerp(.42, .77, Math.sqrt(u)), lerp(-2.51, -.93, u), .003));
+		b.line(ctx.seam, 12, .0022, (u) => project(.42 * u, -2.51 + .006 * (1 - u), .003));
+		b.polygon(ctx.matteBlack, [
+			[.832, .678],
+			[.854, .646],
+			[.842, .498],
+			[.826, .488],
+			[.818, .608]
+		], (x, y, ins = 0) => rear(s * x, y, .012 - ins * .003), {
+			corner: .14,
+			border: ctx.gloss,
+			radius: .0038,
+			radialSteps: 2
+		});
+		b.line(ctx.seam, 12, .002, (t) => rear(s * (.565 + .032 * t), lerp(.65, .82, t), .002));
+		b.line(ctx.seam, 8, .002, (t) => rear(s * (.605 + .025 * t), lerp(.92, 1, t), .002));
+		b.line(ctx.seam, 18, .002, (u) => rear(s * .565 * u, .635 + .018 * u ** 8, .002));
+		b.line(ctx.seam, 22, .002, (u) => ctx.top(s * lerp(.63, .56, u), lerp(2.71, 2.24, u), .002));
+	}
+	const tailWrap = (a, yOff, out = .008) => {
+		const absA = Math.abs(a);
+		const s = a < 0 ? -1 : 1;
+		const yBase = .868 + .02 * smoothstep$2(absA, .5, .74) + yOff;
+		if (absA <= .88) return rear(a * .96, yBase, out);
+		const k = (absA - .88) / .12;
+		const z = lerp(ctx.l, ctx.l - .11, k);
+		return ctx.side(s, yBase, z, out * .62);
+	};
+	b.skin(ctx.gloss, 68, 6, (u, t) => {
+		const a = 2 * u - 1;
+		const wing = smoothstep$2(Math.abs(a), .48, .72);
+		const falloff = Math.sqrt(Math.max(0, 1 - Math.abs(a) ** 10));
+		const halfH = (.026 + .02 * wing) * falloff;
+		return tailWrap(a, (t * 2 - 1) * halfH, .008);
+	});
+	const haloLoop = (scaleX, scaleY, depth) => Array.from({ length: 96 }, (_, i) => {
+		const ang = i * 2 * Math.PI / 96;
+		const k = Math.sin(ang), cx = Math.cos(ang);
+		const a = cx * scaleX;
+		const halfH = (.012 + .022 * smoothstep$2(Math.abs(cx), .48, .72)) * scaleY * Math.sign(k) * Math.abs(k) ** .65;
+		return tailWrap(a, halfH, depth);
+	});
+	b.tube(ctx.red, haloLoop(.9, 1.04, .012), .01, true, 96);
+	b.tube(ctx.tail, haloLoop(.895, .96, .017), .0062, true, 96);
+	b.line(ctx.tail, 44, .0054, (u) => tailWrap(.74 * (2 * u - 1), -.008, .021));
+	const diffuserTop = (x) => {
+		const f = Math.min(1, Math.abs(x) / .83);
+		return lerp(.526, .162, Math.pow(f, 3.6));
+	};
+	b.skin(ctx.gloss, 40, 10, (u, t) => {
+		const x = (u * 2 - 1) * .83;
+		return rear(x, lerp(.16, diffuserTop(x), t), .016 + .004 * Math.sin(t * Math.PI));
+	});
+	b.line(ctx.seam, 40, .0055, (u) => {
+		const x = (u * 2 - 1) * .825;
+		return rear(x, diffuserTop(x), .017);
+	});
+	b.line(ctx.gloss, 36, .01, (t) => rear(lerp(-.76, .76, t), .168, .024));
+	for (const fx of [
+		-.42,
+		-.16,
+		.16,
+		.42
+	]) b.line(ctx.gloss, 5, .009, (t) => rear(fx, lerp(.166, .225, t), .028 + .005 * (1 - t)));
+	for (const s of sides$1) {
+		b.line(ctx.matteBlack, 14, .012, (u) => rear(s * lerp(.445, .715, u), .282 - .007 * u ** 2, .024));
+		b.line(ctx.red, 14, .0072, (u) => rear(s * lerp(.455, .705, u), .284 - .007 * u ** 2, .031));
+		b.line(ctx.tail, 12, .0036, (u) => rear(s * lerp(.465, .695, u), .284 - .007 * u ** 2, .034));
+		ctx.panel(1, ctx.backup, .254, .014, .072, .07, .029, .575 * s);
+	}
+}
+// src/render/views/vehicles/v800Details.ts
+/** 尊界 V800 MPV 专属外观细节：封闭前脸、星河大灯与尾灯、拉丝银饰板及扰流唇。 */
+function buildVanDetails(ctx) {
+	const { parts: b } = ctx;
+	const front = (x, y, out = .016) => ctx.end(-1, x, y, out);
+	const rear = (x, y, out = .016) => ctx.end(1, x, y, out);
+	ctx.panel(-1, ctx.matteBlack, .315, .074, .84, .85, .01);
+	ctx.panel(-1, ctx.chrome, 1.064, .022, .886, .892, .014);
+	b.line(ctx.gloss, 36, .0045, (u) => front(.885 * (2 * u - 1), 1.046, .015));
+	b.skin(ctx.chrome, 40, 3, (u, t) => front(.885 * (2 * u - 1), lerp(.268, .295, t), .017 + .004 * Math.sin(Math.PI * t)));
+	b.line(ctx.gloss, 36, .0055, (u) => front(.84 * (2 * u - 1), .35, .014));
+	b.polygon(ctx.gloss, [
+		[0, .962],
+		[.062, .876],
+		[.062, .718],
+		[0, .632],
+		[-.062, .718],
+		[-.062, .876]
+	], (x, y) => front(x, y, .01), {
+		corner: .05,
+		border: ctx.chrome,
+		radius: .0056,
+		ringSteps: 1
+	});
+	for (let i = 0; i < 3; i++) {
+		const mid = .716 + i * .081;
+		for (const dx of sides$1) for (const dy of sides$1) b.line(ctx.chrome, 2, .0036, (t) => front(dx * .055 * t, mid + dy * .065 * (1 - t), .017));
+	}
+	b.line(ctx.chrome, 6, .0038, (t) => front(0, lerp(.64, .954, t), .018));
+	for (const s of sides$1) {
+		const topWrap = (u, t, out = .011) => {
+			const y = lerp(.964, 1.048, t);
+			if (u <= .8) {
+				const k = u / .8;
+				return front(s * lerp(.555, .908, k), y, out);
+			}
+			const k = (u - .8) / .2;
+			return ctx.side(s, y, lerp(-ctx.l, -ctx.l + .045, k), out * .85);
+		};
+		b.skin(ctx.gloss, 16, 4, (u, t) => topWrap(u, t, .01));
+		b.skin(ctx.gloss, 6, 14, (u, t) => {
+			const y = lerp(.332, 1.046, t);
+			return front(s * lerp(.822, .904, u), y, .011);
+		});
+		b.line(ctx.led, 16, .0092, (t) => topWrap(lerp(.06, .95, t), .78, .021));
+		b.polyline(ctx.led, [
+			topWrap(.06, .34, .022),
+			topWrap(.7, .38, .022),
+			front(s * .862, .978, .022),
+			front(s * .848, .34, .024)
+		], .0102);
+		b.line(ctx.chrome, 16, .0052, (t) => front(s * lerp(.826, .836, t), lerp(.35, .945, t), .02));
+		if (!b.reduced) for (let k = 0; k < 10; k++) {
+			const ly = lerp(.37, .91, k / 9);
+			b.box(ctx.led, front(s * lerp(.828, .837, k / 9), ly, .025), v$1(.01, .015, .007), .002);
+		}
+		b.line(ctx.seam, 18, .0022, (t) => ctx.top(s * lerp(.58, .74, t), lerp(-2.66, -1.73, t), .002));
+		const tailWrap = (u, t, out = .008) => {
+			const y = lerp(.775, 1.258, t);
+			const sw = ctx.sideWidth(y, ctx.l);
+			if (u <= .76) return rear(s * lerp(.768, sw - .008, u / .76), y, out);
+			const k = (u - .76) / .24;
+			return ctx.side(s, y, lerp(ctx.l, ctx.l - .065, k), out * .85);
+		};
+		b.skin(ctx.gloss, 14, 12, (u, t) => tailWrap(u, t, .006));
+		b.skin(ctx.red, 14, 12, (u, t) => tailWrap(lerp(.04, .95, u), lerp(.022, .978, t), .012));
+		for (const uu of [.22, .56]) b.line(ctx.tail, 18, .0082, (t) => tailWrap(uu, lerp(.045, .955, t), .018));
+		for (const tt of [
+			.28,
+			.5,
+			.735
+		]) b.line(ctx.tail, 10, tt > .7 ? .0072 : .0048, (u) => tailWrap(lerp(.07, .75, u), tt, .019));
+		b.line(ctx.seam, 18, .0022, (u) => rear(s * .76, lerp(.555, 1.23, u), .0025));
+		b.line(ctx.seam, 14, .0022, (u) => rear(s * .76 * u, .535 + .022 * u ** 10, .0025));
+		b.skin(ctx.chrome, 18, 2, (u, t) => ctx.side(s, lerp(.272, .302, t), lerp(2.16, 2.742, u), .006 + .007 * Math.sin(Math.PI * t)));
+		b.skin(ctx.chrome, 16, 2, (u, t) => ctx.side(s, lerp(.272, .302, t), lerp(-2.735, -2.33, u), .006 + .007 * Math.sin(Math.PI * t)));
+		ctx.panel(1, ctx.backup, .348, .015, .068, .068, .017, .65 * s);
+		ctx.panel(1, ctx.red, .324, .022, .152, .14, .019, .645 * s);
+		ctx.panel(1, ctx.tail, .326, .006, .132, .126, .023, .645 * s);
+	}
+	ctx.panel(1, ctx.accent, 1.215, .072, .765, .762, .012);
+	ctx.panel(1, ctx.brushedSilver, 1.135, .098, .762, .764, .018);
+	b.line(ctx.chrome, 32, .005, (t) => rear(.76 * (2 * t - 1), 1.186, .023));
+	b.line(ctx.seam, 32, .003, (t) => rear(.758 * (2 * t - 1), 1.084, .019));
+	b.skin(ctx.chrome, 40, 2, (u, t) => rear(.912 * (2 * u - 1), lerp(.274, .302, t), .014 + .004 * Math.sin(Math.PI * t)));
+	b.skin(ctx.accent, 26, 6, (u, t) => {
+		const f = u * 2 - 1;
+		const z = lerp(2.38, 2.605, t) - .026 * f * f;
+		const x = f * (ctx.cabinSide(1, Math.min(2.55, z), 1).x - .004);
+		const baseTop = ctx.cabinTop(f, Math.min(2.55, z)).y;
+		return v$1(x, baseTop - .02 * t * t, z);
+	});
+	b.skin(ctx.gloss, 22, 2, (u, t) => {
+		const f = u * 2 - 1;
+		const z = lerp(2.51, 2.6, t) - .026 * f * f;
+		const x = f * (ctx.cabinSide(1, 2.52, 1).x - .008);
+		return v$1(x, ctx.cabinTop(f, 2.52).y - .038 + .016 * t, z);
+	});
+	for (const s of sides$1) b.skin(ctx.accent, 5, 2, (u, t) => {
+		const z = lerp(2.44, 2.58, u);
+		const e = ctx.cabinSide(1, Math.min(2.55, z), 1);
+		const topY = ctx.cabinTop(s, Math.min(2.55, z)).y - .018 * u * u;
+		return v$1(s * (e.x - .004), lerp(topY - .03, topY, t), z);
+	});
+	b.line(ctx.tail, 20, .0062, (u) => {
+		const f = (u * 2 - 1) * .46;
+		const z = 2.6 - .026 * f * f;
+		return v$1(f * .76, ctx.cabinTop(f, 2.52).y - .028, z + .004);
+	});
+}
+// src/render/views/vehicles/PlayerBody.ts
 /** 由连续截面放样出整车，外饰、灯带和玻璃共用车身曲面坐标。 */
 var Body = class {
 	spec;
@@ -1070,8 +1672,8 @@ var Body = class {
 	mpv;
 	paint;
 	accent;
-	chrome = clearcoatFinish(0xdfe5ec, .94, .12, .7, .08);
-	brushedSilver = clearcoatFinish(0xc3c8cf, .76, .26, .35, .16);
+	chrome = clearcoatFinish(0xd6dce4, .9, .14, .65, .09);
+	brushedSilver = clearcoatFinish(0xd4d9df, .78, .24, .38, .15);
 	gloss = clearcoatFinish(dark, .45, .18, .9, .08);
 	matteBlack = finish(1316894, .14, .68);
 	seam = finish(724758, .1, .58);
@@ -1092,22 +1694,24 @@ var Body = class {
 		this.belt = profile(rows, 2);
 		this.deck = profile(rows, 3);
 		this.roof = profile(this.mpv ? vanRoof : fastback, 1);
-		this.paint = this.mpv ? clearcoatFinish(graphite, .48, .25, 1, .055, "Coachwork") : clearcoatFinish(bayBlue, .4, .27, 1, .05, "Coachwork");
-		this.accent = this.mpv ? clearcoatFinish(champagne, .42, .26, 1, .06, "Coachwork") : this.paint;
-		this.paint.envMapIntensity = this.mpv ? 1.4 : 1.38;
-		this.accent.envMapIntensity = this.mpv ? 1.28 : 1.38;
-		this.chrome.envMapIntensity = 1.55;
-		this.brushedSilver.envMapIntensity = 1.42;
+		this.paint = this.mpv ? clearcoatFinish(graphite, .52, .26, 1, .055, "Coachwork") : clearcoatFinish(bayBlue, .44, .24, 1, .045, "Coachwork");
+		this.accent = this.mpv ? clearcoatFinish(champagne, .46, .27, .74, .09, "Coachwork") : this.paint;
+		this.paint.envMapIntensity = this.mpv ? 1.32 : 1.42;
+		this.accent.envMapIntensity = this.mpv ? .94 : 1.42;
+		this.chrome.envMapIntensity = 1.24;
+		this.brushedSilver.envMapIntensity = 1.28;
 		this.glass.transparent = true;
-		this.glass.opacity = this.mpv ? .72 : .78;
+		this.glass.opacity = this.mpv ? .48 : .5;
+		this.glass.depthWrite = false;
 		this.glass.forceSinglePass = true;
-		this.glass.envMapIntensity = 1.15;
+		this.glass.envMapIntensity = 1.12;
 		this.privacyGlass.transparent = true;
-		this.privacyGlass.opacity = .89;
+		this.privacyGlass.opacity = .66;
+		this.privacyGlass.depthWrite = false;
 		this.privacyGlass.forceSinglePass = true;
-		this.privacyGlass.envMapIntensity = 1.2;
+		this.privacyGlass.envMapIntensity = 1.18;
 		this.led.emissive.setHex(0xe2f9ff);
-		this.led.emissiveIntensity = 1.25;
+		this.led.emissiveIntensity = 1.28;
 		this.tail.emissive.setHex(0xff141c);
 		this.backup.emissive.setHex(0xd8f8ff);
 		this.backup.emissiveIntensity = 0;
@@ -1115,20 +1719,21 @@ var Body = class {
 		this.shell();
 		this.cabin();
 		this.doors();
-		if (this.mpv) this.vanDetails();
-		else this.sportDetails();
+		if (this.mpv) buildVanDetails(this);
+		else buildSportDetails(this);
 		this.badges();
 	}
 	sideWidth(y, z) {
 		const h = y / this.belt(z);
-		const door = 1 - smoothstep$2(Math.abs(z), .68, 1.52);
-		const lower = (this.mpv ? .048 : .064) * (1 - smoothstep$2(h, .16, .4));
-		const sculptCenter = this.mpv ? .48 : lerp(.42, .56, smoothstep$2(z, -1.1, 1.2));
-		const sculpt = (this.mpv ? .018 : .042) * door * Math.exp(-(((h - sculptCenter) * (this.mpv ? 5.2 : 6.2)) ** 2));
-		const shoulder = (this.mpv ? .028 : .048 + .026 * (1 - door)) * smoothstep$2(h, .8, 1.015);
+		const door = 1 - smoothstep$2(Math.abs(z), .68, 1.56);
+		const lower = (this.mpv ? .048 : .066) * (1 - smoothstep$2(h, .16, .39));
+		const sculptCenter = this.mpv ? .48 : lerp(.4, .56, smoothstep$2(z, -1.1, 1.25));
+		const sculpt = (this.mpv ? .018 : .058) * door * Math.exp(-(((h - sculptCenter) * (this.mpv ? 5.2 : 7)) ** 2));
+		const shoulder = (this.mpv ? .028 : .052 + .028 * (1 - door)) * smoothstep$2(h, .79, 1.015);
 		const arc = Math.hypot(Math.abs(z - (this.spec.axleCenterZ ?? 0)) - this.spec.wheelBaseHalf, y - this.spec.wheelRadius);
+		const rearHaunch = this.mpv ? 0 : .022 * smoothstep$2(z, .55, 1.55) * (1 - smoothstep$2(z, 2.05, 2.65)) * smoothstep$2(h, .45, .9);
 		const flare = (this.mpv ? .012 : .018) * (1 - smoothstep$2(arc, this.spec.wheelRadius + .046, this.spec.wheelRadius + .12));
-		return this.w(z) + flare - lower - sculpt - shoulder;
+		return this.w(z) + flare + rearHaunch - lower - sculpt - shoulder;
 	}
 	arch(z) {
 		const d = Math.abs(Math.abs(z - (this.spec.axleCenterZ ?? 0)) - this.spec.wheelBaseHalf);
@@ -1138,9 +1743,9 @@ var Body = class {
 	}
 	point(x, y, z) {
 		const a = Math.abs(z);
-		const wrap = Math.pow(Math.abs(x / this.w(z)), this.mpv ? 3.5 : 3.15) * (this.mpv ? .195 : .31);
-		const lip = (this.mpv ? .058 : .072) * (1 - smoothstep$2(y, .165, .34)) + (this.mpv ? .052 : .064) * smoothstep$2(y, this.belt(z) - .14, this.belt(z));
-		const recess = z > 0 ? this.mpv ? .015 * (1 - smoothstep$2(Math.abs(x), .34, .68)) * smoothstep$2(y, .72, .85) * (1 - smoothstep$2(y, 1.02, 1.12)) : .048 * Math.exp(-(((y - .865) / .085) ** 2)) + .04 * (1 - smoothstep$2(y, .42, .58)) : (this.mpv ? .024 : .046) * (1 - smoothstep$2(y, .35, .52));
+		const wrap = Math.pow(Math.abs(x / this.w(z)), this.mpv ? 3.5 : 3.1) * (this.mpv ? .195 : .315);
+		const lip = (this.mpv ? .058 : .072) * (1 - smoothstep$2(y, .165, .34)) + (this.mpv ? .052 : .062) * smoothstep$2(y, this.belt(z) - .14, this.belt(z));
+		const recess = z > 0 ? this.mpv ? .015 * (1 - smoothstep$2(Math.abs(x), .34, .68)) * smoothstep$2(y, .72, .85) * (1 - smoothstep$2(y, 1.02, 1.12)) : .048 * Math.exp(-(((y - .865) / .085) ** 2)) + .04 * (1 - smoothstep$2(y, .42, .58)) : (this.mpv ? .024 : .044) * (1 - smoothstep$2(y, .35, .52));
 		return v$1(x, y, z - Math.sign(z) * (wrap + lip + recess) * smoothstep$2(a, this.l - .68, this.l));
 	}
 	side(sign, y, z, out = 0) {
@@ -1149,8 +1754,9 @@ var Body = class {
 	top(x, z, out = 0) {
 		const y = this.belt(z);
 		const f = Math.abs(x) / this.sideWidth(y, z);
-		const fenderMuscle = this.mpv ? .008 * Math.exp(-(((f - .76) * 7) ** 2)) * smoothstep$2(-z, 1.75, 2.2) * (1 - smoothstep$2(-z, 2.5, 2.72)) : .058 * Math.exp(-(((f - .73) * 6.5) ** 2)) * smoothstep$2(-z, .95, 1.55) * (1 - smoothstep$2(-z, 2.35, 2.69)) * (1 - f ** 6) - .014 * (1 - smoothstep$2(f, 0, .55)) * smoothstep$2(-z, 1.02, 1.65) * (1 - smoothstep$2(-z, 2.38, 2.69));
-		const p = this.point(x, lerp(this.deck(z), y, f ** 2.65) + fenderMuscle, z);
+		const fenderMuscle = this.mpv ? .016 * Math.exp(-(((f - .7) * 6.5) ** 2)) * smoothstep$2(-z, 1.72, 2.2) * (1 - smoothstep$2(-z, 2.48, 2.72)) - .006 * (1 - smoothstep$2(f, 0, .52)) * smoothstep$2(-z, 1.76, 2.2) * (1 - smoothstep$2(-z, 2.5, 2.72)) : .072 * Math.exp(-(((f - .73) * 6.2) ** 2)) * smoothstep$2(-z, .95, 1.55) * (1 - smoothstep$2(-z, 2.35, 2.69)) * (1 - f ** 6) - .022 * (1 - smoothstep$2(f, 0, .58)) * smoothstep$2(-z, 1.02, 1.65) * (1 - smoothstep$2(-z, 2.38, 2.69));
+		const ducktail = !this.mpv ? .026 * smoothstep$2(z, 2.28, 2.68) * (1 - smoothstep$2(f, .72, 1)) : 0;
+		const p = this.point(x, lerp(this.deck(z), y, f ** 2.65) + fenderMuscle + ducktail, z);
 		p.y += out;
 		return p;
 	}
@@ -1163,46 +1769,46 @@ var Body = class {
 		const { parts: b, l, mpv } = this;
 		const zOf = (u) => lerp(-l, l, u);
 		const splitY = (z) => mpv ? this.belt(z) - (.074 + .014 * smoothstep$2(z, -1.8, 1.2)) : this.belt(z);
-		for (const sign of sides) {
-			b.skin(this.paint, 192, 22, (u, t) => {
+		for (const sign of sides$1) {
+			b.skin(this.paint, 92, 16, (u, t) => {
 				const z = zOf(u);
 				return this.side(sign, lerp(this.arch(z), splitY(z), t), z);
 			});
-			if (mpv) b.skin(this.accent, 128, 6, (u, t) => {
+			if (mpv) b.skin(this.accent, 68, 4, (u, t) => {
 				const z = zOf(u);
 				return this.side(sign, lerp(splitY(z), this.belt(z), t), z);
 			});
 			const z = sign * l;
 			const bottom = mpv ? .228 : .162;
-			b.skin(this.paint, 54, 40, (u, t) => {
+			b.skin(this.paint, 34, 22, (u, t) => {
 				const y = lerp(bottom, splitY(z), t);
 				return this.end(sign, (2 * u - 1) * this.sideWidth(y, z), y);
 			});
-			b.skin(this.accent, 54, 7, (u, t) => {
+			b.skin(this.accent, 34, 5, (u, t) => {
 				const x = (2 * u - 1) * this.sideWidth(this.belt(z), z);
 				const y = lerp(splitY(z), this.top(x, z).y, t);
 				return this.end(sign, (2 * u - 1) * this.sideWidth(Math.min(y, this.belt(z)), z), y);
 			});
-			for (const axle of sides) {
+			for (const axle of sides$1) {
 				const center = (this.spec.axleCenterZ ?? 0) + axle * this.spec.wheelBaseHalf;
 				const cut = (u) => center + (u * 2 - 1) * (this.spec.wheelRadius + .072);
-				b.skin(this.seam, 72, 2, (u, t) => {
+				b.skin(this.seam, 44, 2, (u, t) => {
 					const p = cut(u);
 					return this.side(sign, this.arch(p) + .002, p, -.246 * t - .004);
 				});
-				b.line(this.paint, 60, .011, (u) => this.side(sign, this.arch(cut(u)) + .005, cut(u), .003));
+				b.line(this.paint, 40, .011, (u) => this.side(sign, this.arch(cut(u)) + .005, cut(u), .003));
 				const radius = this.spec.wheelRadius;
-				b.skin(this.seam, 40, 2, (u, t) => {
+				b.skin(this.seam, 28, 2, (u, t) => {
 					const a = u * Math.PI, r = radius + .032;
 					return v$1(sign * (.657 + .292 * t), radius + r * Math.sin(a), center + r * Math.cos(a));
 				});
-				b.skin(this.seam, 44, 1, (u, t) => {
+				b.skin(this.seam, 28, 1, (u, t) => {
 					const a = Math.PI * u, r = radius + .076;
 					return v$1(sign * .657, lerp(mpv ? .235 : .172, radius + r * Math.sin(a), t), center + r * Math.cos(a));
 				});
 			}
 		}
-		for (const [from, to] of [[-l, this.windshield], [this.hatch, l]]) b.skin(this.accent, 56, 30, (u, t) => {
+		for (const [from, to] of [[-l, this.windshield], [this.hatch, l]]) b.skin(this.accent, 40, 20, (u, t) => {
 			const z = lerp(from, to, t) + this.glassCurve(2 * u - 1, from < 0) * (from < 0 ? t : 1 - t);
 			return this.top((u * 2 - 1) * this.sideWidth(this.belt(z), z), z);
 		});
@@ -1212,18 +1818,19 @@ var Body = class {
 		return this.mpv ? -1.845 : -.965;
 	}
 	get hatch() {
-		return this.mpv ? 2.695 : 2.26;
+		return this.mpv ? 2.695 : 2.3;
 	}
 	glassCurve(u, front) {
-		return (front ? this.mpv ? -.148 : -.135 : this.mpv ? .012 : .065) * Math.max(0, 1 - Math.abs(u / .97) ** 2.85);
+		return (front ? this.mpv ? -.148 : -.135 : this.mpv ? .012 : .095) * Math.max(0, 1 - Math.abs(u / .97) ** 2.6);
 	}
 	cabinSide(sign, z, t, out = 0) {
-		const edge = this.sideWidth(this.belt(z), z) - .018;
+		const rearTaper = this.mpv ? 0 : .148 * smoothstep$2(z, .22, 2.18);
+		const edge = this.sideWidth(this.belt(z), z) - .018 - rearTaper;
 		const sill = this.top(edge, z).y;
 		const h = Math.max(.001, this.roof(z) - sill);
 		const rise = smoothstep$2(h, 0, .24);
-		const crown = (this.mpv ? .052 : .052) * rise;
-		const width = edge - h * (this.mpv ? .175 : .382) * t + Math.sin(Math.PI * t) * rise * .022;
+		const crown = .052 * rise;
+		const width = edge - h * (this.mpv ? .175 : .425) * t + Math.sin(Math.PI * t) * rise * .02;
 		return this.point(sign * (width + out), lerp(sill, this.roof(z) - crown, t), z);
 	}
 	cabinTop(u, z, out = 0) {
@@ -1231,7 +1838,7 @@ var Body = class {
 		const height = (s, y) => lerp(this.roof(s), y, Math.abs(u) ** 2.75);
 		const p = this.point(u * e.x, height(z, e.y) + out, z);
 		const front = z < 0, edge = front ? this.windshield : this.hatch;
-		const w = 1 - smoothstep$2(Math.abs(z - edge), 0, front ? .74 : this.mpv ? .12 : .42);
+		const w = 1 - smoothstep$2(Math.abs(z - edge), 0, front ? .74 : this.mpv ? .12 : .46);
 		if (w > 0) {
 			const end = this.cabinSide(1, edge, 1);
 			const joint = this.top(u * end.x, edge + this.glassCurve(u, front));
@@ -1245,80 +1852,111 @@ var Body = class {
 		const a = this.windshield, d = this.hatch;
 		const zOf = (t) => lerp(a, d, t);
 		const front = mpv ? -.98 : -.04, rear = mpv ? 2.52 : 1.54;
-		const roofPanel = (from, to, mat, inset = 1, out = 0) => b.skin(mat, 28, 30, (u, t) => this.cabinTop(inset * (2 * u - 1), lerp(from, to, t), out));
+		const roofPanel = (from, to, mat, inset = 1, out = 0) => b.skin(mat, 22, 20, (u, t) => this.cabinTop(inset * (2 * u - 1), lerp(from, to, t), out));
 		roofPanel(a, front, this.glass);
-		roofPanel(rear, d, mpv ? this.privacyGlass : this.glass);
-		roofPanel(front, rear, mpv ? this.accent : this.glass);
 		if (mpv) {
-			for (const sign of sides) b.line(this.seam, 40, .0022, (t) => this.cabinTop(sign * .7, lerp(-.68, 2.08, t), .002));
+			roofPanel(rear, d, this.privacyGlass);
+			roofPanel(front, rear, this.accent);
+		} else {
+			const rearHalfU = (t) => lerp(.915, .74, t * t);
+			b.skin(this.glass, 20, 14, (u, t) => {
+				const z = lerp(rear, d, t);
+				return this.cabinTop(rearHalfU(t) * (2 * u - 1), z, 0);
+			});
+			for (const sign of sides$1) b.skin(this.paint, 6, 14, (u, t) => {
+				const z = lerp(rear, d, t);
+				return this.cabinTop(sign * lerp(rearHalfU(t), 1, u), z, 0);
+			});
+			roofPanel(front, rear, this.glass);
+		}
+		if (mpv) {
+			for (const sign of sides$1) b.line(this.seam, 30, .0022, (t) => this.cabinTop(sign * .7, lerp(-.68, 2.08, t), .002));
 			for (const z of [
 				-.68,
 				1.46,
 				2.08
-			]) b.line(this.seam, 24, .0022, (u) => this.cabinTop((2 * u - 1) * .7, z, .002));
-			const lidarBaseZ = -1.03;
-			const lidarLen = .26;
-			const lidarHalfW = .118;
-			const lidarH = .056;
-			b.skin(this.accent, 22, 14, (u, t) => {
+			]) b.line(this.seam, 20, .0022, (u) => this.cabinTop((2 * u - 1) * .7, z, .002));
+			const lidarBaseZ = -1.07;
+			const lidarLen = .295;
+			const lidarHalfW = .128;
+			const lidarH = .062;
+			b.skin(this.accent, 18, 12, (u, t) => {
 				const ang = u * Math.PI;
 				const z = lidarBaseZ + t * lidarLen;
-				const taperW = lerp(.96, .52, t ** 1.6) * (.28 + .72 * Math.sin(Math.min(1, t * 4.5) * Math.PI * .5));
-				const taperH = Math.sin(Math.pow(t, .55) * Math.PI) * (1 - .18 * t);
+				const taperW = lerp(1, .44, t ** 1.4) * (.4 + .6 * Math.sin(Math.min(1, t * 4.5) * Math.PI * .5));
+				const taperH = Math.sin(Math.pow(t, .52) * Math.PI) * (1 - .16 * t);
 				const x = Math.cos(ang) * lidarHalfW * taperW;
 				const roofP = this.cabinTop(x / Math.max(.4, this.cabinSide(1, z, 1).x), z, .001);
-				const dy = Math.sin(ang) * lidarH * Math.max(0, taperH);
-				return v$1(x, roofP.y + dy, z);
+				return v$1(x, roofP.y + Math.sin(ang) * (lidarH * .88) * Math.max(0, taperH), z);
 			});
-			b.skin(this.gloss, 16, 8, (u, t) => {
+			b.skin(this.gloss, 18, 10, (u, t) => {
+				const ang = u * Math.PI;
+				const z = -1.074 + t * (lidarLen * .74);
+				const taperW = lerp(.92, .52, t ** 1.2) * (.48 + .52 * Math.sin(Math.min(1, t * 5) * Math.PI * .5));
+				const taperH = Math.sin(Math.pow(t, .44) * Math.PI);
+				const x = Math.cos(ang) * (lidarHalfW * .9) * taperW;
+				const roofP = this.cabinTop(x / Math.max(.4, this.cabinSide(1, z, 1).x), z, .006);
+				return v$1(x, roofP.y + Math.sin(ang) * (lidarH * 1.05) * Math.max(0, taperH), z);
+			});
+			b.skin(this.gloss, 14, 6, (u, t) => {
 				const s = u * 2 - 1;
-				const x = s * (.094 * (1 - .12 * t));
-				const z = -1.034 + t * .022 + s * s * .02;
-				const roofP = this.cabinTop(x / Math.max(.4, this.cabinSide(1, z, 1).x), z, .003);
-				const h = .044 * Math.sqrt(Math.max(0, 1 - s * s * .55));
+				const x = s * (.102 * (1 - .1 * t));
+				const z = -1.078 + t * .022 + s * s * .02;
+				const roofP = this.cabinTop(x / Math.max(.4, this.cabinSide(1, z, 1).x), z, .005);
+				const h = .052 * Math.sqrt(Math.max(0, 1 - s * s * .45));
 				return v$1(x, roofP.y + .004 + t * h, z);
 			});
-		} else if (!b.reduced) for (let i = 0; i < 8; i++) b.line(this.seam, 18, 8e-4, (u) => this.cabinTop((2 * u - 1) * .76, 1.64 + .056 * i, -.002));
-		for (const z of [front, rear]) b.line(this.gloss, 30, .0032, (u) => this.cabinTop(.93 * (2 * u - 1), z, -.002));
-		for (const z of [a, d]) b.line(this.gloss, 46, .008, (u) => this.cabinTop(2 * u - 1, z, -.001));
-		for (const sign of sides) {
+		} else if (!b.reduced) for (let i = 0; i < 6; i++) b.line(this.seam, 14, 8e-4, (u) => this.cabinTop((2 * u - 1) * .68, 1.66 + .064 * i, -.002));
+		for (const z of [front, rear]) b.line(this.gloss, 24, .0032, (u) => this.cabinTop(.93 * (2 * u - 1), z, -.002));
+		for (const z of [a, d]) b.line(this.gloss, 34, .008, (u) => this.cabinTop((mpv ? 1 : .92) * (2 * u - 1), z, -.001));
+		for (const sign of sides$1) {
 			const window = (z, t, out = 0) => this.cabinSide(sign, z, t, out);
-			b.skin(this.accent, 84, 2, (u, t) => {
+			b.skin(this.accent, 64, 2, (u, t) => {
 				const z = zOf(u);
-				return this.top(sign * (this.sideWidth(this.belt(z), z) - .024 * t), z);
+				const outerX = this.sideWidth(this.belt(z), z);
+				const innerX = this.cabinSide(1, z, 0).x;
+				return this.top(sign * lerp(outerX, innerX, t), z);
 			});
 			if (mpv) {
 				const bSplit = -.18;
-				b.skin(this.glass, 44, 10, (u, t) => window(lerp(a, bSplit, u), t));
-				b.skin(this.privacyGlass, 76, 10, (u, t) => window(lerp(bSplit, d, u), t));
-			} else b.skin(this.glass, 116, 10, (u, t) => window(zOf(u), t));
+				b.skin(this.glass, 32, 8, (u, t) => window(lerp(a, bSplit, u), t));
+				b.skin(this.privacyGlass, 48, 8, (u, t) => window(lerp(bSplit, d, u), t));
+			} else b.skin(this.glass, 72, 8, (u, t) => window(zOf(u), t));
 			const frame = mpv ? this.chrome : this.gloss;
-			b.skin(this.accent, 84, 5, (u, t) => this.cabinTop(sign * lerp(mpv ? .908 : .935, 1, t), zOf(u), .004));
-			b.skin(this.accent, 84, 3, (u, t) => window(zOf(u), lerp(mpv ? .912 : .918, 1, t), .006));
-			b.line(this.accent, 90, .013, (u) => window(zOf(u), 1, .004));
+			if (mpv) {
+				b.skin(this.accent, 60, 4, (u, t) => this.cabinTop(sign * lerp(.908, 1, t), zOf(u), .004));
+				b.skin(this.accent, 60, 3, (u, t) => window(zOf(u), lerp(.912, 1, t), .006));
+				b.line(this.accent, 60, .013, (u) => window(zOf(u), 1, .004));
+			} else {
+				const roofSpan = (u) => lerp(a, rear, u);
+				b.skin(this.seam, 36, 3, (u, t) => this.cabinTop(sign * lerp(.925, 1, t), roofSpan(u), .001));
+				b.skin(this.seam, 36, 2, (u, t) => window(roofSpan(u), lerp(.945, 1, t), .002));
+				b.line(this.seam, 42, .006, (u) => window(zOf(u), 1, .001));
+			}
 			const pillar = (bottom, top, width) => {
-				b.skin(this.gloss, 4, 14, (u, t) => window(lerp(bottom, top, t) + (u - .5) * width, t, .005));
+				b.skin(this.gloss, 4, 10, (u, t) => window(lerp(bottom, top, t) + (u - .5) * width, t, .005));
 			};
 			pillar(mpv ? -.18 : .39, mpv ? -.14 : .51, mpv ? .18 : .125);
-			pillar(mpv ? 1.18 : 1.34, mpv ? 1.15 : 1.28, mpv ? .13 : .076);
+			pillar(mpv ? 1.18 : 1.32, mpv ? 1.15 : 1.24, mpv ? .13 : .076);
 			if (mpv) pillar(-1.26, -1.07, .036);
-			const back = (t) => mpv ? 2.28 - .11 * t - .055 * (2 * t - 1) ** 8 : 1.66 - .16 * t - .055 * (2 * t - 1) ** 4;
-			b.skin(this.accent, 34, 18, (u, t) => window(lerp(back(t), d, u), t, .01));
+			const back = (t) => mpv ? 2.28 - .11 * t - .055 * (2 * t - 1) ** 8 : 1.72 - .22 * t - .18 * (2 * t - 1) ** 2;
+			b.skin(this.accent, 24, 14, (u, t) => window(lerp(back(t), d, u), t, .01));
 			if (mpv) {
-				b.skin(this.chrome, 72, 2, (u, t) => window(lerp(a + .04, back(.04), u), .004 + t * .042, .009));
-				b.skin(this.chrome, 64, 2, (u, t) => window(lerp(a + .09, back(.91), u), .882 + t * .042, .01));
-				b.skin(this.chrome, 8, 22, (u, t) => {
-					const tt = lerp(.004, .924, t);
+				b.skin(this.accent, 14, 4, (u, t) => window(lerp(2.14, d + .02, u), lerp(.88, 1, t), .01));
+				b.skin(this.chrome, 52, 2, (u, t) => window(lerp(a + .04, back(.04), u), .004 + t * .042, .009));
+				b.skin(this.chrome, 48, 2, (u, t) => window(lerp(a + .09, back(.91), u), .882 + t * .042, .01));
+				b.skin(this.chrome, 6, 18, (u, t) => {
+					const tt = lerp(.004, .928, t);
 					const bandW = .062 + .038 * Math.sin(t * Math.PI);
 					return window(back(tt) - (1 - u) * bandW, tt, .012);
 				});
 			} else {
-				b.line(frame, 68, .008, (u) => window(lerp(a, back(0), u), .005, .008));
-				b.line(frame, 58, .008, (u) => window(lerp(a + .06, back(.92), u), .92, .01));
-				b.line(frame, 26, .009, (t) => window(back(t * .92), t * .92, .01));
+				b.line(frame, 48, .008, (u) => window(lerp(a, back(0), u), .005, .008));
+				b.line(frame, 42, .008, (u) => window(lerp(a + .06, back(.92), u), .92, .009));
+				b.line(frame, 20, .009, (t) => window(back(t * .92), t * .92, .009));
 			}
-			b.line(this.gloss, 35, .009, (u) => this.cabinTop(.92 * sign, lerp(a, front, u), .005));
-			b.line(this.gloss, 30, .007, (u) => this.cabinTop(.925 * sign, lerp(rear, d, u), .004));
+			b.line(this.gloss, 26, .008, (u) => this.cabinTop(.92 * sign, lerp(a, front, u), .004));
+			b.line(this.gloss, 22, .007, (u) => this.cabinTop(.92 * sign, lerp(rear, d, u), .003));
 		}
 		this.interior(a, d);
 	}
@@ -1326,8 +1964,9 @@ var Body = class {
 		const b = this.parts;
 		const liner = finish(1251101, .05, .84, "Interior");
 		const fabric = finish(this.mpv ? 0x9b9488 : 2765112, .05, .64, "Seat");
+		const buckle = finish(0xc42828, .2, .45);
 		const base = this.mpv ? 1.315 : 1.045;
-		b.skin(liner, 32, 50, (u, t) => {
+		b.skin(liner, 24, 34, (u, t) => {
 			const f = 2 * u - 1, z = lerp(a + this.glassCurve(f, true), d + this.glassCurve(f, false), t);
 			const p = this.top(f * (this.sideWidth(this.belt(z), z) - .023), z);
 			const opening = smoothstep$2(z, a + .08, a + .45) * (1 - smoothstep$2(z, d - .67, d - .2));
@@ -1340,28 +1979,29 @@ var Body = class {
 			.72,
 			1.78
 		] : [frontSeat, 1.18];
-		for (const side of sides) {
-			const x = .405 * side;
+		for (const side of sides$1) {
+			const x = (this.mpv ? .405 : .365) * side;
 			for (const z of seatRows) {
 				const tilt = new THREE.Euler(.19, 0, 0);
-				b.box(fabric, v$1(x, base - .15, z), v$1(.46, .56, .16), .075, tilt);
-				b.box(fabric, v$1(x, base + (this.mpv ? .235 : .185), z + .045), v$1(.235, .168, .125), .046);
-				b.box(fabric, v$1(x, base - .38, z - .24), v$1(.46, .11, .46), .048);
+				b.box(fabric, v$1(x, base - .15, z), v$1(.44, .54, .16), .07, tilt);
+				b.box(fabric, v$1(x, base + (this.mpv ? .235 : .185), z + .045), v$1(.225, .165, .12), .044);
+				b.box(fabric, v$1(x, base - .38, z - .24), v$1(.44, .11, .45), .046);
 				if (!b.reduced) {
-					for (const edge of sides) b.box(fabric, v$1(x + edge * .178, base - .128, z - .08), v$1(.098, .41, .088), .04, tilt);
+					for (const edge of sides$1) b.box(fabric, v$1(x + edge * .17, base - .128, z - .08), v$1(.094, .4, .086), .038, tilt);
 					b.box(liner, v$1(x, base + .12, z + .035), v$1(.1, .12, .046), .018);
 				}
 			}
+			if (!this.mpv && !b.reduced) b.box(buckle, v$1(side * .135, base - .29, 1.04), v$1(.042, .036, .048), .008);
 		}
 		if (this.mpv) {
 			b.box(fabric, v$1(0, base + .2, 1.82), v$1(.21, .14, .115), .04);
 			b.box(fabric, v$1(0, base - .15, 1.78), v$1(.36, .52, .15), .06, new THREE.Euler(.19, 0, 0));
 		}
 		const z = this.mpv ? -1.13 : -.44;
-		b.box(liner, v$1(0, base - .055, z - .1), v$1(1.46, .178, .4), .078);
-		b.box(liner, v$1(0, base - .265, z + .54), v$1(.25, .205, .9), .036);
+		b.box(liner, v$1(0, base - .055, z - .1), v$1(1.42, .178, .4), .075);
+		b.box(liner, v$1(0, base - .265, z + .54), v$1(.24, .205, .88), .035);
 		b.box(this.gloss, v$1(0, base + .03, z + .085), v$1(.32, .155, .02), .01, new THREE.Euler(-.26, 0, 0));
-		b.add(this.gloss, new THREE.TorusGeometry(.135, .015, 6, 24).rotateX(-.28).translate(-.405, base + .035, z + .16));
+		b.add(this.gloss, new THREE.TorusGeometry(.135, .015, 6, 20).rotateX(-.28).translate(this.mpv ? -.405 : -.365, base + .035, z + .16));
 		const mirrorZ = z + .205, mirrorY = this.roof(mirrorZ) - .12;
 		b.box(this.gloss, v$1(0, mirrorY, mirrorZ), v$1(.23, .062, .034), .015);
 		b.box(this.gloss, v$1(0, mirrorY + .065, mirrorZ - .008), v$1(.028, .1, .032), .008);
@@ -1381,77 +2021,83 @@ var Body = class {
 		const base = mpv ? .305 : .268;
 		const sill = this.spec.wheelBaseHalf - this.spec.wheelRadius - .042;
 		const offset = this.spec.axleCenterZ ?? 0;
-		for (const sign of sides) {
-			for (const seam of breaks) b.line(this.seam, 34, .0022, (t) => {
+		for (const sign of sides$1) {
+			for (const seam of breaks) b.line(this.seam, 24, .0022, (t) => {
 				const z = mpv ? seam + (seam < -1 ? .06 : .008) * (1 - t) ** 2 : seam > 1 ? seam - .4 * (1 - smoothstep$2(t, 0, .89)) + .065 * Math.sin(t * Math.PI) : seam - .01 * Math.sin(t * Math.PI) + .02 * (1 - t);
 				const bottom = Math.max(this.arch(z), base);
 				return this.side(sign, lerp(bottom, this.belt(z), t), z, .0015);
 			});
-			b.line(this.seam, 42, .0028, (t) => this.side(sign, base, offset + lerp(-sill, sill, t), .004));
-			if (mpv) b.skin(this.chrome, 40, 4, (u, t) => {
+			b.line(this.seam, 30, .0028, (t) => this.side(sign, base, offset + lerp(-sill, sill, t), .004));
+			if (mpv) b.skin(this.chrome, 28, 3, (u, t) => {
 				const z = offset + lerp(-sill, sill, u);
 				const y = lerp(.272, .302, t);
 				return this.side(sign, y, z, .008 + .012 * Math.sin(Math.PI * t));
 			});
-			else b.skin(this.gloss, 40, 4, (u, t) => {
-				const z = offset + lerp(-sill, sill, u);
-				const y = lerp(.164, lerp(.222, .242, u), t);
-				return this.side(sign, y, z, .008 + .016 * Math.sin(Math.PI * t));
-			});
-			for (const z of mpv ? [-.39, .02] : [.18, 1.2]) {
-				const y = this.belt(z) - (mpv ? .162 : .122);
+			else {
+				b.skin(this.gloss, 28, 3, (u, t) => {
+					const z = offset + lerp(-sill, sill, u);
+					const y = lerp(.164, lerp(.222, .244, u), t);
+					return this.side(sign, y, z, .008 + .016 * Math.sin(Math.PI * t));
+				});
+				b.skin(this.gloss, 14, 2, (u, t) => {
+					const z = lerp(2.14, 2.66, u);
+					return this.side(sign, lerp(.164, .218, t), z, .006 + .008 * Math.sin(Math.PI * t));
+				});
+			}
+			for (const z of mpv ? [-.39, .02] : [.16, 1.18]) {
+				const y = this.belt(z) - (mpv ? .162 : .125);
 				const angle = new THREE.Euler(0, sign * (z > 1 ? .05 : 0), -.03 * sign);
 				if (mpv) {
 					b.box(this.gloss, this.side(sign, y, z, .003), v$1(.014, .042, .255), .007, angle);
 					b.box(this.chrome, this.side(sign, y + .01, z, .009), v$1(.016, .016, .248), .006, angle);
 					b.box(this.paint, this.side(sign, y - .006, z, .008), v$1(.015, .016, .242), .005, angle);
 				} else {
-					b.box(this.seam, this.side(sign, y - .002, z, .001), v$1(.006, .022, .184), .005, angle);
-					b.box(this.paint, this.side(sign, y + .005, z, .004), v$1(.01, .016, .186), .006, angle);
+					b.box(this.seam, this.side(sign, y - .002, z, .001), v$1(.006, .022, .182), .005, angle);
+					b.box(this.paint, this.side(sign, y + .005, z, .004), v$1(.01, .015, .184), .006, angle);
 				}
 			}
 			if (sign === 1 || mpv) {
-				const width = mpv ? .14 : .102, height = mpv ? .082 : .066;
-				b.line(this.seam, 44, .0024, (t) => {
+				const width = mpv ? .14 : .112, height = mpv ? .082 : .072;
+				b.line(this.seam, 30, .0024, (t) => {
 					const a = Math.PI * 2 * t;
-					const rounded = (x) => Math.sign(x) * Math.abs(x) ** .44;
-					return this.side(sign, (mpv ? 1.05 : .94) + height * rounded(Math.sin(a)), (mpv ? 2.01 : 2.12) + width * rounded(Math.cos(a)), .0018);
+					const rounded = (x) => Math.sign(x) * Math.abs(x) ** .4;
+					return this.side(sign, (mpv ? 1.05 : .95) + height * rounded(Math.sin(a)), (mpv ? 2.01 : 2.12) + width * rounded(Math.cos(a)), .0018);
 				});
 			}
 			if (!mpv) b.polygon(this.gloss, [
-				[-1.02, .805],
-				[-.795, .808],
-				[-.795, .752],
-				[-.94, .758]
+				[-1.06, .808],
+				[-.788, .812],
+				[-.788, .754],
+				[-.96, .76]
 			], (zPos, yPos) => this.side(sign, yPos, zPos, .008), {
 				corner: .14,
 				border: this.seam,
 				radius: .003
 			});
 			else {
-				b.box(this.gloss, this.side(sign, 1.045, -1.42, .01), v$1(.024, .036, .115), .012);
+				b.box(this.gloss, this.side(sign, 1.045, -1.42, .01), v$1(.024, .036, .118), .012);
 				b.box(this.chrome, this.side(sign, 1.045, -1.46, .018), v$1(.01, .014, .022), .004);
 			}
 			const z = mpv ? -1.22 : -.64;
-			const y = this.belt(z) + (mpv ? .062 : .058);
+			const y = this.belt(z) + (mpv ? .058 : .052);
 			const housing = (mat, w, h, d, dy, dz) => {
-				const geo = new THREE.SphereGeometry(1, 24, 14).scale(w, h, d).rotateY(.2 * sign);
-				b.add(mat, geo.translate(sign * 1.055, y + dy, z + dz));
+				const geo = new THREE.SphereGeometry(1, 18, 10).scale(w, h, d).rotateY(.2 * sign);
+				b.add(mat, geo.translate(sign * 1.015, y + dy, z + dz));
 			};
 			b.tube(this.gloss, [
-				this.side(sign, y - .11, z - .07, -.03),
-				v$1(sign * .985, y - .065, z - .01),
-				v$1(sign * 1.048, y - .008, z)
+				this.side(sign, y - .1, z - .06, -.03),
+				v$1(sign * .955, y - .055, z - .01),
+				v$1(sign * 1.008, y - .006, z)
 			], .028);
-			housing(this.gloss, .148, .062, .088, -.004, .002);
-			housing(this.accent, .146, .054, .086, .016, -.006);
-			housing(this.alloy, .122, .048, .015, .004, .076);
-			b.line(this.led, 14, .0032, (u) => v$1(sign * (1.015 + .145 * u), y - .006, z - .084 + .028 * u ** 2));
+			housing(this.gloss, .125, .052, .074, -.004, .002);
+			housing(this.accent, .124, .046, .072, .014, -.005);
+			housing(this.alloy, .102, .04, .013, .003, .064);
+			b.line(this.led, 10, .0028, (u) => v$1(sign * (.985 + .115 * u), y - .005, z - .07 + .022 * u ** 2));
 		}
 	}
 	panel(sign, mat, y, height, lower, upper, out, center = 0) {
-		const nx = Math.max(4, Math.ceil(42 * Math.max(lower, upper)));
-		const ny = height > .14 ? 12 : 4;
+		const nx = Math.max(4, Math.ceil(32 * Math.max(lower, upper)));
+		const ny = height > .14 ? 8 : 3;
 		const at = (u, t, depth = out) => {
 			const width = lerp(lower, upper, t) - .008 * (2 * t - 1) ** 6;
 			return this.end(sign, center + width * (2 * u - 1), y + (t - .5) * height, depth);
@@ -1462,294 +2108,16 @@ var Body = class {
 			this.parts.skin(mat, ny, 1, (u, t) => at(edge, u, out * t));
 		}
 	}
-	sportDetails() {
-		const { parts: b } = this;
-		const front = (x, y, d = .012) => this.end(-1, x, y, d);
-		const rear = (x, y, d = .012) => this.end(1, x, y, d);
-		b.polygon(this.matteBlack, [
-			[-.675, .175],
-			[-.61, .288],
-			[-.485, .352],
-			[.485, .352],
-			[.61, .288],
-			[.675, .175]
-		], (x, y, ins = 0) => front(x, y, .014 - ins * .004), {
-			corner: .14,
-			border: this.gloss,
-			radius: .0075,
-			radialSteps: 6
-		});
-		for (const y of [
-			.216,
-			.26,
-			.304
-		]) {
-			const half = lerp(.55, .43, (y - .2) / .14);
-			b.line(this.gloss, 24, .0042, (u) => front(half * (2 * u - 1), y, .017));
-		}
-		b.line(this.gloss, 68, .01, (t) => front(lerp(-.76, .76, t), .166, .012));
-		for (const s of sides) {
-			b.polygon(this.matteBlack, [
-				[.355, .192],
-				[.375, .308],
-				[.515, .312],
-				[.635, .206],
-				[.615, .188]
-			], (x, y, ins = 0) => front(s * x, y, .021 - ins * .004), {
-				corner: .14,
-				border: this.paint,
-				radius: .0085,
-				radialSteps: 5
-			});
-			b.polygon(this.matteBlack, [
-				[.738, .448],
-				[.836, .464],
-				[.828, .358],
-				[.776, .248],
-				[.75, .258],
-				[.735, .372]
-			], (x, y, ins = 0) => front(s * x, y, .013 - ins * .004), {
-				corner: .14,
-				border: this.gloss,
-				radius: .0055,
-				radialSteps: 5
-			});
-			const project = (x, z, d = .008) => this.top(s * x, z, d);
-			b.polygon(this.gloss, [
-				[.494, -2.575],
-				[.596, -2.478],
-				[.724, -2.345],
-				[.844, -2.218],
-				[.888, -2.295],
-				[.872, -2.448],
-				[.806, -2.568],
-				[.674, -2.616],
-				[.548, -2.612]
-			], (x, z, ins = 0) => project(x, z, .01 - ins * .003), {
-				corner: .18,
-				border: this.seam,
-				radius: .005,
-				ringSteps: 4,
-				radialSteps: 6
-			});
-			b.tube(this.led, [
-				[.516, -2.588],
-				[.63, -2.548],
-				[.754, -2.488],
-				[.856, -2.404]
-			].map(([x, z]) => project(x, z, .016)), .0072);
-			b.line(this.led, 8, .0036, (u) => project(lerp(.798, .864, u), lerp(-2.452, -2.322, u), .0155));
-			for (const [px, pz, pw] of [
-				[
-					.71,
-					-2.428,
-					.044
-				],
-				[
-					.796,
-					-2.35,
-					.042
-				],
-				[
-					.71,
-					-2.56,
-					.042
-				],
-				[
-					.794,
-					-2.505,
-					.04
-				]
-			]) {
-				b.skin(this.alloy, 5, 3, (u, t) => project(px + pw * (u - .5), pz + .02 * (t - .5), .015));
-				b.line(this.led, 5, .0048, (u) => project(px + pw * .65 * (u - .5), pz, .0185));
-			}
-			b.line(this.seam, 48, .002, (u) => project(lerp(.42, .77, Math.sqrt(u)), lerp(-2.51, -.93, u), .003));
-			b.line(this.seam, 14, .002, (u) => project(.42 * u, -2.51 + .006 * (1 - u), .003));
-			b.polygon(this.matteBlack, [
-				[.835, .69],
-				[.864, .63],
-				[.846, .505],
-				[.824, .465],
-				[.798, .582]
-			], (x, y, ins = 0) => rear(s * x, y, .012 - ins * .005), {
-				corner: .14,
-				border: this.gloss,
-				radius: .0045
-			});
-			b.line(this.seam, 14, .002, (t) => rear(s * (.565 + .032 * t), lerp(.65, .82, t), .002));
-			b.line(this.seam, 10, .002, (t) => rear(s * (.605 + .025 * t), lerp(.92, 1, t), .002));
-			b.line(this.seam, 24, .002, (u) => rear(s * .565 * u, .635 + .018 * u ** 8, .002));
-			b.line(this.seam, 30, .002, (u) => this.top(s * lerp(.63, .56, u), lerp(2.71, 2.2, u), .002));
-		}
-		const tailBand = (a, upper, inset = 0) => {
-			const x = .878 * a;
-			const wing = smoothstep$2(Math.abs(a), .52, .7);
-			const falloff = Math.sqrt(Math.max(0, 1 - Math.abs(a) ** 14));
-			const halfH = (.024 + .016 * wing - inset) * falloff;
-			const y = .858 + .02 * wing + (upper ? halfH : -halfH);
-			return rear(x, y, .009);
-		};
-		b.skin(this.gloss, 128, 8, (u, t) => tailBand(2 * u - 1, false).lerp(tailBand(2 * u - 1, true), t));
-		const haloLoop = (scaleX, scaleY, depth) => Array.from({ length: 144 }, (_, i) => {
-			const a = i * 2 * Math.PI / 144;
-			const k = Math.sin(a), cx = Math.cos(a);
-			const wing = smoothstep$2(Math.abs(cx), .5, .7);
-			const y = .858 + .019 * wing + Math.sign(k) * scaleY * (.009 + .021 * wing) * Math.abs(k) ** .65;
-			return rear(cx * scaleX, y, depth);
-		});
-		b.tube(this.red, haloLoop(.845, 1.04, .013), .01, true, 144);
-		b.tube(this.tail, haloLoop(.84, .98, .018), .0058, true, 144);
-		b.line(this.tail, 60, .0048, (u) => rear(.68 * (2 * u - 1), .848, .022));
-		const diffuserTop = (x) => {
-			const f = Math.min(1, Math.abs(x) / .83);
-			return lerp(.522, .162, Math.pow(f, 3.6));
-		};
-		b.skin(this.gloss, 56, 14, (u, t) => {
-			const x = (u * 2 - 1) * .83;
-			const y = lerp(.16, diffuserTop(x), t);
-			return rear(x, y, .016 + .004 * Math.sin(t * Math.PI));
-		});
-		b.line(this.seam, 56, .0055, (u) => {
-			const x = (u * 2 - 1) * .825;
-			return rear(x, diffuserTop(x), .017);
-		});
-		b.line(this.gloss, 50, .01, (t) => rear(lerp(-.76, .76, t), .168, .024));
-		for (const fx of [
-			-.42,
-			-.16,
-			.16,
-			.42
-		]) b.line(this.gloss, 6, .009, (t) => rear(fx, lerp(.166, .225, t), .028 + .005 * (1 - t)));
-		for (const s of sides) {
-			b.line(this.matteBlack, 18, .012, (u) => rear(s * lerp(.445, .715, u), .282 - .007 * u ** 2, .024));
-			b.line(this.red, 18, .0072, (u) => rear(s * lerp(.455, .705, u), .284 - .007 * u ** 2, .031));
-			b.line(this.tail, 16, .0036, (u) => rear(s * lerp(.465, .695, u), .284 - .007 * u ** 2, .034));
-			this.panel(1, this.backup, .254, .014, .072, .07, .029, .575 * s);
-		}
-	}
-	vanDetails() {
-		const { parts: b } = this;
-		const front = (x, y, out = .016) => this.end(-1, x, y, out);
-		const rear = (x, y, out = .016) => this.end(1, x, y, out);
-		this.panel(-1, this.matteBlack, .315, .074, .84, .85, .01);
-		this.panel(-1, this.chrome, 1.064, .022, .886, .892, .015);
-		b.line(this.gloss, 52, .0045, (u) => front(.885 * (2 * u - 1), 1.046, .016));
-		b.skin(this.chrome, 56, 3, (u, t) => front(.885 * (2 * u - 1), lerp(.268, .295, t), .018 + .005 * Math.sin(Math.PI * t)));
-		b.line(this.gloss, 50, .0055, (u) => front(.84 * (2 * u - 1), .35, .014));
-		b.polygon(this.gloss, [
-			[0, .942],
-			[.054, .864],
-			[.054, .716],
-			[0, .638],
-			[-.054, .716],
-			[-.054, .864]
-		], (x, y) => front(x, y, .01), {
-			corner: .05,
-			border: this.chrome,
-			radius: .0052,
-			ringSteps: 1
-		});
-		for (let i = 0; i < 3; i++) {
-			const mid = .714 + i * .076;
-			for (const dx of sides) for (const dy of sides) b.line(this.chrome, 2, .0032, (t) => front(dx * .048 * t, mid + dy * .06 * (1 - t), .017));
-		}
-		b.line(this.chrome, 6, .0034, (t) => front(0, lerp(.646, .934, t), .018));
-		for (const s of sides) {
-			b.skin(this.gloss, 14, 4, (u, t) => {
-				const x = lerp(.565, .898, u);
-				const yBot = lerp(.968, .974, u);
-				const yTop = lerp(1.036, 1.05, u);
-				return front(s * x, lerp(yBot, yTop, t), .011);
-			});
-			b.skin(this.gloss, 6, 18, (u, t) => {
-				const y = lerp(.335, 1.045, t);
-				const xIn = lerp(.832, .838, t);
-				const xOut = lerp(.886, .902, t);
-				return front(s * lerp(xIn, xOut, u), y, .011);
-			});
-			b.line(this.led, 18, .0075, (t) => front(s * lerp(.578, .886, t), lerp(1.024, 1.038, t), .02));
-			b.polyline(this.led, [
-				front(s * .582, .992, .022),
-				front(s * .844, 1.004, .022),
-				front(s * .856, .982, .022),
-				front(s * .844, .342, .024)
-			], .0088);
-			b.line(this.chrome, 22, .0048, (t) => front(s * lerp(.83, .838, t), lerp(.352, .945, t), .02));
-			if (!b.reduced) for (let k = 0; k < 10; k++) {
-				const ly = lerp(.37, .91, k / 9);
-				b.box(this.led, front(s * lerp(.832, .839, k / 9), ly, .024), v$1(.008, .013, .006), .002);
-			}
-			b.line(this.seam, 24, .0022, (t) => this.top(s * lerp(.58, .74, t), lerp(-2.66, -1.73, t), .002));
-			const tailWrap = (u, t, out = .008) => {
-				const y = lerp(.775, 1.258, t);
-				const sw = this.sideWidth(y, this.l);
-				if (u <= .76) {
-					const k = u / .76;
-					return rear(s * lerp(.768, sw - .008, k), y, out);
-				}
-				const k = (u - .76) / .24;
-				const z = lerp(this.l, this.l - .062, k);
-				return this.side(s, y, z, out * .85);
-			};
-			b.skin(this.gloss, 16, 16, (u, t) => tailWrap(u, t, .006));
-			b.skin(this.red, 16, 16, (u, t) => {
-				const uu = lerp(.05, .94, u);
-				const tt = lerp(.022, .978, t);
-				return tailWrap(uu, tt, .011);
-			});
-			for (const uu of [.24, .56]) b.line(this.tail, 24, .007, (t) => tailWrap(uu, lerp(.045, .955, t), .017));
-			b.line(this.tail, 12, .0064, (u) => tailWrap(lerp(.07, .74, u), .735, .018));
-			b.line(this.seam, 24, .0022, (u) => rear(s * .76, lerp(.555, 1.23, u), .0025));
-			b.line(this.seam, 18, .0022, (u) => rear(s * .76 * u, .535 + .022 * u ** 10, .0025));
-			b.skin(this.chrome, 26, 3, (u, t) => this.side(s, lerp(.272, .302, t), lerp(2.16, 2.742, u), .006 + .007 * Math.sin(Math.PI * t)));
-			b.skin(this.chrome, 22, 3, (u, t) => this.side(s, lerp(.272, .302, t), lerp(-2.735, -2.33, u), .006 + .007 * Math.sin(Math.PI * t)));
-			this.panel(1, this.backup, .348, .015, .068, .068, .017, .65 * s);
-			this.panel(1, this.red, .324, .022, .152, .14, .019, .645 * s);
-			this.panel(1, this.tail, .326, .006, .132, .126, .023, .645 * s);
-		}
-		this.panel(1, this.accent, 1.215, .072, .765, .762, .012);
-		this.panel(1, this.brushedSilver, 1.135, .098, .762, .764, .018);
-		b.line(this.chrome, 44, .005, (t) => rear(.76 * (2 * t - 1), 1.186, .023));
-		b.line(this.seam, 44, .003, (t) => rear(.758 * (2 * t - 1), 1.084, .019));
-		b.skin(this.chrome, 56, 3, (u, t) => rear(.912 * (2 * u - 1), lerp(.274, .302, t), .014 + .004 * Math.sin(Math.PI * t)));
-		b.skin(this.accent, 34, 8, (u, t) => {
-			const f = u * 2 - 1;
-			const z = lerp(2.38, 2.605, t) - .026 * f * f;
-			const x = f * (this.cabinSide(1, Math.min(2.55, z), 1).x - .004);
-			const y = this.cabinTop(f, Math.min(2.55, z)).y - .02 * t * t;
-			return v$1(x, y, z);
-		});
-		b.skin(this.gloss, 30, 3, (u, t) => {
-			const f = u * 2 - 1;
-			const z = lerp(2.51, 2.6, t) - .026 * f * f;
-			const x = f * (this.cabinSide(1, 2.52, 1).x - .008);
-			const baseTop = this.cabinTop(f, 2.52).y;
-			return v$1(x, baseTop - .038 + .016 * t, z);
-		});
-		for (const s of sides) b.skin(this.accent, 6, 2, (u, t) => {
-			const z = lerp(2.44, 2.58, u);
-			const e = this.cabinSide(1, Math.min(2.55, z), 1);
-			const topY = this.cabinTop(s, Math.min(2.55, z)).y - .018 * u * u;
-			return v$1(s * (e.x - .004), lerp(topY - .03, topY, t), z);
-		});
-		b.line(this.tail, 24, .0062, (u) => {
-			const f = (u * 2 - 1) * .46;
-			const z = 2.6 - .026 * f * f;
-			const baseTop = this.cabinTop(f, 2.52).y;
-			return v$1(f * .76, baseTop - .028, z + .004);
-		});
-	}
 	badges() {
 		const { mpv } = this;
-		const mark = mpv ? badge("MAEXTRO", "#ffffff", {
+		const mark = mpv ? badge("MAEXTRO", "#1e242c", {
 			width: 820,
 			height: 140,
-			fontSize: 68,
-			weight: 600,
-			letterSpacing: 34,
-			metalness: .25,
-			roughness: .22
+			fontSize: 78,
+			weight: 700,
+			letterSpacing: 32,
+			metalness: .35,
+			roughness: .24
 		}) : badge("xiaomi", "#f5f8fa", {
 			width: 768,
 			height: 140,
@@ -1759,7 +2127,7 @@ var Body = class {
 			metalness: .35,
 			roughness: .22
 		});
-		this.panel(1, mark, mpv ? 1.135 : .952, mpv ? .078 : .066, mpv ? .42 : .31, mpv ? .42 : .31, mpv ? .024 : .007);
+		this.panel(1, mark, mpv ? 1.135 : .968, mpv ? .078 : .07, mpv ? .44 : .34, mpv ? .44 : .34, mpv ? .024 : .007);
 		if (mpv) {
 			this.panel(1, badge("尊界", "#eef3f7", {
 				width: 400,
@@ -1776,7 +2144,7 @@ var Body = class {
 				letterSpacing: 8
 			}), .655, .072, .138, .138, .008, .605);
 		}
-		for (const sign of sides) {
+		for (const sign of sides$1) {
 			const y = mpv ? sign === 1 ? .912 : .445 : sign === 1 ? .362 : .422;
 			const out = mpv ? .018 : sign > 0 ? .034 : .018;
 			const plate = mpv ? badge(sign === 1 ? "V800" : "MAEXTRO V800", "#f4f7fa", {
@@ -1807,15 +2175,15 @@ var Body = class {
 				return p;
 			};
 			for (const edge of [0, 1]) {
-				this.parts.skin(this.seam, 14, 1, (u, t) => mount(u, edge, t));
-				this.parts.skin(this.seam, 8, 1, (u, t) => mount(edge, u, t));
+				this.parts.skin(this.seam, 10, 1, (u, t) => mount(u, edge, t));
+				this.parts.skin(this.seam, 6, 1, (u, t) => mount(edge, u, t));
 			}
 			this.parts.skin(this.seam, 1, 1, (u, t) => mount(u, t, 1));
 			this.parts.skin(plate, 1, 1, (u, t) => v$1(sign * (2 * u - 1) * halfW, y + halfH * 2 * (t - .5), depth + sign * .003));
 		}
 		if (!mpv) {
 			const logo = miBadge();
-			this.parts.skin(logo, 6, 6, (u, t) => this.top((.5 - u) * .076, -2.475 + .074 * t, .006));
+			this.parts.skin(logo, 5, 5, (u, t) => this.top((.5 - u) * .078, -2.478 + .076 * t, .006));
 		}
 	}
 };
@@ -1845,8 +2213,8 @@ var PlayerBody = class {
 		if (spec.id === "su7") {
 			const spoiler = this.spoiler = new THREE.Group();
 			const blade = new Coachwork(reduced);
-			const wingPaint = clearcoatFinish(bayBlue, .4, .27, 1, .05);
-			wingPaint.envMapIntensity = 1.38;
+			const wingPaint = clearcoatFinish(bayBlue, .44, .24, 1, .045);
+			wingPaint.envMapIntensity = 1.42;
 			const wingTrim = clearcoatFinish(1119774, .55, .2, .9, .08);
 			const wingPoint = (u, t, upper) => {
 				const s = u * 2 - 1;
@@ -1859,10 +2227,10 @@ var PlayerBody = class {
 				const y = droop + (.012 * Math.sin(t * Math.PI) + .008 * t * t) + (upper ? thickness : -thickness * .82);
 				return v$1(x, y, z);
 			};
-			blade.skin(wingPaint, 30, 8, (u, t) => wingPoint(u, t, true));
-			blade.skin(wingTrim, 30, 6, (u, t) => wingPoint(u, t, false));
-			blade.line(wingTrim, 30, .0045, (u) => wingPoint(u, 1, true).add(v$1(0, -.002, .002)));
-			for (const side of sides) blade.box(wingTrim, v$1(side * .41, -.112, -.008), v$1(.028, .215, .062), .009, new THREE.Euler(.16, 0, -side * .07));
+			blade.skin(wingPaint, 24, 6, (u, t) => wingPoint(u, t, true));
+			blade.skin(wingTrim, 24, 5, (u, t) => wingPoint(u, t, false));
+			blade.line(wingTrim, 24, .0045, (u) => wingPoint(u, 1, true).add(v$1(0, -.002, .002)));
+			for (const side of sides$1) blade.box(wingTrim, v$1(side * .41, -.112, -.008), v$1(.028, .215, .062), .009, new THREE.Euler(.16, 0, -side * .07));
 			blade.build(spoiler);
 			shell.add(spoiler);
 		}
@@ -1874,7 +2242,7 @@ var PlayerBody = class {
 		if (this.spoiler) {
 			const lift = smoothstep$2(lerp(prev.speedKmh, curr.speedKmh, alpha), 85, 125);
 			this.spoiler.visible = lift > .035;
-			this.spoiler.position.set(0, 1.005 + lift * .185, 2.51);
+			this.spoiler.position.set(0, 1.032 + lift * .185, 2.51);
 			const airBrake = curr.braking && lift > .35 ? .11 * lift : 0;
 			this.spoiler.rotation.x = .08 - lift * .24 - airBrake;
 		}
@@ -2374,6 +2742,45 @@ function damageTexture(glass) {
 	return tex;
 }
 // src/render/views/CarView.ts
+/** 计算奶蛙司机在车辆局部坐标系（CarView.root）下的端坐位置与缩放。 */
+function driverSeatTransform(vehicle, mode, eye) {
+	const spec = PLAYER_VEHICLES[vehicle];
+	if (vehicle === "su7") return {
+		position: [
+			-.365,
+			.4450400000000001 - rideHeight(spec),
+			-.09
+		],
+		scale: .37
+	};
+	if (vehicle === "v800") return {
+		position: [
+			-.405,
+			.67832 - rideHeight(spec),
+			-.73
+		],
+		scale: .46
+	};
+	if (mode === "glb" && eye) {
+		const scale = .38;
+		return {
+			position: [
+				eye.x,
+				eye.y - 2.18 * scale,
+				eye.z - .06
+			],
+			scale
+		};
+	}
+	return {
+		position: [
+			-.36,
+			-.34,
+			.08
+		],
+		scale: .36
+	};
+}
 /**
 * 玩家车辆视图（对应 doc/architecture.md §5.1 & §5.12）
 * - 支持通过 xviewer ResourceManager + 站内 Draco 解码器加载写实 GLB 车模
@@ -2386,6 +2793,8 @@ var CarView = class {
 	glbWrapper = new THREE.Group();
 	fallbackGroup = new THREE.Group();
 	cockpitRig = new THREE.Group();
+	driverRig = new THREE.Group();
+	driverFrog = new MilkFrogMesh();
 	fallbackWheels = [];
 	bodyDamage;
 	displays = new SedanDisplays();
@@ -2419,6 +2828,11 @@ var CarView = class {
 		this.root.add(this.glbWrapper);
 		this.root.add(this.fallbackGroup);
 		this.root.add(this.cockpitRig);
+		this.driverRig.name = "MilkFrogDriverRig";
+		this.driverRig.rotation.y = Math.PI;
+		this.driverFrog.name = "MilkFrogDriver";
+		this.driverRig.add(this.driverFrog);
+		this.root.add(this.driverRig);
 		this.root.add(this.patrolLights.root, this.reverseLamps);
 		this.reverseLamps.visible = false;
 		const reverse = new THREE.MeshBasicMaterial({
@@ -2458,7 +2872,13 @@ var CarView = class {
 		this.bodyDamage.bind(this.fallbackGroup, this.root);
 		this.policePaint.push(bindPolicePaint(this.fallbackGroup, .731));
 		this.buildCockpitInterior();
+		this.positionDriver();
 		this.setMode("fallback");
+	}
+	positionDriver() {
+		const { position, scale } = driverSeatTransform(this.vehicle, this.mode, this.rigs[0]?.eye);
+		this.driverRig.position.set(position[0], position[1], position[2]);
+		this.driverRig.scale.setScalar(scale);
 	}
 	get isGlbLoaded() {
 		return this.glbReady;
@@ -2473,6 +2893,7 @@ var CarView = class {
 			const holder = this.addModel(asset.scene);
 			await viewer.compiler.add(holder);
 			this.glbReady = true;
+			this.positionDriver();
 			this.setMode("glb");
 			return true;
 		} catch (err) {
@@ -2530,6 +2951,7 @@ var CarView = class {
 		}
 		const size = this.spec.chassisSize;
 		this.contact.scale.set(size.width / 1.8, 1, size.length / 4.4);
+		this.positionDriver();
 		this.setCameraPerspective(this.inside);
 	}
 	get spec() {
@@ -2537,10 +2959,12 @@ var CarView = class {
 	}
 	setMode(mode) {
 		this.mode = this.glbReady ? mode : "fallback";
+		this.positionDriver();
 		this.setCameraPerspective(this.inside);
 	}
 	setCameraPerspective(isCockpit, inTransit = false) {
 		this.inside = isCockpit;
+		this.driverRig.visible = !inTransit && !isCockpit;
 		this.patrolLights.root.visible = this.vehicle === "police" && !isCockpit && !inTransit;
 		this.patrolLights.root.position.y = this.mode === "glb" ? .625 : .755;
 		this.cockpitRig.visible = !inTransit && isCockpit && this.mode === "fallback";
@@ -2588,6 +3012,17 @@ var CarView = class {
 		if (this.vehicle === "police") this.patrolLights.update(simTime, reducedMotion, 0, sirenActive, sirenActive);
 		this.reverseLamps.visible = !!curr.reversing && (this.vehicle === "sedan-v1" || this.vehicle === "police");
 		this.reverseLamps.position.z = this.mode === "glb" ? 0 : .085;
+		if (this.driverRig.visible) {
+			if (reducedMotion) {
+				this.driverFrog.position.set(0, 0, 0);
+				this.driverFrog.rotation.set(0, 0, 0);
+			} else {
+				const steer = THREE.MathUtils.lerp(prev.steerAngle, curr.steerAngle, alpha);
+				this.driverFrog.rotation.z = THREE.MathUtils.clamp(-steer * .24, -.1, .1);
+				this.driverFrog.rotation.y = THREE.MathUtils.clamp(steer * .3, -.14, .14);
+				this.driverFrog.position.y = Math.sin(simTime * (4.5 + Math.min(curr.speedKmh, 240) * .025)) * .015;
+			}
+		}
 		this.body?.update(prev, curr, alpha);
 		for (const rig of this.rigs) if (rig.root.visible && this.glbWrapper.visible) rig.update(prev, curr, alpha);
 		if (this.mode === "glb") {
@@ -2884,7 +3319,8 @@ const BIOMES = [
 ];
 const BIOME_LENGTH = 4 * HIGHWAY_SPEC.chunkLength;
 const BIOME_CYCLE_LENGTH = BIOMES.length * BIOME_LENGTH;
-const TUNNEL_CENTER_PHASE = 5.5 * HIGHWAY_SPEC.chunkLength;
+const TUNNEL_HALF_LENGTH = 5 * HIGHWAY_SPEC.chunkLength / 2;
+const TUNNEL_CENTER_PHASE = 5 * HIGHWAY_SPEC.chunkLength + TUNNEL_HALF_LENGTH;
 function smoothstep$1(x, edge0, edge1) {
 	const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
 	return t * t * (3 - 2 * t);
@@ -2905,18 +3341,616 @@ function biomeWeight(s, biome) {
 /** 隧道覆盖度（0=洞外晴天，1=洞内深处），与 Scenery / SpeedFx / 隧道事故共用同一几何真源。 */
 function tunnelCoverAt(s) {
 	const phase = (s % BIOME_CYCLE_LENGTH + BIOME_CYCLE_LENGTH) % BIOME_CYCLE_LENGTH;
-	return smoothstep$1(66 - Math.abs(phase - TUNNEL_CENTER_PHASE), -7, 12);
+	return smoothstep$1(TUNNEL_HALF_LENGTH - Math.abs(phase - TUNNEL_CENTER_PHASE), -7, 12);
 }
 /** 返回距离当前里程 s 最近的“当前所在或即将进入”的隧道绝对里程范围。 */
 function nextTunnelBounds(s) {
 	const center = Math.floor(s / BIOME_CYCLE_LENGTH) * BIOME_CYCLE_LENGTH + TUNNEL_CENTER_PHASE;
-	const chosenCenter = s <= center + 66 + 15 ? center : center + BIOME_CYCLE_LENGTH;
+	const chosenCenter = s <= center + TUNNEL_HALF_LENGTH + 15 ? center : center + BIOME_CYCLE_LENGTH;
 	return {
-		enterS: chosenCenter - 66,
-		exitS: chosenCenter + 66,
+		enterS: chosenCenter - TUNNEL_HALF_LENGTH,
+		exitS: chosenCenter + TUNNEL_HALF_LENGTH,
 		centerS: chosenCenter
 	};
 }
+// src/core/world/StageTimeline.ts
+const EXIT_METERS = [
+	1e4,
+	2e4,
+	3e4
+];
+const RAMP_HALF_WIDTH = 3.8;
+const RAMP_SLOPE = .044;
+const ROAD_EDGE = TOTAL_ROAD_WIDTH / 2;
+const GORE_WIDTH = 1.4;
+const EXIT_SIGNS = [
+	2e3,
+	1e3,
+	500,
+	0
+];
+/** 分流区需要露天路面，预告牌也要避开隧道拱顶和桥梁。两个系统同取路段中心里程。 */
+function exitSection(centerMeters, covered) {
+	const reach = HIGHWAY_SPEC.chunkLength / 2 + 10;
+	for (const exit of EXIT_METERS) {
+		const gap = exit - centerMeters;
+		if (gap > 2e3 + reach || gap < -300 - reach) continue;
+		if (gap < 85 + reach || covered && EXIT_SIGNS.some((m) => Math.abs(gap - m) < 82)) return true;
+	}
+	return false;
+}
+/** 隧道是连续的整体；出口或预告牌占用其中一段时，整条隧道让开，避免悬空洞口。 */
+function tunnelBlockedByInterchange(centerMeters) {
+	for (const exit of EXIT_METERS) {
+		if (centerMeters + TUNNEL_HALF_LENGTH >= exit - 85 - 10 && centerMeters - TUNNEL_HALF_LENGTH <= exit + 300 + 10) return true;
+		if (EXIT_SIGNS.some((meters) => Math.abs(centerMeters - (exit - meters)) <= TUNNEL_HALF_LENGTH + 85)) return true;
+	}
+	return false;
+}
+/** 分流点为 0，正值沿出口方向。物理护栏、渲染和判定共用同一坐标。 */
+function rampCenterX(offset) {
+	return ROAD_EDGE + GORE_WIDTH + RAMP_HALF_WIDTH + offset * RAMP_SLOPE;
+}
+function rampOuterX(offset) {
+	const outer = rampCenterX(0) + RAMP_HALF_WIDTH;
+	return offset >= 0 ? outer + offset * RAMP_SLOPE : ROAD_EDGE + (outer - ROAD_EDGE) * Math.max(0, 1 + offset / 85);
+}
+// src/render/views/StaticBatch.ts
+const box = new THREE.BoxGeometry();
+const up = new THREE.Vector3(0, 1, 0);
+const v = new THREE.Vector3();
+const rotate = new THREE.Quaternion();
+const rgb = new THREE.Color();
+/** 共用材质的静态路具写入一个索引缓冲，避免为每根立柱单独分配网格与材质。 */
+var StaticBatch = class {
+	positions = [];
+	colors = [];
+	normals = [];
+	uvs = [];
+	indices = [];
+	get empty() {
+		return !this.indices.length;
+	}
+	vertex(p, c, u, t) {
+		this.positions.push(p.x, p.y, p.z);
+		this.colors.push(c.r, c.g, c.b);
+		this.uvs.push(u, t);
+	}
+	add(shape, color, x, y, z, w = 1, h = 1, d = 1, rotation, repeatX = 1, repeatY = 1) {
+		const start = this.positions.length / 3;
+		const p = shape.getAttribute("position"), n = shape.getAttribute("normal"), uv = shape.getAttribute("uv");
+		rgb.setHex(color);
+		for (let i = 0; i < p.count; i++) {
+			v.set(p.getX(i) * w, p.getY(i) * h, p.getZ(i) * d);
+			if (rotation) v.applyQuaternion(rotation);
+			v.x += x;
+			v.y += y;
+			v.z += z;
+			this.vertex(v, rgb, uv.getX(i) * repeatX, uv.getY(i) * repeatY);
+			v.set(n.getX(i) / w, n.getY(i) / h, n.getZ(i) / d).normalize();
+			if (rotation) v.applyQuaternion(rotation);
+			this.normals.push(v.x, v.y, v.z);
+		}
+		const index = shape.index;
+		if (index) for (let i = 0; i < index.count; i++) this.indices.push(start + index.getX(i));
+		else for (let i = 0; i < p.count; i++) this.indices.push(start + i);
+	}
+	box(color, x, y, z, w, h, d, yaw = 0, repeatX = 1, repeatY = 1) {
+		this.add(box, color, x, y, z, w, h, d, yaw ? rotate.setFromAxisAngle(up, yaw) : void 0, repeatX, repeatY);
+	}
+	beam(color, a, b, width, depth = width) {
+		const [x, y, z] = a;
+		v.set(b[0] - x, b[1] - y, b[2] - z);
+		const length = v.length();
+		rotate.setFromUnitVectors(up, v.normalize());
+		this.add(box, color, (x + b[0]) / 2, (y + b[1]) / 2, (z + b[2]) / 2, width, length, depth, rotate);
+	}
+	/** 四角按左下、右下、右上、左上的顺序给出，可选独立图集坐标及垂直色差。 */
+	quad(a, b, c, d, bottom, top = bottom, u0 = 0, v0 = 0, u1 = 1, v1 = 1) {
+		const first = this.positions.length / 3;
+		this.vertex(v.fromArray(a), bottom, u0, v0);
+		this.vertex(v.fromArray(b), bottom, u1, v0);
+		this.vertex(v.fromArray(c), top, u1, v1);
+		this.vertex(v.fromArray(d), top, u0, v1);
+		v.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).cross(new THREE.Vector3(c[0] - a[0], c[1] - a[1], c[2] - a[2])).normalize();
+		for (let i = 0; i < 4; i++) this.normals.push(v.x, v.y, v.z);
+		this.indices.push(first, first + 1, first + 2, first, first + 2, first + 3);
+	}
+	geometry() {
+		const geo = new THREE.BufferGeometry();
+		geo.setAttribute("position", new THREE.Float32BufferAttribute(this.positions, 3));
+		geo.setAttribute("normal", new THREE.Float32BufferAttribute(this.normals, 3));
+		geo.setAttribute("color", new THREE.Float32BufferAttribute(this.colors, 3));
+		geo.setAttribute("uv", new THREE.Float32BufferAttribute(this.uvs, 2));
+		geo.setIndex(this.indices);
+		geo.computeBoundingSphere();
+		return geo;
+	}
+	mesh(mat, layer = 0) {
+		const result = new THREE.Mesh(this.geometry(), mat);
+		result.layers.set(layer);
+		return result;
+	}
+};
+// src/render/views/RoadFurniture.ts
+const length$1 = HIGHWAY_SPEC.chunkLength;
+const mid = HIGHWAY_SPEC.medianWidth / 2;
+const edge$1 = TOTAL_ROAD_WIDTH / 2;
+const axis = getForwardLaneCenterX(1);
+const steel$1 = 0xb3b5ae;
+const frame = 7898243;
+/** 同一截面沿道路连续拉伸。正反面共用压弯的波形板，折边朝向路面。 */
+function barriers(outer = "all") {
+	const group = new THREE.Group();
+	const main = new StaticBatch(), posts = new StaticBatch(), studs = new StaticBatch();
+	const metal = new THREE.MeshStandardMaterial({
+		metalness: .42,
+		roughness: .48,
+		vertexColors: true,
+		side: THREE.DoubleSide
+	});
+	const base = new THREE.MeshLambertMaterial({ vertexColors: true });
+	const reflect = new THREE.MeshBasicMaterial({ vertexColors: true });
+	const curbWidth = .19;
+	if (outer !== "onlyRight") {
+		main.box(6907481, 0, .065, 0, 2 * (mid - curbWidth + .01), .13, length$1);
+		main.box(3622981, 0, .74, 0, .28, .12, length$1);
+	}
+	const profile = [
+		-.027,
+		.005,
+		.052,
+		.054,
+		.004,
+		-.017,
+		.004,
+		.054,
+		.052,
+		.005,
+		-.027
+	];
+	for (const side of [-1, 1]) {
+		if (outer === "onlyRight" && side < 0) continue;
+		if (outer !== "onlyRight") {
+			main.box(0xb4b0a4, side * (mid - curbWidth / 2), .112, 0, curbWidth, .22, length$1);
+			main.box(8027506, side * (mid - .23), .28, 0, .17, .42, length$1);
+		}
+		const skipRight = side > 0 && outer === "skipRight";
+		if (!skipRight) main.box(9868426, side * (edge$1 + .24), 0, 0, .56, .07, length$1);
+		for (const inside of [true, false]) {
+			if (inside ? outer === "onlyRight" : skipRight) continue;
+			const dir = side * (inside ? 1 : -1);
+			const x = side * (inside ? mid - .105 : edge$1 + .08);
+			for (let i = 1; i < profile.length; i++) {
+				const y0 = .475 + (i - 1) * .036;
+				const a = x + dir * profile[i - 1], b = x + dir * profile[i];
+				const tint = new THREE.Color(i === 1 || i === profile.length - 1 ? 6910319 : steel$1);
+				main.quad([
+					a,
+					y0,
+					-length$1 / 2
+				], [
+					a,
+					y0,
+					length$1 / 2
+				], [
+					b,
+					y0 + .036,
+					length$1 / 2
+				], [
+					b,
+					y0 + .036,
+					-length$1 / 2
+				], tint);
+			}
+			for (let j = 0; j < length$1 / 4; j++) {
+				const z = -length$1 / 2 + j * 4 + 2;
+				posts.box(frame, x - dir * .155, .452, z, .156, .87, .16);
+				studs.box(inside ? 0xe9b146 : 0xf2eee3, x + dir * .45, .026, z, .095, .03, .095);
+				if (j % 2 === 0) {
+					posts.box(3292220, x - dir * .12, .912, z, .15, .19, .055);
+					studs.box(inside ? 0xffb83c : 0xf3f6ed, x - dir * .12, .921, z, .106, .116, .064);
+				}
+				if (!inside && j % 4 === 0) {
+					posts.box(0xeef2f4, x - dir * .46, .56, z, .13, 1.12, .06);
+					studs.box(2072421, x - dir * .46, .94, z, .135, .22, .07);
+				}
+			}
+		}
+	}
+	for (let j = 0; outer !== "onlyRight" && j < length$1 / 1.6; j++) {
+		const z = -length$1 / 2 + (j + .5) * 1.6;
+		posts.box(3756103, 0, .47, z, .09, .76, .12);
+		posts.box(1989701, 0, 1.195, z, .49, .85, .053, -.29);
+		posts.box(4093528, 0, 1.595, z, .495, .053, .06, -.29);
+	}
+	const rails = main.mesh(metal);
+	rails.receiveShadow = true;
+	const supports = posts.mesh(base, 3);
+	supports.receiveShadow = true;
+	supports.castShadow = true;
+	group.add(rails, supports, studs.mesh(reflect, 3));
+	return group;
+}
+const legends = {
+	plain: [
+		"京沪高速",
+		"上海方向",
+		"Jinghu Expwy",
+		"Shanghai"
+	],
+	mountain: [
+		"青峰岭隧道",
+		"保持车距",
+		"Qingfengling Tunnel",
+		"Keep Distance"
+	],
+	suburb: [
+		"城北互通",
+		"上海方向",
+		"Chengbei Interchange",
+		"Shanghai"
+	]
+};
+function board(biome) {
+	const canvas = document.createElement("canvas");
+	canvas.width = 1536;
+	canvas.height = 384;
+	const g = canvas.getContext("2d");
+	g.fillStyle = "#087151";
+	g.fillRect(0, 0, 1536, 384);
+	g.lineWidth = 8;
+	g.strokeStyle = "#f6f6ed";
+	g.beginPath();
+	__roundRect(g,12, 12, 1512, 360, 21);
+	g.stroke();
+	g.fillStyle = "#bd2635";
+	g.fillRect(71, 61, 193, 45);
+	g.lineWidth = 5;
+	g.strokeRect(71, 61, 193, 151);
+	g.fillStyle = "#fffef7";
+	g.textAlign = "center";
+	g.font = "700 29px \"Microsoft YaHei\",sans-serif";
+	g.fillText("国家高速", 168, 96);
+	g.font = "700 87px Bahnschrift,sans-serif";
+	g.fillText("G2", 168, 194);
+	const [left, right, en1, en2] = legends[biome];
+	g.font = "700 101px \"Microsoft YaHei\",\"PingFang SC\",sans-serif";
+	g.fillText(left, 605, 151, 583);
+	g.fillText(right, 1203, 151, 536);
+	g.font = "600 46px \"Bahnschrift\",sans-serif";
+	g.fillText(en1, 605, 220);
+	g.fillText(en2, 1203, 220);
+	for (const x of [
+		256,
+		768,
+		1280
+	]) {
+		g.fillRect(x - 10, 265, 20, 56);
+		g.beginPath();
+		g.moveTo(x - 44, 298);
+		g.lineTo(x, 345);
+		g.lineTo(x + 44, 298);
+		g.lineTo(x + 24, 298);
+		g.lineTo(x, 317);
+		g.lineTo(x - 24, 298);
+		g.closePath();
+		g.fill();
+	}
+	const map = new THREE.CanvasTexture(canvas);
+	map.colorSpace = THREE.SRGBColorSpace;
+	map.anisotropy = 4;
+	return map;
+}
+function overheadSigns() {
+	const frameParts = new StaticBatch();
+	const column = new THREE.CylinderGeometry(.18, .225, 8.25, 12);
+	for (const x of [.54, edge$1 + .83]) {
+		frameParts.add(column, steel$1, x, 4.125, 0);
+		frameParts.box(9671564, x, .58, 0, .82, 1.16, .94);
+		for (const y of [
+			1.18,
+			6.85,
+			7.87
+		]) frameParts.box(frame, x, y, 0, .46, .1, .56);
+	}
+	for (const z of [-.26, .26]) {
+		for (const y of [6.84, 7.86]) frameParts.box(steel$1, 8.4, y, z, 16.2, .12, .12);
+		for (let j = 0; j < 16; j++) {
+			const x = j + .46;
+			frameParts.beam(0xa9aeab, [
+				x,
+				j % 2 ? 6.84 : 7.86,
+				z
+			], [
+				x + 1,
+				j % 2 ? 7.86 : 6.84,
+				z
+			], .081);
+		}
+	}
+	frameParts.box(7371129, axis, 7.12, .49, 11.36, 2.9, .094);
+	for (let i = -5; i <= 5; i++) frameParts.box(steel$1, axis + i, 7.12, .398, .084, 2.81, .096);
+	const support = frameParts.mesh(new THREE.MeshStandardMaterial({
+		vertexColors: true,
+		metalness: .42,
+		roughness: .54
+	}), 3);
+	support.castShadow = true;
+	const panel = new THREE.PlaneGeometry(11.25, 2.82);
+	const make = (biome) => {
+		const group = new THREE.Group();
+		const face = new THREE.Mesh(panel, new THREE.MeshBasicMaterial({
+			map: board(biome),
+			toneMapped: false
+		}));
+		face.position.set(axis, 7.12, .545);
+		face.layers.set(3);
+		group.add(support.clone(), face);
+		return group;
+	};
+	return {
+		plain: make("plain"),
+		mountain: make("mountain"),
+		suburb: make("suburb")
+	};
+}
+/** 四张 3:1 宽幅海报共用全跨门架。画面以两根立柱为中心，覆盖行车道和应急车道。 */
+function overheadBillboards(textures) {
+	if (!textures.length) return [];
+	const left = .54, right = edge$1 + .83;
+	const centerX = (left + right) / 2, width = right - left, height = width / 3;
+	const bottom = 4.35, top = bottom + height, centerY = (bottom + top) / 2;
+	const parts = new StaticBatch();
+	const column = new THREE.CylinderGeometry(.2, .25, top, 12);
+	for (const x of [left, right]) {
+		parts.add(column, steel$1, x, top / 2, 0);
+		parts.box(9671564, x, .58, 0, .82, 1.16, .94);
+		for (const y of [1.18, 4.109999999999999]) parts.box(frame, x, y, 0, .52, .12, .54);
+	}
+	for (const y of [4.47, top - .12]) parts.box(steel$1, centerX, y, 0, width, .22, .48);
+	for (let j = 0; j < 8; j++) {
+		const x = left + j * width / 8;
+		parts.beam(frame, [
+			x,
+			j % 2 ? bottom : top,
+			0
+		], [
+			x + width / 8,
+			j % 2 ? top : bottom,
+			0
+		], .11);
+	}
+	parts.box(2634297, centerX, centerY, .38, width + .24, height + .24, .28);
+	const support = parts.mesh(new THREE.MeshStandardMaterial({
+		vertexColors: true,
+		metalness: .42,
+		roughness: .54
+	}), 3);
+	support.castShadow = true;
+	const panel = new THREE.PlaneGeometry(width, height);
+	return textures.map((map, index) => {
+		const group = new THREE.Group();
+		group.name = `BillboardPoster-${index}`;
+		const face = new THREE.Mesh(panel, new THREE.MeshBasicMaterial({
+			map,
+			toneMapped: false
+		}));
+		face.name = "BillboardArtwork";
+		face.position.set(centerX, centerY, .54);
+		face.layers.set(3);
+		group.add(support.clone(), face);
+		return group;
+	});
+}
+// src/render/views/ExitRamp.ts
+const { chunkLength: chunkLength$3 } = HIGHWAY_SPEC;
+const white = 0xf3f4e9;
+const steel = 0xa6b0aa;
+/** 按路牌距离缓存纹理。预告牌靠右悬臂安装，分流点门架横跨匝道。 */
+function gantry(meters) {
+	const group = new THREE.Group();
+	const canvas = document.createElement("canvas");
+	canvas.width = 1024;
+	canvas.height = 320;
+	const g = canvas.getContext("2d");
+	g.fillStyle = "#07674e";
+	g.fillRect(0, 0, 1024, 320);
+	g.strokeStyle = "#fafff2";
+	g.lineWidth = 8;
+	g.beginPath();
+	__roundRect(g,10, 10, 1004, 300, 18);
+	g.stroke();
+	g.fillStyle = "#fafff2";
+	g.textAlign = "center";
+	g.font = "700 124px \"Microsoft YaHei\",sans-serif";
+	g.fillText("出口", 207, 167);
+	g.font = "700 69px Bahnschrift,sans-serif";
+	g.fillText("EXIT", 205, 257);
+	g.font = "700 145px Bahnschrift,\"Microsoft YaHei\",sans-serif";
+	g.fillText(meters ? meters >= 1e3 ? meters / 1e3 + " km" : "500 m" : "结算", 563, 208, 358);
+	g.fillStyle = "#ffe96b";
+	g.beginPath();
+	g.moveTo(770, 211);
+	for (const [x, y] of [
+		[885, 96],
+		[841, 96],
+		[841, 55],
+		[961, 55],
+		[961, 175],
+		[920, 175],
+		[920, 130],
+		[804, 245]
+	]) g.lineTo(x, y);
+	g.closePath();
+	g.fill();
+	const map = new THREE.CanvasTexture(canvas);
+	map.colorSpace = THREE.SRGBColorSpace;
+	map.anisotropy = 4;
+	const width = meters ? 7.2 : 8.8;
+	const face = new THREE.Mesh(new THREE.PlaneGeometry(width, width * .3125), new THREE.MeshBasicMaterial({
+		map,
+		toneMapped: false
+	}));
+	const pole = meters ? ROAD_EDGE + .28 : rampOuterX(0) + .3;
+	const center = meters ? pole - 3.1 : rampCenterX(0);
+	face.position.set(center, 6.8, .18);
+	const frame = new StaticBatch();
+	frame.box(5858661, center, 6.8, .08, width, width * .3125, .18);
+	for (const x of meters ? [pole] : [ROAD_EDGE + .52, pole]) {
+		frame.box(steel, x, 3.82, -.24, .24, 7.64, .24);
+		frame.box(7634807, x, .48, -.24, .55, .96, .55);
+	}
+	for (const y of [6.08, 7.54]) frame.box(steel, center, y, -.2, width, .16, .15);
+	group.add(frame.mesh(new THREE.MeshLambertMaterial({ vertexColors: true })), face);
+	return group;
+}
+/** 以分流鼻端为原点。地面、导流标线和护栏分别合批。 */
+function branch(asphalt) {
+	const group = new THREE.Group();
+	const road = new StaticBatch(), rail = new StaticBatch(), paint = new StaticBatch();
+	const color = new THREE.Color(asphalt ? 0xfbfafa : 5527385);
+	const inner = (s) => rampCenterX(s) - RAMP_HALF_WIDTH;
+	road.quad([
+		ROAD_EDGE,
+		.01,
+		85
+	], [
+		ROAD_EDGE + .001,
+		.01,
+		85
+	], [
+		rampOuterX(0),
+		.01,
+		0
+	], [
+		ROAD_EDGE,
+		.01,
+		0
+	], color, color, 0, 0, 2, 20);
+	road.quad([
+		inner(0),
+		.01,
+		0
+	], [
+		rampOuterX(0),
+		.01,
+		0
+	], [
+		rampOuterX(300),
+		.01,
+		-300
+	], [
+		inner(300),
+		.01,
+		-300
+	], color, color, 0, 0, 2, 75);
+	const paving = road.mesh(new THREE.MeshLambertMaterial({
+		map: asphalt ?? null,
+		vertexColors: true
+	}));
+	paving.receiveShadow = true;
+	function line(batch, tint, y, w, h, x0, s0, x1, s1) {
+		batch.box(tint, (x0 + x1) / 2, y, -(s0 + s1) / 2, w, h, Math.hypot(x1 - x0, s1 - s0), -Math.atan2(x1 - x0, s1 - s0));
+	}
+	function side(xAt, from, to, dir) {
+		const x0 = xAt(from), x1 = xAt(to);
+		line(rail, steel, .69, .13, .34, x0, from, x1, to);
+		line(rail, 6647921, .54, .15, .06, x0, from, x1, to);
+		line(paint, white, .023, .17, .012, x0 + .38 * dir, from, x1 + .38 * dir, to);
+		for (let s = from; s < to; s += 4) {
+			const x = xAt(s) - .08 * dir;
+			rail.box(6845042, x, .36, -s, .16, 1.28, .14);
+			paint.box(dir < 0 ? white : 0xffcf45, x, .915, -s, .14, .13, .16);
+		}
+	}
+	side(rampOuterX, -85, 0, -1);
+	side(rampOuterX, 0, 300, -1);
+	side(inner, 0, 300, 1);
+	line(paint, white, .026, .14, .015, ROAD_EDGE, -36, inner(0), 0);
+	for (let s = -29; s <= -3; s += 2.4) line(paint, white, .027, .22, .014, ROAD_EDGE, s, ROAD_EDGE + GORE_WIDTH * (1 + s / 36), s + .84);
+	for (const s of [
+		-53,
+		-25,
+		20,
+		55,
+		90,
+		130,
+		180,
+		230
+	]) {
+		const x = s < 0 ? (ROAD_EDGE + rampOuterX(s)) / 2 : rampCenterX(s);
+		const slope = s < 0 ? .053 : RAMP_SLOPE;
+		line(paint, 0xffdc62, .025, .35, .012, x - 4 * slope, s - 4, x + 3 * slope, s + 3);
+		for (const dir of [-1, 1]) line(paint, 0xffdc62, .026, .35, .012, x + dir, s, x + 3 * slope, s + 3);
+	}
+	const barrel = new THREE.CylinderGeometry(.32, .34, 1, 10);
+	for (let i = 0; i < 4; i++) for (const dir of [-1, 1]) {
+		const x = ROAD_EDGE + GORE_WIDTH / 2 + dir * .34, z = .76 - i * .75;
+		rail.add(barrel, 0xf88017, x, .56, z, 1, 1.12, 1);
+		for (const y of [.28, .72]) paint.add(barrel, white, x, y, z, 1.07, .16, 1.07);
+		rail.add(barrel, 2436659, x, 1.14, z, 1.03, .08, 1.03);
+	}
+	group.add(paving, rail.mesh(new THREE.MeshLambertMaterial({ vertexColors: true })), paint.mesh(new THREE.MeshBasicMaterial({ vertexColors: true })));
+	return group;
+}
+/** 仅在附近创建一套可复用的出口设施，回放跳转时直接根据米标定位。 */
+var ExitRamp = class {
+	asphalt;
+	root = new THREE.Group();
+	boards = /* @__PURE__ */ new Map();
+	lane;
+	fill;
+	constructor(asphalt) {
+		this.asphalt = asphalt;
+	}
+	overlapsSign(z) {
+		return this.root.visible && EXIT_SIGNS.some((meters) => Math.abs(z - this.root.position.z - meters) < 85);
+	}
+	update(distance, playerZ, visibility) {
+		this.root.visible = false;
+		if (distance === null) return null;
+		const exit = EXIT_METERS.find((d) => d - distance <= 2e3 + visibility && d - distance >= -300 - visibility);
+		if (exit === void 0) return null;
+		const gap = exit - distance;
+		this.root.visible = true;
+		this.root.position.z = playerZ - gap;
+		for (const child of this.root.children) child.visible = false;
+		for (const meters of EXIT_SIGNS) {
+			if (Math.abs(gap - meters) > visibility) continue;
+			let board = this.boards.get(meters);
+			if (!board) {
+				board = gantry(meters);
+				board.position.z = meters;
+				this.boards.set(meters, board);
+				this.root.add(board);
+			}
+			board.visible = true;
+		}
+		if (gap > visibility + 85) return null;
+		if (!this.lane) {
+			this.lane = branch(this.asphalt);
+			const rails = barriers("onlyRight");
+			this.fill = [rails, rails.clone()];
+			this.root.add(this.lane, ...this.fill);
+		}
+		this.lane.visible = true;
+		return this.root.position.z;
+	}
+	/** 仅分流口横跨的分段缺右栏，补回两端未开口的部分。 */
+	bridgeGap(sectionCenterZ) {
+		if (!this.fill) return;
+		const center = sectionCenterZ - this.root.position.z;
+		const lo = center - chunkLength$3 / 2, hi = center + chunkLength$3 / 2;
+		const place = (rail, from, to) => {
+			rail.visible = true;
+			rail.position.z = (from + to) / 2;
+			rail.scale.z = (to - from) / chunkLength$3;
+		};
+		if (hi > 85) place(this.fill[0], 85, hi);
+		if (lo < 0) place(this.fill[1], lo, 0);
+	}
+};
 // src/render/views/Daylight.ts
 /** 生成一张经纬图供主镜、后视镜和车漆反射共用。只在启动时生成一次。 */
 function makeDaylight() {
@@ -2976,7 +4010,11 @@ const textures = [
 	"asphalt",
 	"asphalt-normal",
 	"embankment",
-	"roadside-trees"
+	"roadside-trees",
+	"billboard-gx-blue",
+	"billboard-gx-red",
+	"billboard-tts",
+	"billboard-frog-group"
 ];
 const HIGHWAY_FOG_END = 320;
 const HIGHWAY_FOG_MAX = 460;
@@ -3197,7 +4235,7 @@ function pavement(maps) {
 	return mat;
 }
 /** 路面顶点色烘焙高架桥与隧道的遮光，关闭阴影时洞内灯池仍可见。 */
-function roadSurface(section) {
+function roadSurface(section, portal) {
 	const covered = section !== "open";
 	const road = new THREE.PlaneGeometry(TOTAL_ROAD_WIDTH, chunkLength$2, section === "tunnel" ? 14 : 1, covered ? 100 : 1);
 	road.rotateX(-Math.PI / 2);
@@ -3208,307 +4246,15 @@ function roadSurface(section) {
 		let k = 1, pool = 0;
 		if (section === "bridge") k = .48 + .52 * THREE.MathUtils.smoothstep(Math.abs(z + 4.5), 6.3, 8.7);
 		else if (section === "tunnel") {
-			const shade = 1 - THREE.MathUtils.smoothstep(Math.abs(z), 62, 69);
-			pool = (1 + Math.cos(z * Math.PI / 5)) * .5 * shade * (.3 + .7 * Math.cos((x - 3.5) * Math.PI / 9.5) ** 2);
+			const half = chunkLength$2 / 2;
+			const shade = portal === "entrance" ? 1 - THREE.MathUtils.smoothstep(z, half - 14, half) : portal === "exit" ? THREE.MathUtils.smoothstep(z, -half, -half + 14) : 1;
+			pool = (1 - Math.cos(z * Math.PI / 5)) * .5 * shade * (.3 + .7 * Math.cos((x - 3.5) * Math.PI / 9.5) ** 2);
 			k = 1 - shade * .31;
 		}
 		colors.setXYZ(i, k + pool * .61, k + pool * .52, k + pool * .29);
 	}
 	road.setAttribute("color", colors);
 	return road;
-}
-// src/render/views/StaticBatch.ts
-const box = new THREE.BoxGeometry();
-const up = new THREE.Vector3(0, 1, 0);
-const v = new THREE.Vector3();
-const rotate = new THREE.Quaternion();
-const rgb = new THREE.Color();
-/** 共用材质的静态路具写入一个索引缓冲，避免为每根立柱单独分配网格与材质。 */
-var StaticBatch = class {
-	positions = [];
-	colors = [];
-	normals = [];
-	uvs = [];
-	indices = [];
-	get empty() {
-		return !this.indices.length;
-	}
-	vertex(p, c, u, t) {
-		this.positions.push(p.x, p.y, p.z);
-		this.colors.push(c.r, c.g, c.b);
-		this.uvs.push(u, t);
-	}
-	add(shape, color, x, y, z, w = 1, h = 1, d = 1, rotation, repeatX = 1, repeatY = 1) {
-		const start = this.positions.length / 3;
-		const p = shape.getAttribute("position"), n = shape.getAttribute("normal"), uv = shape.getAttribute("uv");
-		rgb.setHex(color);
-		for (let i = 0; i < p.count; i++) {
-			v.set(p.getX(i) * w, p.getY(i) * h, p.getZ(i) * d);
-			if (rotation) v.applyQuaternion(rotation);
-			v.x += x;
-			v.y += y;
-			v.z += z;
-			this.vertex(v, rgb, uv.getX(i) * repeatX, uv.getY(i) * repeatY);
-			v.set(n.getX(i) / w, n.getY(i) / h, n.getZ(i) / d).normalize();
-			if (rotation) v.applyQuaternion(rotation);
-			this.normals.push(v.x, v.y, v.z);
-		}
-		const index = shape.index;
-		if (index) for (let i = 0; i < index.count; i++) this.indices.push(start + index.getX(i));
-		else for (let i = 0; i < p.count; i++) this.indices.push(start + i);
-	}
-	box(color, x, y, z, w, h, d, yaw = 0, repeatX = 1, repeatY = 1) {
-		this.add(box, color, x, y, z, w, h, d, yaw ? rotate.setFromAxisAngle(up, yaw) : void 0, repeatX, repeatY);
-	}
-	beam(color, a, b, width, depth = width) {
-		const [x, y, z] = a;
-		v.set(b[0] - x, b[1] - y, b[2] - z);
-		const length = v.length();
-		rotate.setFromUnitVectors(up, v.normalize());
-		this.add(box, color, (x + b[0]) / 2, (y + b[1]) / 2, (z + b[2]) / 2, width, length, depth, rotate);
-	}
-	/** 四角按左下、右下、右上、左上的顺序给出，可选独立图集坐标及垂直色差。 */
-	quad(a, b, c, d, bottom, top = bottom, u0 = 0, v0 = 0, u1 = 1, v1 = 1) {
-		const first = this.positions.length / 3;
-		this.vertex(v.fromArray(a), bottom, u0, v0);
-		this.vertex(v.fromArray(b), bottom, u1, v0);
-		this.vertex(v.fromArray(c), top, u1, v1);
-		this.vertex(v.fromArray(d), top, u0, v1);
-		v.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).cross(new THREE.Vector3(c[0] - a[0], c[1] - a[1], c[2] - a[2])).normalize();
-		for (let i = 0; i < 4; i++) this.normals.push(v.x, v.y, v.z);
-		this.indices.push(first, first + 1, first + 2, first, first + 2, first + 3);
-	}
-	geometry() {
-		const geo = new THREE.BufferGeometry();
-		geo.setAttribute("position", new THREE.Float32BufferAttribute(this.positions, 3));
-		geo.setAttribute("normal", new THREE.Float32BufferAttribute(this.normals, 3));
-		geo.setAttribute("color", new THREE.Float32BufferAttribute(this.colors, 3));
-		geo.setAttribute("uv", new THREE.Float32BufferAttribute(this.uvs, 2));
-		geo.setIndex(this.indices);
-		geo.computeBoundingSphere();
-		return geo;
-	}
-	mesh(mat, layer = 0) {
-		const result = new THREE.Mesh(this.geometry(), mat);
-		result.layers.set(layer);
-		return result;
-	}
-};
-// src/render/views/RoadFurniture.ts
-const length$1 = HIGHWAY_SPEC.chunkLength;
-const mid = HIGHWAY_SPEC.medianWidth / 2;
-const edge = TOTAL_ROAD_WIDTH / 2;
-const axis = getForwardLaneCenterX(1);
-const steel = 0xb3b5ae;
-const frame = 7898243;
-/** 同一截面沿道路连续拉伸。正反面共用压弯的波形板，折边朝向路面。 */
-function barriers() {
-	const group = new THREE.Group();
-	const main = new StaticBatch(), posts = new StaticBatch(), studs = new StaticBatch();
-	const metal = new THREE.MeshStandardMaterial({
-		metalness: .42,
-		roughness: .48,
-		vertexColors: true,
-		side: THREE.DoubleSide
-	});
-	const base = new THREE.MeshLambertMaterial({ vertexColors: true });
-	const reflect = new THREE.MeshBasicMaterial({ vertexColors: true });
-	const curbWidth = .19;
-	main.box(6907481, 0, .065, 0, 2 * (mid - curbWidth + .01), .13, length$1);
-	main.box(3622981, 0, .74, 0, .28, .12, length$1);
-	const profile = [
-		-.027,
-		.005,
-		.052,
-		.054,
-		.004,
-		-.017,
-		.004,
-		.054,
-		.052,
-		.005,
-		-.027
-	];
-	for (const side of [-1, 1]) {
-		main.box(0xb4b0a4, side * (mid - curbWidth / 2), .112, 0, curbWidth, .22, length$1);
-		main.box(8027506, side * (mid - .23), .28, 0, .17, .42, length$1);
-		main.box(9868426, side * (edge + .24), 0, 0, .56, .07, length$1);
-		for (const inside of [true, false]) {
-			const dir = side * (inside ? 1 : -1);
-			const x = side * (inside ? mid - .105 : edge + .08);
-			for (let i = 1; i < profile.length; i++) {
-				const y0 = .475 + (i - 1) * .036;
-				const a = x + dir * profile[i - 1], b = x + dir * profile[i];
-				const tint = new THREE.Color(i === 1 || i === profile.length - 1 ? 6910319 : steel);
-				main.quad([
-					a,
-					y0,
-					-length$1 / 2
-				], [
-					a,
-					y0,
-					length$1 / 2
-				], [
-					b,
-					y0 + .036,
-					length$1 / 2
-				], [
-					b,
-					y0 + .036,
-					-length$1 / 2
-				], tint);
-			}
-			for (let j = 0; j < length$1 / 4; j++) {
-				const z = -length$1 / 2 + j * 4 + 2;
-				posts.box(frame, x - dir * .155, .452, z, .156, .87, .16);
-				studs.box(inside ? 0xe9b146 : 0xf2eee3, x + dir * .45, .026, z, .095, .03, .095);
-				if (j % 2 === 0) {
-					posts.box(3292220, x - dir * .12, .912, z, .15, .19, .055);
-					studs.box(inside ? 0xffb83c : 0xf3f6ed, x - dir * .12, .921, z, .106, .116, .064);
-				}
-				if (!inside && j % 4 === 0) {
-					posts.box(0xeef2f4, x - dir * .46, .56, z, .13, 1.12, .06);
-					studs.box(2072421, x - dir * .46, .94, z, .135, .22, .07);
-				}
-			}
-		}
-	}
-	for (let j = 0; j < length$1 / 1.6; j++) {
-		const z = -length$1 / 2 + (j + .5) * 1.6;
-		posts.box(3756103, 0, .47, z, .09, .76, .12);
-		posts.box(1989701, 0, 1.195, z, .49, .85, .053, -.29);
-		posts.box(4093528, 0, 1.595, z, .495, .053, .06, -.29);
-	}
-	const rails = main.mesh(metal);
-	rails.receiveShadow = true;
-	const supports = posts.mesh(base, 3);
-	supports.receiveShadow = true;
-	supports.castShadow = true;
-	group.add(rails, supports, studs.mesh(reflect, 3));
-	return group;
-}
-const legends = {
-	plain: [
-		"京沪高速",
-		"上海方向",
-		"Jinghu Expwy",
-		"Shanghai"
-	],
-	mountain: [
-		"青峰岭隧道",
-		"保持车距",
-		"Qingfengling Tunnel",
-		"Keep Distance"
-	],
-	suburb: [
-		"城北互通",
-		"上海方向",
-		"Chengbei Interchange",
-		"Shanghai"
-	]
-};
-function board(biome) {
-	const canvas = document.createElement("canvas");
-	canvas.width = 1536;
-	canvas.height = 384;
-	const g = canvas.getContext("2d");
-	g.fillStyle = "#087151";
-	g.fillRect(0, 0, 1536, 384);
-	g.lineWidth = 8;
-	g.strokeStyle = "#f6f6ed";
-	g.beginPath();
-	__roundRect(g,12, 12, 1512, 360, 21);
-	g.stroke();
-	g.fillStyle = "#bd2635";
-	g.fillRect(71, 61, 193, 45);
-	g.lineWidth = 5;
-	g.strokeRect(71, 61, 193, 151);
-	g.fillStyle = "#fffef7";
-	g.textAlign = "center";
-	g.font = "700 29px \"Microsoft YaHei\",sans-serif";
-	g.fillText("国家高速", 168, 96);
-	g.font = "700 87px Bahnschrift,sans-serif";
-	g.fillText("G2", 168, 194);
-	const [left, right, en1, en2] = legends[biome];
-	g.font = "700 101px \"Microsoft YaHei\",\"PingFang SC\",sans-serif";
-	g.fillText(left, 605, 151, 583);
-	g.fillText(right, 1203, 151, 536);
-	g.font = "600 46px \"Bahnschrift\",sans-serif";
-	g.fillText(en1, 605, 220);
-	g.fillText(en2, 1203, 220);
-	for (const x of [
-		256,
-		768,
-		1280
-	]) {
-		g.fillRect(x - 10, 265, 20, 56);
-		g.beginPath();
-		g.moveTo(x - 44, 298);
-		g.lineTo(x, 345);
-		g.lineTo(x + 44, 298);
-		g.lineTo(x + 24, 298);
-		g.lineTo(x, 317);
-		g.lineTo(x - 24, 298);
-		g.closePath();
-		g.fill();
-	}
-	const map = new THREE.CanvasTexture(canvas);
-	map.colorSpace = THREE.SRGBColorSpace;
-	map.anisotropy = 4;
-	return map;
-}
-function overheadSigns() {
-	const frameParts = new StaticBatch();
-	const column = new THREE.CylinderGeometry(.18, .225, 8.25, 12);
-	for (const x of [.54, edge + .83]) {
-		frameParts.add(column, steel, x, 4.125, 0);
-		frameParts.box(9671564, x, .58, 0, .82, 1.16, .94);
-		for (const y of [
-			1.18,
-			6.85,
-			7.87
-		]) frameParts.box(frame, x, y, 0, .46, .1, .56);
-	}
-	for (const z of [-.26, .26]) {
-		for (const y of [6.84, 7.86]) frameParts.box(steel, 8.4, y, z, 16.2, .12, .12);
-		for (let j = 0; j < 16; j++) {
-			const x = j + .46;
-			frameParts.beam(0xa9aeab, [
-				x,
-				j % 2 ? 6.84 : 7.86,
-				z
-			], [
-				x + 1,
-				j % 2 ? 7.86 : 6.84,
-				z
-			], .081);
-		}
-	}
-	frameParts.box(7371129, axis, 7.12, .49, 11.36, 2.9, .094);
-	for (let i = -5; i <= 5; i++) frameParts.box(steel, axis + i, 7.12, .398, .084, 2.81, .096);
-	const support = frameParts.mesh(new THREE.MeshStandardMaterial({
-		vertexColors: true,
-		metalness: .42,
-		roughness: .54
-	}), 3);
-	support.castShadow = true;
-	const panel = new THREE.PlaneGeometry(11.25, 2.82);
-	const make = (biome) => {
-		const group = new THREE.Group();
-		const face = new THREE.Mesh(panel, new THREE.MeshBasicMaterial({
-			map: board(biome),
-			toneMapped: false
-		}));
-		face.position.set(axis, 7.12, .545);
-		face.layers.set(3);
-		group.add(support.clone(), face);
-		return group;
-	};
-	return {
-		plain: make("plain"),
-		mountain: make("mountain"),
-		suburb: make("suburb")
-	};
 }
 // src/render/views/Crossings.ts
 /** 预制箱梁、支座、检修栏杆和上方的隔离网。 */
@@ -3543,19 +4289,22 @@ function overpass(structure, fittings) {
 	}
 }
 /** 双孔隧道的内壁、拱顶与端墙使用同一截面。洞内的灯光、轮廓标和消防箱按里程布置。 */
-function tunnel(shell, interior, lights) {
+function tunnel(shell, interior, lights, entrance, exit) {
+	const span = HIGHWAY_SPEC.chunkLength;
+	const half = span / 2;
+	const portals = [entrance ? 1 : 0, exit ? -1 : 0].filter((end) => end !== 0);
 	const wall = 0xb5b4aa;
 	const masonry = new THREE.Color(wall);
 	const soffit = new THREE.Color(2436145);
 	const edge = new THREE.Color(4475726);
-	shell.box(wall, 0, 5.3, 0, 2.26, 10.6, 132);
+	shell.box(wall, 0, 5.3, 0, 2.26, 10.6, span);
 	for (const side of [-1, 1]) {
 		const axis = 8.4 * side;
-		shell.box(wall, 16.7 * side, 5.3, 0, 2.06, 10.6, 132);
-		shell.box(7896947, axis, 9.85, 0, 18.6, 1.5, 131.8);
-		for (const end of [-1, 1]) {
-			shell.box(7830648, axis, 10.46, 66.08 * end, 18.6, .26, .52);
-			shell.box(9738129, axis, 9.17, 66.014 * end, 18.6, .12, .13);
+		shell.box(wall, 16.7 * side, 5.3, 0, 2.06, 10.6, span);
+		shell.box(7896947, axis, 9.85, 0, 18.6, 1.5, span);
+		for (const end of portals) {
+			shell.box(7830648, axis, 10.46, (half + .08) * end, 18.6, .26, .52);
+			shell.box(9738129, axis, 9.17, (half + .014) * end, 18.6, .12, .13);
 		}
 		const crossSection = (i) => {
 			const angle = i * Math.PI / 24;
@@ -3569,21 +4318,21 @@ function tunnel(shell, interior, lights) {
 			interior.quad([
 				a.x,
 				a.y,
-				66
+				half
 			], [
 				b.x,
 				b.y,
-				66
+				half
 			], [
 				b.x,
 				b.y,
-				-66
+				-half
 			], [
 				a.x,
 				a.y,
-				-66
+				-half
 			], j < 4 || j >= 20 ? edge : soffit);
-			for (const z of [-66, 66]) {
+			for (const z of portals.map((end) => half * end)) {
 				shell.quad([
 					a.x,
 					a.y,
@@ -3624,33 +4373,34 @@ function tunnel(shell, interior, lights) {
 		}
 		for (const offset of [-1, 1]) {
 			const x = axis + offset * 7.25;
-			interior.box(4080448, x, 2.11, 0, .071, 4.23, 132);
-			interior.box(8423044, x - .043 * offset, 2.19, 0, .048, 2.25, 132);
-			interior.box(1730145, x - .06 * offset, 3.44, 0, .06, .23, 132);
-			lights.box(0xe8bd59, x - .06 * offset, 1.13, 0, .06, .117, 132);
-			for (let i = -65; i <= 65; i += 5) {
+			interior.box(4080448, x, 2.11, 0, .071, 4.23, span);
+			interior.box(8423044, x - .043 * offset, 2.19, 0, .048, 2.25, span);
+			interior.box(1730145, x - .06 * offset, 3.44, 0, .06, .23, span);
+			lights.box(0xe8bd59, x - .06 * offset, 1.13, 0, .06, .117, span);
+			for (let i = -half + 2.5; i < half; i += 5) {
 				interior.box(6318180, x - .081 * offset, 2.21, i, .03, 2.02, .044);
 				lights.box(0xfff3c5, x - .071 * offset, 1.13, i, .052, .16, .43);
 			}
 			for (const i of [
-				-44,
-				14,
-				56
+				-75,
+				-25,
+				25,
+				75
 			]) {
 				interior.box(3160381, x - .093 * offset, 2.03, i, .17, 1.49, 1.16);
 				lights.box(0xb33a2c, x - .19 * offset, 2.03, i, .035, 1.24, 1);
 				lights.box(0xf3efd6, x - .216 * offset, 2.25, i, .04, .16, .64);
 			}
 			const rail = axis + offset * 4.7;
-			interior.box(3159352, rail, 6.72, 0, .53, .31, 132);
-			for (let i = -60; i <= 60; i += 10) {
+			interior.box(3159352, rail, 6.72, 0, .53, .31, span);
+			for (let i = -half + 5; i < half; i += 10) {
 				lights.box(0xfff1c6, rail, 6.536, i, .35, .078, 3.2);
 				lights.box(0xb7b4a5, rail + offset * .19, 6.512, i, .071, .083, 3.31);
 			}
-			for (let i = -65; i <= 65; i += 5) interior.box(1580833, axis + offset * 2.42, 7.13, i, 3.35, .097, .17);
+			for (let i = -half + 2.5; i < half; i += 5) interior.box(1580833, axis + offset * 2.42, 7.13, i, 3.35, .097, .17);
 		}
-		for (const end of [-1, 1]) {
-			const z = 66.08 * end;
+		for (const end of portals) {
+			const z = (half + .08) * end;
 			for (const lane of [
 				0,
 				1,
@@ -3688,9 +4438,11 @@ function tunnel(shell, interior, lights) {
 // src/render/views/Scenery.ts
 const length = HIGHWAY_SPEC.chunkLength;
 const tunnelKey = 5;
-const tunnelAt = (key) => key === tunnelKey;
-const bridgeAt = (key) => key === 4 || key === 8 || key === 10;
+const tunnelAt = (key) => key >= tunnelKey && key < 10;
+const bridgeAt = (key) => key === 4 || key === 10;
 const farmlandAt = (key) => key === 1 || key === 2;
+/** 广告门架避开跨线桥，同时供道路两侧的树木预留净空。 */
+const billboardOffset = (key) => key === 1 ? 0 : key === 4 ? 65 : key === 10 ? -65 : null;
 /** 隧道口按绝对坐标过渡，回放和重试不依赖上一帧光照。 */
 function tunnelCover(s) {
 	return tunnelCoverAt(s);
@@ -3740,7 +4492,7 @@ var Scenery = class {
 			group.add(channel.mesh(this.water));
 		}
 		if (biome === "suburb") city(near, detail, glass, rng);
-		if (tunnelAt(key)) tunnel(near, lining, lights);
+		if (tunnelAt(key)) tunnel(near, lining, lights, key === tunnelKey, key === 9);
 		if (bridgeAt(key)) overpass(near, detail);
 		for (const [pieces, material, layer] of [
 			[
@@ -3943,12 +4695,12 @@ function detailSurface(mat, texture, tunnel) {
       diffuseColor.rgb *= clamp(1.+(stone-.11)*1.1+(streak-.11)*1.32,.66,1.24);
     ` : "";
 		const shade = tunnel ? `
-      vec2 d = vec2(abs(abs(abs(point.x)-8.4)-4.7),abs(mod(point.z+5.,10.)-5.));
+      vec2 d = vec2(abs(abs(abs(point.x)-8.4)-4.7),abs(mod(point.z,10.)-5.));
       float strip = max(0.,1.-smoothstep(1.2,5.,d.y));
       float arc = smoothstep(3.4,6.5,point.y);
       float halo = max(0.,1.-smoothstep(.17,2.6,d.x))*arc;
       float warm = strip*(.32+.68*halo);
-      float ceiling = 1.-smoothstep(.08,.29,abs(mod(point.z+2.5,5.)-2.5));
+      float ceiling = 1.-smoothstep(.08,.29,abs(mod(point.z,5.)-2.5));
       float tile = 1.-smoothstep(.007,.021,abs(mod(point.y,.30)-.15));
       diffuseColor.rgb *= mix(.36,.28,arc)+warm*.86;
       diffuseColor.rgb *= 1.-mix(.17*tile,.26*ceiling,arc);
@@ -4007,27 +4759,28 @@ function terrainHeight(x, s) {
 	return THREE.MathUtils.lerp(verge + (ridge + hills) * peaks, -.45, level);
 }
 /** 洞口以上的山体衔接侧坡，顶点落在拱顶之外，避免穿进隧道内壁。 */
-function rockHeight(x, z) {
-	const crest = 10.52 + smoothstep(66 - abs(z), 0, 47) * (16 + 4 * sin(.09 * x + .07 * z) + 1.45 * cos(x * .35 + z * .17));
-	const outer = 18 + 28 * smoothstep(66 - abs(z), 0, 23);
+function rockHeight(x, s) {
+	const inside = TUNNEL_HALF_LENGTH - abs(s - TUNNEL_CENTER_PHASE);
+	const crest = 10.52 + smoothstep(inside, 0, 47) * (16 + 4 * sin(.09 * x + .07 * s) + 1.45 * cos(x * .35 + s * .17));
+	const outer = 18 + 28 * smoothstep(inside, 0, 23);
 	return crest * (1 - smoothstep(abs(x), 16, outer)) - smoothstep(abs(x), 16, outer);
 }
-function tunnelHill() {
-	const hill = new THREE.PlaneGeometry(92, 132, 46, 44).rotateX(-PI / 2);
+function tunnelHill(key) {
+	const hill = new THREE.PlaneGeometry(92, chunkLength$1, 46, 50).rotateX(-PI / 2);
 	const pos = hill.getAttribute("position");
 	const colors = new THREE.BufferAttribute(new Float32Array(3 * pos.count), 3);
 	const uv = hill.getAttribute("uv");
 	for (let i = 0; i < pos.count; i++) {
-		const x = pos.getX(i), z = pos.getZ(i);
-		pos.setY(i, rockHeight(x, z));
+		const x = pos.getX(i), z = pos.getZ(i), s = (key + .5) * chunkLength$1 - z;
+		pos.setY(i, rockHeight(x, s));
 		colors.setXYZ(i, .63, .91, 1.1);
-		uv.setXY(i, x / 15, z / 15);
+		uv.setXY(i, x / 15, s / 15);
 	}
 	hill.setAttribute("color", colors);
 	hill.computeVertexNormals();
 	return hill;
 }
-function slope(key, textured, trees) {
+function slope(key, textured, trees, interchange) {
 	const positions = [], colors = [], uvs = [], indices = [];
 	const tint = new THREE.Color();
 	const rows = 50, width = distances.length;
@@ -4036,7 +4789,8 @@ function slope(key, textured, trees) {
 		const z = chunkLength$1 * (.5 - row / rows);
 		for (let col = 0; col < width; col++) {
 			const i = positions.length / 3, d = distances[col], x = side * d;
-			const h = terrainHeight(x, s);
+			const hill = terrainHeight(x, s);
+			const h = interchange && x > 0 ? THREE.MathUtils.lerp(Math.min(hill, -.2), hill, smoothstep(x, 41, 58)) : hill;
 			const colorshift = .84 + .16 * cos(2 * PI * s / 48 + x * .32) + .1 * sin(2 * PI * s / 120 - x * .81);
 			const verge = d < 16.5;
 			const mountain = h > 4;
@@ -4146,12 +4900,12 @@ var Terrain = class {
 		skyHaze(this.grass, maps["day-sky"]);
 		skyHaze(this.leaves, maps["day-sky"]);
 	}
-	build(key) {
+	build(key, interchange = false) {
 		const result = new THREE.Group();
 		const canopies = [];
-		const covered = tunnelAt(key), fields = farmlandAt(key);
+		const covered = !interchange && tunnelAt(key), fields = farmlandAt(key);
 		if (covered) {
-			const cover = new THREE.Mesh(tunnelHill(), this.grass);
+			const cover = new THREE.Mesh(tunnelHill(key), this.grass);
 			cover.receiveShadow = true;
 			result.add(cover);
 		}
@@ -4160,10 +4914,13 @@ var Terrain = class {
 		const rand = (a, b) => rng.range(a, b);
 		const midpoint = (key + .5) * chunkLength$1;
 		const region = biomeAt(midpoint);
+		const posterZ = interchange ? null : billboardOffset(key);
 		const tree = (x, z, h, id, close, bush = false) => {
+			if (interchange && x > 0 && x < 58) return;
+			if (posterZ !== null && x > 0 && abs(z - posterZ) < 12) x = Math.max(x, 26);
 			const [left, top, right, bottom, stem] = species[id];
 			const ground = terrainHeight(x, midpoint - z);
-			const baseY = covered && abs(z) < 66 ? Math.max(rockHeight(x, z), ground) : ground;
+			const baseY = covered ? Math.max(rockHeight(x, midpoint - z), ground) : ground;
 			if (close && !bush && baseY === ground) canopies.push({
 				x,
 				z,
@@ -4242,7 +4999,7 @@ var Terrain = class {
 				3
 			]), false);
 		}
-		const earth = new THREE.Mesh(slope(key, !!this.grass.map, canopies), this.grass);
+		const earth = new THREE.Mesh(slope(key, !!this.grass.map, canopies, interchange), this.grass);
 		earth.receiveShadow = true;
 		earth.layers.set(3);
 		result.add(earth, this.mirrorFields.clone());
@@ -4262,16 +5019,28 @@ const { chunkLength, chunksAhead, chunksBehind } = HIGHWAY_SPEC;
 const period = BIOMES.length * BIOME_LENGTH / chunkLength;
 const visibilityBase = 320 + chunkLength / 2 + 15;
 const visibilityMax = 460 + chunkLength / 2 + 15;
+/** 根据绝对路段选择画面，回放、倒车和浮动原点切换时不闪变。 */
+function billboardVariant(index, count) {
+	if (count <= 0) return -1;
+	const rng = new SeededRandom(Math.imul(index, 73244475) + 168);
+	return Math.floor(rng.next() * count);
+}
 /** 使用绝对里程索引分段。景观循环长于前后可见范围，原点平移和回放均可复用同一组静态网格。 */
 var HighwayView = class {
 	root = new THREE.Group();
 	sections = /* @__PURE__ */ new Map();
 	rails = barriers();
+	openRails;
+	exit;
+	inInterchange = false;
 	signs = overheadSigns();
+	billboards;
 	surfaces = {
 		open: roadSurface("open"),
 		bridge: roadSurface("bridge"),
-		tunnel: roadSurface("tunnel")
+		tunnel: roadSurface("tunnel"),
+		tunnelEntrance: roadSurface("tunnel", "entrance"),
+		tunnelExit: roadSurface("tunnel", "exit")
 	};
 	asphalt;
 	mirrorRoad;
@@ -4280,6 +5049,14 @@ var HighwayView = class {
 	detail = 1;
 	constructor(maps = {}) {
 		this.root.name = "HighwayRoot";
+		this.exit = new ExitRamp(maps.asphalt);
+		this.billboards = overheadBillboards([
+			maps["billboard-gx-blue"],
+			maps["billboard-gx-red"],
+			maps["billboard-tts"],
+			maps["billboard-frog-group"]
+		].filter((map) => !!map));
+		this.root.add(this.exit.root);
 		this.asphalt = pavement(maps);
 		this.terrain = new Terrain(maps);
 		this.scenery = new Scenery(maps.asphalt, maps["day-sky"]);
@@ -4290,59 +5067,105 @@ var HighwayView = class {
 		this.mirrorRoad.position.y = .01;
 		this.mirrorRoad.layers.set(4);
 	}
-	update(playerZ, origin, speedKmh = 80) {
+	update(playerZ, origin, speedKmh = 80, distance = null) {
 		const current = Math.floor((origin - playerZ) / chunkLength);
 		const speedFactor = THREE.MathUtils.clamp((speedKmh - 120) / 129, 0, 1);
 		const visibility = visibilityBase + speedFactor * (visibilityMax - visibilityBase);
 		for (const child of this.root.children) child.visible = false;
+		this.inInterchange = false;
+		const splitZ = this.exit.update(distance, playerZ, visibility);
 		for (let i = -chunksBehind; i <= chunksAhead; i++) {
 			const index = current + i;
 			const z = origin - (index + .5) * chunkLength;
 			if (Math.abs(z - playerZ) >= visibility) continue;
 			const key = (index % period + period) % period;
-			let section = this.sections.get(key);
+			const near = z + chunkLength / 2, far = z - chunkLength / 2;
+			const stageCenter = distance === null ? null : distance + playerZ - z;
+			const interchange = stageCenter !== null && (tunnelAt(key) ? tunnelBlockedByInterchange(stageCenter + TUNNEL_CENTER_PHASE - (key + .5) * chunkLength) : exitSection(stageCenter, bridgeAt(key)));
+			const gap = splitZ !== null && near > splitZ + .001 && far < splitZ + 85 - .001;
+			if (gap) this.exit.bridgeGap(z);
+			if (index === current) this.inInterchange = interchange;
+			const sectionId = key + (gap ? 2 : interchange ? 1 : 0) * period;
+			let section = this.sections.get(sectionId);
 			if (!section) {
-				section = this.build(key);
-				this.sections.set(key, section);
+				section = this.build(key, interchange, gap);
+				this.sections.set(sectionId, section);
 				this.root.add(section.group);
 			}
 			section.group.position.z = z;
 			section.group.visible = true;
+			if (section.sign) section.sign.visible = !this.exit.overlapsSign(z + section.sign.position.z);
+			if (section.billboard) {
+				if (section.posterIndex !== index) {
+					const variant = billboardVariant(index, section.billboard.children.length);
+					section.billboard.children.forEach((poster, i) => {
+						poster.visible = i === variant;
+					});
+					section.posterIndex = index;
+				}
+				section.billboard.visible = !this.exit.overlapsSign(z + section.billboard.position.z);
+			}
 			section.forest.visible = this.detail >= .6;
 		}
 	}
-	build(key) {
-		const { group, forest } = this.terrain.build(key);
+	setBillboards(textures) {
+		if (!textures.length) return;
+		this.billboards = overheadBillboards(textures);
+		for (const section of this.sections.values()) {
+			if (section.interchange || section.billboard) continue;
+			const offset = billboardOffset(section.key);
+			if (offset === null) continue;
+			const billboard = new THREE.Group();
+			billboard.name = "OverheadBillboard";
+			billboard.position.z = offset;
+			billboard.add(...this.billboards.map((poster) => poster.clone()));
+			section.group.add(billboard);
+			section.billboard = billboard;
+			section.posterIndex = NaN;
+		}
+	}
+	build(key, interchange, gap) {
+		const { group, forest } = this.terrain.build(key, interchange);
 		group.name = "Highway-" + key;
-		const kind = tunnelAt(key) ? "tunnel" : bridgeAt(key) ? "bridge" : "open";
+		const kind = interchange ? "open" : key === 5 ? "tunnelEntrance" : key === 9 ? "tunnelExit" : tunnelAt(key) ? "tunnel" : bridgeAt(key) ? "bridge" : "open";
 		const road = new THREE.Mesh(this.surfaces[kind], this.asphalt);
 		road.position.y = .01;
 		road.receiveShadow = true;
 		road.layers.set(3);
-		group.add(road, this.mirrorRoad.clone(), this.rails.clone(), this.scenery.build(key));
-		if ([
+		const rails = gap ? this.openRails ??= barriers("skipRight") : this.rails;
+		group.add(road, this.mirrorRoad.clone(), rails.clone());
+		if (!interchange) group.add(this.scenery.build(key));
+		let sign;
+		if (!interchange && [
 			0,
 			2,
 			3,
-			6,
-			7,
-			9,
 			11
 		].includes(key)) {
-			const direction = [
-				2,
-				7,
-				11
-			].includes(key) ? -1 : 1;
+			const direction = [2, 11].includes(key) ? -1 : 1;
 			const biome = key === 3 ? "mountain" : biomeAt((key + .5) * chunkLength);
-			const sign = this.signs[biome].clone();
+			sign = this.signs[biome].clone();
 			if (direction === -1) sign.rotation.y = Math.PI;
 			if (key === 0) sign.position.z = 18;
 			group.add(sign);
 		}
+		let billboard;
+		const offset = billboardOffset(key);
+		if (!interchange && offset !== null && this.billboards.length) {
+			billboard = new THREE.Group();
+			billboard.name = "OverheadBillboard";
+			billboard.position.z = offset;
+			billboard.add(...this.billboards.map((poster) => poster.clone()));
+			group.add(billboard);
+		}
 		return {
 			group,
-			forest
+			forest,
+			sign,
+			billboard,
+			posterIndex: NaN,
+			key,
+			interchange
 		};
 	}
 };
@@ -5591,6 +6414,258 @@ var TrafficView = class {
 		}
 	}
 };
+// src/render/views/CombatView.ts
+const unlit = new THREE.MeshBasicMaterial({
+	vertexColors: true,
+	toneMapped: false
+});
+const ring = new THREE.RingGeometry(.92, 1, 32).rotateX(-Math.PI / 2);
+const ground = new THREE.MeshBasicMaterial({
+	color: 0xffda43,
+	transparent: true,
+	opacity: .72,
+	depthWrite: false
+});
+const cube = new THREE.BoxGeometry(1.52, 1.52, 1.52);
+const sides = new THREE.EdgesGeometry(cube);
+const edge = new THREE.LineBasicMaterial({
+	color: 0xfff49a,
+	toneMapped: false
+});
+const empDome = new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+const empRing = new THREE.RingGeometry(.76, 1, 36).rotateX(-Math.PI / 2);
+let supplyMatCache = null;
+let missileGeoCache = null;
+function getSupplyMaterial() {
+	if (!supplyMatCache) {
+		const canvas = document.createElement("canvas");
+		canvas.width = canvas.height = 128;
+		const pen = canvas.getContext("2d");
+		pen.fillStyle = "#ffd449";
+		pen.fillRect(0, 0, 128, 128);
+		pen.fillStyle = "#142c42";
+		pen.fillRect(7, 7, 114, 114);
+		pen.fillStyle = "#ffe260";
+		pen.textAlign = "center";
+		pen.font = "bold 108px sans-serif";
+		pen.fillText("?", 64, 103);
+		const map = new THREE.CanvasTexture(canvas);
+		map.colorSpace = THREE.SRGBColorSpace;
+		supplyMatCache = new THREE.MeshBasicMaterial({
+			map,
+			toneMapped: false
+		});
+	}
+	return supplyMatCache;
+}
+function getMissileGeometry() {
+	if (!missileGeoCache) {
+		const batch = new StaticBatch();
+		const barrel = new THREE.CylinderGeometry(.32, .34, 2.85, 10).rotateX(Math.PI / 2);
+		batch.add(barrel, 0xffede1, 0, 1.35, 0);
+		batch.add(new THREE.ConeGeometry(.36, 1.15, 10).rotateX(-Math.PI / 2), 0xff3b22, 0, 1.35, -1.95);
+		batch.add(new THREE.ConeGeometry(.36, 3.6, 10).rotateX(Math.PI / 2), 0xffbe22, 0, 1.35, 3.15);
+		batch.add(new THREE.TorusGeometry(.55, .08, 6, 16), 0xff7020, 0, 1.35, .9);
+		batch.box(16724e3, 0, 1.35, 1.15, 1.45, .14, .85);
+		batch.box(16724e3, 0, 1.35, 1.15, .14, 1.45, .85);
+		missileGeoCache = batch.geometry();
+	}
+	return missileGeoCache;
+}
+function supply() {
+	const group = new THREE.Group();
+	const box = new THREE.Mesh(cube, getSupplyMaterial());
+	box.add(new THREE.LineSegments(sides, edge));
+	const light = new THREE.Mesh(ring, ground);
+	light.position.y = .06;
+	group.add(box, light);
+	return group;
+}
+function projectile(kind) {
+	if (kind === "frog") {
+		const group = new THREE.Group();
+		const frog = new MilkFrogMesh();
+		const shock = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({
+			color: 0xffe252,
+			transparent: true,
+			opacity: .75,
+			depthWrite: false,
+			blending: THREE.AdditiveBlending,
+			toneMapped: false
+		}));
+		shock.position.y = .14;
+		shock.scale.setScalar(2.6);
+		group.add(frog, shock);
+		return group;
+	}
+	if (kind === "emp") {
+		const group = new THREE.Group();
+		const dome = new THREE.Mesh(empDome, new THREE.MeshBasicMaterial({
+			color: 5171455,
+			transparent: true,
+			opacity: .36,
+			depthWrite: false,
+			side: THREE.DoubleSide,
+			blending: THREE.AdditiveBlending,
+			toneMapped: false
+		}));
+		const outer = new THREE.Mesh(empRing, new THREE.MeshBasicMaterial({
+			color: 0x9ef6ff,
+			transparent: true,
+			opacity: .92,
+			depthWrite: false,
+			side: THREE.DoubleSide,
+			blending: THREE.AdditiveBlending,
+			toneMapped: false
+		}));
+		outer.position.y = .18;
+		const mid = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({
+			color: 2279679,
+			transparent: true,
+			opacity: .85,
+			depthWrite: false,
+			side: THREE.DoubleSide,
+			blending: THREE.AdditiveBlending,
+			toneMapped: false
+		}));
+		mid.position.y = 1.4;
+		mid.scale.setScalar(.72);
+		group.add(dome, outer, mid);
+		return group;
+	}
+	const group = new THREE.Group();
+	group.add(new THREE.Mesh(getMissileGeometry(), unlit));
+	return group;
+}
+function marker() {
+	const g = new THREE.Group();
+	const triangle = new THREE.ConeGeometry(.32, .42, 4).rotateZ(Math.PI);
+	const red = new THREE.MeshBasicMaterial({
+		color: 0xff3739,
+		toneMapped: false,
+		depthTest: false,
+		depthWrite: false
+	});
+	const pin = new THREE.Mesh(triangle, red);
+	const bar = new THREE.BoxGeometry(2.1, .165, .08);
+	const back = new THREE.Mesh(bar, new THREE.MeshBasicMaterial({
+		color: 2297359,
+		depthTest: false,
+		depthWrite: false
+	}));
+	const health = new THREE.Mesh(bar, red);
+	health.position.y = back.position.y = .42;
+	back.scale.set(1.05, 1.55, 1);
+	back.renderOrder = 8;
+	pin.renderOrder = health.renderOrder = 9;
+	g.add(pin, back, health);
+	return {
+		g,
+		health
+	};
+}
+function reticle() {
+	const batch = new StaticBatch();
+	for (const x of [-1, 1]) for (const y of [-1, 1]) {
+		batch.box(0xffffff, x * .8, y, 0, .48, .068, .07);
+		batch.box(0xffffff, x, y * .8, 0, .068, .48, .07);
+	}
+	const mesh = batch.mesh(new THREE.MeshBasicMaterial({
+		depthTest: false,
+		depthWrite: false,
+		toneMapped: false
+	}));
+	mesh.renderOrder = 7;
+	return mesh;
+}
+var CombatView = class {
+	root = new THREE.Group();
+	boxes = [];
+	shots = /* @__PURE__ */ new Map();
+	wanted = marker();
+	lock = reticle();
+	constructor() {
+		this.root.add(this.wanted.g, this.lock);
+	}
+	update(state, reduced, visible) {
+		const c = state.combat;
+		this.root.visible = !!c && visible && state.mode === "arcade" && !state.demo;
+		if (!this.root.visible || !c) return;
+		const origin = state.originOffsetZ;
+		const s = origin - state.pose.position.z;
+		const time = reduced ? 0 : state.simTime;
+		for (const box of this.boxes) box.visible = false;
+		let boxUsed = 0;
+		for (let i = 0; i < c.boxes.length; i++) {
+			const item = c.boxes[i];
+			if (Math.abs(item.s - s) > 310) continue;
+			let box = this.boxes[boxUsed++];
+			if (!box) {
+				box = supply();
+				this.boxes.push(box);
+				this.root.add(box);
+			}
+			box.visible = true;
+			box.position.set(item.x, 0, origin - item.s);
+			box.children[0].position.y = 1.48 + Math.sin(time * 3.4) * .24;
+			box.children[0].rotation.y = time * 1.6;
+			box.children[1].scale.setScalar(1.48 + Math.sin(time * 4.2) * .22);
+		}
+		for (const pool of this.shots.values()) for (const shot of pool) shot.visible = false;
+		for (const p of c.projectiles) {
+			let pool = this.shots.get(p.kind);
+			if (!pool) this.shots.set(p.kind, pool = []);
+			let obj = pool.find((item) => !item.visible);
+			if (!obj) {
+				obj = projectile(p.kind);
+				pool.push(obj);
+				this.root.add(obj);
+			}
+			obj.visible = true;
+			obj.position.set(p.x, 0, origin - p.s);
+			if (p.kind === "frog") {
+				const frog = obj.children[0];
+				const shock = obj.children[1];
+				frog.bounce(p.age, reduced);
+				const hop = p.age * 3.15 % 1;
+				shock.scale.setScalar(2.2 + hop * 2.8);
+				shock.material.opacity = (reduced ? .3 : .72) * (1 - hop);
+			} else if (p.kind === "emp") {
+				const progress = Math.min(1, p.age / .6);
+				const radius = 28 * (1 - (1 - progress) * (1 - progress));
+				const fade = Math.max(0, 1 - p.age / .85);
+				obj.scale.set(radius, Math.max(.5, radius * .42), radius);
+				for (let cIdx = 0; cIdx < obj.children.length; cIdx++) {
+					const mat = obj.children[cIdx].material;
+					mat.opacity = (reduced ? .25 : cIdx === 0 ? .34 : .92) * fade;
+				}
+			} else obj.rotation.z = reduced ? 0 : p.age * 14;
+		}
+		this.wanted.g.visible = this.lock.visible = false;
+		const p = c.pursuit;
+		if (p?.end === null) {
+			const target = state.traffic.find((car) => car.id === p.targetId);
+			if (target) {
+				const { g, health } = this.wanted;
+				const scale = Math.max(1, Math.abs(target.s - s) * .04);
+				g.visible = true;
+				g.position.set(target.x, vehicleHeight(target) + .44 * scale, origin - target.s);
+				g.scale.setScalar(scale);
+				health.scale.x = p.hp / p.maxHp;
+				health.position.x = (health.scale.x - 1) * 1.05;
+			}
+		}
+		if (c.lock) {
+			const target = state.traffic.find((car) => car.id === c.lock.targetId);
+			if (target) {
+				this.lock.visible = true;
+				this.lock.position.set(target.x, vehicleHeight(target) * .55, origin - target.s);
+				this.lock.scale.set(vehicleWidth(target) * .72, vehicleHeight(target) * .65, 1);
+				this.lock.material.color.setHex(0xff362e);
+			}
+		}
+	}
+};
 // src/render/camera/CameraRig.ts
 /**
 * 驾驶双视角镜头控制器（对应 doc/plan.md §5.1 & doc/architecture.md §5.8）
@@ -5638,6 +6713,18 @@ var CameraRig = class {
 		camera.position.y += 1.7 - progress * .83;
 		camera.lookAt(root.position.x, root.position.y + .3, root.position.z + end * 1.55);
 		camera.fov = camera.aspect < .9 ? 79 : 52;
+		camera.updateProjectionMatrix();
+		this.initialized = false;
+	}
+	exitHighlight(root, camera, progress, reducedMotion) {
+		const t = reducedMotion ? .5 : THREE.MathUtils.smoothstep(progress, 0, 1);
+		const portrait = camera.aspect < .9;
+		camera.position.copy(root.position);
+		camera.position.x -= (portrait ? 5 : 4.5) + 1.9 * t;
+		camera.position.y += 2.2 - .45 * t;
+		camera.position.z += (portrait ? 9 : 6.6) - 1.45 * t;
+		camera.lookAt(root.position.x + .18, root.position.y + .4, root.position.z - .65);
+		camera.fov = portrait ? 68 : 43;
 		camera.updateProjectionMatrix();
 		this.initialized = false;
 	}
@@ -5853,25 +6940,25 @@ var CollisionEffects = class {
 				this.flash.scale.setScalar((.7 + p * 2.8) * sc);
 				this.flash.material.opacity = (1 - p) * .95;
 			}
-			if (t < .65) {
-				const p = t / .65;
+			if (t < .78) {
+				const p = t / .78;
 				const ease = 1 - (1 - p) * (1 - p);
 				this.fireball.visible = true;
-				this.fireball.position.set(originPos.x, originPos.y + .5 + ease * 2.4, worldZ);
-				this.fireball.rotation.set(t * 2.4, t * 3.1, 0);
-				this.fireball.scale.setScalar((.9 + ease * 3.4) * sc);
+				this.fireball.position.set(originPos.x, originPos.y + .6 + ease * 3.4, worldZ);
+				this.fireball.rotation.set(t * 2.8, t * 3.5, 0);
+				this.fireball.scale.setScalar((1.15 + ease * 4.6) * sc);
 				const fMat = this.fireball.material;
-				fMat.color.setHex(p < .35 ? 0xff9a24 : 0xff3b14);
-				fMat.opacity = Math.max(0, (1 - p) * .86);
+				fMat.color.setHex(p < .35 ? 0xffae24 : 0xff3b14);
+				fMat.opacity = Math.max(0, (1 - p) * .92);
 			}
-			if (t < .55) {
-				const p = t / .55;
+			if (t < .68) {
+				const p = t / .68;
 				const ease = 1 - (1 - p) * (1 - p);
 				this.ring.visible = true;
-				this.ring.position.set(originPos.x, Math.max(.22, originPos.y), worldZ);
+				this.ring.position.set(originPos.x, Math.max(.24, originPos.y), worldZ);
 				this.ring.rotation.x = originPos.y > 1.8 ? -Math.PI * .28 : -Math.PI / 2;
-				this.ring.scale.setScalar((1 + ease * 7.8) * sc);
-				this.ring.material.opacity = (1 - p) * .88;
+				this.ring.scale.setScalar((1.2 + ease * 10.5) * sc);
+				this.ring.material.opacity = (1 - p) * .92;
 			}
 			if (t < 1.45) {
 				const p = t / 1.45;
@@ -5894,11 +6981,11 @@ var CollisionEffects = class {
 		}
 	}
 	shake(camera) {
-		if (this.smashBurst && this.age <= .34) {
-			const amp = (1 - this.age / .34) ** 2 * Math.min(1.3, this.smashScale);
-			camera.translateX(Math.cos(this.age * 96) * amp * .048);
-			camera.translateY(Math.sin(this.age * 78) * amp * .062);
-			camera.rotateZ(Math.cos(this.age * 88) * amp * .018);
+		if (this.smashBurst && this.age <= .42) {
+			const amp = (1 - this.age / .42) ** 2 * Math.min(1.65, this.smashScale);
+			camera.translateX(Math.cos(this.age * 96) * amp * .056);
+			camera.translateY(Math.sin(this.age * 78) * amp * .072);
+			camera.rotateZ(Math.cos(this.age * 88) * amp * .022);
 			return;
 		}
 		if (!this.hit || this.age > .46) return;
@@ -5938,6 +7025,7 @@ var SpeedFx = class {
 	postCam = null;
 	postMat = null;
 	copyOrigin = new THREE.Vector2(0, 0);
+	drawSize = new THREE.Vector2();
 	constructor() {
 		const geo = new THREE.BoxGeometry(.022, .022, 1);
 		const mat = new THREE.MeshBasicMaterial({
@@ -6091,7 +7179,7 @@ var SpeedFx = class {
 		if (!active || this.reducedMotion || qualityTier !== "Q2" && qualityTier !== "Q3") return;
 		const blurAmt = THREE.MathUtils.clamp((speedKmh - 130) / 119, 0, 1);
 		if (blurAmt <= .02) return;
-		const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+		const size = renderer.getDrawingBufferSize(this.drawSize);
 		const w = Math.max(1, Math.floor(size.x));
 		const h = Math.max(1, Math.floor(size.y));
 		if (!this.fbTex || this.fbW !== w || this.fbH !== h) {
@@ -6394,7 +7482,7 @@ var MinimalViewer = class {
 		});
 	}
 };
-export { CameraRig, CanvasMirrorSystem, CarView, CollisionEffects, HIGHWAY_FOG_END, HIGHWAY_FOG_MAX, HighwayView, MinimalViewer, SpeedFx, TrafficView, daylight, loadLandscape, skyHaze, tunnelCover, vehicleLength };
+export { CameraRig, CanvasMirrorSystem, CarView, CollisionEffects, CombatView, HIGHWAY_FOG_END, HIGHWAY_FOG_MAX, HighwayView, MinimalViewer, SpeedFx, TrafficView, daylight, loadLandscape, skyHaze, tunnelCover, vehicleLength };
 
 function __roundRect(c,x,y,w,h,r){if(typeof c.roundRect==="function"){c.roundRect(x,y,w,h,r);return;}var a=Array.isArray(r)?r:[r||0,r||0,r||0,r||0];var k=function(v){return Math.max(0,Math.min(v||0,Math.abs(w)/2,Math.abs(h)/2));};var tl=k(a[0]),tr=k(a[1]),br=k(a[2]),bl=k(a[3]);c.moveTo(x+tl,y);c.lineTo(x+w-tr,y);c.quadraticCurveTo(x+w,y,x+w,y+tr);c.lineTo(x+w,y+h-br);c.quadraticCurveTo(x+w,y+h,x+w-br,y+h);c.lineTo(x+bl,y+h);c.quadraticCurveTo(x,y+h,x,y+h-bl);c.lineTo(x,y+tl);c.quadraticCurveTo(x,y,x+tl,y);c.closePath();}
 function __clip(c){if(typeof c.clip==="function"){c.clip();}}

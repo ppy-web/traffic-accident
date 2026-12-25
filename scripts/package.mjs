@@ -18,11 +18,11 @@ async function collect(prefix = '') {
 await collect();
 assert(files['index.html'] && files['licenses/ASSETS.md'] && files['README.txt']);
 await mkdir(output,{recursive:true});
-const target = new URL('critical-distance-v1.zip', output);
+const target = new URL('highway-judge-v2.zip', output);
 await writeFile(target,zipSync(files,{level:6,mtime:new Date(2026,11,19)}));
 const archive = await readFile(target);
 const check = unzipSync(archive);
 assert.equal(Object.keys(check).length,Object.keys(files).length);
 for (const [file,bytes] of Object.entries(files)) assert(bytes.equals(check[file]),'ZIP mismatch: ' + file);
-console.log('output/critical-distance-v1.zip',archive.length,'bytes',Object.keys(files).length,'files verified');
+console.log('output/highway-judge-v2.zip',archive.length,'bytes',Object.keys(files).length,'files verified');
 console.log('SHA-256',createHash('sha256').update(archive).digest('hex'));

@@ -10,7 +10,13 @@ export type CameraMode = 'chase' | 'cockpit';
 export type QualityTier = 'Q3' | 'Q2' | 'Q1' | 'Q0';
 export type ModelMode = 'glb' | 'fallback';
 
+export { nextExit, stageAt } from '../core/world/StageTimeline';
+export type { ItemKind } from '../core/combat/CombatSystem';
+
 export interface HudSnapshot {
+  combat?: import('../core/combat/CombatSystem').CombatState;
+  rampMeters?: number;
+  targetGap?: number;
   loading: boolean;
   loadingProgress: number;
   loadingStatus: string;
@@ -98,6 +104,8 @@ export interface AppCommands {
   slowmo(): void;
   recoverVehicle(): void;
   toggleSiren(): void;
+  useItem(): void;
+  selectItem(slot: number): void;
   setTouchButton(button: 'left' | 'right' | 'throttle' | 'brake', pressed: boolean): void;
 }
 

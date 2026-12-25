@@ -22,6 +22,10 @@ const ASSET_PATHS = {
   'asphalt-normal': 'assets/textures/asphalt-normal.jpg',
   'embankment': 'assets/textures/embankment.jpg',
   'roadside-trees': 'assets/textures/roadside-trees.png',
+  'billboard-gx-blue': 'assets/billboards/gx-blue.jpg',
+  'billboard-gx-red': 'assets/billboards/gx-red.jpg',
+  'billboard-tts': 'assets/billboards/tts.jpg',
+  'billboard-frog-group': 'assets/billboards/frog-group.jpg',
 };
 
 /**

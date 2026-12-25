@@ -5,7 +5,7 @@ import { vehicleKind, type TrafficCar } from '../traffic/TrafficSystem';
 import { VEHICLE_KIND_SPECS } from '../traffic/VehicleKinds';
 import { biomeAt, nextTunnelBounds } from '../world/BiomeTimeline';
 import { getForwardLaneCenterX } from '../world/HighwayConfig';
-import { currentLane } from './encounter';
+import { currentLane, tunnelAccidentSite } from './encounter';
 import type { ScenarioDef, ScenarioInstance, TrafficOverride, WorldQuery } from './types';
 
 function recordFirstInput(incident: Incident, prev: WorldQuery['input'], cur: WorldQuery['input'], simTime: number): void {
@@ -326,9 +326,7 @@ export const tunnelAccidentScenario: ScenarioDef = {
   id: 'tunnelAccident',
   cooldown: 16,
   isAvailable(ctx) {
-    const tunnel = nextTunnelBounds(ctx.playerS);
-    const speed = Math.max(15, -ctx.playerPose.linearVelocity.z);
-    return tunnel.enterS - ctx.playerS <= Math.max(360, speed * 8.0) && ctx.playerS <= tunnel.exitS + 10;
+    return tunnelAccidentSite(ctx.playerS, -ctx.playerPose.linearVelocity.z) !== null;
   },
   canTrigger(ctx, targetId, original) {
     const lane = currentLane(ctx);
@@ -455,13 +453,17 @@ export const rearTruckScenario: ScenarioDef = {
         }
         return {
           incident,
-          getTrafficOverrides: simTime => simTime - incident.start < 6.8 ? [{
+          getTrafficOverrides: simTime => incident.contact === null && simTime - incident.start < 6.8 ? [{
             id: truck.id,
             targetLane: chargeLane,
             approachSpeed: chargeSpeed,
             lateralSpeed: 2.0,
             hazardLights: true,
             honking: true,
+            wrongWay: false,
+            reversing: false,
+            blockade: false,
+            rogue: false,
             ignoreLeader: true,
           }] : [],
           onImpact(t, delta) {

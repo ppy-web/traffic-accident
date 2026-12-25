@@ -292,7 +292,7 @@ stateDiagram-v2
 
 ```ts
 interface ScenarioDef {
-  id: 'A_SUDDEN_BRAKE' | 'B_CUT_IN' | 'C_FALLING_CARGO' /* D–L 预留 */;
+  id: ScenarioType; // 实际取值见 src/core/model.ts：A/B/C、M/N/O/P、D/F/I/J/K（L 为调度器叠加开关）
   cooldown: number;                               // 同类最小间隔
   canTrigger(ctx: WorldQuery): TriggerPlan | null; // 检查车道、车速、可视距离、周边车辆
   start(plan: TriggerPlan, sim: SimContext): ScenarioInstance;

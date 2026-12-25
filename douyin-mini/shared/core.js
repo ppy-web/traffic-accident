@@ -1,198 +1,153 @@
-// src/core/model.ts
-const emptyDamage = () => ({
-	front: 0,
-	rear: 0,
-	left: 0,
-	right: 0
-});
-function damageTotal(damage) {
-	const total = damage.front + damage.rear + damage.left + damage.right;
-	return total >= 100 - 1e-9 ? 100 : total;
-}
-/** 将单次碰撞峰值冲量换算为游戏内车损百分比（待试玩校准的原型公式） */
-function computeDamageAmount(impulse, massKg = 1200, scale = 6, maxSingle = 100) {
-	return Math.min(maxSingle, Math.max(1, (impulse / massKg - .1) * scale));
-}
+// src/core/rng/SeededRandom.ts
 /**
-* 车损模型（对应 plan.md §6.1 & architecture.md §5.5）
-* 只负责数值与分区记录，绝不干预车辆操控参数。
+* 可复现的伪随机数（mulberry32）。
+* 同一种子 + 同一输入序列 → 同一局面，便于复现 bug、写确定性测试和险情重试（architecture.md §9）。
 */
-var DamageModel = class {
-	state = emptyDamage();
-	get damage() {
+var SeededRandom = class {
+	state;
+	constructor(seed = 1) {
+		this.state = seed >>> 0;
+	}
+	/** [0, 1) 均匀分布 */
+	next() {
+		let t = this.state = this.state + 0x6d2b79f5 >>> 0;
+		t = Math.imul(t ^ t >>> 15, t | 1);
+		t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+		return ((t ^ t >>> 14) >>> 0) / 4294967296;
+	}
+	/** [min, max) 均匀分布 */
+	range(min, max) {
+		return min + (max - min) * this.next();
+	}
+	/** 从数组中等概率取一个元素 */
+	pick(items) {
+		return items.length ? items[Math.floor(this.next() * items.length)] : void 0;
+	}
+	getState() {
 		return this.state;
 	}
-	get total() {
-		return damageTotal(this.state);
-	}
-	clone() {
-		return { ...this.state };
-	}
-	setDamage(next) {
-		this.state = {
-			front: Math.max(0, Math.min(100, next.front)),
-			rear: Math.max(0, Math.min(100, next.rear)),
-			left: Math.max(0, Math.min(100, next.left)),
-			right: Math.max(0, Math.min(100, next.right))
-		};
-	}
-	applyUpdate(update, massKg = 1200, options) {
-		const rec = update.record;
-		const beforeTotal = this.total;
-		const prevApplied = rec.appliedDamage;
-		const scale = options?.scale ?? 6;
-		const maxSingle = options?.maxSingleDamage ?? 100;
-		const targetAmount = Math.min(computeDamageAmount(rec.peakImpulse, massKg, scale, maxSingle), prevApplied + 100 - beforeTotal);
-		if (update.isNew) this.state[rec.region] = Math.min(100, this.state[rec.region] + targetAmount);
-		else if (update.prevRegion !== rec.region && prevApplied > 0) {
-			this.state[update.prevRegion] = Math.max(0, this.state[update.prevRegion] - prevApplied);
-			this.state[rec.region] = Math.min(100, this.state[rec.region] + targetAmount);
-		} else {
-			const diff = Math.max(0, targetAmount - prevApplied);
-			this.state[rec.region] = Math.min(100, this.state[rec.region] + diff);
-		}
-		rec.appliedDamage = Math.max(prevApplied, targetAmount);
-		const afterTotal = this.total;
-		const severe = rec.peakImpulse / massKg >= 12;
-		const totaled = afterTotal >= 100 - 1e-9;
-		return {
-			delta: Math.max(0, afterTotal - beforeTotal),
-			severe,
-			totaled
-		};
-	}
-	/** 街机“正义执行”减免车损：仅计极轻微刮擦，绝不因清理违规目标导致报废 */
-	applyReducedScratch(region, amount) {
-		const before = this.total;
-		const maxAllowed = Math.max(0, 95 - before);
-		const applied = Math.min(Math.max(0, amount), maxAllowed);
-		if (applied <= 0) return 0;
-		this.state[region] = Math.min(100, this.state[region] + applied);
-		return applied;
-	}
-	reset() {
-		this.state = emptyDamage();
+	setState(state) {
+		this.state = state >>> 0;
 	}
 };
-// src/core/damage/EndConditionResolver.ts
+/** 生成新会话种子（仅在应用层调用，核心逻辑只消费传入的种子） */
+function randomSeed() {
+	return Math.random() * 0xffffffff >>> 0;
+}
+// src/core/world/HighwayConfig.ts
 /**
-* 终局单次结算锁（对应 plan.md §3.1 & T08）
-* 同一固定步内同时触发"严重碰撞"和"累计车损满 100%"时，只产出一次终局原因。
+* 中国双向六车道高速公路几何规范（对应 doc/plan.md §3.5 & architecture.md §5.2）
+* 车辆沿 −Z 方向行驶（正向车道位于 +X 侧，对向车道位于 −X 侧）。
 */
-var EndConditionResolver = class {
-	pendingSevere = false;
-	pendingTotaled = false;
-	lockedReason = null;
-	get isLocked() {
-		return this.lockedReason !== null;
-	}
-	markSevere() {
-		if (!this.lockedReason) this.pendingSevere = true;
-	}
-	markTotaled() {
-		if (!this.lockedReason) this.pendingTotaled = true;
-	}
-	/** 在当前固定步末尾检查是否需要结束驾驶 */
-	resolve(damagePct, enforcement) {
-		if (this.lockedReason) return null;
-		if (enforcement) return this.lock(enforcement);
-		if (this.pendingTotaled || damagePct >= 100) return this.lock("scrap");
-		if (this.pendingSevere) return this.lock("severe");
-		return null;
-	}
-	lock(reason) {
-		this.lockedReason ??= reason;
-		return this.lockedReason;
-	}
-	reset() {
-		this.pendingSevere = false;
-		this.pendingTotaled = false;
-		this.lockedReason = null;
-	}
+const HIGHWAY_SPEC = {
+	/** 单车道标准宽度（米） */
+	laneWidth: 3.75,
+	/** 每向行车道数量 */
+	lanesPerDirection: 3,
+	/** 应急车道宽度（米） */
+	emergencyLaneWidth: 3,
+	/** 中央隔离带总宽度（米） */
+	medianWidth: 2.4,
+	/** 单个流式道路分段长度（米） */
+	chunkLength: 200,
+	/** 前方预保留分段数（约 1.4 km） */
+	chunksAhead: 7,
+	/** 逆向驾驶时也要覆盖极速雾距（460 m）和后视镜范围。 */
+	chunksBehind: 3,
+	/** 浮动原点触发距离（米） */
+	floatingOriginThreshold: 2e3
 };
-// src/core/damage/ImpactAggregator.ts
-function estimateCabinFactor(impact) {
-	if (impact.region === "left" || impact.region === "right") return impact.localZ !== void 0 && Math.abs(impact.localZ) <= 1.25 ? 1 : .7;
-	return .6;
+const CARRIAGEWAY_WIDTH = HIGHWAY_SPEC.lanesPerDirection * HIGHWAY_SPEC.laneWidth + HIGHWAY_SPEC.emergencyLaneWidth;
+const TOTAL_ROAD_WIDTH = HIGHWAY_SPEC.medianWidth + CARRIAGEWAY_WIDTH * 2;
+/**
+* 返回正向第 laneIndex 条车道的横向中心 X 坐标（0=最内侧快车道, 1=中车道, 2=慢车道, 3=应急车道）
+*/
+function getForwardLaneCenterX(laneIndex) {
+	const innerEdge = HIGHWAY_SPEC.medianWidth / 2;
+	if (laneIndex === 3) return innerEdge + HIGHWAY_SPEC.lanesPerDirection * HIGHWAY_SPEC.laneWidth + HIGHWAY_SPEC.emergencyLaneWidth / 2;
+	return innerEdge + (laneIndex + .5) * HIGHWAY_SPEC.laneWidth;
 }
 /**
-* 碰撞合并器（对应 architecture.md §5.5）
-* 同一碰撞体在 windowSec（默认 0.3 s）内的连续接触合并为一次，持续挤压或先轻触后重撞时
-* 以峰值冲量增量更新，既避免逐帧重复计损，又不会漏掉第一帧之后的真正重击。
+* 返回对向第 laneIndex 条车道的横向中心 X 坐标（位于 −X 侧）
 */
-var ImpactAggregator = class {
-	windowSec;
-	active = /* @__PURE__ */ new Map();
-	history = [];
-	seq = 0;
-	constructor(windowSec = .3) {
-		this.windowSec = windowSec;
+function getOppositeLaneCenterX(laneIndex) {
+	return -getForwardLaneCenterX(laneIndex);
+}
+// src/core/combat/ItemSystem.ts
+const ITEM_KINDS = [
+	"missile",
+	"emp",
+	"frog"
+];
+const lanes = [
+	0,
+	1,
+	2
+];
+/** 独立随机序列。前进里程只决定何时生成，投放后固定世界坐标，不随倒车、浮动原点移动。 */
+var ItemSystem = class {
+	rng = new SeededRandom();
+	nextDistance = 0;
+	nextId = 1;
+	reset(seed) {
+		this.rng.setState(seed ^ 49961825);
+		this.nextDistance = this.rng.range(600, 800);
+		this.nextId = 1;
 	}
-	setWindow(windowSec) {
-		this.windowSec = windowSec;
+	save() {
+		return {
+			seed: this.rng.getState(),
+			nextDistance: this.nextDistance,
+			nextId: this.nextId
+		};
 	}
-	get records() {
-		return this.history;
+	restore(s) {
+		this.rng.setState(s.seed);
+		this.nextDistance = s.nextDistance;
+		this.nextId = s.nextId;
 	}
-	ingest(simTime, rawImpacts, originOffsetZ = 0) {
-		for (const [targetId, rec] of this.active) if (simTime - rec.lastAt > this.windowSec) this.active.delete(targetId);
-		const updates = [];
-		for (const raw of rawImpacts) {
-			const position = raw.point && {
-				x: raw.point.x,
-				y: raw.point.y,
-				s: originOffsetZ - raw.point.z
-			};
-			const existing = this.active.get(raw.id);
-			if (!existing) {
-				const record = {
-					id: `imp-${++this.seq}`,
-					targetId: raw.id,
-					kind: raw.kind,
-					actorId: raw.actorId,
-					position,
-					region: raw.region,
-					peakImpulse: raw.impulse,
-					firstAt: simTime,
-					lastAt: simTime,
-					cabinFactor: estimateCabinFactor(raw),
-					appliedDamage: 0
-				};
-				this.active.set(raw.id, record);
-				this.history.push(record);
-				updates.push({
-					record,
-					isNew: true,
-					prevRegion: record.region,
-					prevPeakImpulse: 0
-				});
-			} else {
-				existing.lastAt = simTime;
-				if (raw.impulse > existing.peakImpulse) {
-					const prevRegion = existing.region;
-					const prevPeakImpulse = existing.peakImpulse;
-					existing.peakImpulse = raw.impulse;
-					existing.region = raw.region;
-					existing.position = position ?? existing.position;
-					existing.cabinFactor = Math.max(existing.cabinFactor, estimateCabinFactor(raw));
-					updates.push({
-						record: existing,
-						isNew: false,
-						prevRegion,
-						prevPeakImpulse
-					});
-				}
+	supply(inv, distance, s, x, pursuing, hazard) {
+		if (pursuing && this.nextDistance > distance + 360 && !inv.boxes.some((b) => b.s > s + 140)) this.nextDistance = distance + 360;
+		if (this.nextDistance > distance + 360 || inv.boxes.length >= 4) return;
+		const nearest = lanes.reduce((a, b) => Math.abs(getForwardLaneCenterX(b) - x) < Math.abs(getForwardLaneCenterX(a) - x) ? b : a);
+		const lane = pursuing && this.rng.next() < .55 ? nearest : this.rng.pick(lanes);
+		inv.boxes.push({
+			id: this.nextId++,
+			s: s + Math.max(0, this.nextDistance - distance),
+			x: getForwardLaneCenterX(lane),
+			kind: this.rng.pick(ITEM_KINDS)
+		});
+		const stage = Math.min(3, Math.floor(this.nextDistance / 1e4));
+		const spacing = this.nextDistance < 2e3 ? this.rng.range(600, 800) : pursuing ? this.rng.range(145, 220) : this.rng.range(410, 570) - stage * 45;
+		this.nextDistance += (hazard && distance >= 2e3 ? 1.35 : 1) * spacing;
+	}
+	pickUp(inv, prevS, s, x) {
+		let picked = false;
+		for (let i = inv.boxes.length - 1; i >= 0; i--) {
+			const box = inv.boxes[i];
+			if (box.s < s - 35 || box.s > s + 800) {
+				inv.boxes.splice(i, 1);
+				continue;
 			}
+			if (box.s < Math.min(prevS, s) - 2 || box.s > Math.max(prevS, s) + 2 || Math.abs(box.x - x) > 1.48) continue;
+			const existing = inv.slots.find((s) => s?.kind === box.kind && s.count < 99);
+			if (existing) {
+				existing.count = Math.min(99, existing.count + 10);
+				inv.boxes.splice(i, 1);
+				picked = true;
+				continue;
+			}
+			const slot = inv.slots.indexOf(null);
+			if (slot < 0) continue;
+			inv.slots[slot] = {
+				kind: box.kind,
+				count: 10
+			};
+			if (!inv.slots[inv.selected]) inv.selected = slot;
+			inv.boxes.splice(i, 1);
+			picked = true;
 		}
-		return updates;
-	}
-	clearActive() {
-		this.active.clear();
-	}
-	reset() {
-		this.active.clear();
-		this.history.length = 0;
-		this.seq = 0;
+		return picked;
 	}
 };
 // src/core/traffic/VehicleKinds.ts
@@ -411,14 +366,1397 @@ function pickArcadeKind(biome, roll, lane, behind) {
 	if (roll < .68) return "truck";
 	return "sedan";
 }
+// src/core/traffic/TrafficSystem.ts
+const TRUCK_LENGTH = 8.17;
+const vehicleKind = (car) => car.kind ?? (car.truck ? "truck" : "sedan");
+const vehicleLength = (car) => VEHICLE_KIND_SPECS[vehicleKind(car)].length;
+const vehicleWidth = (car) => VEHICLE_KIND_SPECS[vehicleKind(car)].width;
+const vehicleHeight = (car) => VEHICLE_KIND_SPECS[vehicleKind(car)].height;
+const LANES = [
+	0,
+	1,
+	2
+];
+const BACK = 340;
+const FRONT = 520;
+function acceleration(car, leader) {
+	const v = car.speed;
+	let penalty = 0;
+	if (leader) {
+		const gap = Math.max(.1, (leader.s - car.s) * car.direction - (vehicleLength(car) + vehicleLength(leader)) / 2);
+		penalty = ((2.5 + Math.max(0, v * 1.35 + v * (v - leader.speed) / (2 * Math.sqrt(6)))) / gap) ** 2;
+	}
+	return Math.max(-9, 2 * (1 - (v / car.cruise) ** 4 - penalty));
+}
+/** 绝对沿路坐标 s 向前递增。换原点只影响显示与刚体坐标，不影响跟车。 */
+var TrafficSystem = class {
+	cars = [];
+	reset(rng, arcade = false) {
+		this.cars.length = 0;
+		const add = (lane, s, kmh, direction, truck, kindOverride) => {
+			const x = direction === 1 ? getForwardLaneCenterX(lane) : getOppositeLaneCenterX(lane === 3 ? 2 : lane);
+			const kind = kindOverride ?? (truck ? "truck" : "sedan");
+			const spec = VEHICLE_KIND_SPECS[kind];
+			const speed = kmh / 3.6;
+			const isTruck = kind === "truck";
+			this.cars.push({
+				id: this.cars.length + 1,
+				lane,
+				direction,
+				s,
+				x,
+				prevS: s,
+				prevX: x,
+				speed,
+				cruise: speed,
+				yaw: direction === 1 ? 0 : Math.PI,
+				braking: false,
+				cooldown: 0,
+				truck: isTruck,
+				loaded: isTruck,
+				kind,
+				rogue: arcade && spec.innateRogue,
+				wobblePhase: arcade && rng ? rng.range(0, Math.PI * 2) : 0
+			});
+		};
+		for (const lane of LANES) {
+			const baseOffset = [
+				-32,
+				-54,
+				-48
+			][lane];
+			const offset = rng ? baseOffset + rng.range(-16, 16) : baseOffset;
+			const spacing = [
+				168,
+				204,
+				184
+			][lane];
+			for (let i = -1; i <= 2; i++) {
+				const baseSpeed = [
+					108,
+					84,
+					92
+				][lane] + i * (lane === 1 ? 0 : -4);
+				const speed = rng ? Math.max(60, baseSpeed + rng.range(-4, 4)) : baseSpeed;
+				let forwardS = i === 1 && lane === 2 ? 51 : offset + spacing * i;
+				if (rng) {
+					forwardS += rng.range(-10, 10);
+					if (lane === 1 && forwardS > -35 && forwardS < 45) forwardS = forwardS < 0 ? -42 : 52;
+					else if (lane !== 1 && Math.abs(forwardS) < 12) forwardS = forwardS < 0 ? -18 : 18;
+				}
+				const defaultTruck = i === (lane === 1 ? 1 : 2);
+				let fwdKind;
+				let fwdSpeed = speed;
+				if (arcade && rng && !defaultTruck) {
+					if (lane === 0 && i === 0) fwdKind = "suv";
+					else if (lane === 1 && i === 2) fwdKind = "van";
+					else if (lane === 2 && i === 0) {
+						fwdKind = "bus";
+						fwdSpeed = 88;
+					} else if (lane === 2 && i === 2 && forwardS > 95) {
+						fwdKind = rng.next() < .55 ? "etrike" : "ebike";
+						const range = VEHICLE_KIND_SPECS[fwdKind].cruiseKmh;
+						fwdSpeed = rng.range(range[0], range[1]);
+					}
+				}
+				add(lane, forwardS, fwdSpeed, 1, defaultTruck, fwdKind);
+				const oppS = 52 + lane * 67 + i * 159 + (rng ? rng.range(-18, 18) : 0);
+				const oppSpeed = 114 - lane * 14 + (rng ? rng.range(-4, 4) : 0);
+				const oppKind = arcade && !(lane === 2 && i === 0) && lane === 1 && i === 1 ? "bus" : void 0;
+				if (lane === 2 && i === 2) add(3, 72, VEHICLE_KIND_SPECS.police.cruiseKmh[0], 1, false, "police");
+				else add(lane, oppS, oppSpeed, -1, lane === 2 && i === 0, oppKind);
+			}
+		}
+		if (arcade && rng) {
+			add(3, 165 + rng.range(0, 35), rng.range(28, 38), 1, false, "etrike");
+			add(2, 260 + rng.range(0, 45), rng.range(36, 48), 1, false, "ebike");
+			add(3, 390 + rng.range(0, 55), rng.range(20, 28), 1, false, "tractor");
+		}
+	}
+	/** 新增的车只从视距外加入，每级各增加一辆同向车和对向车。 */
+	growTo(count, playerS, rng, arcade = false, biome = "plain") {
+		while (this.cars.length < count) {
+			const id = this.cars.length + 1;
+			const direction = id % 2 === 0 ? -1 : 1;
+			const pickEmergency = arcade && direction === 1 && id % 9 === 0;
+			const lane = pickEmergency ? 3 : rng.pick(LANES);
+			const x = direction === 1 ? getForwardLaneCenterX(lane) : getOppositeLaneCenterX(lane === 3 ? 2 : lane);
+			const behind = direction === 1 && !pickEmergency && id % 4 === 1;
+			let s = playerS + (behind ? -350 : 365);
+			while (this.cars.some((c) => Math.abs(c.x - x) < 2 && Math.abs(c.s - s) < 50)) s += behind ? -55 : 55;
+			const kind = arcade ? pickArcadeKind(biome, rng.next(), lane, behind) : !behind && id % 5 === 0 ? "truck" : "sedan";
+			const spec = VEHICLE_KIND_SPECS[kind];
+			const truck = kind === "truck";
+			const speed = arcade ? behind ? rng.range(30, 35) : rng.range(spec.cruiseKmh[0], spec.cruiseKmh[1]) / 3.6 : behind ? rng.range(30, 34) : rng.range(21, truck ? 25 : 30);
+			this.cars.push({
+				id,
+				lane,
+				direction,
+				s,
+				x,
+				prevS: s,
+				prevX: x,
+				speed,
+				cruise: speed,
+				truck,
+				loaded: truck,
+				kind,
+				rogue: arcade && spec.innateRogue,
+				wobblePhase: arcade ? rng.range(0, Math.PI * 2) : 0,
+				yaw: direction === 1 ? 0 : Math.PI,
+				braking: false,
+				cooldown: 0
+			});
+		}
+	}
+	/** 街机模式正义执行：沿车头正前方高抛撞飞；可选当场或飞行途中二次爆炸 */
+	launchRogue(carId, playerSpeedMs, playerX, explodeAtAge, allowPolice = false, powerBoost = 1) {
+		const car = this.cars.find((c) => c.id === carId);
+		if (!car || car.smashed || !allowPolice && car.kind === "police") return null;
+		const lightBoost = VEHICLE_KIND_SPECS[vehicleKind(car)].lightTarget ? 1.28 : 1.05;
+		car.smashed = true;
+		car.explodeAtAge = explodeAtAge;
+		car.exploded = false;
+		const sideOffset = car.x - playerX;
+		const pushSide = Math.abs(sideOffset) > .15 ? Math.sign(sideOffset) : car.id % 2 === 0 ? 1 : -1;
+		car.launchAge = 0;
+		car.launchY = .3;
+		car.launchPitch = 0;
+		car.launchRoll = 0;
+		car.launchVx = pushSide * (2.6 + Math.min(3.8, playerSpeedMs * .055)) * lightBoost * (.85 + powerBoost * .45);
+		car.launchVy = (11.5 + Math.min(8.5, playerSpeedMs * .14)) * lightBoost * powerBoost;
+		car.launchVz = Math.max(40, playerSpeedMs * 1.48 + 16) * (.75 + powerBoost * .35);
+		return car;
+	}
+	/**
+	* 碰撞反馈：路人车与巡逻警车被撞都不会纹丝不动！
+	* - 巡逻警车：轻微剐蹭时摇晃偏离并保留继续行驶；高速重撞则高抛翻滚撞飞
+	* - 大车（货车/大客车）：沉重撞偏离路线、车身剧烈摇晃并开启双闪急刹
+	* - 小车（轿车/SUV/面包车）：高速碰撞直接翻滚撞飞，低速轻擦则大幅甩尾偏离路线
+	*/
+	reactToImpact(carId, playerSpeedMs, playerX, impulseRatio, region) {
+		const car = this.cars.find((c) => c.id === carId);
+		if (!car || car.smashed || car.direction < 0 || car.bounty) return null;
+		const kind = vehicleKind(car);
+		const isHeavy = kind === "truck" || kind === "bus";
+		const isPolice = kind === "police";
+		const sideOffset = car.x - playerX;
+		let pushSide = Math.abs(sideOffset) > .12 ? Math.sign(sideOffset) : 0;
+		if (pushSide === 0) pushSide = car.x > (HIGHWAY_SPEC.medianWidth / 2 + TOTAL_ROAD_WIDTH / 2) * .5 ? -1 : 1;
+		if (isPolice ? impulseRatio >= (region === "left" || region === "right" ? 7.2 : 5.2) : !isHeavy && (impulseRatio >= 3 || playerSpeedMs >= 22)) {
+			car.smashed = true;
+			car.exploded = false;
+			car.explodeAtAge = void 0;
+			car.knockTimer = 0;
+			car.launchAge = 0;
+			car.launchY = .28;
+			car.launchPitch = 0;
+			car.launchRoll = 0;
+			const forceScale = Math.min(1.4, .85 + impulseRatio * .04);
+			car.launchVx = pushSide * (4.4 + Math.min(5.2, playerSpeedMs * .08)) * forceScale;
+			car.launchVy = (8.2 + Math.min(5.8, playerSpeedMs * .11)) * forceScale;
+			car.launchVz = Math.max(32, playerSpeedMs * 1.32 + 12);
+			return "launched";
+		}
+		const heavyScale = isHeavy ? 1 : isPolice ? .85 : 1.35;
+		const clampedImp = Math.max(2, Math.min(24, impulseRatio));
+		car.knockTimer = isHeavy ? 2.1 : isPolice ? 1.35 : 1.5;
+		car.knockPhase = 0;
+		car.knockVx = pushSide * Math.min(9, (3.6 + clampedImp * .26) * heavyScale);
+		car.knockYaw = -pushSide * Math.min(.46, (.2 + clampedImp * .013) * heavyScale);
+		car.knockRoll = pushSide * Math.min(.3, (.14 + clampedImp * .008) * heavyScale);
+		car.speed = Math.max(car.speed, Math.min(36, car.speed + Math.min(9, 2.2 + clampedImp * .32)));
+		car.hazardLights = true;
+		car.braking = true;
+		car.cooldown = Math.max(car.cooldown, 3);
+		return "deflected";
+	}
+	leader(car, x, player) {
+		let closest;
+		let gap = 1e400;
+		if (car.direction === 1 && Math.abs(player.x - x) < 1.95 && player.s > car.s) {
+			closest = player;
+			gap = player.s - car.s;
+		}
+		for (const other of this.cars) {
+			if (other.smashed || other.wrongWay || other.direction !== car.direction || Math.abs(other.x - x) > 1.95) continue;
+			const ds = (other.s - car.s) * car.direction;
+			if (ds > 0 && ds < gap) {
+				gap = ds;
+				closest = other;
+			}
+		}
+		return closest;
+	}
+	chooseLane(car, player, current) {
+		if (car.direction < 0 || car.lane === 3 || car.wrongWay || car.reversing || car.smashed) return;
+		if (VEHICLE_KIND_SPECS[vehicleKind(car)].innateRogue) return;
+		if (car.cooldown > 0 || current > -.6) return;
+		car.cooldown = 1;
+		for (const lane of LANES) {
+			if (Math.abs(lane - car.lane) !== 1) continue;
+			const x = getForwardLaneCenterX(lane);
+			if (Math.abs(x - player.x) < 2.5 && Math.abs(player.s - car.s) < 45) continue;
+			if (acceleration(car, this.leader(car, x, player)) < current + .8) continue;
+			if (this.cars.some((other) => other !== car && other.direction > 0 && (other.lane === lane || Math.abs(other.x - x) < 2) && (Math.abs(other.s - car.s) < 32 || other.s < car.s && acceleration(other, car) < -2.5))) continue;
+			car.lane = lane;
+			car.cooldown = 7;
+			break;
+		}
+	}
+	step(h, player, brakingOrOverrides, cargo) {
+		const overrides = typeof brakingOrOverrides === "number" ? [{
+			id: brakingOrOverrides,
+			braking: true,
+			brakeDecel: -7
+		}] : brakingOrOverrides;
+		for (const car of this.cars) {
+			car.prevS = car.s;
+			car.prevX = car.x;
+			car.cooldown = Math.max(0, car.cooldown - h);
+			if (car.smashed) {
+				car.launchAge = (car.launchAge ?? 0) + h;
+				car.launchVy = (car.launchVy ?? 0) - 16.5 * h;
+				car.x += (car.launchVx ?? 0) * h;
+				car.s += (car.launchVz ?? 0) * h;
+				car.launchY = Math.max(0, (car.launchY ?? 0) + (car.launchVy ?? 0) * h);
+				car.yaw += 8.6 * h;
+				car.launchPitch = (car.launchPitch ?? 0) + 7.2 * h;
+				car.launchRoll = (car.launchRoll ?? 0) + 10.4 * h;
+				if (car.launchAge > 2.6) this.recycleCar(car, player, Math.max(FRONT, player.speed * 9.5));
+				continue;
+			}
+			if (car.disabledSec || car.slipSec) {
+				car.disabledSec = Math.max(0, (car.disabledSec ?? 0) - h);
+				car.slipSec = Math.max(0, (car.slipSec ?? 0) - h);
+				car.braking = true;
+				car.hazardLights = true;
+				car.speed = Math.max(0, car.speed - (car.disabledSec ? 13 : 8) * h);
+				car.s += car.speed * (car.wrongWay || car.reversing ? -1 : car.direction) * h;
+				const sway = car.slipSec ? .56 * Math.sin(car.slipSec * Math.PI * 2 / 1.5) : 0;
+				car.yaw = (car.wrongWay || car.direction < 0 ? Math.PI : 0) + sway;
+				const halfWidth = vehicleWidth(car) * .5 + .1;
+				const minX = car.direction > 0 ? HIGHWAY_SPEC.medianWidth / 2 + halfWidth : -TOTAL_ROAD_WIDTH / 2 + halfWidth;
+				const maxX = car.direction > 0 ? TOTAL_ROAD_WIDTH / 2 - halfWidth : -HIGHWAY_SPEC.medianWidth / 2 - halfWidth;
+				car.x = Math.min(maxX, Math.max(minX, car.x - Math.sin(sway) * Math.min(7, car.speed) * h));
+				if (!car.disabledSec && !car.slipSec) car.hazardLights = false;
+				continue;
+			}
+			if ((car.knockTimer ?? 0) > 0) {
+				const remaining = Math.max(0, (car.knockTimer ?? 0) - h);
+				car.knockTimer = remaining;
+				car.knockPhase = (car.knockPhase ?? 0) + h * 7.8;
+				const decay = Math.min(1, remaining / 1.4);
+				car.braking = remaining > .35;
+				car.speed = Math.max(8, car.speed - 3.6 * h);
+				car.s += car.speed * h;
+				car.knockVx = (car.knockVx ?? 0) * Math.exp(-2.1 * h);
+				car.x += (car.knockVx ?? 0) * h;
+				const halfW = vehicleWidth(car) * .5 + .15;
+				const minX = HIGHWAY_SPEC.medianWidth / 2 + halfW;
+				const maxX = TOTAL_ROAD_WIDTH / 2 - halfW;
+				if (car.x < minX) {
+					car.x = minX;
+					car.knockVx = Math.abs(car.knockVx ?? 0) * .45;
+				} else if (car.x > maxX) {
+					car.x = maxX;
+					car.knockVx = -Math.abs(car.knockVx ?? 0) * .45;
+				}
+				const sway = Math.sin(car.knockPhase) * decay;
+				const rollWave = Math.sin(car.knockPhase * 1.15) * decay;
+				car.yaw = (car.knockYaw ?? 0) * sway;
+				car.launchRoll = (car.knockRoll ?? 0) * rollWave;
+				if (remaining <= 0) {
+					car.knockVx = 0;
+					car.knockYaw = 0;
+					car.knockRoll = 0;
+					car.launchRoll = 0;
+					if (car.kind === "police") {
+						car.lane = 3;
+						car.hazardLights = false;
+					} else {
+						let nearestLane = 1;
+						let bestDist = 1e400;
+						for (const lane of LANES) {
+							const dist = Math.abs(car.x - getForwardLaneCenterX(lane));
+							if (dist < bestDist) {
+								bestDist = dist;
+								nearestLane = lane;
+							}
+						}
+						car.lane = nearestLane;
+					}
+				}
+				continue;
+			}
+			const patrol = car.kind === "police";
+			if (patrol) car.lane = 3;
+			const override = patrol ? void 0 : overrides?.find((o) => o.id === car.id);
+			if (override?.targetLane !== void 0) car.lane = override.targetLane;
+			if (override?.hazardLights !== void 0) car.hazardLights = override.hazardLights;
+			if (override?.reversing !== void 0) car.reversing = override.reversing;
+			if (override?.wrongWay !== void 0) car.wrongWay = override.wrongWay;
+			car.honking = !!override?.honking;
+			if (override?.blockade !== void 0) car.blockade = override.blockade;
+			else if (!override) car.blockade = false;
+			if (override?.wrecked !== void 0) car.wrecked = override.wrecked;
+			if (override?.rogue !== void 0) car.rogue = override.rogue;
+			else if (!car.wrongWay && !car.reversing && !car.blockade) car.rogue = VEHICLE_KIND_SPECS[vehicleKind(car)].innateRogue;
+			if (car.wrecked) {
+				car.speed = 0;
+				car.braking = false;
+				car.hazardLights = true;
+				if (override?.fixedYaw !== void 0) car.yaw = override.fixedYaw;
+				const backEdgeWreck = Math.max(BACK, player.speed * 5.5, -player.speed * 9.5);
+				if (car.s - player.s < -backEdgeWreck) this.recycleCar(car, player, Math.max(FRONT, player.speed * 9.5));
+				continue;
+			}
+			if (car.wrongWay || car.reversing) {
+				const desiredSpeed = override?.approachSpeed ?? (car.wrongWay ? 23 : 6.5);
+				car.speed = Math.max(0, car.speed + Math.max(-6, Math.min(6, (desiredSpeed - car.speed) * 2.5)) * h);
+				car.braking = false;
+				car.s -= car.speed * h;
+				const targetX = override?.targetX ?? getForwardLaneCenterX(car.lane);
+				const limit = override?.lateralSpeed ?? 2.2;
+				const lateral = Math.max(-limit, Math.min(limit, (targetX - car.x) * 3.5));
+				car.x += lateral * h;
+				car.yaw = car.wrongWay ? Math.PI + Math.atan2(lateral, Math.max(5, car.speed)) : -Math.atan2(lateral, Math.max(5, car.speed));
+			} else {
+				let leader = override?.ignoreLeader ? void 0 : this.leader(car, car.x, player);
+				if (!override?.ignoreLeader && cargo && car.direction > 0 && cargo.s > car.s && Math.abs(cargo.x - car.x) < 1.9 && (!leader || cargo.s < leader.s)) leader = cargo;
+				let a = override?.ignoreLeader ? 0 : acceleration(car, leader);
+				if (override?.approachSpeed !== void 0) {
+					const maxAccel = override.ignoreLeader || car.bounty ? 9.5 : 3.2;
+					const minAccel = override.ignoreLeader || car.bounty ? -6 : -3.8;
+					const desired = Math.max(minAccel, Math.min(maxAccel, (override.approachSpeed - car.speed) * 1.8));
+					a = leader ? Math.min(desired, acceleration({
+						...car,
+						cruise: Math.max(42, override.approachSpeed)
+					}, leader)) : desired;
+				}
+				if (override?.braking) a = Math.min(a, override.brakeDecel ?? -7);
+				if (!override) this.chooseLane(car, player, a);
+				car.braking = !override?.ignoreLeader && a < -.8;
+				car.speed = Math.max(0, car.speed + a * h);
+				car.s += car.direction * car.speed * h;
+				const kindSpec = VEHICLE_KIND_SPECS[vehicleKind(car)];
+				const wobbleFreq = kindSpec.wobbleFreq;
+				const wobbleAmp = override?.wobbleAmp ?? kindSpec.wobbleAmp;
+				let wobbleOffset = 0;
+				if (car.direction > 0 && wobbleAmp > 0) {
+					car.wobblePhase = (car.wobblePhase ?? 0) + h * (override?.wobbleFreq ?? wobbleFreq);
+					wobbleOffset = Math.sin(car.wobblePhase) * wobbleAmp;
+				}
+				const laneCenter = car.direction === 1 ? getForwardLaneCenterX(car.lane) : getOppositeLaneCenterX(car.lane === 3 ? 2 : car.lane);
+				const target = (override?.targetX ?? laneCenter) + wobbleOffset;
+				const limit = override?.lateralSpeed ?? (wobbleAmp > 0 ? 2.8 : 1.6);
+				const gain = override?.lateralSpeed ? 4 : wobbleAmp > 0 ? 2.5 : 2;
+				const lateral = Math.max(-limit, Math.min(limit, (target - car.x) * gain));
+				car.x += lateral * h;
+				car.yaw = car.direction < 0 ? Math.PI : -Math.atan2(lateral, Math.max(5, car.speed));
+			}
+			const backEdge = Math.max(BACK, player.speed * 5.5, -player.speed * 9.5);
+			const frontEdge = Math.max(FRONT, player.speed * 9.5);
+			const relative = car.s - player.s;
+			const moveVel = car.wrongWay || car.reversing ? -car.speed : car.direction * car.speed;
+			if (!car.bounty && (relative < -backEdge && moveVel < player.speed || relative > frontEdge && moveVel > player.speed)) {
+				const edge = relative > frontEdge ? -backEdge : frontEdge;
+				this.recycleCar(car, player, edge);
+			}
+		}
+	}
+	recycleCar(car, player, edge) {
+		const laneCenter = car.direction === 1 ? getForwardLaneCenterX(car.lane) : getOppositeLaneCenterX(car.lane === 3 ? 2 : car.lane);
+		let s = player.s + edge;
+		for (let attempt = 0; attempt < this.cars.length; attempt++) {
+			if (!this.cars.some((o) => o !== car && !o.smashed && Math.abs(o.x - laneCenter) < 2 && Math.abs(o.s - s) < 55)) break;
+			s += Math.sign(edge) * 56;
+		}
+		const spec = VEHICLE_KIND_SPECS[vehicleKind(car)];
+		car.prevS = car.s = s;
+		car.prevX = car.x = laneCenter;
+		car.speed = car.cruise;
+		car.bounty = car.hp = car.counterCooldown = void 0;
+		car.slipSec = car.disabledSec = void 0;
+		car.loaded = car.truck;
+		car.smashed = false;
+		car.wrongWay = false;
+		car.reversing = false;
+		car.hazardLights = false;
+		car.honking = false;
+		car.blockade = false;
+		car.wrecked = false;
+		car.rogue = spec.innateRogue;
+		car.launchY = 0;
+		car.launchPitch = 0;
+		car.launchRoll = 0;
+		car.launchAge = 0;
+		car.explodeAtAge = void 0;
+		car.exploded = false;
+		car.knockTimer = 0;
+		car.knockVx = 0;
+		car.knockYaw = 0;
+		car.knockRoll = 0;
+		car.knockPhase = 0;
+		car.yaw = car.direction === 1 ? 0 : Math.PI;
+	}
+};
+// src/core/combat/JudgeLedger.ts
+/** 锁定预警与实际命中共用同一套优先级，警车绝不因临时路况变成可得分目标。 */
+function identifyTarget(car, incidents = []) {
+	if (car.kind === "police") return "police";
+	if (car.bounty) return "wanted";
+	if (VEHICLE_KIND_SPECS[vehicleKind(car)].innateRogue) return "intruder";
+	if (car.rogue || car.wrongWay || car.reversing || car.blockade || incidents.some((i) => i.outcome === "active" && (i.targetId === car.id || i.targetIds?.includes(car.id)))) return "rogue";
+	return "civilian";
+}
+function enforcementReward(car, collision, frog) {
+	const spec = VEHICLE_KIND_SPECS[vehicleKind(car)];
+	const [key, base] = car.wrongWay ? ["bonusWrongWay", 500] : car.reversing ? ["bonusReversing", 400] : car.blockade ? ["bonusBlockade", 380] : car.kind === "police" ? ["bonusStrike", 300] : !spec.innateRogue && !car.rogue ? ["bonusStrike", 240] : [spec.smashKey, spec.smashBonus];
+	return {
+		key: frog ? "bonusMilkFrog" : key,
+		points: base * (collision ? 1.2 : 1) + (frog ? 100 : 0)
+	};
+}
+function captureReward(bounty, damage, elapsed) {
+	return bounty * (1 + (damage <= 0 ? .5 : 0) + (elapsed <= 30 ? .3 : 0));
+}
+// src/core/combat/Projectiles.ts
+const missileSpeed = 150;
+const missileRange = 150;
+const frogSpeed = 115;
+const frogRange = 140;
+const empRadius = 28;
+const empDuration = .85;
+function aimMissile(cars, s, x) {
+	let closest = 1e400;
+	let target;
+	for (const car of cars) {
+		if (car.smashed || car.s <= s || Math.abs(car.x - x) > vehicleWidth(car) / 2 + .65) continue;
+		const speed = car.wrongWay || car.reversing ? -car.speed : car.direction * car.speed;
+		const eta = (car.s - s - 2.2 - vehicleLength(car) / 2) / (missileSpeed - speed);
+		if (eta * missileSpeed <= missileRange && eta < closest) {
+			target = car;
+			closest = eta;
+		}
+	}
+	return target ? { targetId: target.id } : null;
+}
+function fire(shots, id, kind, s, x, hostile = false) {
+	const flies = kind === "frog" || kind === "missile";
+	if (flies && shots.filter((p) => p.kind === "missile" || p.kind === "frog").length >= 3) return false;
+	const offset = flies ? 2.2 : 0;
+	shots.push({
+		id,
+		kind,
+		s: s + offset,
+		x,
+		age: 0,
+		hostile
+	});
+	return true;
+}
+/** 相对运动线段与目标包围盒的相交时间，避免高速对穿漏判或数组顺序决定命中。 */
+function contactTime(from, to, halfLength) {
+	if (Math.abs(from) <= halfLength) return 0;
+	if (from > halfLength && to <= halfLength) return (from - halfLength) / (from - to);
+	if (from < -halfLength && to >= -halfLength) return (from + halfLength) / (from - to);
+	return 1e400;
+}
+function stepProjectiles(shots, h, cars, prevS, s, x, hit) {
+	let playerHit = false;
+	for (let i = shots.length - 1; i >= 0; i--) {
+		const p = shots[i];
+		const first = p.age === 0;
+		p.age += h;
+		if (p.kind === "emp") {
+			if (first) {
+				for (const car of cars) if (!car.smashed && Math.hypot(car.s - p.s, car.x - p.x) <= empRadius) hit(car, p.kind);
+			}
+			if (p.age >= empDuration) shots.splice(i, 1);
+			continue;
+		}
+		const frog = p.kind === "frog";
+		const speed = frog ? frogSpeed : missileSpeed;
+		const duration = frog ? frogRange / speed : missileRange / speed;
+		const start = p.s;
+		p.s += speed * Math.min(h, duration - p.age + h);
+		let closest = 1e400;
+		let target;
+		if (p.hostile) {
+			if (contactTime(start - prevS, p.s - s, 2.2) <= 1 && Math.abs(x - p.x) < 1.2) {
+				playerHit = true;
+				shots.splice(i, 1);
+				continue;
+			}
+		} else {
+			for (const car of cars) {
+				if (car.smashed) continue;
+				const t = contactTime(start - car.prevS, p.s - car.s, vehicleLength(car) / 2);
+				if (t >= closest) continue;
+				const dx = car.prevX + (car.x - car.prevX) * t - p.x;
+				if (Math.abs(dx) > vehicleWidth(car) / 2 + (frog ? 1.45 : .65)) continue;
+				closest = t;
+				target = car;
+			}
+			if (target) hit(target, p.kind);
+		}
+		if (target || p.age >= duration - 1e-8) shots.splice(i, 1);
+	}
+	return playerHit;
+}
+// src/core/world/BiomeTimeline.ts
+const BIOMES = [
+	"plain",
+	"mountain",
+	"suburb"
+];
+const BIOME_LENGTH = 4 * HIGHWAY_SPEC.chunkLength;
+const BIOME_CYCLE_LENGTH = BIOMES.length * BIOME_LENGTH;
+const TUNNEL_HALF_LENGTH = 5 * HIGHWAY_SPEC.chunkLength / 2;
+const TUNNEL_CENTER_PHASE = 5 * HIGHWAY_SPEC.chunkLength + TUNNEL_HALF_LENGTH;
+function biomeAt(s) {
+	const i = Math.floor(s / BIOME_LENGTH);
+	return BIOMES[(i % 3 + 3) % 3];
+}
+/** 返回距离当前里程 s 最近的“当前所在或即将进入”的隧道绝对里程范围。 */
+function nextTunnelBounds(s) {
+	const center = Math.floor(s / BIOME_CYCLE_LENGTH) * BIOME_CYCLE_LENGTH + TUNNEL_CENTER_PHASE;
+	const chosenCenter = s <= center + TUNNEL_HALF_LENGTH + 15 ? center : center + BIOME_CYCLE_LENGTH;
+	return {
+		enterS: chosenCenter - TUNNEL_HALF_LENGTH,
+		exitS: chosenCenter + TUNNEL_HALF_LENGTH,
+		centerS: chosenCenter
+	};
+}
+// src/core/world/StageTimeline.ts
+const EXIT_METERS = [
+	1e4,
+	2e4,
+	3e4
+];
+const EXIT_CONFIRM_METERS = 80;
+const RAMP_HALF_WIDTH = 3.8;
+const RAMP_SLOPE = .044;
+const ROAD_EDGE = TOTAL_ROAD_WIDTH / 2;
+const GORE_WIDTH = 1.4;
+const EXIT_SIGNS = [
+	2e3,
+	1e3,
+	500,
+	0
+];
+/** 只读本局的顺行里程，演示里程、倒车和浮动原点均不影响出口。 */
+function stageAt(distanceMeters) {
+	if (distanceMeters < EXIT_METERS[0]) return 1;
+	if (distanceMeters < EXIT_METERS[1]) return 2;
+	if (distanceMeters < EXIT_METERS[2]) return 3;
+	return 4;
+}
+function nextExit(distanceMeters) {
+	return EXIT_METERS[stageAt(distanceMeters) - 1] ?? null;
+}
+/** 包含分流前的变道区和分流后的独立匝道路面。 */
+function rampAt(distanceMeters) {
+	for (const exit of EXIT_METERS) if (distanceMeters >= exit - 85 && distanceMeters <= exit + 300) return exit;
+	return null;
+}
+/** 隧道是连续的整体；出口或预告牌占用其中一段时，整条隧道让开，避免悬空洞口。 */
+function tunnelBlockedByInterchange(centerMeters) {
+	for (const exit of EXIT_METERS) {
+		if (centerMeters + TUNNEL_HALF_LENGTH >= exit - 85 - 10 && centerMeters - TUNNEL_HALF_LENGTH <= exit + 300 + 10) return true;
+		if (EXIT_SIGNS.some((meters) => Math.abs(centerMeters - (exit - meters)) <= TUNNEL_HALF_LENGTH + 85)) return true;
+	}
+	return false;
+}
+/** 分流点为 0，正值沿出口方向。物理护栏、渲染和判定共用同一坐标。 */
+function rampCenterX(offset) {
+	return ROAD_EDGE + GORE_WIDTH + RAMP_HALF_WIDTH + offset * RAMP_SLOPE;
+}
+function rampOuterX(offset) {
+	const outer = rampCenterX(0) + RAMP_HALF_WIDTH;
+	return offset >= 0 ? outer + offset * RAMP_SLOPE : ROAD_EDGE + (outer - ROAD_EDGE) * Math.max(0, 1 + offset / 85);
+}
+/** 压过导流线不计程。离开独立车道清零，倒车回扣进度，跨过分流点的首步只计过线部分。 */
+function advanceRamp(previous, distanceMeters, x, deltaZ) {
+	const exit = rampAt(distanceMeters);
+	if (exit === null || distanceMeters < exit) return 0;
+	const offset = distanceMeters - exit;
+	if (Math.abs(x - rampCenterX(offset)) > 3.8) return 0;
+	return Math.max(0, Math.min(80, offset, previous + deltaZ));
+}
+// src/core/combat/PursuitSystem.ts
+/** 每段两次通缉，首段只出普通车，二段起有高级车，三段起提升反击频率。 */
+function pursuitMilestone(index) {
+	return 1e4 * Math.floor(index / 2) + (index % 2 ? 6650 : 1900);
+}
+function announcePursuit(cars, index, distance, playerS, time, damage, incidents) {
+	if (incidents.length || distance < pursuitMilestone(index)) return null;
+	const candidates = cars.filter((c) => c.direction > 0 && c.lane !== 3 && !c.smashed && !c.wrecked && !c.knockTimer && !c.disabledSec && !c.slipSec && identifyTarget(c) === "civilian");
+	let car = candidates.filter((c) => c.s - playerS >= 70 && c.s - playerS <= 375).sort((a, b) => Math.abs(a.s - playerS - 175) - Math.abs(b.s - playerS - 175))[0];
+	if (!car) {
+		car = candidates.find((c) => Math.abs(c.s - playerS) > 300);
+		if (!car) return null;
+		const laneX = getForwardLaneCenterX(car.lane);
+		let s = playerS + 330;
+		while (cars.some((c) => c !== car && !c.smashed && Math.abs(c.x - laneX) < 2 && Math.abs(c.s - s) < 28)) s += 30;
+		if (s > playerS + 520) return null;
+		car.s = car.prevS = s;
+		car.x = car.prevX = laneX;
+	}
+	const stage = stageAt(distance);
+	const advanced = stage >= 3 || stage === 2 && index % 2 === 0;
+	car.bounty = advanced ? 4e3 : 2e3;
+	car.hp = advanced ? 160 : 100;
+	car.counterCooldown = 2;
+	return {
+		id: `pursuit-${index + 1}`,
+		targetId: car.id,
+		kind: vehicleKind(car),
+		bounty: car.bounty,
+		hp: car.hp,
+		maxHp: car.hp,
+		status: "wanted",
+		start: time,
+		firstHit: null,
+		end: null,
+		damageAtStart: damage,
+		counter: null,
+		counterUntil: 0,
+		counterX: car.x
+	};
+}
+function chooseCounter(ds, dx, advanced) {
+	if (Math.abs(ds) < 8 && dx > 1.3 && dx < 5.7) return "ram";
+	if (ds > 0 && ds < 20 && dx <= 1.3) return "brake";
+	if (ds >= 20 && ds <= 60 && dx <= 2.1) return "nails";
+	if (ds > 0 && ds <= 40 && dx > 1.3 && dx <= 5.7) return "weave";
+	if (advanced && ds < -4 && ds >= -90 && dx <= 1.3) return "shot";
+	return null;
+}
+/** 反击开始时才触发一次发射。车道控制复用跟车系统，失控时可被道具打断。 */
+function pursuitOverride(p, car, h, ctx, fire) {
+	const ds = car.s - ctx.s;
+	const dx = Math.abs(car.x - ctx.x);
+	const advanced = p.bounty === 4e3;
+	const hard = stageAt(ctx.distance) >= 3;
+	if (p.status === "wanted" && Math.abs(ds) <= 300) p.status = "chasing";
+	car.counterCooldown = Math.max(0, (car.counterCooldown ?? 0) - h);
+	const impaired = car.disabledSec || car.slipSec;
+	if (ctx.time >= p.counterUntil || impaired) p.counter = null;
+	if (!impaired && !p.counter && !car.counterCooldown && p.status === "chasing") {
+		p.counter = chooseCounter(ds, dx, advanced);
+		if (p.counter) {
+			p.counterUntil = ctx.time + (p.counter === "weave" ? 2.2 : p.counter === "brake" ? 1.35 : .85);
+			p.counterX = ctx.x;
+			car.counterCooldown = hard ? 3.6 : advanced ? 4.8 : 6.4;
+			if (p.counter === "nails" || p.counter === "shot") fire(p.counter);
+		}
+	}
+	const speed = Math.min(advanced ? 70 : 56, Math.max(14, ctx.speed + (ds > 65 ? -10 : ds > 15 ? -1 : 7)));
+	const override = {
+		id: car.id,
+		approachSpeed: speed,
+		rogue: false,
+		hazardLights: false
+	};
+	if (p.counter === "brake") {
+		override.braking = true;
+		override.brakeDecel = hard ? -16 : -12;
+	} else if (p.counter === "ram" || p.counter === "weave") {
+		const target = p.counter === "ram" ? p.counterX : p.counterX + 2.3 * Math.sin((p.counterUntil - ctx.time) * 4.2);
+		override.targetX = Math.min(getForwardLaneCenterX(2), Math.max(getForwardLaneCenterX(0), target));
+		override.lateralSpeed = hard ? 7.5 : 5.8;
+	}
+	return override;
+}
+function finishPursuit(p, car, time, capture) {
+	p.status = capture ? "capture" : "escaped";
+	p.counter = null;
+	p.end = time;
+	if (car) {
+		car.bounty = void 0;
+		car.hp = void 0;
+		car.counterCooldown = void 0;
+	}
+}
+// src/core/combat/CombatSystem.ts
+function emptyCombatState() {
+	return {
+		slots: [
+			null,
+			null,
+			null
+		],
+		selected: 0,
+		boxes: [],
+		projectiles: [],
+		lock: null,
+		pursuit: null
+	};
+}
+const emptyEffects = () => ({
+	nails: null,
+	playerHit: false,
+	policeHit: false,
+	smash: null,
+	blast: null,
+	changed: false
+});
+/** 战斗使用独立的里程和随机序列。只有固定步能改变弹道、车流和判官积分。 */
+var CombatSystem = class {
+	traffic;
+	rewards;
+	items = new ItemSystem();
+	live = emptyCombatState();
+	effects = emptyEffects();
+	pursuitIndex = 0;
+	shotId = 0;
+	pendingUse = false;
+	ramDamage = 0;
+	prevS = 0;
+	constructor(traffic, rewards) {
+		this.traffic = traffic;
+		this.rewards = rewards;
+	}
+	get state() {
+		return this.live;
+	}
+	reset(seed) {
+		this.items.reset(seed);
+		this.live = emptyCombatState();
+		this.pursuitIndex = this.shotId = 0;
+		this.pendingUse = false;
+	}
+	snapshot() {
+		return structuredClone({
+			state: this.live,
+			rewards: this.rewards.save(),
+			supply: this.items.save(),
+			pursuitIndex: this.pursuitIndex,
+			shotId: this.shotId,
+			pendingUse: this.pendingUse
+		});
+	}
+	restore(snapshot) {
+		const s = structuredClone(snapshot);
+		this.live = s.state;
+		this.items.restore(s.supply);
+		this.rewards.restore(s.rewards);
+		this.pursuitIndex = s.pursuitIndex;
+		this.shotId = s.shotId;
+		this.pendingUse = s.pendingUse;
+	}
+	cycle(slot) {
+		this.live.selected = slot === 0 || slot === 1 || slot === 2 ? slot : (this.live.selected + 1) % 3;
+	}
+	use() {
+		this.pendingUse = !!this.live.slots[this.live.selected];
+	}
+	announce(distance, s, time, damage, incidents) {
+		if (this.live.pursuit) return null;
+		const p = announcePursuit(this.traffic.cars, this.pursuitIndex, distance, s, time, damage, incidents);
+		if (p) {
+			this.pursuitIndex++;
+			this.live.pursuit = p;
+		}
+		return p;
+	}
+	beforeStep(h, ctx, overrides = []) {
+		this.effects = emptyEffects();
+		this.ramDamage = 0;
+		this.prevS = ctx.s;
+		const { pursuit: p, slots, selected, projectiles } = this.live;
+		this.items.supply(this.live, ctx.distance, ctx.s, ctx.x, p?.end === null, !!ctx.incidents.length);
+		const slot = slots[selected];
+		if (this.pendingUse && slot && fire(projectiles, ++this.shotId, slot.kind, ctx.s, ctx.x)) {
+			slot.count--;
+			if (slot.count <= 0) {
+				slots[selected] = null;
+				const next = slots.findIndex((s) => s !== null);
+				if (next >= 0) this.live.selected = next;
+			}
+			this.effects.changed = true;
+		}
+		this.pendingUse = false;
+		if (!ctx.incidents.length && !p) return overrides;
+		const combined = [...overrides];
+		for (const incident of ctx.incidents) for (const id of incident.targetIds ?? [incident.targetId]) {
+			if (id <= 0) continue;
+			const car = this.traffic.cars.find((c) => c.id === id);
+			if (!car || car.bounty || car.kind === "police" || car.smashed) continue;
+			const index = combined.findIndex((o) => o.id === id);
+			const rogue = incident.type !== "rearTruck";
+			if (index === -1) combined.push({
+				id,
+				rogue
+			});
+			else combined[index] = {
+				...combined[index],
+				rogue
+			};
+		}
+		if (p && p.end !== null && ctx.time - p.end >= 3) this.live.pursuit = null;
+		if (p?.end === null) {
+			const car = this.traffic.cars.find((c) => c.id === p.targetId);
+			if (car && !car.smashed && car.bounty) combined.unshift(pursuitOverride(p, car, h, ctx, (kind) => {
+				if (kind === "nails") this.effects.nails = {
+					s: car.s - 4,
+					x: car.x
+				};
+				else fire(projectiles, ++this.shotId, "missile", car.s, car.x, true);
+				this.effects.changed = true;
+			}));
+		}
+		return combined;
+	}
+	/** 每个合并接触事件结算一次，避免持续贴车按帧刷分。 */
+	ram(car, impulseRatio) {
+		if (car.bounty && car.id === this.live.pursuit?.targetId && impulseRatio > 0) this.ramDamage = Math.max(this.ramDamage, Math.min(75, 10 + Math.round(impulseRatio * 2.4)));
+	}
+	afterStep(h, ctx) {
+		const state = this.live;
+		const fx = this.effects;
+		const cars = this.traffic.cars;
+		if (this.items.pickUp(state, this.prevS, ctx.s, ctx.x)) fx.changed = true;
+		const p = state.pursuit;
+		const target = p && p.end === null ? cars.find((c) => c.id === p.targetId) : void 0;
+		if (target && p && this.ramDamage) this.damageTarget(p, target, this.ramDamage, ctx.time);
+		fx.playerHit = stepProjectiles(state.projectiles, h, cars, this.prevS, ctx.s, ctx.x, (car, kind) => {
+			const identity = identifyTarget(car, ctx.incidents);
+			fx.changed = true;
+			if (kind === "emp") car.disabledSec = 3.5;
+			if (identity === "wanted" && p) {
+				if (kind === "frog") car.slipSec = 1.5;
+				if (kind !== "missile") p.counter = null;
+				const damage = {
+					missile: 35,
+					frog: 45,
+					emp: 25
+				}[kind];
+				fx.blast = {
+					x: car.x,
+					s: car.s,
+					scale: kind === "frog" ? 2.4 : kind === "emp" ? 2.2 : 1.9,
+					explosive: true
+				};
+				this.damageTarget(p, car, damage, ctx.time);
+				return;
+			}
+			if (kind === "missile" || kind === "frog") {
+				const power = kind === "frog" ? 2.1 : 1.65;
+				fx.smash = this.traffic.launchRogue(car.id, Math.max(24, ctx.speed), ctx.x, 0, true, power);
+				car.exploded = true;
+				fx.blast = {
+					x: car.x,
+					s: car.s,
+					scale: kind === "frog" ? 2.6 : 2.2,
+					explosive: true
+				};
+			} else {
+				fx.smash = this.traffic.launchRogue(car.id, Math.max(26, ctx.speed), ctx.x, 0, true, 1.55);
+				car.exploded = true;
+				fx.blast = {
+					x: ctx.x,
+					s: ctx.s,
+					scale: 2.8,
+					explosive: true
+				};
+			}
+			if (identity === "police") fx.policeHit = true;
+			this.rewards.onRogueSmash(car, ctx.time, false, kind === "frog");
+		});
+		if (p && p.end === null) this.resolvePursuit(p, target, ctx);
+		if (fx.playerHit) fx.changed = true;
+		state.lock = state.slots[state.selected]?.kind === "missile" ? aimMissile(cars, ctx.s, ctx.x) : null;
+		return fx;
+	}
+	damageTarget(p, car, damage, time) {
+		if (p.hp <= 0 || p.end !== null) return;
+		p.firstHit ??= time;
+		p.hp = car.hp = Math.max(0, p.hp - damage);
+		this.rewards.onTargetHit(time);
+		this.effects.changed = true;
+	}
+	resolvePursuit(p, car, ctx) {
+		if (!car || car.smashed || !car.bounty) {
+			this.finish(ctx.time);
+			return;
+		}
+		if (p.hp === 0) {
+			finishPursuit(p, car, ctx.time, true);
+			this.traffic.launchRogue(car.id, Math.max(24, ctx.speed), ctx.x, 0, true, 2.2);
+			car.exploded = true;
+			this.effects.smash = car;
+			this.effects.blast = {
+				x: car.x,
+				s: car.s,
+				scale: 3.1,
+				explosive: true
+			};
+			this.effects.changed = true;
+			this.rewards.onCapture(ctx.time, p.bounty, ctx.damage - p.damageAtStart, ctx.time - p.start);
+		} else if (Math.abs(car.s - ctx.s) > 600 || ctx.time - p.start >= 90) this.finish(ctx.time);
+	}
+	finish(time) {
+		const p = this.live.pursuit;
+		if (!p || p.end !== null) return;
+		finishPursuit(p, this.traffic.cars.find((c) => c.id === p.targetId), time, false);
+		this.rewards.onNormalCollision();
+		this.effects.changed = true;
+	}
+};
+// src/core/enforcement/PoliceEnforcement.ts
+/** 轻微剐蹭警车：红光轻微闪烁 + 警笛 + 「您已被通缉」持续秒数（可继续驾驶） */
+const POLICE_WANTED_SEC = 3.8;
+/** 撞飞警车后：屏幕持续闪烁红光 + 警笛，经此延时后屏幕正中弹出「您已被逮捕」 */
+const POLICE_ARREST_DELAY_SEC = 2.4;
+/** 屏幕正中「您已被逮捕」停留秒数，随后自动进入结算页 */
+const POLICE_ARREST_BANNER_SEC = 1.8;
+const EMPTY_POLICE_ALERT = {
+	status: "none",
+	remaining: 0,
+	duration: 0,
+	seq: 0
+};
+/**
+* 巡逻警车通缉 / 撞飞逮捕倒计时状态机。
+*/
+var PoliceEnforcement = class {
+	current = { ...EMPTY_POLICE_ALERT };
+	get status() {
+		return this.current.status;
+	}
+	get isArrestActive() {
+		return this.current.status === "arresting" || this.current.status === "arrested";
+	}
+	get isArrestPending() {
+		return this.current.status === "arresting" || this.current.status === "arrested" && this.current.remaining > 0;
+	}
+	get isArrestDone() {
+		return this.current.status === "arrested" && this.current.remaining <= 0;
+	}
+	snapshot() {
+		return { ...this.current };
+	}
+	reset() {
+		this.current = { ...EMPTY_POLICE_ALERT };
+	}
+	triggerWanted() {
+		if (this.isArrestActive) return;
+		this.current = {
+			status: "wanted",
+			remaining: POLICE_WANTED_SEC,
+			duration: POLICE_WANTED_SEC,
+			seq: this.current.seq + 1
+		};
+	}
+	triggerArrest() {
+		if (this.isArrestActive) return;
+		this.current = {
+			status: "arresting",
+			remaining: POLICE_ARREST_DELAY_SEC,
+			duration: POLICE_ARREST_DELAY_SEC,
+			seq: this.current.seq + 1
+		};
+	}
+	/** 推进一步警报倒计时；返回 true 表示本帧刚进入 arrested 状态（需精确采样）。 */
+	step(h) {
+		if (this.current.status === "wanted") {
+			this.current.remaining = Math.max(0, this.current.remaining - h);
+			if (this.current.remaining <= 0) this.current = {
+				status: "none",
+				remaining: 0,
+				duration: 0,
+				seq: this.current.seq
+			};
+			return false;
+		}
+		if (this.current.status === "arresting") {
+			this.current.remaining = Math.max(0, this.current.remaining - h);
+			if (this.current.remaining <= 0) {
+				this.current = {
+					status: "arrested",
+					remaining: POLICE_ARREST_BANNER_SEC,
+					duration: POLICE_ARREST_BANNER_SEC,
+					seq: this.current.seq + 1
+				};
+				return true;
+			}
+			return false;
+		}
+		if (this.current.status === "arrested") this.current.remaining = Math.max(0, this.current.remaining - h);
+		return false;
+	}
+};
+// src/core/simulation/StepResolvers.ts
+/** 根据四元数判断车辆是否严重侧翻/四轮朝天（局部 +Y 轴的世界上分量 < 0.55，约倾斜 56° 以上）或异常离地 */
+function isPoseFlipped(pose) {
+	const { x, z } = pose.rotation;
+	return 1 - 2 * (x * x + z * z) < .55 || pose.position.y < -.5 || pose.position.y > 4.5;
+}
+/** 优先在 3 条正向行车道（避开应急车道巡逻警车）中寻找安全复位位置 */
+function findSafeRecoverySpot(cars, cargo, spec, currentX, playerS) {
+	const myHalfW = spec.chassisSize.width * .5;
+	const myHalfL = spec.chassisSize.length * .5;
+	const lanes = [
+		0,
+		1,
+		2
+	];
+	const clearanceAt = (x, s) => {
+		let minGap = 1e400;
+		for (const car of cars) {
+			if (car.smashed || car.direction < 0) continue;
+			if (Math.abs(car.x - x) < vehicleWidth(car) * .5 + myHalfW + .7) {
+				const gap = Math.abs(car.s - s) - (vehicleLength(car) * .5 + myHalfL);
+				if (gap < minGap) minGap = gap;
+			}
+		}
+		if (cargo && Math.abs(cargo.x - x) < .65 + myHalfW + .6) {
+			const gap = Math.abs(cargo.s - s) - (.65 + myHalfL);
+			if (gap < minGap) minGap = gap;
+		}
+		return minGap;
+	};
+	const candidates = lanes.map((lane) => {
+		const x = getForwardLaneCenterX(lane);
+		return {
+			x,
+			clearance: clearanceAt(x, playerS),
+			dist: Math.abs(x - currentX)
+		};
+	});
+	const comfortable = candidates.filter((c) => c.clearance >= 10).sort((a, b) => a.dist - b.dist);
+	if (comfortable.length > 0) return {
+		x: comfortable[0].x,
+		s: playerS
+	};
+	candidates.sort((a, b) => b.clearance - a.clearance || a.dist - b.dist);
+	let bestX = candidates[0].x;
+	let bestS = playerS;
+	let bestClearance = candidates[0].clearance;
+	if (bestClearance < 3) for (const offset of [
+		-4,
+		-8,
+		-12,
+		-16,
+		4
+	]) {
+		const s = playerS + offset;
+		for (const lane of lanes) {
+			const x = getForwardLaneCenterX(lane);
+			const gap = clearanceAt(x, s);
+			if (gap > bestClearance) {
+				bestClearance = gap;
+				bestX = x;
+				bestS = s;
+			}
+		}
+		if (bestClearance >= 8) break;
+	}
+	return {
+		x: bestX,
+		s: bestS
+	};
+}
+/** D / K 路面障碍物碾压判定：压中钉子触发延时爆胎，压中香蕉皮/积水/积雪触发明显侧滑失控 */
+function resolveRoadHazardStrikes(roadHazards, spec, playerS, steppedPose, steppedPlayerS, input, rng, physics) {
+	if (!roadHazards.length) return false;
+	let exact = false;
+	const sMin = Math.min(playerS, steppedPlayerS) - spec.chassisSize.length * .45;
+	const sMax = Math.max(playerS, steppedPlayerS) + spec.chassisSize.length * .45;
+	const px = steppedPose.position.x;
+	const halfCarW = spec.chassisSize.width * .46;
+	for (const hz of roadHazards) {
+		if (hz.triggered) continue;
+		const halfL = hz.length * .5;
+		const halfW = hz.width * .5 + halfCarW;
+		if (hz.s + halfL >= sMin && hz.s - halfL <= sMax && Math.abs(hz.x - px) <= halfW) {
+			hz.triggered = true;
+			if (hz.kind === "nails") {
+				const side = rng.next() < .5 ? -1 : 1;
+				physics.triggerNailPuncture(side, 2.2);
+			} else {
+				const dir = Math.abs(input.steer) > .1 ? input.steer < 0 ? 1 : -1 : rng.next() < .5 ? -1 : 1;
+				physics.triggerSkid(hz.kind, dir, hz.kind === "banana" ? 2.6 : 3);
+			}
+			exact = true;
+		}
+	}
+	return exact;
+}
+/** 街机模式“正义执行”撞飞与空中延时爆炸判定（严格保持随机数调用顺序以保证确定性） */
+function resolveArcadeRogueSmashes(traffic, damageModel, arcadeRewards, rng, spec, playerS, steppedPose, steppedPlayerS, rearTruckId, simTime, smashSeq, lastSmash, lastExplosion) {
+	let exact = false;
+	let seq = smashSeq;
+	let smash = lastSmash;
+	let explosion = lastExplosion;
+	const sMin = Math.min(playerS, steppedPlayerS) - spec.chassisSize.length * .5;
+	const sMax = Math.max(playerS, steppedPlayerS) + spec.chassisSize.length * .5;
+	const px = steppedPose.position.x;
+	for (const car of traffic.cars) {
+		if (car.direction < 0 || !car.rogue || car.bounty || car.smashed) continue;
+		if (car.id === rearTruckId) continue;
+		const halfL = vehicleLength(car) * .5 + .15;
+		const halfW = vehicleWidth(car) * .5 + spec.chassisSize.width * .5 + .08;
+		if (car.s + halfL >= sMin && car.s - halfL <= sMax && Math.abs(car.x - px) <= halfW) {
+			const targetSpec = VEHICLE_KIND_SPECS[vehicleKind(car)];
+			const reducedScratch = car.wrongWay ? 4 : car.reversing ? 3 : targetSpec.justiceDamagePct;
+			damageModel.applyReducedScratch("front", reducedScratch);
+			const roll = rng.next();
+			const explodeAtAge = roll < .72 ? void 0 : roll < .9 ? rng.range(.32, .62) : 0;
+			traffic.launchRogue(car.id, Math.max(24, steppedPose.forwardSpeedMs), px, explodeAtAge);
+			arcadeRewards.onRogueSmash(car, simTime);
+			const cue = {
+				id: ++seq,
+				at: simTime,
+				x: car.x,
+				y: 1,
+				s: car.s,
+				explosive: explodeAtAge === 0,
+				scale: targetSpec.lightTarget ? 1.15 : 1.65
+			};
+			smash = cue;
+			if (explodeAtAge === 0) {
+				car.exploded = true;
+				explosion = cue;
+			}
+			exact = true;
+		}
+	}
+	for (const car of traffic.cars) {
+		if (!car.smashed || car.exploded || car.explodeAtAge === void 0) continue;
+		if ((car.launchAge ?? 0) >= car.explodeAtAge) {
+			car.exploded = true;
+			const targetSpec = VEHICLE_KIND_SPECS[vehicleKind(car)];
+			const boomCue = {
+				id: ++seq,
+				at: simTime,
+				x: car.x,
+				y: Math.max(.85, car.launchY ?? 1.2),
+				s: car.s,
+				explosive: true,
+				scale: targetSpec.lightTarget ? 1.25 : 1.75
+			};
+			explosion = boomCue;
+			smash = boomCue;
+			exact = true;
+		}
+	}
+	return {
+		exact,
+		smashSeq: seq,
+		lastSmash: smash,
+		lastExplosion: explosion
+	};
+}
+// src/core/model.ts
+const emptyDamage = () => ({
+	front: 0,
+	rear: 0,
+	left: 0,
+	right: 0
+});
+function damageTotal(damage) {
+	const total = damage.front + damage.rear + damage.left + damage.right;
+	return total >= 100 - 1e-9 ? 100 : total;
+}
+/** 将单次碰撞峰值冲量换算为游戏内车损百分比（待试玩校准的原型公式） */
+function computeDamageAmount(impulse, massKg = 1200, scale = 6, maxSingle = 100) {
+	return Math.min(maxSingle, Math.max(1, (impulse / massKg - .1) * scale));
+}
+/**
+* 车损模型（对应 plan.md §6.1 & architecture.md §5.5）
+* 只负责数值与分区记录，绝不干预车辆操控参数。
+*/
+var DamageModel = class {
+	state = emptyDamage();
+	get damage() {
+		return this.state;
+	}
+	get total() {
+		return damageTotal(this.state);
+	}
+	clone() {
+		return { ...this.state };
+	}
+	setDamage(next) {
+		this.state = {
+			front: Math.max(0, Math.min(100, next.front)),
+			rear: Math.max(0, Math.min(100, next.rear)),
+			left: Math.max(0, Math.min(100, next.left)),
+			right: Math.max(0, Math.min(100, next.right))
+		};
+	}
+	applyUpdate(update, massKg = 1200, options) {
+		const rec = update.record;
+		const beforeTotal = this.total;
+		const prevApplied = rec.appliedDamage;
+		const scale = options?.scale ?? 6;
+		const maxSingle = options?.maxSingleDamage ?? 100;
+		const targetAmount = Math.min(computeDamageAmount(rec.peakImpulse, massKg, scale, maxSingle), prevApplied + 100 - beforeTotal);
+		if (update.isNew) this.state[rec.region] = Math.min(100, this.state[rec.region] + targetAmount);
+		else if (update.prevRegion !== rec.region && prevApplied > 0) {
+			this.state[update.prevRegion] = Math.max(0, this.state[update.prevRegion] - prevApplied);
+			this.state[rec.region] = Math.min(100, this.state[rec.region] + targetAmount);
+		} else {
+			const diff = Math.max(0, targetAmount - prevApplied);
+			this.state[rec.region] = Math.min(100, this.state[rec.region] + diff);
+		}
+		rec.appliedDamage = Math.max(prevApplied, targetAmount);
+		const afterTotal = this.total;
+		const severe = rec.peakImpulse / massKg >= 12;
+		const totaled = afterTotal >= 100 - 1e-9;
+		return {
+			delta: Math.max(0, afterTotal - beforeTotal),
+			severe,
+			totaled
+		};
+	}
+	/** 街机“正义执行”减免车损：仅计极轻微刮擦，绝不因清理违规目标导致报废 */
+	applyReducedScratch(region, amount) {
+		const before = this.total;
+		const maxAllowed = Math.max(0, 95 - before);
+		const applied = Math.min(Math.max(0, amount), maxAllowed);
+		if (applied <= 0) return 0;
+		this.state[region] = Math.min(100, this.state[region] + applied);
+		return applied;
+	}
+	reset() {
+		this.state = emptyDamage();
+	}
+};
+// src/core/damage/EndConditionResolver.ts
+/**
+* 终局单次结算锁（对应 plan.md §3.1 & T08）
+* 同一固定步内同时触发"严重碰撞"和"累计车损满 100%"时，只产出一次终局原因。
+*/
+var EndConditionResolver = class {
+	pendingSevere = false;
+	pendingTotaled = false;
+	lockedReason = null;
+	get isLocked() {
+		return this.lockedReason !== null;
+	}
+	markSevere() {
+		if (!this.lockedReason) this.pendingSevere = true;
+	}
+	markTotaled() {
+		if (!this.lockedReason) this.pendingTotaled = true;
+	}
+	/** 在当前固定步末尾检查是否需要结束驾驶 */
+	resolve(damagePct, enforcement, exited = false) {
+		if (this.lockedReason) return null;
+		if (enforcement) return this.lock(enforcement);
+		if (this.pendingTotaled || damagePct >= 100) return this.lock("scrap");
+		if (this.pendingSevere) return this.lock("severe");
+		if (exited) return this.lock("exit");
+		return null;
+	}
+	lock(reason) {
+		this.lockedReason ??= reason;
+		return this.lockedReason;
+	}
+	reset() {
+		this.pendingSevere = false;
+		this.pendingTotaled = false;
+		this.lockedReason = null;
+	}
+};
+// src/core/damage/ImpactAggregator.ts
+function estimateCabinFactor(impact) {
+	if (impact.region === "left" || impact.region === "right") return impact.localZ !== void 0 && Math.abs(impact.localZ) <= 1.25 ? 1 : .7;
+	return .6;
+}
+/**
+* 碰撞合并器（对应 architecture.md §5.5）
+* 同一碰撞体在 windowSec（默认 0.3 s）内的连续接触合并为一次，持续挤压或先轻触后重撞时
+* 以峰值冲量增量更新，既避免逐帧重复计损，又不会漏掉第一帧之后的真正重击。
+*/
+var ImpactAggregator = class {
+	windowSec;
+	active = /* @__PURE__ */ new Map();
+	history = [];
+	seq = 0;
+	constructor(windowSec = .3) {
+		this.windowSec = windowSec;
+	}
+	setWindow(windowSec) {
+		this.windowSec = windowSec;
+	}
+	get records() {
+		return this.history;
+	}
+	ingest(simTime, rawImpacts, originOffsetZ = 0) {
+		for (const [targetId, rec] of this.active) if (simTime - rec.lastAt > this.windowSec) this.active.delete(targetId);
+		const updates = [];
+		for (const raw of rawImpacts) {
+			const position = raw.point && {
+				x: raw.point.x,
+				y: raw.point.y,
+				s: originOffsetZ - raw.point.z
+			};
+			const existing = this.active.get(raw.id);
+			if (!existing) {
+				const record = {
+					id: `imp-${++this.seq}`,
+					targetId: raw.id,
+					kind: raw.kind,
+					actorId: raw.actorId,
+					position,
+					region: raw.region,
+					peakImpulse: raw.impulse,
+					firstAt: simTime,
+					lastAt: simTime,
+					cabinFactor: estimateCabinFactor(raw),
+					appliedDamage: 0
+				};
+				this.active.set(raw.id, record);
+				this.history.push(record);
+				updates.push({
+					record,
+					isNew: true,
+					prevRegion: record.region,
+					prevPeakImpulse: 0
+				});
+			} else {
+				existing.lastAt = simTime;
+				if (raw.impulse > existing.peakImpulse) {
+					const prevRegion = existing.region;
+					const prevPeakImpulse = existing.peakImpulse;
+					existing.peakImpulse = raw.impulse;
+					existing.region = raw.region;
+					existing.position = position ?? existing.position;
+					existing.cabinFactor = Math.max(existing.cabinFactor, estimateCabinFactor(raw));
+					updates.push({
+						record: existing,
+						isNew: false,
+						prevRegion,
+						prevPeakImpulse
+					});
+				}
+			}
+		}
+		return updates;
+	}
+	clearActive() {
+		this.active.clear();
+	}
+	reset() {
+		this.active.clear();
+		this.history.length = 0;
+		this.seq = 0;
+	}
+};
 // src/core/record/FrameRing.ts
 const FLOATS_PER_ACTOR = 10;
 const DAMAGE_FLOATS = 4;
 const WHEELS_OFFSET = 19;
 const HAZARDS_OFFSET = 27;
-const MAX_RECORDED_HAZARDS = 2;
+const MAX_RECORDED_HAZARDS = 4;
 const FLOATS_PER_HAZARD = 8;
-const PLAYER_EXTRA_FLOATS = 43;
+const PLAYER_EXTRA_FLOATS = 59;
 const HAZARD_KINDS = [
 	"nails",
 	"banana",
@@ -506,6 +1844,7 @@ var FrameRing = class {
 	damages;
 	playerExtra;
 	data;
+	combat;
 	pinned;
 	writeIndex = 0;
 	count = 0;
@@ -514,6 +1853,7 @@ var FrameRing = class {
 		this.durationSec = options?.durationSec ?? 30;
 		this.maxActors = options?.maxActors ?? 40;
 		this.capacity = Math.ceil(this.sampleRateHz * this.durationSec);
+		this.combat = new Array(this.capacity);
 		this.timestamps = new Float64Array(this.capacity);
 		this.originOffsets = new Float64Array(this.capacity);
 		this.distances = new Float64Array(this.capacity);
@@ -556,6 +1896,7 @@ var FrameRing = class {
 			this.originOffsets[write] = this.originOffsets[read];
 			this.distances[write] = this.distances[read];
 			this.actorCounts[write] = this.actorCounts[read];
+			this.combat[write] = this.combat[read];
 			pinned[write] = pinned[read];
 			this.damages.copyWithin(write * DAMAGE_FLOATS, read * DAMAGE_FLOATS, (read + 1) * DAMAGE_FLOATS);
 			this.playerExtra.copyWithin(write * PLAYER_EXTRA_FLOATS, read * PLAYER_EXTRA_FLOATS, (read + 1) * PLAYER_EXTRA_FLOATS);
@@ -570,7 +1911,7 @@ var FrameRing = class {
 		if (this.count < this.capacity) this.count++;
 	}
 	/** 零临时对象写入当前帧完整模拟状态（位置统一存相对当前 originOffsetZ 的局部 z，防长距离精度丢失） */
-	pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input, exact = false, wrongWayMeters = 0, roadHazards) {
+	pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input, exact = false, wrongWayMeters = 0, roadHazards, combat) {
 		const { slot, overwrite } = this.nextWriteSlot(simTime);
 		if (this.pinned && (!overwrite || exact)) this.pinned[slot] = Number(exact);
 		const n = Math.min(1 + traffic.length, this.maxActors);
@@ -578,6 +1919,7 @@ var FrameRing = class {
 		this.originOffsets[slot] = originOffsetZ;
 		this.distances[slot] = distanceMeters;
 		this.actorCounts[slot] = n;
+		this.combat[slot] = combat;
 		const dBase = slot * DAMAGE_FLOATS;
 		this.damages[dBase] = damage.front;
 		this.damages[dBase + 1] = damage.rear;
@@ -643,7 +1985,7 @@ var FrameRing = class {
 		for (let i = 1; i < n; i++) {
 			const car = traffic[i - 1];
 			const o = base + i * FLOATS_PER_ACTOR;
-			const flags = (car.braking ? 1 : 0) | (car.direction < 0 ? 2 : 0) | (car.lane & 3) << 2 | (car.truck ? 16 : 0) | (car.loaded ? 32 : 0) | (kindToIndex(car.kind ?? (car.truck ? "truck" : "sedan")) & 15) << 6 | (car.hazardLights ? 1024 : 0) | (car.reversing ? 2048 : 0) | (car.wrongWay ? 4096 : 0) | (car.rogue ? 8192 : 0) | (car.smashed ? 16384 : 0) | (car.honking ? 32768 : 0) | (car.blockade ? 65536 : 0) | (car.wrecked ? 131072 : 0);
+			const flags = (car.braking ? 1 : 0) | (car.direction < 0 ? 2 : 0) | (car.lane & 3) << 2 | (car.truck ? 16 : 0) | (car.loaded ? 32 : 0) | (kindToIndex(car.kind ?? (car.truck ? "truck" : "sedan")) & 15) << 6 | (car.hazardLights ? 1024 : 0) | (car.reversing ? 2048 : 0) | (car.wrongWay ? 4096 : 0) | (car.rogue ? 8192 : 0) | (car.smashed ? 16384 : 0) | (car.honking ? 32768 : 0) | (car.blockade ? 65536 : 0) | (car.wrecked ? 131072 : 0) | (car.exploded ? 262144 : 0);
 			this.data[o] = car.id;
 			this.data[o + 1] = car.x;
 			this.data[o + 2] = car.launchY ?? 0;
@@ -671,6 +2013,7 @@ var FrameRing = class {
 			this.timestamps[dstSlot] = source.timestamps[srcSlot];
 			this.originOffsets[dstSlot] = source.originOffsets[srcSlot];
 			this.distances[dstSlot] = source.distances[srcSlot];
+			this.combat[dstSlot] = source.combat[srcSlot];
 			this.actorCounts[dstSlot] = source.actorCounts[srcSlot];
 			const sd = srcSlot * DAMAGE_FLOATS;
 			const dd = dstSlot * DAMAGE_FLOATS;
@@ -901,13 +2244,33 @@ var FrameRing = class {
 				honking: (flags & 32768) !== 0,
 				blockade: (flags & 65536) !== 0,
 				wrecked: (flags & 131072) !== 0,
+				exploded: (flags & 262144) !== 0,
 				launchY,
 				launchPitch,
 				launchRoll,
 				cooldown: 0
 			});
 		}
+		const older = this.combat[slotA];
+		const newer = this.combat[slotB];
+		const combat = older && copyCombat(older);
+		if (combat?.pursuit && combat.pursuit.end === null) {
+			const target = traffic.find((c) => c.id === combat.pursuit.targetId);
+			if (target) {
+				target.bounty = combat.pursuit.bounty;
+				target.hp = combat.pursuit.hp;
+			}
+		}
+		if (combat && newer) for (const shot of combat.projectiles) {
+			const next = newer.projectiles.find((p) => p.id === shot.id);
+			if (next) {
+				shot.s = lerp(shot.s, next.s, t);
+				shot.x = lerp(shot.x, next.x, t);
+				shot.age = lerp(shot.age, next.age, t);
+			}
+		}
 		return {
+			combat,
 			time: lerp(this.timestamps[slotA], this.timestamps[slotB], t),
 			originOffsetZ,
 			distanceMeters,
@@ -928,10 +2291,26 @@ var FrameRing = class {
 		return this.timestamps.byteLength + this.originOffsets.byteLength + this.distances.byteLength + this.actorCounts.byteLength + this.damages.byteLength + this.playerExtra.byteLength + this.data.byteLength + (this.pinned?.byteLength ?? 0);
 	}
 	clear() {
+		this.combat.fill(void 0);
 		this.writeIndex = 0;
 		this.count = 0;
 	}
 };
+/** 同一采样的两个回放缓冲区共享一份只读数据。 */
+function copyCombat(state) {
+	return {
+		slots: [
+			state.slots[0] ? { ...state.slots[0] } : null,
+			state.slots[1] ? { ...state.slots[1] } : null,
+			state.slots[2] ? { ...state.slots[2] } : null
+		],
+		selected: state.selected,
+		boxes: state.boxes.map((box) => ({ ...box })),
+		projectiles: state.projectiles.map((p) => ({ ...p })),
+		pursuit: state.pursuit && { ...state.pursuit },
+		lock: state.lock && { ...state.lock }
+	};
+}
 var IncidentSnapshotStore = class {
 	entries = /* @__PURE__ */ new Map();
 	maxEntries;
@@ -1000,12 +2379,13 @@ var Recorder = class {
 		this.postRollSec = options?.postRollSec ?? 3;
 	}
 	/** 按 30 Hz 采样当前模拟状态 */
-	maybeSample(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input, exact = false, wrongWayMeters = 0, roadHazards) {
+	maybeSample(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input, exact = false, wrongWayMeters = 0, roadHazards, combat) {
 		if (!exact && simTime - this.lastSampleSimTime < 1 / this.frameRing.sampleRateHz - 1e-4) return;
 		this.lastSampleSimTime = simTime;
-		this.frameRing.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input, exact, wrongWayMeters, roadHazards);
+		const frame = combat && copyCombat(combat);
+		this.frameRing.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input, exact, wrongWayMeters, roadHazards, frame);
 		if (this.clipState === "recording" || this.clipState === "postRoll") {
-			this.clip.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input, exact, wrongWayMeters, roadHazards);
+			this.clip.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input, exact, wrongWayMeters, roadHazards, frame);
 			if (this.clipState === "postRoll" && simTime >= this.postRollUntil) this.clipState = "sealed";
 		}
 	}
@@ -1026,13 +2406,14 @@ var Recorder = class {
 	* - 若正在录制险情或后摇，补录精确终局帧（防止落在 30 Hz 采样间隙的碰撞被漏掉）
 	* - 若未触发随机险情却发生碰撞终局（forcedCrash），钉住最近 preRollSec 秒供回放
 	*/
-	onSessionEnd(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, forcedCrash, cargo, input, wrongWayMeters = 0, enforcement = false, roadHazards) {
-		if (forcedCrash) this.frameRing.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input, true, wrongWayMeters, roadHazards);
+	onSessionEnd(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, forcedCrash, cargo, input, wrongWayMeters = 0, enforcement = false, roadHazards, combat) {
+		const frame = combat && copyCombat(combat);
+		if (forcedCrash) this.frameRing.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input, true, wrongWayMeters, roadHazards, frame);
 		if (enforcement || this.clipState === "idle" && forcedCrash) {
 			this.clip.copyFrom(this.frameRing, simTime - (enforcement ? 10 : this.preRollSec));
 			this.clipState = "sealed";
 		} else if (this.clipState === "recording" || this.clipState === "postRoll") {
-			this.clip.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input, true, wrongWayMeters, roadHazards);
+			this.clip.pushState(simTime, originOffsetZ, distanceMeters, damage, pose, traffic, cargo, input, true, wrongWayMeters, roadHazards, frame);
 			this.clipState = "sealed";
 		}
 	}
@@ -1058,45 +2439,6 @@ var Recorder = class {
 		this.snapshots.clear();
 	}
 };
-// src/core/world/HighwayConfig.ts
-/**
-* 中国双向六车道高速公路几何规范（对应 doc/plan.md §3.5 & architecture.md §5.2）
-* 车辆沿 −Z 方向行驶（正向车道位于 +X 侧，对向车道位于 −X 侧）。
-*/
-const HIGHWAY_SPEC = {
-	/** 单车道标准宽度（米） */
-	laneWidth: 3.75,
-	/** 每向行车道数量 */
-	lanesPerDirection: 3,
-	/** 应急车道宽度（米） */
-	emergencyLaneWidth: 3,
-	/** 中央隔离带总宽度（米） */
-	medianWidth: 2.4,
-	/** 单个流式道路分段长度（米） */
-	chunkLength: 200,
-	/** 前方预保留分段数（约 1.4 km） */
-	chunksAhead: 7,
-	/** 逆向驾驶时也要覆盖极速雾距（460 m）和后视镜范围。 */
-	chunksBehind: 3,
-	/** 浮动原点触发距离（米） */
-	floatingOriginThreshold: 2e3
-};
-const CARRIAGEWAY_WIDTH = HIGHWAY_SPEC.lanesPerDirection * HIGHWAY_SPEC.laneWidth + HIGHWAY_SPEC.emergencyLaneWidth;
-const TOTAL_ROAD_WIDTH = HIGHWAY_SPEC.medianWidth + CARRIAGEWAY_WIDTH * 2;
-/**
-* 返回正向第 laneIndex 条车道的横向中心 X 坐标（0=最内侧快车道, 1=中车道, 2=慢车道, 3=应急车道）
-*/
-function getForwardLaneCenterX(laneIndex) {
-	const innerEdge = HIGHWAY_SPEC.medianWidth / 2;
-	if (laneIndex === 3) return innerEdge + HIGHWAY_SPEC.lanesPerDirection * HIGHWAY_SPEC.laneWidth + HIGHWAY_SPEC.emergencyLaneWidth / 2;
-	return innerEdge + (laneIndex + .5) * HIGHWAY_SPEC.laneWidth;
-}
-/**
-* 返回对向第 laneIndex 条车道的横向中心 X 坐标（位于 −X 侧）
-*/
-function getOppositeLaneCenterX(laneIndex) {
-	return -getForwardLaneCenterX(laneIndex);
-}
 // src/core/record/traceRisk.ts
 /** 首次随机险情前被迫结算时，从最近连续接近碰撞对象的片段提取反应时间。 */
 function traceRisk(ring, spec, hit) {
@@ -1139,488 +2481,26 @@ function traceRisk(ring, spec, hit) {
 	}
 	return risk;
 }
-// src/core/rng/SeededRandom.ts
-/**
-* 可复现的伪随机数（mulberry32）。
-* 同一种子 + 同一输入序列 → 同一局面，便于复现 bug、写确定性测试和险情重试（architecture.md §9）。
-*/
-var SeededRandom = class {
-	state;
-	constructor(seed = 1) {
-		this.state = seed >>> 0;
-	}
-	/** [0, 1) 均匀分布 */
-	next() {
-		let t = this.state = this.state + 0x6d2b79f5 >>> 0;
-		t = Math.imul(t ^ t >>> 15, t | 1);
-		t ^= t + Math.imul(t ^ t >>> 7, t | 61);
-		return ((t ^ t >>> 14) >>> 0) / 4294967296;
-	}
-	/** [min, max) 均匀分布 */
-	range(min, max) {
-		return min + (max - min) * this.next();
-	}
-	/** 从数组中等概率取一个元素 */
-	pick(items) {
-		return items.length ? items[Math.floor(this.next() * items.length)] : void 0;
-	}
-	getState() {
-		return this.state;
-	}
-	setState(state) {
-		this.state = state >>> 0;
-	}
-};
-/** 生成新会话种子（仅在应用层调用，核心逻辑只消费传入的种子） */
-function randomSeed() {
-	return Math.random() * 0xffffffff >>> 0;
-}
-// src/core/traffic/TrafficSystem.ts
-const TRUCK_LENGTH = 8.17;
-const vehicleKind = (car) => car.kind ?? (car.truck ? "truck" : "sedan");
-const vehicleLength = (car) => VEHICLE_KIND_SPECS[vehicleKind(car)].length;
-const vehicleWidth = (car) => VEHICLE_KIND_SPECS[vehicleKind(car)].width;
-const vehicleHeight = (car) => VEHICLE_KIND_SPECS[vehicleKind(car)].height;
-const LANES = [
-	0,
-	1,
-	2
-];
-const BACK = 340;
-const FRONT = 520;
-function acceleration(car, leader) {
-	const v = car.speed;
-	let penalty = 0;
-	if (leader) {
-		const gap = Math.max(.1, (leader.s - car.s) * car.direction - (vehicleLength(car) + vehicleLength(leader)) / 2);
-		penalty = ((2.5 + Math.max(0, v * 1.35 + v * (v - leader.speed) / (2 * Math.sqrt(6)))) / gap) ** 2;
-	}
-	return Math.max(-9, 2 * (1 - (v / car.cruise) ** 4 - penalty));
-}
-/** 绝对沿路坐标 s 向前递增。换原点只影响显示与刚体坐标，不影响跟车。 */
-var TrafficSystem = class {
-	cars = [];
-	reset(rng, arcade = false) {
-		this.cars.length = 0;
-		const add = (lane, s, kmh, direction, truck, kindOverride) => {
-			const x = direction === 1 ? getForwardLaneCenterX(lane) : getOppositeLaneCenterX(lane === 3 ? 2 : lane);
-			const kind = kindOverride ?? (truck ? "truck" : "sedan");
-			const spec = VEHICLE_KIND_SPECS[kind];
-			const speed = kmh / 3.6;
-			const isTruck = kind === "truck";
-			this.cars.push({
-				id: this.cars.length + 1,
-				lane,
-				direction,
-				s,
-				x,
-				prevS: s,
-				prevX: x,
-				speed,
-				cruise: speed,
-				yaw: direction === 1 ? 0 : Math.PI,
-				braking: false,
-				cooldown: 0,
-				truck: isTruck,
-				loaded: isTruck,
-				kind,
-				rogue: arcade && spec.innateRogue,
-				wobblePhase: arcade && rng ? rng.range(0, Math.PI * 2) : 0
-			});
-		};
-		for (const lane of LANES) {
-			const baseOffset = [
-				-32,
-				-54,
-				-48
-			][lane];
-			const offset = rng ? baseOffset + rng.range(-16, 16) : baseOffset;
-			const spacing = [
-				168,
-				204,
-				184
-			][lane];
-			for (let i = -1; i <= 2; i++) {
-				const baseSpeed = [
-					108,
-					84,
-					92
-				][lane] + i * (lane === 1 ? 0 : -4);
-				const speed = rng ? Math.max(60, baseSpeed + rng.range(-4, 4)) : baseSpeed;
-				let forwardS = i === 1 && lane === 2 ? 51 : offset + spacing * i;
-				if (rng) {
-					forwardS += rng.range(-10, 10);
-					if (lane === 1 && forwardS > -35 && forwardS < 45) forwardS = forwardS < 0 ? -42 : 52;
-					else if (lane !== 1 && Math.abs(forwardS) < 12) forwardS = forwardS < 0 ? -18 : 18;
-				}
-				const defaultTruck = i === (lane === 1 ? 1 : 2);
-				let fwdKind;
-				let fwdSpeed = speed;
-				if (arcade && rng && !defaultTruck) {
-					if (lane === 0 && i === 0) fwdKind = "suv";
-					else if (lane === 1 && i === 2) fwdKind = "van";
-					else if (lane === 2 && i === 0) {
-						fwdKind = "bus";
-						fwdSpeed = 88;
-					} else if (lane === 2 && i === 2 && forwardS > 95) {
-						fwdKind = rng.next() < .55 ? "etrike" : "ebike";
-						const range = VEHICLE_KIND_SPECS[fwdKind].cruiseKmh;
-						fwdSpeed = rng.range(range[0], range[1]);
-					}
-				}
-				add(lane, forwardS, fwdSpeed, 1, defaultTruck, fwdKind);
-				const oppS = 52 + lane * 67 + i * 159 + (rng ? rng.range(-18, 18) : 0);
-				const oppSpeed = 114 - lane * 14 + (rng ? rng.range(-4, 4) : 0);
-				const oppKind = arcade && !(lane === 2 && i === 0) && lane === 1 && i === 1 ? "bus" : void 0;
-				if (lane === 2 && i === 2) add(3, 72, VEHICLE_KIND_SPECS.police.cruiseKmh[0], 1, false, "police");
-				else add(lane, oppS, oppSpeed, -1, lane === 2 && i === 0, oppKind);
-			}
-		}
-		if (arcade && rng) {
-			add(3, 165 + rng.range(0, 35), rng.range(28, 38), 1, false, "etrike");
-			add(2, 260 + rng.range(0, 45), rng.range(36, 48), 1, false, "ebike");
-			add(3, 390 + rng.range(0, 55), rng.range(20, 28), 1, false, "tractor");
-		}
-	}
-	/** 新增的车只从视距外加入，每级各增加一辆同向车和对向车。 */
-	growTo(count, playerS, rng, arcade = false, biome = "plain") {
-		while (this.cars.length < count) {
-			const id = this.cars.length + 1;
-			const direction = id % 2 === 0 ? -1 : 1;
-			const pickEmergency = arcade && direction === 1 && id % 9 === 0;
-			const lane = pickEmergency ? 3 : rng.pick(LANES);
-			const x = direction === 1 ? getForwardLaneCenterX(lane) : getOppositeLaneCenterX(lane === 3 ? 2 : lane);
-			const behind = direction === 1 && !pickEmergency && id % 4 === 1;
-			let s = playerS + (behind ? -350 : 365);
-			while (this.cars.some((c) => Math.abs(c.x - x) < 2 && Math.abs(c.s - s) < 50)) s += behind ? -55 : 55;
-			const kind = arcade ? pickArcadeKind(biome, rng.next(), lane, behind) : !behind && id % 5 === 0 ? "truck" : "sedan";
-			const spec = VEHICLE_KIND_SPECS[kind];
-			const truck = kind === "truck";
-			const speed = arcade ? behind ? rng.range(30, 35) : rng.range(spec.cruiseKmh[0], spec.cruiseKmh[1]) / 3.6 : behind ? rng.range(30, 34) : rng.range(21, truck ? 25 : 30);
-			this.cars.push({
-				id,
-				lane,
-				direction,
-				s,
-				x,
-				prevS: s,
-				prevX: x,
-				speed,
-				cruise: speed,
-				truck,
-				loaded: truck,
-				kind,
-				rogue: arcade && spec.innateRogue,
-				wobblePhase: arcade ? rng.range(0, Math.PI * 2) : 0,
-				yaw: direction === 1 ? 0 : Math.PI,
-				braking: false,
-				cooldown: 0
-			});
-		}
-	}
-	/** 街机模式正义执行：沿车头正前方高抛撞飞；可选当场或飞行途中二次爆炸 */
-	launchRogue(carId, playerSpeedMs, playerX, explodeAtAge) {
-		const car = this.cars.find((c) => c.id === carId);
-		if (!car || car.smashed || car.kind === "police") return null;
-		const lightBoost = VEHICLE_KIND_SPECS[vehicleKind(car)].lightTarget ? 1.28 : 1.05;
-		car.smashed = true;
-		car.explodeAtAge = explodeAtAge;
-		car.exploded = false;
-		const sideOffset = car.x - playerX;
-		const pushSide = Math.abs(sideOffset) > .15 ? Math.sign(sideOffset) : car.id % 2 === 0 ? 1 : -1;
-		car.launchAge = 0;
-		car.launchY = .3;
-		car.launchPitch = 0;
-		car.launchRoll = 0;
-		car.launchVx = pushSide * (2.6 + Math.min(3.8, playerSpeedMs * .055)) * lightBoost;
-		car.launchVy = (11.5 + Math.min(8.5, playerSpeedMs * .14)) * lightBoost;
-		car.launchVz = Math.max(40, playerSpeedMs * 1.48 + 16);
-		return car;
-	}
-	/**
-	* 碰撞反馈：路人车与巡逻警车被撞都不会纹丝不动！
-	* - 巡逻警车：轻微剐蹭时摇晃偏离并保留继续行驶；高速重撞则高抛翻滚撞飞
-	* - 大车（货车/大客车）：沉重撞偏离路线、车身剧烈摇晃并开启双闪急刹
-	* - 小车（轿车/SUV/面包车）：高速碰撞直接翻滚撞飞，低速轻擦则大幅甩尾偏离路线
-	*/
-	reactToImpact(carId, playerSpeedMs, playerX, impulseRatio, region) {
-		const car = this.cars.find((c) => c.id === carId);
-		if (!car || car.smashed || car.direction < 0) return null;
-		const kind = vehicleKind(car);
-		const isHeavy = kind === "truck" || kind === "bus";
-		const isPolice = kind === "police";
-		const sideOffset = car.x - playerX;
-		let pushSide = Math.abs(sideOffset) > .12 ? Math.sign(sideOffset) : 0;
-		if (pushSide === 0) pushSide = car.x > (HIGHWAY_SPEC.medianWidth / 2 + TOTAL_ROAD_WIDTH / 2) * .5 ? -1 : 1;
-		if (isPolice ? impulseRatio >= (region === "left" || region === "right" ? 7.2 : 5.2) : !isHeavy && (impulseRatio >= 3 || playerSpeedMs >= 22)) {
-			car.smashed = true;
-			car.exploded = false;
-			car.explodeAtAge = void 0;
-			car.knockTimer = 0;
-			car.launchAge = 0;
-			car.launchY = .28;
-			car.launchPitch = 0;
-			car.launchRoll = 0;
-			const forceScale = Math.min(1.4, .85 + impulseRatio * .04);
-			car.launchVx = pushSide * (4.4 + Math.min(5.2, playerSpeedMs * .08)) * forceScale;
-			car.launchVy = (8.2 + Math.min(5.8, playerSpeedMs * .11)) * forceScale;
-			car.launchVz = Math.max(32, playerSpeedMs * 1.32 + 12);
-			return "launched";
-		}
-		const heavyScale = isHeavy ? 1 : isPolice ? .85 : 1.35;
-		const clampedImp = Math.max(2, Math.min(24, impulseRatio));
-		car.knockTimer = isHeavy ? 2.1 : isPolice ? 1.35 : 1.5;
-		car.knockPhase = 0;
-		car.knockVx = pushSide * Math.min(9, (3.6 + clampedImp * .26) * heavyScale);
-		car.knockYaw = -pushSide * Math.min(.46, (.2 + clampedImp * .013) * heavyScale);
-		car.knockRoll = pushSide * Math.min(.3, (.14 + clampedImp * .008) * heavyScale);
-		car.speed = Math.max(car.speed, Math.min(36, car.speed + Math.min(9, 2.2 + clampedImp * .32)));
-		car.hazardLights = true;
-		car.braking = true;
-		car.cooldown = Math.max(car.cooldown, 3);
-		return "deflected";
-	}
-	leader(car, x, player) {
-		let closest;
-		let gap = 1e400;
-		if (car.direction === 1 && Math.abs(player.x - x) < 1.95 && player.s > car.s) {
-			closest = player;
-			gap = player.s - car.s;
-		}
-		for (const other of this.cars) {
-			if (other.smashed || other.wrongWay || other.direction !== car.direction || Math.abs(other.x - x) > 1.95) continue;
-			const ds = (other.s - car.s) * car.direction;
-			if (ds > 0 && ds < gap) {
-				gap = ds;
-				closest = other;
-			}
-		}
-		return closest;
-	}
-	chooseLane(car, player, current) {
-		if (car.direction < 0 || car.lane === 3 || car.wrongWay || car.reversing || car.smashed) return;
-		if (VEHICLE_KIND_SPECS[vehicleKind(car)].innateRogue) return;
-		if (car.cooldown > 0 || current > -.6) return;
-		car.cooldown = 1;
-		for (const lane of LANES) {
-			if (Math.abs(lane - car.lane) !== 1) continue;
-			const x = getForwardLaneCenterX(lane);
-			if (Math.abs(x - player.x) < 2.5 && Math.abs(player.s - car.s) < 45) continue;
-			if (acceleration(car, this.leader(car, x, player)) < current + .8) continue;
-			if (this.cars.some((other) => other !== car && other.direction > 0 && (other.lane === lane || Math.abs(other.x - x) < 2) && (Math.abs(other.s - car.s) < 32 || other.s < car.s && acceleration(other, car) < -2.5))) continue;
-			car.lane = lane;
-			car.cooldown = 7;
-			break;
-		}
-	}
-	step(h, player, brakingOrOverrides, cargo) {
-		const overrides = typeof brakingOrOverrides === "number" ? [{
-			id: brakingOrOverrides,
-			braking: true,
-			brakeDecel: -7
-		}] : brakingOrOverrides;
-		for (const car of this.cars) {
-			car.prevS = car.s;
-			car.prevX = car.x;
-			car.cooldown = Math.max(0, car.cooldown - h);
-			if (car.smashed) {
-				car.launchAge = (car.launchAge ?? 0) + h;
-				car.launchVy = (car.launchVy ?? 0) - 16.5 * h;
-				car.x += (car.launchVx ?? 0) * h;
-				car.s += (car.launchVz ?? 0) * h;
-				car.launchY = Math.max(0, (car.launchY ?? 0) + (car.launchVy ?? 0) * h);
-				car.yaw += 8.6 * h;
-				car.launchPitch = (car.launchPitch ?? 0) + 7.2 * h;
-				car.launchRoll = (car.launchRoll ?? 0) + 10.4 * h;
-				if (car.launchAge > 2.6) this.recycleCar(car, player, Math.max(FRONT, player.speed * 9.5));
-				continue;
-			}
-			if ((car.knockTimer ?? 0) > 0) {
-				const remaining = Math.max(0, (car.knockTimer ?? 0) - h);
-				car.knockTimer = remaining;
-				car.knockPhase = (car.knockPhase ?? 0) + h * 7.8;
-				const decay = Math.min(1, remaining / 1.4);
-				car.braking = remaining > .35;
-				car.speed = Math.max(8, car.speed - 3.6 * h);
-				car.s += car.speed * h;
-				car.knockVx = (car.knockVx ?? 0) * Math.exp(-2.1 * h);
-				car.x += (car.knockVx ?? 0) * h;
-				const halfW = vehicleWidth(car) * .5 + .15;
-				const minX = HIGHWAY_SPEC.medianWidth / 2 + halfW;
-				const maxX = TOTAL_ROAD_WIDTH / 2 - halfW;
-				if (car.x < minX) {
-					car.x = minX;
-					car.knockVx = Math.abs(car.knockVx ?? 0) * .45;
-				} else if (car.x > maxX) {
-					car.x = maxX;
-					car.knockVx = -Math.abs(car.knockVx ?? 0) * .45;
-				}
-				const sway = Math.sin(car.knockPhase) * decay;
-				const rollWave = Math.sin(car.knockPhase * 1.15) * decay;
-				car.yaw = (car.knockYaw ?? 0) * sway;
-				car.launchRoll = (car.knockRoll ?? 0) * rollWave;
-				if (remaining <= 0) {
-					car.knockVx = 0;
-					car.knockYaw = 0;
-					car.knockRoll = 0;
-					car.launchRoll = 0;
-					if (car.kind === "police") {
-						car.lane = 3;
-						car.hazardLights = false;
-					} else {
-						let nearestLane = 1;
-						let bestDist = 1e400;
-						for (const lane of LANES) {
-							const dist = Math.abs(car.x - getForwardLaneCenterX(lane));
-							if (dist < bestDist) {
-								bestDist = dist;
-								nearestLane = lane;
-							}
-						}
-						car.lane = nearestLane;
-					}
-				}
-				continue;
-			}
-			const patrol = car.kind === "police";
-			if (patrol) car.lane = 3;
-			const override = patrol ? void 0 : overrides?.find((o) => o.id === car.id);
-			if (override?.targetLane !== void 0) car.lane = override.targetLane;
-			if (override?.hazardLights !== void 0) car.hazardLights = override.hazardLights;
-			if (override?.reversing !== void 0) car.reversing = override.reversing;
-			if (override?.wrongWay !== void 0) car.wrongWay = override.wrongWay;
-			car.honking = !!override?.honking;
-			if (override?.blockade !== void 0) car.blockade = override.blockade;
-			else if (!override) car.blockade = false;
-			if (override?.wrecked !== void 0) car.wrecked = override.wrecked;
-			if (override?.rogue !== void 0) car.rogue = override.rogue;
-			else if (!car.wrongWay && !car.reversing && !car.blockade) car.rogue = VEHICLE_KIND_SPECS[vehicleKind(car)].innateRogue;
-			if (car.wrecked) {
-				car.speed = 0;
-				car.braking = false;
-				car.hazardLights = true;
-				if (override?.fixedYaw !== void 0) car.yaw = override.fixedYaw;
-				const backEdgeWreck = Math.max(BACK, player.speed * 5.5, -player.speed * 9.5);
-				if (car.s - player.s < -backEdgeWreck) this.recycleCar(car, player, Math.max(FRONT, player.speed * 9.5));
-				continue;
-			}
-			if (car.wrongWay || car.reversing) {
-				const desiredSpeed = override?.approachSpeed ?? (car.wrongWay ? 23 : 6.5);
-				car.speed = Math.max(0, car.speed + Math.max(-6, Math.min(6, (desiredSpeed - car.speed) * 2.5)) * h);
-				car.braking = false;
-				car.s -= car.speed * h;
-				const targetX = override?.targetX ?? getForwardLaneCenterX(car.lane);
-				const limit = override?.lateralSpeed ?? 2.2;
-				const lateral = Math.max(-limit, Math.min(limit, (targetX - car.x) * 3.5));
-				car.x += lateral * h;
-				car.yaw = car.wrongWay ? Math.PI + Math.atan2(lateral, Math.max(5, car.speed)) : -Math.atan2(lateral, Math.max(5, car.speed));
-			} else {
-				let leader = override?.ignoreLeader ? void 0 : this.leader(car, car.x, player);
-				if (!override?.ignoreLeader && cargo && car.direction > 0 && cargo.s > car.s && Math.abs(cargo.x - car.x) < 1.9 && (!leader || cargo.s < leader.s)) leader = cargo;
-				let a = override?.ignoreLeader ? 0 : acceleration(car, leader);
-				if (override?.approachSpeed !== void 0) {
-					const maxAccel = override.ignoreLeader ? 9.5 : 3.2;
-					const minAccel = override.ignoreLeader ? -6 : -3.8;
-					const desired = Math.max(minAccel, Math.min(maxAccel, (override.approachSpeed - car.speed) * 1.8));
-					a = leader ? Math.min(desired, acceleration({
-						...car,
-						cruise: Math.max(42, override.approachSpeed)
-					}, leader)) : desired;
-				}
-				if (override?.braking) a = Math.min(a, override.brakeDecel ?? -7);
-				if (!override) this.chooseLane(car, player, a);
-				car.braking = !override?.ignoreLeader && a < -.8;
-				car.speed = Math.max(0, car.speed + a * h);
-				car.s += car.direction * car.speed * h;
-				const kindSpec = VEHICLE_KIND_SPECS[vehicleKind(car)];
-				const wobbleFreq = kindSpec.wobbleFreq;
-				const wobbleAmp = override?.wobbleAmp ?? kindSpec.wobbleAmp;
-				let wobbleOffset = 0;
-				if (car.direction > 0 && wobbleAmp > 0) {
-					car.wobblePhase = (car.wobblePhase ?? 0) + h * (override?.wobbleFreq ?? wobbleFreq);
-					wobbleOffset = Math.sin(car.wobblePhase) * wobbleAmp;
-				}
-				const laneCenter = car.direction === 1 ? getForwardLaneCenterX(car.lane) : getOppositeLaneCenterX(car.lane === 3 ? 2 : car.lane);
-				const target = (override?.targetX ?? laneCenter) + wobbleOffset;
-				const limit = override?.lateralSpeed ?? (wobbleAmp > 0 ? 2.8 : 1.6);
-				const gain = override?.lateralSpeed ? 4 : wobbleAmp > 0 ? 2.5 : 2;
-				const lateral = Math.max(-limit, Math.min(limit, (target - car.x) * gain));
-				car.x += lateral * h;
-				car.yaw = car.direction < 0 ? Math.PI : -Math.atan2(lateral, Math.max(5, car.speed));
-			}
-			const backEdge = Math.max(BACK, player.speed * 5.5, -player.speed * 9.5);
-			const frontEdge = Math.max(FRONT, player.speed * 9.5);
-			const relative = car.s - player.s;
-			const moveVel = car.wrongWay || car.reversing ? -car.speed : car.direction * car.speed;
-			if (relative < -backEdge && moveVel < player.speed || relative > frontEdge && moveVel > player.speed) {
-				const edge = relative > frontEdge ? -backEdge : frontEdge;
-				this.recycleCar(car, player, edge);
-			}
-		}
-	}
-	recycleCar(car, player, edge) {
-		const laneCenter = car.direction === 1 ? getForwardLaneCenterX(car.lane) : getOppositeLaneCenterX(car.lane === 3 ? 2 : car.lane);
-		let s = player.s + edge;
-		for (let attempt = 0; attempt < this.cars.length; attempt++) {
-			if (!this.cars.some((o) => o !== car && !o.smashed && Math.abs(o.x - laneCenter) < 2 && Math.abs(o.s - s) < 55)) break;
-			s += Math.sign(edge) * 56;
-		}
-		const spec = VEHICLE_KIND_SPECS[vehicleKind(car)];
-		car.prevS = car.s = s;
-		car.prevX = car.x = laneCenter;
-		car.speed = car.cruise;
-		car.loaded = car.truck;
-		car.smashed = false;
-		car.wrongWay = false;
-		car.reversing = false;
-		car.hazardLights = false;
-		car.honking = false;
-		car.blockade = false;
-		car.wrecked = false;
-		car.rogue = spec.innateRogue;
-		car.launchY = 0;
-		car.launchPitch = 0;
-		car.launchRoll = 0;
-		car.launchAge = 0;
-		car.explodeAtAge = void 0;
-		car.exploded = false;
-		car.knockTimer = 0;
-		car.knockVx = 0;
-		car.knockYaw = 0;
-		car.knockRoll = 0;
-		car.knockPhase = 0;
-		car.yaw = car.direction === 1 ? 0 : Math.PI;
-	}
-};
-// src/core/world/BiomeTimeline.ts
-const BIOMES = [
-	"plain",
-	"mountain",
-	"suburb"
-];
-const BIOME_LENGTH = 4 * HIGHWAY_SPEC.chunkLength;
-const BIOME_CYCLE_LENGTH = BIOMES.length * BIOME_LENGTH;
-const TUNNEL_CENTER_PHASE = 5.5 * HIGHWAY_SPEC.chunkLength;
-function biomeAt(s) {
-	const i = Math.floor(s / BIOME_LENGTH);
-	return BIOMES[(i % 3 + 3) % 3];
-}
-/** 返回距离当前里程 s 最近的“当前所在或即将进入”的隧道绝对里程范围。 */
-function nextTunnelBounds(s) {
-	const center = Math.floor(s / BIOME_CYCLE_LENGTH) * BIOME_CYCLE_LENGTH + TUNNEL_CENTER_PHASE;
-	const chosenCenter = s <= center + 66 + 15 ? center : center + BIOME_CYCLE_LENGTH;
-	return {
-		enterS: chosenCenter - 66,
-		exitS: chosenCenter + 66,
-		centerS: chosenCenter
-	};
-}
 // src/core/scenarios/encounter.ts
 function currentLane(ctx) {
 	const x = ctx.playerPose.position.x;
 	const lane = Math.floor((x - HIGHWAY_SPEC.medianWidth / 2) / HIGHWAY_SPEC.laneWidth);
 	if (lane !== 0 && lane !== 1 && lane !== 2) return null;
 	return Math.abs(x - getForwardLaneCenterX(lane)) < 1.45 ? lane : null;
+}
+/** 只在接近洞口且仍有反应距离时调度事故车，隧道中段留给其他险情。 */
+function tunnelAccidentSite(playerS, speed) {
+	const { enterS, exitS } = nextTunnelBounds(playerS);
+	const near = Math.max(34, speed * 1.35);
+	if (enterS - playerS <= Math.max(360, speed * 8) && enterS + 56 - playerS >= near) return {
+		s: enterS + 56,
+		yaw: .34
+	};
+	if (exitS - playerS <= Math.max(320, speed * 7) && exitS + 58 - playerS >= near) return {
+		s: exitS + 58,
+		yaw: -.32
+	};
+	return null;
 }
 /** 在道路坐标中检查驾驶员向前视锥，以及视线至目标车之间是否有遮挡。 */
 function visible(ctx, target) {
@@ -1765,9 +2645,9 @@ function approach(ctx, type, remaining) {
 		});
 	}
 	if (type === "tunnelAccident") {
-		const tunnel = nextTunnelBounds(ctx.playerS);
-		if (tunnel.enterS - ctx.playerS > Math.max(390, speed * 8.5)) return [];
-		const existing = ctx.traffic.find((c) => c.direction > 0 && !c.smashed && c.wrecked && c.lane === lane && c.s >= tunnel.enterS + 20 && c.s <= tunnel.exitS + 115);
+		const site = tunnelAccidentSite(ctx.playerS, speed);
+		if (!site) return [];
+		const existing = ctx.traffic.find((c) => c.direction > 0 && !c.smashed && c.wrecked && c.lane === lane && Math.abs(c.s - site.s) < 1);
 		if (existing) return [{
 			id: existing.id,
 			wrecked: true,
@@ -1776,19 +2656,17 @@ function approach(ctx, type, remaining) {
 		}];
 		const donor = ctx.traffic.find((c) => c.direction > 0 && !c.smashed && c.kind !== "police" && !c.wrecked && Math.abs(c.s - ctx.playerS) > Math.max(260, speed * 5.8));
 		if (!donor) return remaining <= 0 ? freeDistantSlot(ctx, speed) : [];
-		const useExit = ctx.playerS > tunnel.enterS + 10 || ctx.rng.next() < .45;
-		const wreckS = useExit ? tunnel.exitS + 58 : tunnel.enterS + 56;
 		const x = getForwardLaneCenterX(lane);
 		donor.lane = lane;
 		donor.x = donor.prevX = x;
-		donor.s = donor.prevS = wreckS;
+		donor.s = donor.prevS = site.s;
 		donor.kind = "sedan";
 		donor.truck = donor.loaded = false;
 		donor.wrongWay = donor.reversing = donor.blockade = donor.rogue = false;
 		donor.wrecked = true;
 		donor.hazardLights = true;
 		donor.speed = 0;
-		donor.yaw = useExit ? -.32 : .34;
+		donor.yaw = site.yaw;
 		return [{
 			id: donor.id,
 			wrecked: true,
@@ -1822,6 +2700,10 @@ function approach(ctx, type, remaining) {
 			targetLane: lane,
 			approachSpeed: chaseSpeed,
 			hazardLights: true,
+			wrongWay: false,
+			reversing: false,
+			blockade: false,
+			rogue: false,
 			ignoreLeader: true
 		}];
 	}
@@ -2266,9 +3148,7 @@ const tunnelAccidentScenario = {
 	id: "tunnelAccident",
 	cooldown: 16,
 	isAvailable(ctx) {
-		const tunnel = nextTunnelBounds(ctx.playerS);
-		const speed = Math.max(15, -ctx.playerPose.linearVelocity.z);
-		return tunnel.enterS - ctx.playerS <= Math.max(360, speed * 8) && ctx.playerS <= tunnel.exitS + 10;
+		return tunnelAccidentSite(ctx.playerS, -ctx.playerPose.linearVelocity.z) !== null;
 	},
 	canTrigger(ctx, targetId, original) {
 		const lane = currentLane(ctx);
@@ -2388,13 +3268,17 @@ const rearTruckScenario = {
 			}
 			return {
 				incident,
-				getTrafficOverrides: (simTime) => simTime - incident.start < 6.8 ? [{
+				getTrafficOverrides: (simTime) => incident.contact === null && simTime - incident.start < 6.8 ? [{
 					id: truck.id,
 					targetLane: chargeLane,
 					approachSpeed: chargeSpeed,
 					lateralSpeed: 2,
 					hazardLights: true,
 					honking: true,
+					wrongWay: false,
+					reversing: false,
+					blockade: false,
+					rogue: false,
 					ignoreLeader: true
 				}] : [],
 				onImpact(t, delta) {
@@ -2426,12 +3310,13 @@ function areScenariosCompatible(a, b) {
 	return true;
 }
 // src/core/scenarios/DifficultyCurve.ts
-/** 只随已完成的正式险情升级。画质、帧率与播放速度均不参与。 */
-function difficultyAt(completed) {
+/** 第二段起提高车流密度，保留 44 个录像槽中的 1 个自车槽。 */
+function difficultyAt(completed, distanceMeters = 0) {
 	const level = Math.min(7, Math.max(0, Math.floor(completed)));
+	const extra = stageAt(distanceMeters) >= 2 ? 2 : 0;
 	return {
 		level,
-		cars: 24 + level * 2,
+		cars: 24 + level * 2 + extra,
 		minGapSec: 13 - level
 	};
 }
@@ -2462,6 +3347,7 @@ var ScenarioScheduler = class {
 	multiHazardMinCompleted;
 	forcedScenario;
 	forcedMultiHazard;
+	stageDistance = 0;
 	activeInstances = [];
 	records = [];
 	lastEndedByType = /* @__PURE__ */ new Map();
@@ -2472,6 +3358,7 @@ var ScenarioScheduler = class {
 	secondaryDeadline = 0;
 	drawn = /* @__PURE__ */ new Set();
 	seq = 0;
+	previousCompleted = 0;
 	constructor(defs, options) {
 		this.defs = defs;
 		this.allDefs = options?.allDefs ?? defs;
@@ -2499,14 +3386,48 @@ var ScenarioScheduler = class {
 		return this.records;
 	}
 	get completedCount() {
-		return this.records.length - this.activeInstances.length;
+		return this.previousCompleted + this.records.length - this.activeInstances.length;
+	}
+	snapshotSchedule() {
+		return {
+			pending: this.pending?.id ?? null,
+			lastType: this.lastType,
+			lastEndedAt: this.lastEndedAt,
+			lastEndedByType: [...this.lastEndedByType],
+			completedCount: this.completedCount,
+			drawn: [...this.drawn],
+			seq: this.seq,
+			stageDistance: this.stageDistance,
+			forcedScenario: this.forcedScenario,
+			forcedMultiHazard: this.forcedMultiHazard
+		};
+	}
+	restoreSchedule(snapshot) {
+		this.reset();
+		this.pending = this.allDefs.find((def) => def.id === snapshot.pending) ?? null;
+		this.lastType = snapshot.lastType;
+		this.lastEndedAt = snapshot.lastEndedAt;
+		for (const [type, end] of snapshot.lastEndedByType) this.lastEndedByType.set(type, end);
+		this.previousCompleted = snapshot.completedCount;
+		for (const type of snapshot.drawn) this.drawn.add(type);
+		this.seq = snapshot.seq;
+		this.stageDistance = snapshot.stageDistance;
+		this.forcedScenario = snapshot.forcedScenario;
+		this.forcedMultiHazard = snapshot.forcedMultiHazard;
+	}
+	available(def, ctx) {
+		if (def.id === "tunnelAccident" && ctx.mode === "arcade") {
+			const center = nextTunnelBounds(ctx.playerS).centerS;
+			if (tunnelBlockedByInterchange(this.stageDistance + center - ctx.playerS)) return false;
+		}
+		return def.isAvailable?.(ctx) ?? true;
 	}
 	eligibleDefs(ctx) {
 		if (this.forcedScenario) {
 			const forced = this.allDefs.find((d) => d.id === this.forcedScenario);
 			return forced ? [forced] : [];
 		}
-		const unlocked = this.defs.filter((d) => (this.completedCount > 0 || !this.unlockAfterFirst.has(d.id)) && (d.isAvailable ? d.isAvailable(ctx) : true));
+		const unlocked = this.defs.filter((d) => (this.completedCount > 0 || !this.unlockAfterFirst.has(d.id)) && this.available(d, ctx));
 		if (unlocked.length && unlocked.every((d) => this.drawn.has(d.id))) this.drawn.clear();
 		const ready = unlocked.filter((def) => {
 			if (this.drawn.has(def.id)) return false;
@@ -2541,7 +3462,7 @@ var ScenarioScheduler = class {
 		const usedTargets = targetIdsOf(primary);
 		const pool = (this.forcedMultiHazard ? this.allDefs : this.defs).filter((def) => {
 			if (!areScenariosCompatible(primary.type, def.id)) return false;
-			if (def.isAvailable && !def.isAvailable(ctx)) return false;
+			if (!this.available(def, ctx)) return false;
 			const prev = this.lastEndedByType.get(def.id);
 			return prev === void 0 || ctx.simTime - prev >= def.cooldown * .5;
 		});
@@ -2584,10 +3505,10 @@ var ScenarioScheduler = class {
 		}
 		if (ctx.playerPose.reversing || ctx.playerPose.linearVelocity.z > .1) return [];
 		const gap = this.minGapSec ?? difficultyAt(this.completedCount).minGapSec;
-		const remaining = (this.records.length === 0 ? this.firstDelaySec : this.lastEndedAt + gap) - ctx.simTime;
-		if (this.records.length && ctx.simTime - this.lastEndedAt < Math.min(2, gap)) return [];
+		const remaining = (this.completedCount === 0 ? this.firstDelaySec : this.lastEndedAt + gap) - ctx.simTime;
+		if (this.completedCount && ctx.simTime - this.lastEndedAt < Math.min(2, gap)) return [];
 		if (this.forcedScenario && this.pending?.id !== this.forcedScenario) this.pending = null;
-		if (!this.forcedScenario && this.pending?.isAvailable && !this.pending.isAvailable(ctx)) this.pending = null;
+		if (!this.forcedScenario && this.pending && !this.available(this.pending, ctx)) this.pending = null;
 		this.pending ??= ctx.rng.pick(this.eligibleDefs(ctx)) ?? null;
 		if (!this.pending) return [];
 		const def = this.pending;
@@ -2604,7 +3525,8 @@ var ScenarioScheduler = class {
 			this.wantSecondary = true;
 			this.secondaryDeadline = ctx.simTime + 3.2;
 		} else if (this.enableMultiHazard && !this.forcedScenario && this.completedCount >= this.multiHazardMinCompleted) {
-			this.wantSecondary = ctx.rng.next() < this.multiHazardChance;
+			const chance = this.multiHazardChance * (stageAt(this.stageDistance) >= 3 ? 1.75 : 1);
+			this.wantSecondary = ctx.rng.next() < chance;
 			this.secondaryDeadline = ctx.simTime + 2.4;
 		} else this.wantSecondary = false;
 		onStarted(instance.incident, instance);
@@ -2673,6 +3595,8 @@ var ScenarioScheduler = class {
 		this.secondaryDeadline = 0;
 		this.drawn.clear();
 		this.seq = 0;
+		this.stageDistance = 0;
+		this.previousCompleted = 0;
 	}
 };
 // src/core/scenarios/suddenBrake.ts
@@ -2859,7 +3783,7 @@ function speedBandFor(speedKmh) {
 	};
 }
 /**
-* 极速狂飙（Arcade）正向激励引擎（类《极限竞速：地平线》特技链风格）：
+* 判官积分与连击
 * - 高速巡航/疾驰持续累计奖励分并抬升速度带倍率（最高 2.5×）
 * - 高速近距离擦肩超车触发“擦肩超车”连击
 * - 撞飞乱入高速的电动三轮、外卖二轮、农机、逆行/倒车/加塞车辆获得“违规清理”高额正向奖励
@@ -2875,6 +3799,8 @@ var ArcadeRewards = class {
 	highSpeedSec = 0;
 	nearMissCount = 0;
 	rogueClearedCount = 0;
+	validHitCount = 0;
+	captureCount = 0;
 	popupSeq = 0;
 	popup = null;
 	nearMissed = /* @__PURE__ */ new Map();
@@ -2890,6 +3816,8 @@ var ArcadeRewards = class {
 		this.highSpeedSec = 0;
 		this.nearMissCount = 0;
 		this.rogueClearedCount = 0;
+		this.validHitCount = 0;
+		this.captureCount = 0;
 		this.popup = null;
 		this.nearMissed.clear();
 		this.lastMilestoneBand = 0;
@@ -2932,22 +3860,19 @@ var ArcadeRewards = class {
 		}
 	}
 	/** 撞飞不守规矩 / 乱入高速目标的正向奖励 */
-	onRogueSmash(car, simTime) {
-		this.rogueClearedCount++;
-		const spec = VEHICLE_KIND_SPECS[vehicleKind(car)];
-		let base = spec.smashBonus;
-		let key = spec.smashKey;
-		if (car.wrongWay) {
-			base = 500;
-			key = "bonusWrongWay";
-		} else if (car.reversing) {
-			base = 400;
-			key = "bonusReversing";
-		} else if (car.blockade) {
-			base = 380;
-			key = "bonusBlockade";
-		}
-		return this.triggerPopup(key, base, simTime, "smash", true);
+	onRogueSmash(car, simTime, collision = true, frog = false) {
+		this.validHitCount++;
+		if (car.smashed) this.rogueClearedCount++;
+		const reward = enforcementReward(car, collision, frog);
+		return this.triggerPopup(reward.key, reward.points, simTime, "smash", true);
+	}
+	onTargetHit(simTime) {
+		this.validHitCount++;
+		return this.triggerPopup("bonusTargetHit", 60, simTime, "smash", true);
+	}
+	onCapture(simTime, bounty, damage, elapsed) {
+		this.captureCount++;
+		return this.triggerPopup("bonusCapture", captureReward(bounty, damage, elapsed), simTime, "smash", false);
 	}
 	/** 撞碎掉落木箱的正向奖励 */
 	onDebrisSmash(simTime) {
@@ -2969,14 +3894,15 @@ var ArcadeRewards = class {
 			this.maxCombo = Math.max(this.maxCombo, this.combo);
 			this.comboTimer = 4.8;
 		}
-		const points = Math.round(basePoints * this.speedMult * this.combo);
+		const mult = this.speedMult;
+		const points = Math.round(basePoints * mult * this.combo);
 		this.funScoreFloat += points;
 		const event = {
 			id: ++this.popupSeq,
 			key,
 			points,
 			combo: this.combo,
-			mult: this.speedMult,
+			mult,
 			at: simTime,
 			tone
 		};
@@ -2995,8 +3921,41 @@ var ArcadeRewards = class {
 			highSpeedSec: Number(this.highSpeedSec.toFixed(1)),
 			nearMissCount: this.nearMissCount,
 			rogueClearedCount: this.rogueClearedCount,
+			validHitCount: this.validHitCount,
+			captureCount: this.captureCount,
 			popup: this.popup
 		};
+	}
+	/** 重试沿用未取整的积分和计时，避免快照切断连击，或让刚刚擦肩的车辆重复计分。 */
+	save() {
+		return {
+			...this.snapshot(),
+			funScore: this.funScoreFloat,
+			topSpeedKmh: this.topSpeedKmh,
+			highSpeedSec: this.highSpeedSec,
+			nearMissed: [...this.nearMissed],
+			lastMilestoneBand: this.lastMilestoneBand,
+			popupSeq: this.popupSeq
+		};
+	}
+	restore(s) {
+		this.funScoreFloat = s.funScore;
+		this.combo = s.combo;
+		this.maxCombo = s.maxCombo;
+		this.comboTimer = s.comboTimer;
+		this.speedBand = s.speedBand;
+		this.speedMult = s.speedMult;
+		this.topSpeedKmh = s.topSpeedKmh;
+		this.highSpeedSec = s.highSpeedSec;
+		this.nearMissCount = s.nearMissCount;
+		this.rogueClearedCount = s.rogueClearedCount;
+		this.validHitCount = s.validHitCount ?? 0;
+		this.captureCount = s.captureCount ?? 0;
+		this.popup = s.popup;
+		this.popupSeq = s.popupSeq;
+		this.lastMilestoneBand = s.lastMilestoneBand;
+		this.nearMissed.clear();
+		for (const [id, at] of s.nearMissed) this.nearMissed.set(id, at);
 	}
 };
 // src/core/scoring/DrivingHighlights.ts
@@ -3070,17 +4029,44 @@ function scoreIncidentManeuver(inc) {
 	if (inc.outcome === "interrupted") return 6;
 	return clamp$1(6 - inc.damageDelta * .1, 0, 10);
 }
-/**
-* 纯函数五项评分引擎（对应 plan.md §6.2 & architecture.md §5.6）
-* 只读取结算快照数据，无副作用，便于单元测试与后续试玩校准。
-*/
+/** 判官积分受出口与终局类型影响，百分制评级只看执法、车况和战果。 */
+function judgeResult(input, stats, damagePct) {
+	const exiting = input.reason === "exit";
+	const stageReached = input.stageReached ?? stageAt(exiting ? (rampAt(input.distanceMeters) ?? input.distanceMeters) - 1 : input.distanceMeters);
+	const exitedAt = exiting ? [
+		10,
+		20,
+		30
+	][stageReached - 1] ?? null : null;
+	const stageMultiplier = input.reason === "severe" || input.reason === "scrap" ? .5 : stageReached === 4 ? 2.5 : exiting ? 1 + (stageReached - 1) * .5 : 1;
+	const judgeScore = Math.max(0, Math.round(stats.funScore * stageMultiplier));
+	const captureCount = stats.captureCount ?? 0;
+	const validHitCount = stats.validHitCount ?? 0;
+	const judgeComponents = {
+		strikes: round1(Math.min(40, 5 * validHitCount / stageReached)),
+		condition: round1(30 * (1 - damagePct / 100)),
+		achievements: round1(Math.min(30, 5 * (stats.rogueClearedCount + 3 * captureCount) / stageReached))
+	};
+	return {
+		stageReached,
+		exitedAt,
+		stageMultiplier,
+		judgeScore,
+		judgeComponents,
+		score: Math.round(judgeComponents.strikes + judgeComponents.condition + judgeComponents.achievements),
+		captureCount,
+		validHitCount
+	};
+}
+/** 两种口径共享驾驶明细，追击的命中时刻不参与避险反应时间计算。 */
 function scoreSession(input) {
 	const massKg = input.massKg ?? 1200;
 	const incidents = input.incidents.map((inc) => ({ ...inc }));
 	const lastIncident = incidents.length ? incidents[incidents.length - 1] : null;
-	const avoidedCount = incidents.filter((inc) => inc.outcome === "avoided").length;
+	const hazards = incidents.filter((inc) => inc.type !== "pursuit");
+	const avoidedCount = hazards.filter((inc) => inc.outcome === "avoided").length;
 	const damagePct = clamp$1(input.damagePct, 0, 100);
-	const hasArcadeProgress = input.gameMode === "arcade" && (input.distanceMeters >= 150 || (input.arcadeStats?.funScore ?? 0) > 0);
+	const hasArcadeProgress = input.gameMode === "arcade" && (input.distanceMeters >= 150 || (input.arcadeStats?.funScore ?? 0) !== 0);
 	const scored = incidents.length > 0 || input.reason !== "normal" || hasArcadeProgress;
 	const collision = {
 		collisionCount: input.impacts.length,
@@ -3128,16 +4114,16 @@ function scoreSession(input) {
 	const occupant = clamp$1(25 - cabinPenalty, 0, 25);
 	const othersPenalty = input.impacts.filter((imp) => imp.kind === "traffic").reduce((sum, imp) => sum + 3 + imp.peakImpulse / massKg * 1.2, 0);
 	const others = clamp$1(15 - othersPenalty, 0, 15);
-	for (const incident of incidents) {
+	for (const incident of hazards) {
 		incident.reactionPoints = round1(scoreIncidentReaction(incident));
 		incident.maneuverPoints = round1(scoreIncidentManeuver(incident));
 	}
-	const reaction = incidents.length ? incidents.reduce((sum, inc) => sum + inc.reactionPoints, 0) / incidents.length : input.risk ? scoreIncidentReaction({
+	const reaction = hazards.length ? hazards.reduce((sum, inc) => sum + inc.reactionPoints, 0) / hazards.length : input.risk ? scoreIncidentReaction({
 		...input.risk,
 		start: input.risk.firstVisible,
 		outcome: "collision"
 	}) : 0;
-	const maneuver = incidents.length ? incidents.reduce((sum, inc) => sum + inc.maneuverPoints, 0) / incidents.length : clamp$1(6 - damagePct * .1, 0, 10);
+	const maneuver = hazards.length ? hazards.reduce((sum, inc) => sum + inc.maneuverPoints, 0) / hazards.length : clamp$1(6 - damagePct * .1, 0, 10);
 	const components = [
 		car,
 		occupant,
@@ -3145,9 +4131,9 @@ function scoreSession(input) {
 		reaction,
 		maneuver
 	].map(round1);
-	const justiceBonus = input.gameMode === "arcade" && input.arcadeStats ? Math.min(20, input.arcadeStats.rogueClearedCount * 4 + Math.min(6, input.arcadeStats.nearMissCount * .8)) : 0;
-	const rawSum = round1(components.reduce((sum, value) => sum + value, 0)) + justiceBonus;
-	const total = clamp$1(Math.round(rawSum), 0, 100);
+	const judge = input.gameMode === "arcade" && input.arcadeStats ? judgeResult(input, input.arcadeStats, damagePct) : void 0;
+	const rawSum = round1(components.reduce((sum, value) => sum + value, 0));
+	const total = judge?.score ?? clamp$1(Math.round(rawSum), 0, 100);
 	const grade = scoreToGrade(total);
 	const deductions = [];
 	if (car < 40) deductions.push({
@@ -3177,12 +4163,13 @@ function scoreSession(input) {
 		damagePct,
 		incident: lastIncident,
 		incidents,
+		...judge,
 		score: total,
 		grade,
 		components,
 		deductions,
 		reason: input.reason,
-		severeImpact: input.reason === "severe" || input.reason === "scrap" && input.impacts.length > 0 || input.impacts.some((i) => i.peakImpulse / massKg >= 12),
+		severeImpact: input.reason === "severe" || input.reason === "scrap" && input.impacts.length > 0 || input.reason !== "exit" && input.impacts.some((i) => i.peakImpulse / massKg >= 12),
 		...collision,
 		risk: input.risk,
 		avoidedCount,
@@ -3333,18 +4320,6 @@ function isPlayerVehicle(value) {
 }
 const WRONG_WAY_LIMIT_METERS = 2e3;
 // src/core/Simulation.ts
-/** 轻微剐蹭警车：红光轻微闪烁 + 警笛 + 「您已被通缉」持续秒数（可继续驾驶） */
-const POLICE_WANTED_SEC = 3.8;
-/** 撞飞警车后：屏幕持续闪烁红光 + 警笛，经此延时后屏幕正中弹出「您已被逮捕」 */
-const POLICE_ARREST_DELAY_SEC = 2.4;
-/** 屏幕正中「您已被逮捕」停留秒数，随后自动进入结算页 */
-const POLICE_ARREST_BANNER_SEC = 1.8;
-const EMPTY_POLICE_ALERT = {
-	status: "none",
-	remaining: 0,
-	duration: 0,
-	seq: 0
-};
 /**
 * 纯 TypeScript 模拟内核（不引用 three.js 或 xviewer.js）
 * 仅负责编排固定步长主循环、浮动原点平移与子模块协作；
@@ -3363,6 +4338,10 @@ var Simulation = class Simulation {
 	damageModel = new DamageModel();
 	endResolver = new EndConditionResolver();
 	arcadeRewards = new ArcadeRewards();
+	combat = new CombatSystem(this.traffic, this.arcadeRewards);
+	pursuits = [];
+	pursuitPractice = false;
+	rampMeters = 0;
 	scheduler;
 	recorder = new Recorder({
 		sampleRateHz: 30,
@@ -3404,7 +4383,7 @@ var Simulation = class Simulation {
 	smashSeq = 0;
 	lastSmash = null;
 	lastExplosion = null;
-	policeAlert = { ...EMPTY_POLICE_ALERT };
+	police = new PoliceEnforcement();
 	slowMode = "manual";
 	constructor(physics, spec = DEFAULT_SEDAN_SPEC, options) {
 		this.physics = physics;
@@ -3511,6 +4490,10 @@ var Simulation = class Simulation {
 		this.impacts.reset();
 		this.endResolver.reset();
 		this.arcadeRewards.reset();
+		this.combat.reset(this.currentSeed);
+		this.pursuits.length = 0;
+		this.pursuitPractice = false;
+		this.rampMeters = 0;
 		this.scheduler.reset();
 		this.recorder.reset();
 		this.result = null;
@@ -3518,7 +4501,7 @@ var Simulation = class Simulation {
 		this.slowRemaining = 0;
 		this.lastSmash = null;
 		this.lastExplosion = null;
-		this.policeAlert = { ...EMPTY_POLICE_ALERT };
+		this.police.reset();
 		this.input = {
 			throttle: 0,
 			brake: 0,
@@ -3554,6 +4537,10 @@ var Simulation = class Simulation {
 		this.impacts.reset();
 		this.endResolver.reset();
 		this.arcadeRewards.reset();
+		this.combat.reset(this.currentSeed);
+		this.pursuits.length = 0;
+		this.pursuitPractice = false;
+		this.rampMeters = 0;
 		this.scheduler.reset();
 		this.recorder.reset();
 		this.roadHazards.length = 0;
@@ -3564,7 +4551,7 @@ var Simulation = class Simulation {
 		this.lastSnapshotId = null;
 		this.lastSmash = null;
 		this.lastExplosion = null;
-		this.policeAlert = { ...EMPTY_POLICE_ALERT };
+		this.police.reset();
 		this.input = {
 			throttle: 0,
 			brake: 0,
@@ -3572,6 +4559,12 @@ var Simulation = class Simulation {
 		};
 		this.prevPose = this.currentPose;
 		this.alpha = 1;
+	}
+	useItem() {
+		if (this.mode === "arcade" && !this.demo && !this.result && !this.replaySample) this.combat.use();
+	}
+	cycleItem(slot) {
+		if (this.mode === "arcade" && !this.demo && !this.result && !this.replaySample) this.combat.cycle(slot);
 	}
 	setInput(input) {
 		if (!this.demo) this.input = input;
@@ -3592,7 +4585,7 @@ var Simulation = class Simulation {
 			playerS: this.originOffsetZ - pose.position.z,
 			playerPose: pose,
 			input: this.input,
-			traffic: this.traffic.cars,
+			traffic: this.combat.state.pursuit?.end === null ? this.traffic.cars.filter((c) => !c.bounty) : this.traffic.cars,
 			cargo: this.cargo,
 			roadHazards: this.roadHazards,
 			damagePct: this.damageModel.total,
@@ -3619,6 +4612,51 @@ var Simulation = class Simulation {
 		}
 		if (this.slowMode === "auto") this.activateSlowmo();
 	}
+	combatContext(pose) {
+		return {
+			time: this.clock.simTime,
+			distance: this.distanceMeters,
+			s: this.originOffsetZ - pose.position.z,
+			x: pose.position.x,
+			speed: pose.forwardSpeedMs,
+			damage: this.damageModel.total,
+			incidents: this.scheduler.activeIncidents
+		};
+	}
+	registerPursuit(p) {
+		this.pursuits.push({
+			id: p.id,
+			type: "pursuit",
+			targetId: p.targetId,
+			bounty: p.bounty === 4e3 ? 2 : 1,
+			start: p.start,
+			firstVisible: p.start,
+			firstInput: null,
+			contact: null,
+			end: null,
+			outcome: "active",
+			damageAtStart: this.damagePct,
+			damageDelta: 0,
+			speedKmh: this.currentPose.speedKmh
+		});
+		this.recorder.onIncidentStart(p.start);
+	}
+	updatePursuit() {
+		const p = this.combat.state.pursuit;
+		const event = this.pursuits.at(-1);
+		if (!p || !event || event.id !== p.id || event.end !== null) return false;
+		event.firstInput = p.firstHit;
+		event.damageDelta = this.damagePct - event.damageAtStart;
+		if (p.end === null) return false;
+		event.end = p.end;
+		event.pursuitOutcome = p.status === "capture" ? "capture" : "escaped";
+		event.outcome = p.status === "capture" ? "avoided" : "interrupted";
+		if (!this.scheduler.active) this.recorder.onIncidentEnd(p.end);
+		return true;
+	}
+	get history() {
+		return this.pursuits.length ? [...this.scheduler.history, ...this.pursuits].sort((a, b) => a.start - b.start) : this.scheduler.history;
+	}
 	fixedStep(h) {
 		if (this.result) return;
 		this.prevPose = this.currentPose;
@@ -3628,12 +4666,19 @@ var Simulation = class Simulation {
 			this.practiceTrigger = null;
 		}
 		const isArcade = this.mode === "arcade";
+		const judging = isArcade && !this.demo;
+		this.scheduler.stageDistance = judging ? this.distanceMeters : 0;
 		if (!this.demo) {
-			const difficulty = difficultyAt(this.completedBefore + this.scheduler.completedCount);
+			const difficulty = difficultyAt(this.completedBefore + this.scheduler.completedCount, this.scheduler.stageDistance);
 			const targetCount = isArcade ? difficulty.cars + 3 : difficulty.cars;
 			this.traffic.growTo(targetCount, playerS, this.rng, isArcade, biomeAt(playerS));
 		}
-		const hadActiveBefore = this.scheduler.activeIncidents.length > 0;
+		const announced = judging && !this.practice ? this.combat.announce(this.distanceMeters, playerS, this.clock.simTime, this.damagePct, this.scheduler.activeIncidents) : null;
+		if (announced) {
+			this.registerPursuit(announced);
+			this.captureIncidentSnapshot(announced.id);
+		}
+		const hadActiveBefore = this.scheduler.activeIncidents.length > 0 || this.combat.state.pursuit?.end === null;
 		const overrides = this.demo ? void 0 : this.scheduler.beforeStep(this.buildWorldQuery(this.prevPose), (incidentId) => {
 			this.captureIncidentSnapshot(incidentId);
 			if (!hadActiveBefore) this.recorder.onIncidentStart(this.clock.simTime);
@@ -3642,92 +4687,28 @@ var Simulation = class Simulation {
 			s: playerS,
 			x: this.prevPose.position.x,
 			speed: -this.prevPose.linearVelocity.z
-		}, overrides, this.cargo);
+		}, judging ? this.combat.beforeStep(h, this.combatContext(this.prevPose), overrides) : overrides, this.cargo);
+		this.physics.syncExitRamp?.(judging ? this.distanceMeters : null, this.prevPose.position.z);
 		this.physics.syncTraffic(this.traffic.cars, this.originOffsetZ, playerS, isArcade);
-		const activeInput = this.policeAlert.status === "arrested" ? {
+		const activeInput = this.police.status === "arrested" ? {
 			throttle: 0,
 			brake: this.spec.fragileBrakes ? 0 : .75,
 			steer: 0
 		} : this.input;
 		this.physics.setVehicleControls(activeInput, h);
 		this.physics.step(h);
-		let exact = this.scheduler.activeIncidents.some((inc) => inc.start === this.clock.simTime);
+		const activeIncidents = this.scheduler.activeIncidents;
+		const rearTruckId = activeIncidents.find((inc) => inc.type === "rearTruck")?.targetId;
+		let exact = !!announced || activeIncidents.some((inc) => inc.start === this.clock.simTime);
 		const steppedPose = this.physics.getVehiclePose();
 		const steppedPlayerS = this.originOffsetZ - steppedPose.position.z;
-		if (!this.demo && this.roadHazards.length) {
-			const sMin = Math.min(playerS, steppedPlayerS) - this.spec.chassisSize.length * .45;
-			const sMax = Math.max(playerS, steppedPlayerS) + this.spec.chassisSize.length * .45;
-			const px = steppedPose.position.x;
-			const halfCarW = this.spec.chassisSize.width * .46;
-			for (const hz of this.roadHazards) {
-				if (hz.triggered) continue;
-				const halfL = hz.length * .5;
-				const halfW = hz.width * .5 + halfCarW;
-				if (hz.s + halfL >= sMin && hz.s - halfL <= sMax && Math.abs(hz.x - px) <= halfW) {
-					hz.triggered = true;
-					if (hz.kind === "nails") {
-						const side = this.rng.next() < .5 ? -1 : 1;
-						this.physics.triggerNailPuncture(side, 2.2);
-					} else {
-						const dir = Math.abs(this.input.steer) > .1 ? this.input.steer < 0 ? 1 : -1 : this.rng.next() < .5 ? -1 : 1;
-						this.physics.triggerSkid(hz.kind, dir, hz.kind === "banana" ? 2.6 : 3);
-					}
-					exact = true;
-				}
-			}
-		}
+		if (!this.demo && resolveRoadHazardStrikes(this.roadHazards, this.spec, playerS, steppedPose, steppedPlayerS, this.input, this.rng, this.physics)) exact = true;
 		if (!this.demo && isArcade) {
-			const sMin = Math.min(playerS, steppedPlayerS) - this.spec.chassisSize.length * .5;
-			const sMax = Math.max(playerS, steppedPlayerS) + this.spec.chassisSize.length * .5;
-			const px = steppedPose.position.x;
-			for (const car of this.traffic.cars) {
-				if (car.direction < 0 || !car.rogue || car.smashed) continue;
-				const halfL = vehicleLength(car) * .5 + .15;
-				const halfW = vehicleWidth(car) * .5 + this.spec.chassisSize.width * .5 + .08;
-				if (car.s + halfL >= sMin && car.s - halfL <= sMax && Math.abs(car.x - px) <= halfW) {
-					const spec = VEHICLE_KIND_SPECS[vehicleKind(car)];
-					const reducedScratch = car.wrongWay ? 4 : car.reversing ? 3 : spec.justiceDamagePct;
-					this.damageModel.applyReducedScratch("front", reducedScratch);
-					const roll = this.rng.next();
-					const explodeAtAge = roll < .72 ? void 0 : roll < .9 ? this.rng.range(.32, .62) : 0;
-					this.traffic.launchRogue(car.id, Math.max(24, steppedPose.forwardSpeedMs), px, explodeAtAge);
-					this.arcadeRewards.onRogueSmash(car, this.clock.simTime);
-					const cue = {
-						id: ++this.smashSeq,
-						at: this.clock.simTime,
-						x: car.x,
-						y: 1,
-						s: car.s,
-						explosive: explodeAtAge === 0,
-						scale: spec.lightTarget ? 1.15 : 1.65
-					};
-					this.lastSmash = cue;
-					if (explodeAtAge === 0) {
-						car.exploded = true;
-						this.lastExplosion = cue;
-					}
-					exact = true;
-				}
-			}
-			for (const car of this.traffic.cars) {
-				if (!car.smashed || car.exploded || car.explodeAtAge === void 0) continue;
-				if ((car.launchAge ?? 0) >= car.explodeAtAge) {
-					car.exploded = true;
-					const spec = VEHICLE_KIND_SPECS[vehicleKind(car)];
-					const boomCue = {
-						id: ++this.smashSeq,
-						at: this.clock.simTime,
-						x: car.x,
-						y: Math.max(.85, car.launchY ?? 1.2),
-						s: car.s,
-						explosive: true,
-						scale: spec.lightTarget ? 1.25 : 1.75
-					};
-					this.lastExplosion = boomCue;
-					this.lastSmash = boomCue;
-					exact = true;
-				}
-			}
+			const smashOutcome = resolveArcadeRogueSmashes(this.traffic, this.damageModel, this.arcadeRewards, this.rng, this.spec, playerS, steppedPose, steppedPlayerS, rearTruckId, this.clock.simTime, this.smashSeq, this.lastSmash, this.lastExplosion);
+			this.smashSeq = smashOutcome.smashSeq;
+			this.lastSmash = smashOutcome.lastSmash;
+			this.lastExplosion = smashOutcome.lastExplosion;
+			exact ||= smashOutcome.exact;
 		}
 		if (!this.demo) {
 			const contacts = this.physics.getImpacts();
@@ -3770,9 +4751,22 @@ var Simulation = class Simulation {
 					scale: 1.15
 				} : void 0;
 				const applied = this.damageModel.applyUpdate(upd, this.spec.massKg, damageOptions);
-				const isPatrol = (upd.record.kind === "traffic" && upd.record.actorId !== void 0 ? this.traffic.cars.find((c) => c.id === upd.record.actorId) : void 0)?.kind === "police";
+				const hitCar = upd.record.kind === "traffic" && upd.record.actorId !== void 0 ? this.traffic.cars.find((c) => c.id === upd.record.actorId) : void 0;
+				if (isArcade && hitCar && upd.isNew) {
+					if (hitCar.bounty) this.combat.ram(hitCar, upd.record.peakImpulse / this.spec.massKg);
+					else if (!hitCar.rogue && !hitCar.smashed) this.arcadeRewards.onNormalCollision();
+				}
+				const isPatrol = hitCar?.kind === "police";
+				const rearTruckImpact = !!hitCar && hitCar.id === rearTruckId && hitCar.prevS < playerS;
+				if (rearTruckImpact && upd.isNew) {
+					const offset = hitCar.x - this.prevPose.position.x;
+					const roadCenter = (HIGHWAY_SPEC.medianWidth + TOTAL_ROAD_WIDTH) / 4;
+					const direction = Math.abs(offset) > .12 ? offset > 0 ? 1 : -1 : this.prevPose.position.x < roadCenter ? -1 : 1;
+					const closingSpeed = Math.max(0, hitCar.speed + this.prevPose.linearVelocity.z);
+					this.physics.triggerRearImpact(direction, closingSpeed);
+					hitCar.speed = Math.min(hitCar.speed, Math.max(8, -steppedPose.linearVelocity.z - 6));
+				}
 				if (isPatrol && upd.record.actorId !== void 0) {
-					if (isArcade && (upd.isNew || applied.delta > 0)) this.arcadeRewards.onNormalCollision();
 					const reaction = this.traffic.reactToImpact(upd.record.actorId, Math.max(12, steppedPose.forwardSpeedMs), steppedPose.position.x, upd.record.peakImpulse / this.spec.massKg, upd.record.region);
 					if (reaction === "launched") {
 						const pos = upd.record.position;
@@ -3794,8 +4788,7 @@ var Simulation = class Simulation {
 				}
 				if (upd.isNew || applied.delta > 0) {
 					this.scheduler.onImpact(this.clock.simTime, applied.delta);
-					if (!isPatrol && isArcade && upd.record.kind === "traffic") {
-						this.arcadeRewards.onNormalCollision();
+					if (!isPatrol && !rearTruckImpact && !hitCar?.bounty && !hitCar?.smashed && isArcade && upd.record.kind === "traffic") {
 						if (upd.record.actorId !== void 0 && (upd.isNew || applied.delta > 2)) {
 							if (this.traffic.reactToImpact(upd.record.actorId, Math.max(12, steppedPose.forwardSpeedMs), steppedPose.position.x, upd.record.peakImpulse / this.spec.massKg, upd.record.region) === "launched") {
 								const pos = upd.record.position;
@@ -3812,7 +4805,7 @@ var Simulation = class Simulation {
 						}
 					}
 				}
-				const arrestActive = this.policeAlert.status === "arresting" || this.policeAlert.status === "arrested";
+				const arrestActive = this.police.isArrestActive;
 				if (applied.severe) {
 					if (!isArcade && !isPatrol && !arrestActive) this.endResolver.markSevere();
 					for (const activeInc of this.scheduler.activeIncidents) activeInc.severe = true;
@@ -3825,6 +4818,7 @@ var Simulation = class Simulation {
 		const deltaZ = this.prevPose.position.z - nextPose.position.z;
 		if (!this.demo) {
 			if (deltaZ > 0) this.distanceMeters += deltaZ;
+			if (isArcade) this.rampMeters = advanceRamp(this.rampMeters, this.distanceMeters, nextPose.position.x, deltaZ);
 			if (deltaZ < -.001) this.wrongWayMeters -= deltaZ;
 			else if (deltaZ > .005) this.wrongWayMeters = 0;
 			recordHighlights(this.highlights, this.spec, this.prevPose, nextPose, h, this.wrongWayMeters, this.impacts.records.length > 0);
@@ -3854,6 +4848,51 @@ var Simulation = class Simulation {
 			exact = true;
 		}
 		const nextPlayerS = this.originOffsetZ - nextPose.position.z;
+		let pursuitFinished = false;
+		if (isArcade) {
+			const fx = this.combat.afterStep(h, this.combatContext(nextPose));
+			if (fx.nails) {
+				const lane = [
+					0,
+					1,
+					2
+				].reduce((a, b) => Math.abs(fx.nails.x - getForwardLaneCenterX(a)) < Math.abs(fx.nails.x - getForwardLaneCenterX(b)) ? a : b);
+				this.roadHazards.push({
+					id: ++this.hazardSeq,
+					kind: "nails",
+					lane,
+					...fx.nails,
+					width: 2.5,
+					length: 1.5,
+					redLaneHint: true
+				});
+			}
+			if (fx.playerHit) {
+				const damage = this.damageModel.clone();
+				damage.rear += Math.min(6, 100 - this.damagePct);
+				this.damageModel.setDamage(damage);
+				this.physics.triggerSkid("puddle", nextPose.position.x > getForwardLaneCenterX(1) ? -1 : 1, .65);
+			}
+			if (fx.policeHit) this.triggerPoliceWanted();
+			if (fx.blast || fx.smash) {
+				const x = fx.blast?.x ?? fx.smash.x;
+				const s = fx.blast?.s ?? fx.smash.s;
+				const explosive = fx.blast?.explosive ?? !!fx.smash?.exploded;
+				const scale = fx.blast?.scale ?? (explosive ? 2.2 : 1.5);
+				this.lastSmash = {
+					id: ++this.smashSeq,
+					at: this.clock.simTime,
+					x,
+					s,
+					y: 1.1,
+					explosive,
+					scale
+				};
+				if (explosive) this.lastExplosion = this.lastSmash;
+			}
+			pursuitFinished = this.updatePursuit();
+			exact ||= fx.changed || pursuitFinished;
+		}
 		this.arcadeRewards.step(h, this.clock.simTime, nextPose.speedKmh, nextPlayerS, playerS, nextPose.position.x, this.traffic.cars, isArcade && deltaZ > 0 && !nextPose.reversing);
 		const endedIncidents = this.scheduler.afterStepAll(h, this.buildWorldQuery(nextPose));
 		exact ||= endedIncidents.length > 0 || this.scheduler.activeIncidents.some((inc) => inc.firstInput === this.clock.simTime);
@@ -3864,7 +4903,7 @@ var Simulation = class Simulation {
 					if (!this.traffic.cars.find((c) => c.id === endedIncident.targetId)?.smashed) this.arcadeRewards.onAvoided(this.clock.simTime);
 				}
 			}
-			if (this.scheduler.activeIncidents.length === 0) this.recorder.onIncidentEnd(this.clock.simTime);
+			if (!this.scheduler.active && this.combat.state.pursuit?.end !== null) this.recorder.onIncidentEnd(this.clock.simTime);
 		}
 		if (this.roadHazards.length) {
 			const activeHazardIds = new Set(this.scheduler.activeIncidents.map((i) => i.hazardId).filter(Boolean));
@@ -3873,51 +4912,20 @@ var Simulation = class Simulation {
 				if (!activeHazardIds.has(hz.id) && hz.s < nextPlayerS - 140) this.roadHazards.splice(i, 1);
 			}
 		}
-		if (this.policeAlert.status === "wanted") {
-			this.policeAlert.remaining = Math.max(0, this.policeAlert.remaining - h);
-			if (this.policeAlert.remaining <= 0) this.policeAlert = {
-				status: "none",
-				remaining: 0,
-				duration: 0,
-				seq: this.policeAlert.seq
-			};
-		} else if (this.policeAlert.status === "arresting") {
-			this.policeAlert.remaining = Math.max(0, this.policeAlert.remaining - h);
-			if (this.policeAlert.remaining <= 0) {
-				this.policeAlert = {
-					status: "arrested",
-					remaining: POLICE_ARREST_BANNER_SEC,
-					duration: POLICE_ARREST_BANNER_SEC,
-					seq: this.policeAlert.seq + 1
-				};
-				exact = true;
-			}
-		} else if (this.policeAlert.status === "arrested") this.policeAlert.remaining = Math.max(0, this.policeAlert.remaining - h);
-		this.recorder.maybeSample(this.clock.simTime, this.originOffsetZ, this.distanceMeters, this.damageModel.damage, nextPose, this.traffic.cars, this.cargo, this.input, exact, this.wrongWayMeters, this.roadHazards);
-		const arrestDone = this.policeAlert.status === "arrested" && this.policeAlert.remaining <= 0;
-		const arrestPending = this.policeAlert.status === "arresting" || this.policeAlert.status === "arrested" && this.policeAlert.remaining > 0;
+		if (this.police.step(h)) exact = true;
+		this.recorder.maybeSample(this.clock.simTime, this.originOffsetZ, this.distanceMeters, this.damageModel.damage, nextPose, this.traffic.cars, this.cargo, this.input, exact, this.wrongWayMeters, this.roadHazards, this.mode === "arcade" ? this.combat.state : void 0);
+		const arrestDone = this.police.isArrestDone;
+		const arrestPending = this.police.isArrestPending;
 		const enforcement = arrestDone ? "policeCrash" : !arrestPending && this.wrongWayMeters >= 2e3 ? "arrested" : void 0;
-		const endReason = arrestPending ? null : this.endResolver.resolve(this.damageModel.total, enforcement);
+		const endReason = arrestPending ? null : this.endResolver.resolve(this.damageModel.total, enforcement, this.rampMeters >= 80);
 		if (endReason) this.endDrive(endReason);
-		else if (!arrestPending && this.practice && endedIncidents.length > 0 && this.scheduler.activeIncidents.length === 0) this.endDrive();
+		else if (!arrestPending && this.practice && (this.pursuitPractice ? pursuitFinished : endedIncidents.length > 0 && !this.scheduler.active)) this.endDrive();
 	}
 	triggerPoliceWanted() {
-		if (this.policeAlert.status === "arresting" || this.policeAlert.status === "arrested") return;
-		this.policeAlert = {
-			status: "wanted",
-			remaining: POLICE_WANTED_SEC,
-			duration: POLICE_WANTED_SEC,
-			seq: this.policeAlert.seq + 1
-		};
+		this.police.triggerWanted();
 	}
 	triggerPoliceArrest() {
-		if (this.policeAlert.status === "arresting" || this.policeAlert.status === "arrested") return;
-		this.policeAlert = {
-			status: "arresting",
-			remaining: POLICE_ARREST_DELAY_SEC,
-			duration: POLICE_ARREST_DELAY_SEC,
-			seq: this.policeAlert.seq + 1
-		};
+		this.police.triggerArrest();
 	}
 	setSlowMode(mode) {
 		this.slowMode = mode;
@@ -3942,10 +4950,10 @@ var Simulation = class Simulation {
 	* 保留当前里程、车损和故障状态，避免翻车后无法继续游戏。
 	*/
 	recoverVehicle() {
-		if (this.demo || this.result || this.replaySample || this.policeAlert.status === "arrested") return false;
+		if (this.demo || this.result || this.replaySample || this.police.status === "arrested") return false;
 		const pose = this.currentPose;
 		const playerS = this.originOffsetZ - pose.position.z;
-		const { x: safeX, s: safeS } = this.findSafeRecoverySpot(pose.position.x, playerS);
+		const { x: safeX, s: safeS } = findSafeRecoverySpot(this.traffic.cars, this.cargo, this.spec, pose.position.x, playerS);
 		this.physics.recoverVehicle({
 			x: safeX,
 			y: 0,
@@ -3961,86 +4969,24 @@ var Simulation = class Simulation {
 		this.currentPose = this.physics.getVehiclePose();
 		this.prevPose = this.currentPose;
 		this.alpha = 1;
-		this.recorder.maybeSample(this.clock.simTime, this.originOffsetZ, this.distanceMeters, this.damageModel.damage, this.currentPose, this.traffic.cars, this.cargo, this.input, true, this.wrongWayMeters, this.roadHazards);
+		this.recorder.maybeSample(this.clock.simTime, this.originOffsetZ, this.distanceMeters, this.damageModel.damage, this.currentPose, this.traffic.cars, this.cargo, this.input, true, this.wrongWayMeters, this.roadHazards, this.mode === "arcade" ? this.combat.state : void 0);
 		return true;
-	}
-	findSafeRecoverySpot(currentX, playerS) {
-		const myHalfW = this.spec.chassisSize.width * .5;
-		const myHalfL = this.spec.chassisSize.length * .5;
-		const lanes = [
-			0,
-			1,
-			2
-		];
-		const clearanceAt = (x, s) => {
-			let minGap = 1e400;
-			for (const car of this.traffic.cars) {
-				if (car.smashed || car.direction < 0) continue;
-				if (Math.abs(car.x - x) < vehicleWidth(car) * .5 + myHalfW + .7) {
-					const gap = Math.abs(car.s - s) - (vehicleLength(car) * .5 + myHalfL);
-					if (gap < minGap) minGap = gap;
-				}
-			}
-			if (this.cargo && Math.abs(this.cargo.x - x) < .65 + myHalfW + .6) {
-				const gap = Math.abs(this.cargo.s - s) - (.65 + myHalfL);
-				if (gap < minGap) minGap = gap;
-			}
-			return minGap;
-		};
-		const candidates = lanes.map((lane) => {
-			const x = getForwardLaneCenterX(lane);
-			return {
-				x,
-				clearance: clearanceAt(x, playerS),
-				dist: Math.abs(x - currentX)
-			};
-		});
-		const comfortable = candidates.filter((c) => c.clearance >= 10).sort((a, b) => a.dist - b.dist);
-		if (comfortable.length > 0) return {
-			x: comfortable[0].x,
-			s: playerS
-		};
-		candidates.sort((a, b) => b.clearance - a.clearance || a.dist - b.dist);
-		let bestX = candidates[0].x;
-		let bestS = playerS;
-		let bestClearance = candidates[0].clearance;
-		if (bestClearance < 3) for (const offset of [
-			-4,
-			-8,
-			-12,
-			-16,
-			4
-		]) {
-			const s = playerS + offset;
-			for (const lane of lanes) {
-				const x = getForwardLaneCenterX(lane);
-				const gap = clearanceAt(x, s);
-				if (gap > bestClearance) {
-					bestClearance = gap;
-					bestX = x;
-					bestS = s;
-				}
-			}
-			if (bestClearance >= 8) break;
-		}
-		return {
-			x: bestX,
-			s: bestS
-		};
 	}
 	endDrive(reason = "normal") {
 		if (this.result) return this.result;
 		const lockedReason = this.endResolver.lock(reason);
 		const enforcement = lockedReason === "arrested" || lockedReason === "policeCrash";
 		this.scheduler.interruptActive(this.clock.simTime);
-		this.recorder.onSessionEnd(this.clock.simTime, this.originOffsetZ, this.distanceMeters, this.damageModel.damage, this.currentPose, this.traffic.cars, lockedReason !== "normal", this.cargo, this.input, this.wrongWayMeters, enforcement, this.roadHazards);
+		this.combat.finish(this.clock.simTime);
+		this.updatePursuit();
+		this.recorder.onSessionEnd(this.clock.simTime, this.originOffsetZ, this.distanceMeters, this.damageModel.damage, this.currentPose, this.traffic.cars, lockedReason !== "normal", this.cargo, this.input, this.wrongWayMeters, enforcement || lockedReason === "exit", this.roadHazards, this.mode === "arcade" ? this.combat.state : void 0);
 		this.result = scoreSession({
 			vehicle: this.spec.id,
 			highlights: this.highlights,
 			distanceMeters: this.distanceMeters,
 			damage: this.damageModel.clone(),
 			damagePct: this.damageModel.total,
-			incidents: this.scheduler.history,
+			incidents: this.history,
 			impacts: this.impacts.records,
 			reason: lockedReason,
 			massKg: this.spec.massKg,
@@ -4048,7 +4994,7 @@ var Simulation = class Simulation {
 			gameMode: this.mode === "arcade" ? "arcade" : void 0,
 			arcadeStats: this.mode === "arcade" ? this.arcadeRewards.snapshot() : void 0,
 			durationSec: this.clock.simTime,
-			risk: !this.scheduler.history.length && lockedReason !== "normal" && lockedReason !== "arrested" ? traceRisk(this.frameRing, this.spec, this.impacts.records.at(-1)) : void 0
+			risk: !this.history.length && lockedReason !== "exit" && lockedReason !== "normal" && lockedReason !== "arrested" ? traceRisk(this.frameRing, this.spec, this.impacts.records.at(-1)) : void 0
 		});
 		this.clock.timeScale = 0;
 		return this.result;
@@ -4063,7 +5009,7 @@ var Simulation = class Simulation {
 	}
 	/** 特写取终局前的实时环，独立于已封存的上一场险情。 */
 	seekHighlight(time) {
-		if (!this.result?.severeImpact) return false;
+		if (!this.result?.severeImpact && this.result?.reason !== "exit") return false;
 		this.replaySample = this.frameRing.sampleAt(time, this.spec);
 		return !!this.replaySample;
 	}
@@ -4075,6 +5021,9 @@ var Simulation = class Simulation {
 		this.recorder.snapshots.save({
 			highlights: { ...this.highlights },
 			incidentId,
+			combat: this.mode === "arcade" ? this.combat.snapshot() : void 0,
+			schedule: this.combat.state.pursuit?.id === incidentId ? this.scheduler.snapshotSchedule() : void 0,
+			rampMeters: this.rampMeters,
 			wrongWayMeters: this.wrongWayMeters,
 			physics: snap,
 			originOffsetZ: this.originOffsetZ,
@@ -4107,6 +5056,10 @@ var Simulation = class Simulation {
 		practice.restore(entry);
 		practice.practice = true;
 		practice.slowMode = this.slowMode;
+		if (original.type === "pursuit") {
+			practice.pursuitPractice = true;
+			return practice;
+		}
 		practice.practiceTrigger = practice.scheduler.startPractice(practice.buildWorldQuery(practice.currentPose), original);
 		return practice;
 	}
@@ -4121,10 +5074,14 @@ var Simulation = class Simulation {
 		this.impacts.reset();
 		this.endResolver.reset();
 		this.arcadeRewards.reset();
+		this.combat.reset(this.currentSeed);
+		this.pursuits.length = 0;
+		this.pursuitPractice = false;
+		this.rampMeters = 0;
 		this.scheduler.reset();
 		this.lastSmash = null;
 		this.lastExplosion = null;
-		this.policeAlert = { ...EMPTY_POLICE_ALERT };
+		this.police.reset();
 		this.input = {
 			throttle: 0,
 			brake: 0,
@@ -4145,10 +5102,18 @@ var Simulation = class Simulation {
 		this.wrongWayMeters = entry.wrongWayMeters ?? 0;
 		this.flippedSec = 0;
 		this.highlights = entry.highlights ? { ...entry.highlights } : emptyHighlights();
+		this.rampMeters = entry.rampMeters ?? 0;
+		if (entry.schedule) {
+			this.scheduler.restoreSchedule(entry.schedule);
+			this.completedBefore = 0;
+		}
+		if (entry.combat) this.combat.restore(entry.combat);
 		this.clock.simTime = entry.physics.capturedAtSimTime;
 		this.currentPose = this.physics.getVehiclePose();
 		this.prevPose = this.currentPose;
 		this.alpha = 1;
+		const pursuit = this.combat.state.pursuit;
+		if (pursuit && pursuit.id === entry.incidentId) this.registerPursuit(pursuit);
 	}
 	getReadonlyState() {
 		const replay = this.replaySample;
@@ -4181,12 +5146,14 @@ var Simulation = class Simulation {
 			damagePct: damageTotal(damage),
 			incident: this.scheduler.last,
 			activeIncidents: this.scheduler.activeIncidents,
-			incidents: this.scheduler.history,
+			incidents: this.history,
+			combat: replay ? replay.combat ?? emptyCombatState() : this.combat.state,
+			rampMeters: this.rampMeters,
 			impacts: this.impacts.records,
 			result: this.result,
 			replay: replay !== null,
 			arcade: this.arcadeRewards.snapshot(),
-			policeAlert: replay ? { ...EMPTY_POLICE_ALERT } : { ...this.policeAlert },
+			policeAlert: replay ? { ...EMPTY_POLICE_ALERT } : this.police.snapshot(),
 			lastSmash: this.lastSmash,
 			lastExplosion: this.lastExplosion
 		};
@@ -4196,11 +5163,6 @@ var Simulation = class Simulation {
 		this.recorder.reset();
 	}
 };
-/** 根据四元数判断车辆是否严重侧翻/四轮朝天（局部 +Y 轴的世界上分量 < 0.55，约倾斜 56° 以上）或异常离地 */
-function isPoseFlipped(pose) {
-	const { x, z } = pose.rotation;
-	return 1 - 2 * (x * x + z * z) < .55 || pose.position.y < -.5 || pose.position.y > 4.5;
-}
 // src/core/physics/DriveControls.ts
 const REVERSE_LIMIT_MS = 32 / 3.6;
 /** 换挡和故障只按物理步推进。油门、制动代表踏板意图，输出为带方向的驱动力比例、有效制动及临时故障扰动。 */
@@ -4222,7 +5184,11 @@ var DriveControls = class {
 			skidTimer: 0,
 			skidDir: 1,
 			skidKind: null,
-			skidImpulsePending: false
+			skidImpulsePending: false,
+			impactSpinTimer: 0,
+			impactSpinDir: 1,
+			impactSpinStrength: 0,
+			impactSpinImpulsePending: false
 		};
 	}
 	get reversing() {
@@ -4268,6 +5234,12 @@ var DriveControls = class {
 		this.state.skidTimer = Math.max(this.state.skidTimer, durationSec);
 		this.state.skidImpulsePending = true;
 	}
+	triggerRearImpact(dir, closingSpeedMs) {
+		this.state.impactSpinDir = dir;
+		this.state.impactSpinStrength = Math.max(.55, Math.min(1.3, closingSpeedMs / 20));
+		this.state.impactSpinTimer = 2.2;
+		this.state.impactSpinImpulsePending = true;
+	}
 	/** 车辆一键复位时退出倒挡并清除临时失控抖动，但保留本局已触发的 V800 断刹状态。 */
 	recover() {
 		this.state.reversing = false;
@@ -4282,6 +5254,8 @@ var DriveControls = class {
 		this.state.skidTimer = 0;
 		this.state.skidKind = null;
 		this.state.skidImpulsePending = false;
+		this.state.impactSpinTimer = 0;
+		this.state.impactSpinImpulsePending = false;
 	}
 	step(input, speedMs, spec, dt) {
 		const s = this.state;
@@ -4351,6 +5325,10 @@ var DriveControls = class {
 			skidFactor = Math.min(1, s.skidTimer / .85);
 			if (s.skidTimer === 0) s.skidKind = null;
 		}
+		const impactSpinImpulse = s.impactSpinImpulsePending && s.impactSpinTimer > 0;
+		s.impactSpinImpulsePending = false;
+		const impactSpinFactor = Math.min(1, s.impactSpinTimer / .9);
+		s.impactSpinTimer = Math.max(0, s.impactSpinTimer - dt);
 		return {
 			drive,
 			brake,
@@ -4362,7 +5340,11 @@ var DriveControls = class {
 			skidFactor,
 			skidDir: s.skidDir,
 			skidKind: s.skidKind,
-			skidImpulse
+			skidImpulse,
+			impactSpinFactor,
+			impactSpinDir: s.impactSpinDir,
+			impactSpinStrength: s.impactSpinStrength,
+			impactSpinImpulse
 		};
 	}
 };
@@ -4448,12 +5430,18 @@ var HighwayPhysicsAdapter = class {
 	cargo = null;
 	stepImpacts = [];
 	hitCooldown = /* @__PURE__ */ new Map();
+	rampSplitZ;
 	async init() {
 		this.dispose();
 	}
 	createRoadGround(width, length) {
 		this.groundHalfWidth = width / 2;
 		this.groundHalfLength = length / 2;
+		this.rampSplitZ = void 0;
+	}
+	syncExitRamp(distanceMeters, playerZ) {
+		const exit = distanceMeters === null ? null : rampAt(distanceMeters);
+		this.rampSplitZ = exit === null ? void 0 : playerZ - (exit - distanceMeters);
 	}
 	spawnPlayerVehicle(spec, position, initialSpeedKmh) {
 		this.spec = spec;
@@ -4521,6 +5509,9 @@ var HighwayPhysicsAdapter = class {
 	triggerSkid(kind, dir, durationSec = 2.8) {
 		this.controls.triggerSkid(kind, dir, durationSec);
 	}
+	triggerRearImpact(dir, closingSpeedMs) {
+		this.controls.triggerRearImpact(dir, closingSpeedMs);
+	}
 	getForwardDir() {
 		return {
 			x: -Math.sin(this.yaw),
@@ -4543,7 +5534,7 @@ var HighwayPhysicsAdapter = class {
 		this.lastInput = { ...input };
 		const forwardSpeedMs = this.getForwardSpeedMs();
 		const speedKmh = Math.abs(forwardSpeedMs) * 3.6;
-		const { drive, brake, sway, blowoutPull, blowoutActive, skidFactor, skidDir, skidKind, skidImpulse } = this.controls.step(input, forwardSpeedMs, spec, dt);
+		const { drive, brake, sway, blowoutPull, blowoutActive, skidFactor, skidDir, skidKind, skidImpulse, impactSpinFactor, impactSpinDir, impactSpinStrength, impactSpinImpulse } = this.controls.step(input, forwardSpeedMs, spec, dt);
 		this.currentBraking = brake > .05;
 		const steerSpeedKmh = Math.max(0, this.controls.reversing ? -forwardSpeedMs : forwardSpeedMs) * 3.6;
 		const baseSteer = spec.maxSteerRad / (1 + (steerSpeedKmh / 30) ** 2);
@@ -4564,6 +5555,14 @@ var HighwayPhysicsAdapter = class {
 			const speedScale = clamp(speedKmh / 110, .55, 1.35);
 			this.omegaY += skidDir * .78 * intensity * speedScale;
 			this.vx -= skidDir * 2.2 * intensity * speedScale;
+		}
+		if (impactSpinImpulse) {
+			this.omegaY += impactSpinDir * .9 * impactSpinStrength;
+			this.vx -= impactSpinDir * 2.8 * impactSpinStrength;
+		}
+		if (impactSpinFactor > 0 && speedKmh > 15) {
+			const spin = impactSpinDir * .7 * impactSpinStrength * impactSpinFactor;
+			this.omegaY += (spin - this.omegaY) * Math.min(1, dt * 9);
 		}
 		const lowCurve = Math.max(0, 1 - Math.pow(speedKmh / (180 * 1.1), 2));
 		const highBand = clamp((speedKmh - 115) / 68, 0, 1);
@@ -4633,7 +5632,24 @@ var HighwayPhysicsAdapter = class {
 		const sinY = Math.abs(Math.sin(this.yaw));
 		const pHalfX = halfW * cosY + halfL * sinY;
 		const leftRailX = HIGHWAY_SPEC.medianWidth / 2;
-		const rightRailX = TOTAL_ROAD_WIDTH / 2;
+		let rightRailX = TOTAL_ROAD_WIDTH / 2;
+		if (this.rampSplitZ !== void 0) {
+			const start = this.rampSplitZ + 85;
+			const end = this.rampSplitZ - 300;
+			if (this.z <= start && this.z >= this.rampSplitZ) rightRailX = rampOuterX(this.z - this.rampSplitZ);
+			else if (this.z < this.rampSplitZ && this.z >= end) {
+				const offset = this.rampSplitZ - this.z;
+				const inner = rampCenterX(offset) - RAMP_HALF_WIDTH;
+				const outer = rampOuterX(offset);
+				if (this.x > ROAD_EDGE + .7) {
+					if (this.x - pHalfX < inner) {
+						this.x = inner + pHalfX;
+						if (this.vx < 0) this.vx = -this.vx * .25;
+					}
+					rightRailX = outer;
+				}
+			}
+		}
 		if (this.x - pHalfX < leftRailX) {
 			const pen = leftRailX - (this.x - pHalfX);
 			this.x += pen;
@@ -4950,6 +5966,7 @@ var HighwayPhysicsAdapter = class {
 	}
 	shiftOrigin(offsetZ) {
 		this.z += offsetZ;
+		if (this.rampSplitZ !== void 0) this.rampSplitZ += offsetZ;
 		if (this.cargo) this.cargo.z += offsetZ;
 		for (const box of this.traffic.values()) {
 			box.z += offsetZ;
@@ -4984,7 +6001,8 @@ var HighwayPhysicsAdapter = class {
 				rot: { ...this.cargo.rot }
 			} : null,
 			distanceMeters,
-			capturedAtSimTime: simTime
+			capturedAtSimTime: simTime,
+			rampSplitZ: this.rampSplitZ
 		};
 		return {
 			worldBytes: encodeJsonBytes(saved),
@@ -4995,6 +6013,7 @@ var HighwayPhysicsAdapter = class {
 			controls: saved.controls,
 			distanceMeters,
 			capturedAtSimTime: simTime,
+			rampSplitZ: this.rampSplitZ,
 			cargoHandle: this.cargo ? 2 : void 0
 		};
 	}
@@ -5017,6 +6036,7 @@ var HighwayPhysicsAdapter = class {
 		this.wheelRoll = saved.wheelRoll;
 		this.currentBraking = saved.braking;
 		this.controls.reset(saved.controls);
+		this.rampSplitZ = saved.rampSplitZ ?? snapshot.rampSplitZ;
 		this.cargo = saved.cargo ? {
 			...saved.cargo,
 			rot: { ...saved.cargo.rot }
@@ -5078,7 +6098,11 @@ const tiers = {
 	reverseReader: "A",
 	twoDirections: "A",
 	marketDay: "A",
-	gapKeeper: "A"
+	gapKeeper: "A",
+	eagleEye: "A",
+	ironJudge: "S",
+	bountyHunter: "A",
+	lastRamp: "A"
 };
 const originalKeys = {
 	nurburgringChamp: "Nurburgring",
@@ -5114,6 +6138,8 @@ function personaValues(r) {
 		sway: Math.round(h?.swaySeconds ?? 0),
 		swayAt: PLAYER_VEHICLES.v800.swayAboveKmh,
 		rogue: r.rogueClearedCount ?? 0,
+		captures: r.captureCount ?? 0,
+		hits: r.validHitCount ?? 0,
 		combo: r.maxCombo ?? 1,
 		near: r.nearMissCount ?? 0
 	};
@@ -5121,7 +6147,7 @@ function personaValues(r) {
 /** 两种模式共享。优先评价真正结束本局的事件，其次是脱困、车型挑战与驾驶习惯。 */
 function pickArcadePersona(r) {
 	const { vehicle, highlights: h, distanceMeters: distance, damagePct, collisionCount } = r;
-	const { speed, cap, rogue, combo, near } = personaValues(r);
+	const { speed, cap, rogue, combo, near, captures, hits } = personaValues(r);
 	const clean = collisionCount === 0 && damagePct <= 5 && rogue === 0;
 	if (r.reason === "arrested") {
 		if (vehicle === "police") return persona("selfArrest");
@@ -5133,6 +6159,10 @@ function pickArcadePersona(r) {
 		if (vehicle === "v800" && h?.brakeFailed) return persona("patrolBrake");
 		return persona(speed >= 250 ? "expressTicket" : "doorstep");
 	}
+	if (captures >= 2) return persona("ironJudge");
+	if (captures) return persona("bountyHunter");
+	if (hits >= 3) return persona("eagleEye");
+	if (r.exitedAt === 30) return persona("lastRamp");
 	if (h?.recovery === "recovered") return persona("comeback");
 	if (h?.returnedToLane && h.longestWrongWay >= 1500) return persona("lastSecond");
 	if (h && h.reverseMeters >= 200) return persona("rearview");
@@ -5180,6 +6210,11 @@ function pickArcadePersona(r) {
 	return persona("joyrider");
 }
 // src/platform/storage/RecordsStore.ts
+const judgeBests = [
+	"judgeScore",
+	"stageReached",
+	"captureCount"
+];
 const key = "cd_records_v1";
 const blank = () => ({
 	version: 1,
@@ -5191,6 +6226,19 @@ const blank = () => ({
 	recent: []
 });
 const nonnegative = (value) => Number.isFinite(value) && value >= 0;
+const validCount = (value) => value === void 0 || Number.isSafeInteger(value) && value >= 0;
+function validJudge(item) {
+	return validCount(item.judgeScore) && validCount(item.captureCount) && (item.stageReached === void 0 || [
+		1,
+		2,
+		3,
+		4
+	].includes(item.stageReached)) && (item.exitedAt === void 0 || item.exitedAt === null || [
+		10,
+		20,
+		30
+	].includes(item.exitedAt));
+}
 function valid(item) {
 	return !!item && typeof item.id === "string" && nonnegative(item.endedAt) && item.endedAt < 864e13 && Number.isInteger(item.score) && item.score >= 0 && item.score <= 100 && [
 		"S",
@@ -5198,12 +6246,13 @@ function valid(item) {
 		"B",
 		"C",
 		"D"
-	].includes(item.grade) && nonnegative(item.distanceMeters) && nonnegative(item.damagePct) && item.damagePct <= 100 && nonnegative(item.avoided) && nonnegative(item.incidents) && nonnegative(item.impacts) && (item.vehicle === void 0 || isPlayerVehicle(item.vehicle)) && (item.personaId === void 0 || isPersonaId(item.personaId)) && [
+	].includes(item.grade) && nonnegative(item.distanceMeters) && nonnegative(item.damagePct) && item.damagePct <= 100 && nonnegative(item.avoided) && nonnegative(item.incidents) && nonnegative(item.impacts) && (item.vehicle === void 0 || isPlayerVehicle(item.vehicle)) && (item.personaId === void 0 || isPersonaId(item.personaId)) && validJudge(item) && (item.newBests === void 0 || Array.isArray(item.newBests) && item.newBests.every((b) => judgeBests.includes(b))) && [
 		"normal",
 		"severe",
 		"scrap",
 		"arrested",
-		"policeCrash"
+		"policeCrash",
+		"exit"
 	].includes(item.reason) && [
 		null,
 		"traffic",
@@ -5223,14 +6272,15 @@ function valid(item) {
 		"slowBlockade",
 		"tunnelAccident",
 		"rearTruck",
-		"slipperySkid"
+		"slipperySkid",
+		"pursuit"
 	].includes(item.lastType);
 }
 function read(raw) {
 	if (!raw) return blank();
 	try {
 		const { version, best, recent } = JSON.parse(raw);
-		if (version !== 1 || !Array.isArray(recent) || !best || !(best.score === null || nonnegative(best.score) && best.score <= 100) || !(best.funScore === void 0 || nonnegative(best.funScore)) || !nonnegative(best.distanceMeters) || !nonnegative(best.avoided)) return blank();
+		if (version !== 1 || !Array.isArray(recent) || !best || !(best.score === null || nonnegative(best.score) && best.score <= 100) || !(best.funScore === void 0 || nonnegative(best.funScore)) || !validJudge(best) || !nonnegative(best.distanceMeters) || !nonnegative(best.avoided)) return blank();
 		return {
 			version,
 			best,
@@ -5288,19 +6338,33 @@ var RecordsStore = class {
 			...result.gameMode ? { gameMode: result.gameMode } : {},
 			...result.funScore !== void 0 ? { funScore: result.funScore } : {},
 			...result.topSpeedKmh !== void 0 ? { topSpeedKmh: result.topSpeedKmh } : {},
-			...result.maxCombo !== void 0 ? { maxCombo: result.maxCombo } : {}
+			...result.maxCombo !== void 0 ? { maxCombo: result.maxCombo } : {},
+			...result.judgeScore !== void 0 ? {
+				stageReached: result.stageReached,
+				exitedAt: result.exitedAt,
+				judgeScore: result.judgeScore,
+				captureCount: result.captureCount
+			} : {}
 		};
 		const best = this.records.best;
 		const hasFunBest = summary.funScore !== void 0 || best.funScore !== void 0;
+		const nextBest = {
+			...best,
+			score: Math.max(best.score ?? 0, summary.score),
+			distanceMeters: Math.max(best.distanceMeters, summary.distanceMeters),
+			avoided: Math.max(best.avoided, summary.avoided),
+			...hasFunBest ? { funScore: Math.max(best.funScore ?? 0, summary.funScore ?? 0) } : {}
+		};
+		if (summary.judgeScore !== void 0) {
+			summary.newBests = judgeBests.filter((k) => (summary[k] ?? 0) > (best[k] ?? 0));
+			if (summary.stageReached !== void 0 && summary.stageReached > (best.stageReached ?? 0)) nextBest.stageReached = summary.stageReached;
+			nextBest.judgeScore = Math.max(best.judgeScore ?? 0, summary.judgeScore);
+			nextBest.captureCount = Math.max(best.captureCount ?? 0, summary.captureCount ?? 0);
+		}
 		this.records = {
 			version: 1,
 			recent: [summary, ...this.records.recent].slice(0, 10),
-			best: {
-				score: Math.max(best.score ?? 0, summary.score),
-				distanceMeters: Math.max(best.distanceMeters, summary.distanceMeters),
-				avoided: Math.max(best.avoided, summary.avoided),
-				...hasFunBest ? { funScore: Math.max(best.funScore ?? 0, summary.funScore ?? 0) } : {}
-			}
+			best: nextBest
 		};
 		try {
 			this.storage?.setItem(key, JSON.stringify(this.records));
@@ -5323,7 +6387,52 @@ const SFX_FILES = {
 	brakeBeep: "detail/assets/audio/brake-beep.mp3",
 	nailHiss: "detail/assets/audio/nail-hiss.mp3",
 	blowout: "detail/assets/audio/blowout.mp3",
-	skid: "detail/assets/audio/skid.mp3"
+	skid: "detail/assets/audio/skid.mp3",
+	frog: "detail/assets/audio/frog.mp3",
+	capture: "detail/assets/audio/capture.mp3",
+	cheer: "detail/assets/audio/cheer.mp3"
+};
+const VOICE_KEYS = [
+	"exit",
+	"voice-wanted",
+	"voice-captured",
+	"voice-escaped",
+	"voice-pickup",
+	"voice-endless",
+	"voice-wrongway",
+	"voice-brakefail",
+	"voice-blowout",
+	"voice-maxspeed"
+];
+const SPEED_EASTER_EGGS = {
+	su7: [
+		{
+			speed: 100,
+			key: "voice-su7-100"
+		},
+		{
+			speed: 150,
+			key: "voice-su7-150"
+		},
+		{
+			speed: 180,
+			key: "voice-su7-180"
+		}
+	],
+	v800: [
+		{
+			speed: 100,
+			key: "voice-v800-100"
+		},
+		{
+			speed: 130,
+			key: "voice-v800-130"
+		},
+		{
+			speed: 150,
+			key: "voice-v800-150"
+		}
+	]
 };
 const POOL_SIZE = 2;
 /**
@@ -5349,6 +6458,14 @@ var AudioPool = class {
 	prevBlowout = false;
 	prevSkidding = false;
 	lastHornAt = -1e400;
+	lastShot = 0;
+	lastItemTotal = 0;
+	lastPickupVoiceAt = -1e400;
+	lastWrongWayVoiceAt = -1e400;
+	lastMaxSpeedVoiceAt = -1e400;
+	endlessSpoken = false;
+	voiceAudio = null;
+	voiceCache = /* @__PURE__ */ new Map();
 	makeAudio(src, loop = false, volume = .5) {
 		try {
 			if (typeof Audio === "undefined") return null;
@@ -5429,12 +6546,52 @@ var AudioPool = class {
 		this.prevBlowout = false;
 		this.prevSkidding = false;
 		this.lastHornAt = -1e400;
+		this.lastShot = 0;
+		this.lastItemTotal = 0;
+		this.lastPickupVoiceAt = -1e400;
+		this.lastWrongWayVoiceAt = -1e400;
+		this.lastMaxSpeedVoiceAt = -1e400;
+		this.endlessSpoken = false;
+		try {
+			this.voiceAudio?.pause();
+		} catch {}
 		try {
 			this.engine?.pause();
 		} catch {}
 		try {
 			this.siren?.pause();
 		} catch {}
+	}
+	speak(key, locale, volume = .85) {
+		this.speakFile(`${key}-${locale === "en" ? "en" : "zh"}`, volume);
+	}
+	speakFile(id, volume = .9) {
+		if (!this.unlocked || !this.active) return;
+		let el = this.voiceCache.get(id);
+		if (!el) {
+			const created = this.makeAudio(`detail/assets/audio/${id}.mp3`, false, volume);
+			if (!created) return;
+			el = created;
+			this.voiceCache.set(id, el);
+		}
+		try {
+			if (this.voiceAudio && this.voiceAudio !== el) this.voiceAudio.pause();
+			this.voiceAudio = el;
+			el.volume = volume;
+			el.currentTime = 0;
+			const p = el.play();
+			if (p && typeof p.catch === "function") p.catch(() => {});
+		} catch {}
+	}
+	preloadVoices(locale) {
+		const lang = locale === "en" ? "en" : "zh";
+		for (const key of VOICE_KEYS) {
+			const id = `${key}-${lang}`;
+			if (!this.voiceCache.has(id)) {
+				const el = this.makeAudio(`detail/assets/audio/${id}.mp3`, false, .85);
+				if (el) this.voiceCache.set(id, el);
+			}
+		}
 	}
 	playSfx(key, volume = .55) {
 		if (!this.unlocked || !this.active) return;
@@ -5449,7 +6606,7 @@ var AudioPool = class {
 			if (p && typeof p.catch === "function") p.catch(() => {});
 		} catch {}
 	}
-	update(state, warning, throttle, playerSiren = false) {
+	update(state, warning, throttle, playerSiren = false, locale = "zh-CN") {
 		if (!this.unlocked || !this.active || state.demo || state.replay) {
 			try {
 				this.engine?.pause();
@@ -5516,6 +6673,7 @@ var AudioPool = class {
 		const brakeFailed = !!state.pose.brakeFailed;
 		if (brakeFailed && !this.prevBrakeFailed) {
 			this.playSfx("brakeSnap", .58);
+			this.speak("voice-brakefail", locale);
 			this.lastBrakeAlarmAt = now;
 		} else if (brakeFailed && state.pose.speedKmh > 18 && now - this.lastBrakeAlarmAt >= 2.2) {
 			this.playSfx("brakeBeep", .35);
@@ -5526,11 +6684,64 @@ var AudioPool = class {
 		if (punctured && !this.prevPunctured) this.playSfx("nailHiss", .5);
 		this.prevPunctured = punctured;
 		const blowout = !!state.pose.tireBlowout;
-		if (blowout && !this.prevBlowout) this.playSfx("blowout", .72);
+		if (blowout && !this.prevBlowout) {
+			this.playSfx("blowout", .72);
+			this.speak("voice-blowout", locale);
+		}
 		this.prevBlowout = blowout;
 		const skidding = !!state.pose.skidding;
 		if (skidding && !this.prevSkidding) this.playSfx("skid", .55);
 		this.prevSkidding = skidding;
+		const eggList = SPEED_EASTER_EGGS[state.vehicle];
+		if (eggList && !state.pose.reversing) for (let i = eggList.length - 1; i >= 0; i--) {
+			const egg = eggList[i];
+			if (state.pose.speedKmh >= egg.speed && !this.warnedIds.has(egg.key)) {
+				for (let j = 0; j <= i; j++) this.warnedIds.add(eggList[j].key);
+				this.speakFile(egg.key, .92);
+				break;
+			}
+		}
+		if (state.mode === "arcade") {
+			const exit = nextExit(state.distanceMeters);
+			if (exit && exit - state.distanceMeters <= 500 && !this.warnedIds.has("exit" + exit)) {
+				this.warnedIds.add("exit" + exit);
+				this.speak("exit", locale);
+			}
+			if (state.distanceMeters >= 3e4 && !this.endlessSpoken) {
+				this.endlessSpoken = true;
+				this.speak("voice-endless", locale);
+			}
+			if (state.wrongWayMeters >= 15 && now - this.lastWrongWayVoiceAt >= 8) {
+				this.lastWrongWayVoiceAt = now;
+				this.speak("voice-wrongway", locale);
+			}
+			const p = state.combat?.pursuit;
+			if (p) {
+				if (p.end === null && !this.warnedIds.has("wanted-" + p.id)) {
+					this.warnedIds.add("wanted-" + p.id);
+					this.speak("voice-wanted", locale);
+				} else if (p.status === "capture" && !this.warnedIds.has(p.id)) {
+					this.warnedIds.add(p.id);
+					this.playSfx("capture", .72);
+					this.speak("voice-captured", locale);
+				} else if (p.status === "escaped" && !this.warnedIds.has("esc-" + p.id)) {
+					this.warnedIds.add("esc-" + p.id);
+					this.speak("voice-escaped", locale);
+				}
+			}
+			const total = (state.combat?.slots ?? []).reduce((sum, s) => sum + (s?.count ?? 0), 0);
+			if (total > this.lastItemTotal && now - this.lastPickupVoiceAt >= 6) {
+				this.lastPickupVoiceAt = now;
+				this.speak("voice-pickup", locale);
+			}
+			this.lastItemTotal = total;
+			for (const shot of state.combat?.projectiles ?? []) if (this.lastShot < shot.id) {
+				this.lastShot = shot.id;
+				if (shot.kind === "frog") this.playSfx("frog", .35);
+				else if (shot.kind === "emp") this.playSfx("explosion", .58);
+				else this.playSfx("horn", .42);
+			}
+		}
 		const exp = state.lastExplosion;
 		if (exp && exp.id !== this.lastExplosionId) {
 			this.lastExplosionId = exp.id;
@@ -5539,11 +6750,20 @@ var AudioPool = class {
 		const popup = state.arcade.popup;
 		if (popup && popup.id !== this.lastRewardId) {
 			this.lastRewardId = popup.id;
+			if (popup.key === "bonusMaxSpeed" && now - this.lastMaxSpeedVoiceAt >= 15) {
+				this.lastMaxSpeedVoiceAt = now;
+				this.speak("voice-maxspeed", locale);
+			}
 			this.playSfx(popup.tone === "smash" ? "rewardSmash" : "rewardMiss", .42);
 		}
 	}
 	dispose() {
 		this.pauseLoops();
+		try {
+			this.voiceAudio?.pause();
+		} catch {}
+		this.voiceAudio = null;
+		this.voiceCache.clear();
 		this.bgm = null;
 		this.engine = null;
 		this.siren = null;
@@ -5614,4 +6834,4 @@ var CloudStorage = class {
 		} catch {}
 	}
 };
-export { AudioPool, CloudStorage, HIGHWAY_SPEC, HighwayPhysicsAdapter, PLAYER_VEHICLES, RecordsStore, SeededRandom, Simulation, TOTAL_ROAD_WIDTH, TrafficSystem, WRONG_WAY_LIMIT_METERS, getForwardLaneCenterX, isPersonaId, isPlayerVehicle, pickArcadePersona, randomSeed };
+export { AudioPool, CloudStorage, EXIT_CONFIRM_METERS, HIGHWAY_SPEC, HighwayPhysicsAdapter, PLAYER_VEHICLES, RecordsStore, SeededRandom, Simulation, TOTAL_ROAD_WIDTH, TrafficSystem, WRONG_WAY_LIMIT_METERS, getForwardLaneCenterX, isPersonaId, isPlayerVehicle, nextExit, pickArcadePersona, randomSeed };

@@ -11,11 +11,6 @@ const copies = [
     label: 'Three.js Draco glTF 解码器',
   },
   {
-    src: path.join(root, 'node_modules/three/examples/jsm/libs/basis'),
-    dest: path.join(root, 'public/vendor/basis'),
-    label: 'Three.js Basis/KTX2 转码器',
-  },
-  {
     src: path.join(root, 'ui/assets/fonts'),
     dest: path.join(root, 'public/assets/fonts'),
     label: 'Chakra Petch 字体与 OFL 许可',

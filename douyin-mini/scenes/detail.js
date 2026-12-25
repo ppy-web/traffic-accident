@@ -13,6 +13,7 @@ import {
   CanvasMirrorSystem,
   CarView,
   CollisionEffects,
+  CombatView,
   HighwayView,
   MinimalViewer,
   SpeedFx,
@@ -31,6 +32,10 @@ const ASSET_PATHS = {
   'asphalt-normal': 'assets/textures/asphalt-normal.jpg',
   'embankment': 'assets/textures/embankment.jpg',
   'roadside-trees': 'assets/textures/roadside-trees.png',
+  'billboard-gx-blue': 'assets/billboards/gx-blue.jpg',
+  'billboard-gx-red': 'assets/billboards/gx-red.jpg',
+  'billboard-tts': 'assets/billboards/tts.jpg',
+  'billboard-frog-group': 'assets/billboards/frog-group.jpg',
 };
 
 const PERSONA_ZH = {
@@ -86,6 +91,7 @@ export async function createDetail(sharedState, view, onProgress) {
   const carView = new CarView(maps['roadside-trees']);
   const roadView = new HighwayView(maps);
   const trafficView = new TrafficView();
+  const combatView = new CombatView();
   const effects = new CollisionEffects();
   const speedFx = new SpeedFx();
   const cameraRig = new CameraRig();
@@ -104,7 +110,7 @@ export async function createDetail(sharedState, view, onProgress) {
   }
   guides.visible = false;
 
-  group.add(carView.root, roadView.root, trafficView.root, effects.root, speedFx.streaks, guides);
+  group.add(carView.root, roadView.root, trafficView.root, combatView.root, effects.root, speedFx.streaks, guides);
 
   // 并行加载写实 3D 车模（均已去 Draco、WebP→JPG/PNG）
   const viewer = new MinimalViewer(view.renderer, view.scene, view.camera, view.canvas);
@@ -392,6 +398,19 @@ export async function createDetail(sharedState, view, onProgress) {
       if (opts.slowMode === 'manual' && hitRect(pt.x, pt.y, d.touchSlowmo)) {
         sim.activateSlowmo();
         hudDirty = true;
+        return;
+      }
+      if (hitRect(pt.x, pt.y, d.touchItem)) {
+        sim.useItem();
+        hudDirty = true;
+        return;
+      }
+      for (let i = 0; i < d.itemSlots.length; i++) {
+        if (hitRect(pt.x, pt.y, d.itemSlots[i])) {
+          sim.cycleItem(i);
+          hudDirty = true;
+          return;
+        }
       }
       return;
     }
@@ -548,7 +567,7 @@ export async function createDetail(sharedState, view, onProgress) {
     );
     view.renderer.toneMappingExposure = Math.max(0.42, Math.min(1.9, 1.05 + exposureBoost));
 
-    roadView.update(carView.root.position.z, st.originOffsetZ, speedKmh);
+    roadView.update(carView.root.position.z, st.originOffsetZ, speedKmh, screen === 'driving' ? st.distanceMeters : null);
     trafficView.update(
       st.traffic,
       st.originOffsetZ,
@@ -560,6 +579,7 @@ export async function createDetail(sharedState, view, onProgress) {
       false,
       st.roadHazards,
     );
+    combatView.update(st, false, screen === 'driving');
     lightCtrl.update(carView.root.position, tunnelCover(playerS), playerS, speedKmh);
     cameraRig.update(
       carView.root,
@@ -575,7 +595,7 @@ export async function createDetail(sharedState, view, onProgress) {
     effects.shake(view.camera);
 
     // 音频更新
-    audio.update(st, opts.warning, controls.throttle, policeSiren);
+    audio.update(st, opts.warning, controls.throttle, policeSiren, opts.locale);
 
     // 10 Hz 刷新驾驶 HUD（防止无谓重绘纹理）
     if (screen === 'driving') {

@@ -102,7 +102,7 @@ export function drawButton(ctx, rect, label, opts = {}) {
   ctx.restore();
 }
 
-export function drawBrandHeader(ctx, cx, topY, fontFamily, subtitle = 'CRITICAL DISTANCE') {
+export function drawBrandHeader(ctx, cx, topY, fontFamily, subtitle = 'HIGHWAY JUDGE V2') {
   ctx.save();
   // 双黄斜杠品牌徽标
   ctx.fillStyle = '#f5d94e';

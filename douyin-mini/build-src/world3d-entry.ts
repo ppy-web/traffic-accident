@@ -1,6 +1,7 @@
 export { CarView } from '../../src/render/views/CarView';
 export { HighwayView } from '../../src/render/views/HighwayView';
 export { TrafficView } from '../../src/render/views/TrafficView';
+export { CombatView } from '../../src/render/views/CombatView';
 export { CameraRig } from '../../src/render/camera/CameraRig';
 export { CollisionEffects } from '../../src/render/effects/CollisionEffects';
 export { SpeedFx } from '../../src/render/effects/SpeedFx';

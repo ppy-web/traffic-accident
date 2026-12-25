@@ -1,6 +1,12 @@
 import type { ArcadeStats, RewardPopup } from '../model';
-import { vehicleKind, vehicleLength, vehicleWidth, type TrafficCar } from '../traffic/TrafficSystem';
-import { VEHICLE_KIND_SPECS } from '../traffic/VehicleKinds';
+import { vehicleLength, vehicleWidth, type TrafficCar } from '../traffic/TrafficSystem';
+import { captureReward, enforcementReward } from '../combat/JudgeLedger';
+
+export interface RewardSnapshot extends ArcadeStats {
+  lastMilestoneBand: number;
+  nearMissed: [number, number][];
+  popupSeq: number;
+}
 
 export function speedBandFor(speedKmh: number): { band: 0 | 1 | 2 | 3 | 4; mult: number; ratePerSec: number } {
   if (speedKmh >= 240) return { band: 4, mult: 2.5, ratePerSec: 115 };
@@ -11,7 +17,7 @@ export function speedBandFor(speedKmh: number): { band: 0 | 1 | 2 | 3 | 4; mult:
 }
 
 /**
- * 极速狂飙（Arcade）正向激励引擎（类《极限竞速：地平线》特技链风格）：
+ * 判官积分与连击
  * - 高速巡航/疾驰持续累计奖励分并抬升速度带倍率（最高 2.5×）
  * - 高速近距离擦肩超车触发“擦肩超车”连击
  * - 撞飞乱入高速的电动三轮、外卖二轮、农机、逆行/倒车/加塞车辆获得“违规清理”高额正向奖励
@@ -27,6 +33,8 @@ export class ArcadeRewards {
   private highSpeedSec = 0;
   private nearMissCount = 0;
   private rogueClearedCount = 0;
+  private validHitCount = 0;
+  private captureCount = 0;
   private popupSeq = 0;
   private popup: RewardPopup | null = null;
   private readonly nearMissed = new Map<number, number>();
@@ -43,6 +51,8 @@ export class ArcadeRewards {
     this.highSpeedSec = 0;
     this.nearMissCount = 0;
     this.rogueClearedCount = 0;
+    this.validHitCount = 0;
+    this.captureCount = 0;
     this.popup = null;
     this.nearMissed.clear();
     this.lastMilestoneBand = 0;
@@ -118,22 +128,22 @@ export class ArcadeRewards {
   }
 
   /** 撞飞不守规矩 / 乱入高速目标的正向奖励 */
-  onRogueSmash(car: TrafficCar, simTime: number): RewardPopup {
-    this.rogueClearedCount++;
-    const spec = VEHICLE_KIND_SPECS[vehicleKind(car)];
-    let base = spec.smashBonus;
-    let key = spec.smashKey;
-    if (car.wrongWay) {
-      base = 500;
-      key = 'bonusWrongWay';
-    } else if (car.reversing) {
-      base = 400;
-      key = 'bonusReversing';
-    } else if (car.blockade) {
-      base = 380;
-      key = 'bonusBlockade';
-    }
-    return this.triggerPopup(key, base, simTime, 'smash', true);
+  onRogueSmash(car: TrafficCar, simTime: number, collision = true, frog = false): RewardPopup {
+    this.validHitCount++;
+    if (car.smashed) this.rogueClearedCount++;
+    const reward = enforcementReward(car, collision, frog);
+    return this.triggerPopup(reward.key, reward.points, simTime, 'smash', true);
+  }
+
+  onTargetHit(simTime: number): RewardPopup {
+    this.validHitCount++;
+    return this.triggerPopup('bonusTargetHit', 60, simTime, 'smash', true);
+  }
+
+  onCapture(simTime: number, bounty: number, damage: number, elapsed: number): RewardPopup {
+    this.captureCount++;
+    // 最后一击已计入连击，抓获本身不再叠加一次。
+    return this.triggerPopup('bonusCapture', captureReward(bounty, damage, elapsed), simTime, 'smash', false);
   }
 
   /** 撞碎掉落木箱的正向奖励 */
@@ -165,14 +175,15 @@ export class ArcadeRewards {
       this.maxCombo = Math.max(this.maxCombo, this.combo);
       this.comboTimer = 4.8;
     }
-    const points = Math.round(basePoints * this.speedMult * this.combo);
+    const mult = this.speedMult;
+    const points = Math.round(basePoints * mult * this.combo);
     this.funScoreFloat += points;
     const event: RewardPopup = {
       id: ++this.popupSeq,
       key,
       points,
       combo: this.combo,
-      mult: this.speedMult,
+      mult,
       at: simTime,
       tone,
     };
@@ -192,7 +203,38 @@ export class ArcadeRewards {
       highSpeedSec: Number(this.highSpeedSec.toFixed(1)),
       nearMissCount: this.nearMissCount,
       rogueClearedCount: this.rogueClearedCount,
+      validHitCount: this.validHitCount,
+      captureCount: this.captureCount,
       popup: this.popup,
     };
+  }
+
+  /** 重试沿用未取整的积分和计时，避免快照切断连击，或让刚刚擦肩的车辆重复计分。 */
+  save(): RewardSnapshot {
+    return {
+      ...this.snapshot(), funScore: this.funScoreFloat, topSpeedKmh: this.topSpeedKmh,
+      highSpeedSec: this.highSpeedSec, nearMissed: [...this.nearMissed],
+      lastMilestoneBand: this.lastMilestoneBand, popupSeq: this.popupSeq,
+    };
+  }
+
+  restore(s: RewardSnapshot): void {
+    this.funScoreFloat = s.funScore;
+    this.combo = s.combo;
+    this.maxCombo = s.maxCombo;
+    this.comboTimer = s.comboTimer;
+    this.speedBand = s.speedBand;
+    this.speedMult = s.speedMult;
+    this.topSpeedKmh = s.topSpeedKmh;
+    this.highSpeedSec = s.highSpeedSec;
+    this.nearMissCount = s.nearMissCount;
+    this.rogueClearedCount = s.rogueClearedCount;
+    this.validHitCount = s.validHitCount ?? 0;
+    this.captureCount = s.captureCount ?? 0;
+    this.popup = s.popup;
+    this.popupSeq = s.popupSeq;
+    this.lastMilestoneBand = s.lastMilestoneBand;
+    this.nearMissed.clear();
+    for (const [id, at] of s.nearMissed) this.nearMissed.set(id, at);
   }
 }

@@ -36,6 +36,7 @@ export class SpeedFx {
   private postCam: THREE.OrthographicCamera | null = null;
   private postMat: THREE.ShaderMaterial | null = null;
   private readonly copyOrigin = new THREE.Vector2(0, 0);
+  private readonly drawSize = new THREE.Vector2();
 
   constructor() {
     const geo = new THREE.BoxGeometry(0.022, 0.022, 1);
@@ -238,7 +239,7 @@ export class SpeedFx {
     const blurAmt = THREE.MathUtils.clamp((speedKmh - 130) / 119, 0, 1);
     if (blurAmt <= 0.02) return;
 
-    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+    const size = renderer.getDrawingBufferSize(this.drawSize);
     const w = Math.max(1, Math.floor(size.x));
     const h = Math.max(1, Math.floor(size.y));
 

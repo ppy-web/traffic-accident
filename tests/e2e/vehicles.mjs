@@ -18,19 +18,11 @@ try {
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)); });
   await page.addInitScript(() => {
     if (!localStorage.getItem('cd_assists_v1')) localStorage.setItem('cd_assists_v1', '{"slowMode":"off"}');
-    // 旁路读取 Web Audio 自动化目标值，不影响声音输出。
-    const create = AudioContext.prototype.createGain;
+    // 旁路读取 Web Audio 自动化目标值，按 AudioParam 身份匹配，新增警笛等声道不影响断言。
     const schedule = AudioParam.prototype.setTargetAtTime;
-    const nodes = [];
-    window.gainTargets = [];
-    AudioContext.prototype.createGain = function () {
-      const node = create.call(this);
-      nodes.push(node.gain);
-      return node;
-    };
+    window.gainTargets = new WeakMap();
     AudioParam.prototype.setTargetAtTime = function (...args) {
-      const i = nodes.indexOf(this);
-      if (i >= 0) window.gainTargets[i] = args[0];
+      window.gainTargets.set(this, args[0]);
       return schedule.apply(this,args);
     };
   });
@@ -76,25 +68,37 @@ try {
   await click('[data-vehicle=su7]');
   await page.reload();
   await visible('[data-vehicle=su7][aria-pressed=true]');
+  await page.evaluate(async () => {
+    const { AudioEngine } = await import('/src/platform/audio/AudioEngine.ts');
+    const unlock = AudioEngine.prototype.unlock;
+    AudioEngine.prototype.unlock = function () {
+      unlock.call(this);
+      window.gains = () => ({
+        bgm: window.gainTargets.get(this.bgm.master.gain),
+        motor: this.motor.map(voice => window.gainTargets.get(voice.gain.gain)),
+      });
+    };
+  });
   await shot('home-su7');
   await start('su7');
-  await page.waitForFunction(() => window.gainTargets[11] === .5);
-  const gains = await page.evaluate(() => window.gainTargets);
-  assert.ok(gains[2] > .03 && gains[2] < .05);
-  assert.ok(Math.abs(gains[3] * 2 - gains[2]) < .00001);
+  await page.waitForFunction(() => window.gains?.().bgm === .5 && window.gains().motor[0] > 0);
+  const musicVolume = () => page.evaluate(() => window.gains().bgm);
+  const gains = await page.evaluate(() => window.gains());
+  assert.ok(gains.motor[0] > .03 && gains.motor[0] < .05);
+  assert.ok(Math.abs(gains.motor[1] * 2 - gains.motor[0]) < .00001);
   const speed = await straight(20);
   assert.ok(speed > 319.5 && speed < 320.01, String(speed));
   await shot('su7');
   await end();
   await rank('小米起飞申请');
   assert.match(await text('#result-persona-note'), /320/);
-  assert.equal(await page.evaluate(() => window.gainTargets[11]), .2);
+  assert.equal(await musicVolume(), .2);
   await shot('su7-result');
   await home();
   await click('#btn-bgm');
-  assert.equal(await page.evaluate(() => window.gainTargets[11]), 0);
+  assert.equal(await musicVolume(), 0);
   await click('#btn-bgm');
-  console.log('SU7', speed, 'km/h, motor', gains[2], 'BGM', gains[11], 'ducked 0.2 / off 0');
+  console.log('SU7', speed, 'km/h, motor', gains.motor[0], 'BGM', gains.bgm, 'ducked 0.2 / off 0');
 
   await start('v800');
   await straight(4);

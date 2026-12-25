@@ -1,6 +1,9 @@
 import { TRUCK_LENGTH, vehicleHeight, vehicleLength, vehicleWidth, type TrafficCar } from '../traffic/TrafficSystem';
 import { CARGO_EDGE, type CargoPose } from '../types';
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../world/HighwayConfig';
+import {
+  GORE_WIDTH, RAMP_APPROACH, RAMP_HALF_WIDTH, RAMP_LENGTH, ROAD_EDGE, rampAt, rampCenterX, rampOuterX,
+} from '../world/StageTimeline';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { ControlInput, VehiclePose, VehicleSpec, Vec3, WheelPose } from '../types';
 import type { Impact, ImpactTargetKind, PhysicsAdapter, PhysicsSnapshot } from './PhysicsAdapter';
@@ -36,6 +39,7 @@ export class RapierAdapter implements PhysicsAdapter {
   private readonly guardrailHandles = new Set<number>();
   private groundHalfWidth = 30;
   private groundHalfLength = 2500;
+  private rampSplitZ?: number;
 
   async init(): Promise<void> {
     rapierInitPromise ??= RAPIER.init();
@@ -46,7 +50,8 @@ export class RapierAdapter implements PhysicsAdapter {
 
   createRoadGround(width: number, length: number): void {
     const world = this.requireWorld();
-    this.groundHalfWidth = width / 2;
+    // 加宽同一个射线悬挂地面，避免连接处有台阶或重叠的接触面。
+    this.groundHalfWidth = Math.max(width / 2, rampOuterX(RAMP_LENGTH) + 1);
     this.groundHalfLength = length / 2;
 
     const bodyDesc = RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.5, 0);
@@ -62,11 +67,52 @@ export class RapierAdapter implements PhysicsAdapter {
     world.createCollider(colliderDesc, this.groundBody);
     // 固定路面覆盖整个浮动原点窗口，护栏与路面共用一个静态刚体。
     this.guardrailHandles.clear();
+    this.rampSplitZ = undefined;
     for (const x of [HIGHWAY_SPEC.medianWidth / 2 - 0.1, TOTAL_ROAD_WIDTH / 2 + 0.1]) {
       const rail = world.createCollider(RAPIER.ColliderDesc.cuboid(0.1, 2.2, this.groundHalfLength)
         .setTranslation(x, 2.2, 0).setFriction(0.05), this.groundBody);
       this.guardrailHandles.add(rail.handle);
     }
+  }
+
+  syncExitRamp(distanceMeters: number | null, playerZ: number): void {
+    const ground = this.groundBody;
+    if (!ground) return;
+    // 距离开口还有 20 m 时安装护栏，给最快车辆也留足车头和 CCD 检测距离。
+    const exit = distanceMeters === null ? null : rampAt(distanceMeters + 20) ?? rampAt(distanceMeters);
+    const split = exit === null || distanceMeters === null ? undefined : playerZ + distanceMeters - exit;
+    if (split === this.rampSplitZ || (split !== undefined && this.rampSplitZ !== undefined &&
+      Math.abs(split - this.rampSplitZ) < 0.01)) return;
+    this.rampSplitZ = split;
+    const world = this.requireWorld();
+    // 地面和中央护栏始终保持原句柄，只在进入、离开、换原点或倒车时重定位外侧护栏。
+    for (let i = ground.numColliders() - 1; i >= 2; i--) {
+      const col = ground.collider(i);
+      this.guardrailHandles.delete(col.handle);
+      world.removeCollider(col, true);
+    }
+    const rail = (x0: number, z0: number, x1: number, z1: number) => {
+      const yaw = Math.atan2(x0 - x1, z0 - z1);
+      const desc = RAPIER.ColliderDesc.cuboid(.1, 2.2, Math.hypot(x1 - x0, z1 - z0) / 2)
+        .setTranslation((x0 + x1) / 2, 2.2, (z0 + z1) / 2)
+        .setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }).setFriction(.05);
+      this.guardrailHandles.add(world.createCollider(desc, ground).handle);
+    };
+    const edge = ROAD_EDGE + .1;
+    if (split === undefined) {
+      rail(edge, this.groundHalfLength, edge, -this.groundHalfLength);
+      return;
+    }
+    const start = split + RAMP_APPROACH;
+    const end = split - RAMP_LENGTH;
+    rail(edge, this.groundHalfLength, edge, start);
+    rail(edge, split, edge, -this.groundHalfLength);
+    rail(edge, start, rampOuterX(0) + .1, split);
+    rail(rampOuterX(0) + .1, split, rampOuterX(RAMP_LENGTH) + .1, end);
+    rail(rampCenterX(0) - RAMP_HALF_WIDTH - .1, split, rampCenterX(RAMP_LENGTH) - RAMP_HALF_WIDTH - .1, end);
+    const buffer = RAPIER.ColliderDesc.cuboid(GORE_WIDTH / 2, .65, 1.6)
+      .setTranslation(ROAD_EDGE + GORE_WIDTH / 2, 1.15, split - .5).setFriction(.18);
+    this.guardrailHandles.add(world.createCollider(buffer, ground).handle);
   }
 
   spawnPlayerVehicle(spec: VehicleSpec, position: Vec3, initialSpeedKmh: number): void {
@@ -193,6 +239,10 @@ export class RapierAdapter implements PhysicsAdapter {
     this.controls.triggerSkid(kind, dir, durationSec);
   }
 
+  triggerRearImpact(dir: -1 | 1, closingSpeedMs: number): void {
+    this.controls.triggerRearImpact(dir, closingSpeedMs);
+  }
+
   setVehicleControls(input: ControlInput, dt: number): void {
     if (!this.vehicle || !this.chassisBody || !this.spec) return;
 
@@ -209,6 +259,10 @@ export class RapierAdapter implements PhysicsAdapter {
       skidDir,
       skidKind,
       skidImpulse,
+      impactSpinFactor,
+      impactSpinDir,
+      impactSpinStrength,
+      impactSpinImpulse,
     } = this.controls.step(input, forwardSpeedMs, spec, dt);
     // 碰撞反弹时仍用起步扭矩脱困，挂入倒挡后按倒车速度计算转角与阻力。
     const speedKmh = Math.max(0, this.controls.reversing ? -forwardSpeedMs : forwardSpeedMs) * 3.6;
@@ -253,6 +307,12 @@ export class RapierAdapter implements PhysicsAdapter {
         slip *= 1 - drop * skidFactor;
         sideStiff *= 1 - Math.min(0.8, (drop + 0.08) * skidFactor);
       }
+      if (impactSpinFactor > 0) {
+        // 追尾甩尾独立于路面障碍，后轮抓地力短暂降低后自然恢复。
+        const drop = i < 2 ? 0.25 : 0.72;
+        slip *= 1 - drop * impactSpinFactor;
+        sideStiff *= 1 - drop * impactSpinFactor;
+      }
       this.vehicle.setWheelFrictionSlip(i, Math.max(0.25, slip));
       this.vehicle.setWheelSideFrictionStiffness(i, Math.max(0.22, sideStiff));
     }
@@ -271,6 +331,18 @@ export class RapierAdapter implements PhysicsAdapter {
         { x: lv.x - skidDir * 2.2 * intensity * speedScale, y: lv.y, z: lv.z },
         true,
       );
+    }
+
+    if (impactSpinImpulse) {
+      const av = this.chassisBody.angvel();
+      const lv = this.chassisBody.linvel();
+      this.chassisBody.setAngvel({ x: av.x, y: av.y + impactSpinDir * 0.9 * impactSpinStrength, z: av.z }, true);
+      this.chassisBody.setLinvel({ x: lv.x - impactSpinDir * 2.8 * impactSpinStrength, y: lv.y, z: lv.z }, true);
+    }
+    if (impactSpinFactor > 0 && speedKmh > 15) {
+      const av = this.chassisBody.angvel();
+      const spin = impactSpinDir * 0.7 * impactSpinStrength * impactSpinFactor;
+      this.chassisBody.setAngvel({ x: av.x, y: av.y + (spin - av.y) * Math.min(1, dt * 9), z: av.z }, true);
     }
 
     // 多段动力曲线，115 km/h 以上逐步切入高速挡。
@@ -563,6 +635,7 @@ export class RapierAdapter implements PhysicsAdapter {
       steerAngle: this.currentSteerAngle,
       distanceMeters,
       capturedAtSimTime: simTime,
+      rampSplitZ: this.rampSplitZ,
     };
   }
 
@@ -595,12 +668,14 @@ export class RapierAdapter implements PhysicsAdapter {
     this.chassisBody = chassis;
     this.chassisBody.setLinearDamping(this.controls.brakeFailed ? 0.008 : 0.04);
 
-    // 恢复固定地面与护栏引用（collider 0 为路面，1/2 为两侧护栏）
+    // 恢复固定地面与护栏引用（0 路面，1 中央护栏，其余为主路与匝道护栏）。
     this.groundBody = null;
+    this.rampSplitZ = snapshot.rampSplitZ;
     this.guardrailHandles.clear();
     restored.forEachRigidBody((body) => {
       if (body.isFixed()) {
         this.groundBody = body;
+        this.groundHalfLength = body.collider(0).halfExtents()?.z ?? this.groundHalfLength;
         for (let i = 1; i < body.numColliders(); i++) {
           this.guardrailHandles.add(body.collider(i).handle);
         }

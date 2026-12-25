@@ -1,0 +1,195 @@
+import { describe, expect, it } from 'vitest';
+import { CombatSystem, emptyCombatState, type CombatContext } from '../../src/core/combat/CombatSystem';
+import { ItemSystem, ITEM_KINDS } from '../../src/core/combat/ItemSystem';
+import { captureReward, identifyTarget } from '../../src/core/combat/JudgeLedger';
+import { aimMissile, fire, stepProjectiles, type Projectile } from '../../src/core/combat/Projectiles';
+import type { Incident } from '../../src/core/model';
+import { ArcadeRewards } from '../../src/core/scoring/ArcadeRewards';
+import { TrafficSystem, type TrafficCar } from '../../src/core/traffic/TrafficSystem';
+import { VEHICLE_KINDS } from '../../src/core/traffic/VehicleKinds';
+import { getForwardLaneCenterX } from '../../src/core/world/HighwayConfig';
+
+const x = getForwardLaneCenterX(1);
+const h = 1 / 60;
+const car = (id: number, s: number, props: Partial<TrafficCar> = {}): TrafficCar => ({
+  id, direction: 1, x, prevX: x, s, prevS: s, lane: 1, speed: 20, cruise: 20, yaw: 0,
+  braking: false, cooldown: 0, kind: 'sedan', ...props,
+});
+const ctx: CombatContext = { x, s: 0, speed: 0, damage: 0, distance: 0, time: 0, incidents: [] };
+
+describe('执法身份与记账', () => {
+  it('覆盖全部车种及临时肇事者，警车、通缉车优先于普通违规', () => {
+    expect(VEHICLE_KINDS.map(kind => identifyTarget(car(1, 10, { kind })))).toEqual([
+      'civilian', 'civilian', 'intruder', 'intruder', 'civilian', 'civilian', 'civilian', 'intruder', 'police',
+    ]);
+    for (const key of ['rogue', 'wrongWay', 'reversing', 'blockade']) {
+      expect(identifyTarget(car(1, 10, { [key]: true }))).toBe('rogue');
+    }
+    const active: Incident = {
+      id: 'brake', type: 'suddenBrake', outcome: 'active', start: 3, end: null, firstVisible: 3, contact: null,
+      firstInput: null, damageAtStart: 0, damageDelta: 0, targetId: 5, targetIds: [5, 6],
+    };
+    for (const id of [5, 6]) expect(identifyTarget(car(id, 10), [active])).toBe('rogue');
+    expect(identifyTarget(car(5, 10), [{ ...active, outcome: 'avoided' }])).toBe('civilian');
+    expect(identifyTarget(car(5, 10, { kind: 'police', rogue: true }), [active])).toBe('police');
+    expect(identifyTarget(car(5, 10, { bounty: 4000, rogue: true }), [active])).toBe('wanted');
+  });
+
+  it('奖励应用速度与连击倍率，任意车辆命中均得正分且无误伤扣分', () => {
+    const rewards = new ArcadeRewards();
+    const rogue = car(1, 40, { rogue: true, smashed: true });
+    const civilian = car(2, 50, { smashed: true });
+    const police = car(3, 60, { kind: 'police', smashed: true });
+    rewards.step(0, 0, 170, 0, 0, x, [], true);
+    expect(rewards.onRogueSmash(rogue, 0, false).points).toBe(320 * 1.5);
+    expect(rewards.onRogueSmash(rogue, 1).points).toBe(320 * 1.2 * 1.5 * 2);
+    expect(rewards.onRogueSmash(civilian, 2, false)).toMatchObject({ key: 'bonusStrike', points: 240 * 1.5 * 3, tone: 'smash' });
+    expect(rewards.onRogueSmash(police, 3, false, true)).toMatchObject({ key: 'bonusMilkFrog', points: 400 * 1.5 * 4, tone: 'smash' });
+    expect(rewards.snapshot()).toMatchObject({ validHitCount: 4, combo: 4, funScore: 480 + 1152 + 1080 + 2400 });
+    expect(captureReward(2000, 0, 30)).toBe(3600);
+    expect(captureReward(4000, 0, 31)).toBe(6000);
+    expect(captureReward(4000, 1, 30)).toBe(5200);
+    expect(captureReward(4000, 1, 31)).toBe(4000);
+  });
+});
+
+describe('道具箱与判定', () => {
+  it('里程刷新可复现，追击加密，每次拾取 10 个，同类叠加至 99，两格异类满后不吞第三个箱子', () => {
+    function supplies(chase: boolean) {
+      const items = new ItemSystem();
+      const state = emptyCombatState();
+      items.reset(53);
+      const boxes = new Map<number, number>();
+      for (let s = 0; s < 8000; s++) {
+        items.supply(state, s, s + 2300, x, chase && s > 2100, false);
+        items.pickUp(state, s + 2299, s + 2300, x);
+        for (const b of state.boxes) boxes.set(b.id, b.s - 2300);
+      }
+      return [...boxes.values()];
+    }
+    const base = supplies(false);
+    expect(base).toEqual(supplies(false));
+    expect(supplies(true).length).toBeGreaterThan(base.length + 8);
+    for (let i = 0; i < 3; i++) {
+      const gap = base[i]! - (base[i - 1] ?? 0);
+      expect(gap).toBeGreaterThanOrEqual(600);
+      expect(gap).toBeLessThanOrEqual(800);
+    }
+    const state = emptyCombatState();
+    const items = new ItemSystem();
+    for (const [id, kind] of ITEM_KINDS.entries()) {
+      state.boxes.push({ id, kind, s: id * 10, x });
+      expect(items.pickUp(state, id * 10 - 3, id * 10 + 3, x)).toBe(true);
+    }
+    expect(state.slots).toEqual([
+      { kind: 'missile', count: 10 },
+      { kind: 'emp', count: 10 },
+      { kind: 'frog', count: 10 },
+    ]);
+    // 同类道具叠加 +10，上限 99
+    state.boxes.push({ id: 99, kind: 'missile', s: 100, x });
+    expect(items.pickUp(state, 97, 103, x)).toBe(true);
+    expect(state.slots[0]).toEqual({ kind: 'missile', count: 20 });
+    state.slots[0]!.count = 95;
+    state.boxes.push({ id: 100, kind: 'missile', s: 120, x });
+    expect(items.pickUp(state, 117, 123, x)).toBe(true);
+    expect(state.slots[0]).toEqual({ kind: 'missile', count: 99 });
+    state.boxes.push({ id: 101, kind: 'missile', s: 140, x });
+    expect(items.pickUp(state, 137, 143, x)).toBe(false);
+    expect(state.slots[0]).toEqual({ kind: 'missile', count: 99 });
+  });
+
+  it('冲击弹可锁定最近任意车辆（含普通车和对向车），跨步命中与数组顺序无关，同屏不超过三发飞弹', () => {
+    const cars = [car(1, 45, { rogue: true }), car(2, 32)];
+    expect(aimMissile(cars, 0, x)).toEqual({ targetId: 2 });
+    cars[1]!.rogue = true;
+    expect(aimMissile(cars, 0, x)).toEqual({ targetId: 2 });
+    expect(aimMissile([car(3, 50, { direction: -1 })], 0, x)).toEqual({ targetId: 3 });
+    expect(aimMissile([car(4, 152)], 0, x)).toBeNull();
+    const shots: Projectile[] = [];
+    const hits: number[] = [];
+    fire(shots, 1, 'missile', 0, x);
+    stepProjectiles(shots, 0.4, cars, 0, 0, x, c => hits.push(c.id));
+    expect(hits).toEqual([2]);
+    for (let i = 0; i < 4; i++) expect(fire(shots, i, 'frog', 0, x)).toBe(i < 3);
+    expect(shots).toHaveLength(3);
+  });
+
+  it.each(ITEM_KINDS)('道具 %s 每次使用扣 1 个、用完自动切格，并在快照重试中复现', kind => {
+    const traffic = new TrafficSystem();
+    const rewards = new ArcadeRewards();
+    const combat = new CombatSystem(traffic, rewards);
+    combat.reset(9);
+    combat.state.slots = [{ kind: 'missile', count: 10 }, { kind, count: 1 }, null];
+    combat.cycle();
+    combat.use();
+    const snap = combat.snapshot();
+    function run() {
+      const target = car(1, kind === 'emp' ? 12 : 72, { kind: 'etrike' });
+      traffic.cars.splice(0, traffic.cars.length, target);
+      let hitFrame = -1;
+      for (let i = 0; i < 80; i++) {
+        const frame = { ...ctx, time: i * h };
+        combat.beforeStep(h, frame);
+        const fx = combat.afterStep(h, frame);
+        if (fx.changed) hitFrame = i;
+      }
+      return { reward: rewards.snapshot(), target, hitFrame, state: combat.snapshot() };
+    }
+    const first = run();
+    combat.restore(snap);
+    expect(run()).toEqual(first);
+    expect(first.state.state.slots).toEqual([{ kind: 'missile', count: 10 }, null, null]);
+    expect(first.state.state.selected).toBe(0);
+    expect(snap.state.slots[1]).toEqual({ kind, count: 1 });
+    expect(first.reward.validHitCount).toBe(1);
+    if (kind === 'frog') expect(first.reward.popup?.key).toBe('bonusMilkFrog');
+    if (kind === 'emp') expect(first.target.disabledSec).toBe(3.5);
+    expect(first.target.smashed).toBe(true);
+  });
+
+  it('导弹与奶蛙可击飞普通车、对向车和警车并给正分', () => {
+    const traffic = new TrafficSystem();
+    traffic.cars.push(
+      car(1, 20),
+      car(2, 35, { direction: -1, yaw: Math.PI }),
+      car(3, 50, { kind: 'police' }),
+    );
+    const rewards = new ArcadeRewards();
+    const combat = new CombatSystem(traffic, rewards);
+    combat.reset(7);
+    combat.state.slots = [{ kind: 'missile', count: 10 }, null, null];
+    for (let i = 0; i < 3; i++) {
+      combat.use();
+      for (let tick = 0; tick < 30; tick++) {
+        const frame = { ...ctx, time: (i * 30 + tick) * h };
+        combat.beforeStep(h, frame);
+        combat.afterStep(h, frame);
+      }
+    }
+    expect(traffic.cars.map(c => c.smashed)).toEqual([true, true, true]);
+    expect(combat.state.slots[0]).toEqual({ kind: 'missile', count: 7 });
+    expect(rewards.snapshot()).toMatchObject({ validHitCount: 3, rogueClearedCount: 3, combo: 3 });
+    expect(rewards.snapshot().funScore).toBeGreaterThan(0);
+  });
+
+  it('电磁脉冲波及半径 28m 内全部车辆（含对向车与警车），炸飞并全部正分', () => {
+    const traffic = new TrafficSystem();
+    traffic.cars.push(car(1, 25), car(2, -9, { kind: 'police' }), car(3, 2, { rogue: true }),
+      car(4, 28.5), car(5, 0, { direction: -1 }));
+    const rewards = new ArcadeRewards();
+    const combat = new CombatSystem(traffic, rewards);
+    combat.reset(32);
+    combat.state.slots[0] = { kind: 'emp', count: 10 };
+    combat.use();
+    combat.beforeStep(h, ctx);
+    expect(combat.afterStep(h, ctx).policeHit).toBe(true);
+    expect(traffic.cars.map(c => c.disabledSec)).toEqual([3.5, 3.5, 3.5, undefined, 3.5]);
+    expect(traffic.cars.map(c => !!c.smashed)).toEqual([true, true, true, false, true]);
+    combat.beforeStep(h, ctx);
+    expect(combat.afterStep(h, ctx).policeHit).toBe(false);
+    expect(combat.state.slots[0]).toEqual({ kind: 'emp', count: 9 });
+    expect(rewards.snapshot()).toMatchObject({ validHitCount: 4, combo: 4 });
+    expect(rewards.snapshot().funScore).toBeGreaterThan(0);
+  });
+});

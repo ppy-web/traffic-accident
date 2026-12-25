@@ -1,9 +1,12 @@
-import type { EndReason, GameMode, Grade, Result, ScenarioType } from '../../core/model';
+import type { EndReason, GameMode, Grade, JudgeSummary, Result, ScenarioType } from '../../core/model';
 import type { ImpactTargetKind } from '../../core/physics/PhysicsAdapter';
 import { isPlayerVehicle } from '../../core/PlayerVehicles';
 import { isPersonaId, pickArcadePersona, type PersonaId } from '../../core/scoring/ArcadePersonas';
 
-export interface DriveSummary {
+const judgeBests = ['judgeScore', 'stageReached', 'captureCount'] as const;
+type JudgeBest = typeof judgeBests[number];
+
+export interface DriveSummary extends JudgeSummary {
   id: string;
   endedAt: number;
   score: number;
@@ -22,11 +25,14 @@ export interface DriveSummary {
   funScore?: number;
   topSpeedKmh?: number;
   maxCombo?: number;
+  newBests?: JudgeBest[];
 }
 
 export interface Records {
   version: 1;
-  best: { score: number | null; distanceMeters: number; avoided: number; funScore?: number };
+  best: Pick<JudgeSummary, JudgeBest> & {
+    score: number | null; distanceMeters: number; avoided: number; funScore?: number;
+  };
   recent: DriveSummary[];
 }
 
@@ -35,6 +41,13 @@ const blank = (): Records => ({
   version: 1, best: { score: null, distanceMeters: 0, avoided: 0 }, recent: [],
 });
 const nonnegative = (value: number) => Number.isFinite(value) && value >= 0;
+const validCount = (value?: number) => value === undefined || (Number.isSafeInteger(value) && value >= 0);
+
+function validJudge(item: JudgeSummary): boolean {
+  return validCount(item.judgeScore) && validCount(item.captureCount) &&
+    (item.stageReached === undefined || [1, 2, 3, 4].includes(item.stageReached)) &&
+    (item.exitedAt === undefined || item.exitedAt === null || [10, 20, 30].includes(item.exitedAt));
+}
 
 function valid(item: DriveSummary): boolean {
   return !!item && typeof item.id === 'string' && nonnegative(item.endedAt) && item.endedAt < 8.64e15 &&
@@ -44,7 +57,9 @@ function valid(item: DriveSummary): boolean {
     nonnegative(item.incidents) && nonnegative(item.impacts) &&
     (item.vehicle === undefined || isPlayerVehicle(item.vehicle)) &&
     (item.personaId === undefined || isPersonaId(item.personaId)) &&
-    ['normal','severe','scrap','arrested','policeCrash'].includes(item.reason) &&
+    validJudge(item) &&
+    (item.newBests === undefined || (Array.isArray(item.newBests) && item.newBests.every(b => judgeBests.includes(b)))) &&
+    ['normal','severe','scrap','arrested','policeCrash','exit'].includes(item.reason) &&
     [null,'traffic','debris','guardrail','unknown'].includes(item.lastImpact) &&
     [
       null,
@@ -60,6 +75,7 @@ function valid(item: DriveSummary): boolean {
       'tunnelAccident',
       'rearTruck',
       'slipperySkid',
+      'pursuit',
     ].includes(item.lastType);
 }
 
@@ -69,7 +85,7 @@ function read(raw: string | null): Records {
     const { version, best, recent } = JSON.parse(raw) as Records;
     if (version !== 1 || !Array.isArray(recent) || !best ||
         !(best.score === null || (nonnegative(best.score) && best.score <= 100)) ||
-        !(best.funScore === undefined || nonnegative(best.funScore)) ||
+        !(best.funScore === undefined || nonnegative(best.funScore)) || !validJudge(best) ||
         !nonnegative(best.distanceMeters) || !nonnegative(best.avoided)) return blank();
     return { version, best, recent: recent.filter(valid).slice(0,10) };
   } catch { return blank(); }
@@ -109,17 +125,31 @@ export class RecordsStore {
       ...(result.funScore !== undefined ? { funScore: result.funScore } : {}),
       ...(result.topSpeedKmh !== undefined ? { topSpeedKmh: result.topSpeedKmh } : {}),
       ...(result.maxCombo !== undefined ? { maxCombo: result.maxCombo } : {}),
+      ...(result.judgeScore !== undefined ? {
+        stageReached: result.stageReached, exitedAt: result.exitedAt,
+        judgeScore: result.judgeScore, captureCount: result.captureCount,
+      } : {}),
     };
     const best = this.records.best;
     const hasFunBest = summary.funScore !== undefined || best.funScore !== undefined;
+    const nextBest: Records['best'] = {
+      ...best,
+      score: Math.max(best.score ?? 0, summary.score),
+      distanceMeters: Math.max(best.distanceMeters, summary.distanceMeters),
+      avoided: Math.max(best.avoided, summary.avoided),
+      ...(hasFunBest ? { funScore: Math.max(best.funScore ?? 0, summary.funScore ?? 0) } : {}),
+    };
+    if (summary.judgeScore !== undefined) {
+      summary.newBests = judgeBests.filter(k => (summary[k] ?? 0) > (best[k] ?? 0));
+      if (summary.stageReached !== undefined && summary.stageReached > (best.stageReached ?? 0)) {
+        nextBest.stageReached = summary.stageReached;
+      }
+      nextBest.judgeScore = Math.max(best.judgeScore ?? 0, summary.judgeScore);
+      nextBest.captureCount = Math.max(best.captureCount ?? 0, summary.captureCount ?? 0);
+    }
     this.records = {
       version: 1, recent: [summary, ...this.records.recent].slice(0,10),
-      best: {
-        score: Math.max(best.score ?? 0, summary.score),
-        distanceMeters: Math.max(best.distanceMeters, summary.distanceMeters),
-        avoided: Math.max(best.avoided, summary.avoided),
-        ...(hasFunBest ? { funScore: Math.max(best.funScore ?? 0, summary.funScore ?? 0) } : {}),
-      },
+      best: nextBest,
     };
     try { this.storage?.setItem(key, JSON.stringify(this.records)); }
     catch { this.storage = undefined; }

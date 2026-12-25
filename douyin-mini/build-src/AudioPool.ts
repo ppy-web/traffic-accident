@@ -1,4 +1,5 @@
 import type { SimReadonlyState } from '../../src/core/Simulation';
+import { nextExit } from '../../src/core/world/StageTimeline';
 
 const SFX_FILES: Record<string, string> = {
   crash: 'detail/assets/audio/crash.mp3',
@@ -13,6 +14,27 @@ const SFX_FILES: Record<string, string> = {
   nailHiss: 'detail/assets/audio/nail-hiss.mp3',
   blowout: 'detail/assets/audio/blowout.mp3',
   skid: 'detail/assets/audio/skid.mp3',
+  frog: 'detail/assets/audio/frog.mp3',
+  capture: 'detail/assets/audio/capture.mp3',
+  cheer: 'detail/assets/audio/cheer.mp3',
+};
+
+const VOICE_KEYS = [
+  'exit', 'voice-wanted', 'voice-captured', 'voice-escaped', 'voice-pickup',
+  'voice-endless', 'voice-wrongway', 'voice-brakefail', 'voice-blowout', 'voice-maxspeed',
+] as const;
+
+const SPEED_EASTER_EGGS: Readonly<Record<string, ReadonlyArray<{ speed: number; key: string }>>> = {
+  su7: [
+    { speed: 100, key: 'voice-su7-100' },
+    { speed: 150, key: 'voice-su7-150' },
+    { speed: 180, key: 'voice-su7-180' },
+  ],
+  v800: [
+    { speed: 100, key: 'voice-v800-100' },
+    { speed: 130, key: 'voice-v800-130' },
+    { speed: 150, key: 'voice-v800-150' },
+  ],
 };
 
 const POOL_SIZE = 2;
@@ -41,6 +63,14 @@ export class AudioPool {
   private prevBlowout = false;
   private prevSkidding = false;
   private lastHornAt = -Infinity;
+  private lastShot = 0;
+  private lastItemTotal = 0;
+  private lastPickupVoiceAt = -Infinity;
+  private lastWrongWayVoiceAt = -Infinity;
+  private lastMaxSpeedVoiceAt = -Infinity;
+  private endlessSpoken = false;
+  private voiceAudio: HTMLAudioElement | null = null;
+  private readonly voiceCache = new Map<string, HTMLAudioElement>();
 
   private makeAudio(src: string, loop = false, volume = 0.5): HTMLAudioElement | null {
     try {
@@ -125,8 +155,49 @@ export class AudioPool {
     this.prevBlowout = false;
     this.prevSkidding = false;
     this.lastHornAt = -Infinity;
+    this.lastShot = 0;
+    this.lastItemTotal = 0;
+    this.lastPickupVoiceAt = -Infinity;
+    this.lastWrongWayVoiceAt = -Infinity;
+    this.lastMaxSpeedVoiceAt = -Infinity;
+    this.endlessSpoken = false;
+    try { this.voiceAudio?.pause(); } catch {}
     try { this.engine?.pause(); } catch {}
     try { this.siren?.pause(); } catch {}
+  }
+
+  private speak(key: string, locale: 'zh-CN' | 'en', volume = 0.85): void {
+    this.speakFile(`${key}-${locale === 'en' ? 'en' : 'zh'}`, volume);
+  }
+
+  private speakFile(id: string, volume = 0.9): void {
+    if (!this.unlocked || !this.active) return;
+    let el = this.voiceCache.get(id);
+    if (!el) {
+      const created = this.makeAudio(`detail/assets/audio/${id}.mp3`, false, volume);
+      if (!created) return;
+      el = created;
+      this.voiceCache.set(id, el);
+    }
+    try {
+      if (this.voiceAudio && this.voiceAudio !== el) this.voiceAudio.pause();
+      this.voiceAudio = el;
+      el.volume = volume;
+      el.currentTime = 0;
+      const p = el.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch {}
+  }
+
+  preloadVoices(locale: 'zh-CN' | 'en'): void {
+    const lang = locale === 'en' ? 'en' : 'zh';
+    for (const key of VOICE_KEYS) {
+      const id = `${key}-${lang}`;
+      if (!this.voiceCache.has(id)) {
+        const el = this.makeAudio(`detail/assets/audio/${id}.mp3`, false, 0.85);
+        if (el) this.voiceCache.set(id, el);
+      }
+    }
   }
 
   playSfx(key: string, volume = 0.55): void {
@@ -145,7 +216,7 @@ export class AudioPool {
     }
   }
 
-  update(state: SimReadonlyState, warning: boolean, throttle: number, playerSiren = false): void {
+  update(state: SimReadonlyState, warning: boolean, throttle: number, playerSiren = false, locale: 'zh-CN' | 'en' = 'zh-CN'): void {
     if (!this.unlocked || !this.active || state.demo || state.replay) {
       try { this.engine?.pause(); } catch {}
       try { this.siren?.pause(); } catch {}
@@ -219,6 +290,7 @@ export class AudioPool {
     const brakeFailed = !!state.pose.brakeFailed;
     if (brakeFailed && !this.prevBrakeFailed) {
       this.playSfx('brakeSnap', 0.58);
+      this.speak('voice-brakefail', locale);
       this.lastBrakeAlarmAt = now;
     } else if (brakeFailed && state.pose.speedKmh > 18 && now - this.lastBrakeAlarmAt >= 2.2) {
       this.playSfx('brakeBeep', 0.35);
@@ -231,12 +303,74 @@ export class AudioPool {
     this.prevPunctured = punctured;
 
     const blowout = !!state.pose.tireBlowout;
-    if (blowout && !this.prevBlowout) this.playSfx('blowout', 0.72);
+    if (blowout && !this.prevBlowout) {
+      this.playSfx('blowout', 0.72);
+      this.speak('voice-blowout', locale);
+    }
     this.prevBlowout = blowout;
 
     const skidding = !!state.pose.skidding;
     if (skidding && !this.prevSkidding) this.playSfx('skid', 0.55);
     this.prevSkidding = skidding;
+
+    // 车型专属速度语音彩蛋（SU7 雷军 / V800 余承东，每局每档仅触发一次，从高档往低档判断防连跳重复）
+    const eggList = SPEED_EASTER_EGGS[state.vehicle];
+    if (eggList && !state.pose.reversing) {
+      for (let i = eggList.length - 1; i >= 0; i--) {
+        const egg = eggList[i]!;
+        if (state.pose.speedKmh >= egg.speed && !this.warnedIds.has(egg.key)) {
+          // 跳过时将当前档及以下均记为已触发，避免瞬时提速连续抢播
+          for (let j = 0; j <= i; j++) this.warnedIds.add(eggList[j]!.key);
+          this.speakFile(egg.key, 0.92);
+          break;
+        }
+      }
+    }
+
+    // 高速判官 V2：道具拾取、发射奶蛙/导弹/EMP、悬赏通缉、捕获、出口预告与双语语音
+    if (state.mode === 'arcade') {
+      const exit = nextExit(state.distanceMeters);
+      if (exit && exit - state.distanceMeters <= 500 && !this.warnedIds.has('exit' + exit)) {
+        this.warnedIds.add('exit' + exit);
+        this.speak('exit', locale);
+      }
+      if (state.distanceMeters >= 30000 && !this.endlessSpoken) {
+        this.endlessSpoken = true;
+        this.speak('voice-endless', locale);
+      }
+      if (state.wrongWayMeters >= 15 && now - this.lastWrongWayVoiceAt >= 8) {
+        this.lastWrongWayVoiceAt = now;
+        this.speak('voice-wrongway', locale);
+      }
+      const p = state.combat?.pursuit;
+      if (p) {
+        if (p.end === null && !this.warnedIds.has('wanted-' + p.id)) {
+          this.warnedIds.add('wanted-' + p.id);
+          this.speak('voice-wanted', locale);
+        } else if (p.status === 'capture' && !this.warnedIds.has(p.id)) {
+          this.warnedIds.add(p.id);
+          this.playSfx('capture', 0.72);
+          this.speak('voice-captured', locale);
+        } else if (p.status === 'escaped' && !this.warnedIds.has('esc-' + p.id)) {
+          this.warnedIds.add('esc-' + p.id);
+          this.speak('voice-escaped', locale);
+        }
+      }
+      const total = (state.combat?.slots ?? []).reduce((sum, s) => sum + (s?.count ?? 0), 0);
+      if (total > this.lastItemTotal && now - this.lastPickupVoiceAt >= 6) {
+        this.lastPickupVoiceAt = now;
+        this.speak('voice-pickup', locale);
+      }
+      this.lastItemTotal = total;
+      for (const shot of state.combat?.projectiles ?? []) {
+        if (this.lastShot < shot.id) {
+          this.lastShot = shot.id;
+          if (shot.kind === 'frog') this.playSfx('frog', 0.35);
+          else if (shot.kind === 'emp') this.playSfx('explosion', 0.58);
+          else this.playSfx('horn', 0.42);
+        }
+      }
+    }
 
     const exp = state.lastExplosion;
     if (exp && exp.id !== this.lastExplosionId) {
@@ -247,12 +381,19 @@ export class AudioPool {
     const popup = state.arcade.popup;
     if (popup && popup.id !== this.lastRewardId) {
       this.lastRewardId = popup.id;
+      if (popup.key === 'bonusMaxSpeed' && now - this.lastMaxSpeedVoiceAt >= 15) {
+        this.lastMaxSpeedVoiceAt = now;
+        this.speak('voice-maxspeed', locale);
+      }
       this.playSfx(popup.tone === 'smash' ? 'rewardSmash' : 'rewardMiss', 0.42);
     }
   }
 
   dispose(): void {
     this.pauseLoops();
+    try { this.voiceAudio?.pause(); } catch {}
+    this.voiceAudio = null;
+    this.voiceCache.clear();
     this.bgm = null;
     this.engine = null;
     this.siren = null;

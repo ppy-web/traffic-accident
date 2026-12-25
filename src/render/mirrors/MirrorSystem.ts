@@ -16,10 +16,18 @@ interface MirrorChannel {
   localLookAt: THREE.Vector3;
 }
 
+interface CachedRect {
+  left: number;
+  top: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
+
 /**
  * 三面实时后视镜渲染系统（对应 doc/plan.md §5.3 & doc/architecture.md §5.9）
  * - 中央镜正后方、左镜左后方、右镜右后方，三面镜全部按光学镜像水平翻转（u = 1 - u）
- * - 渲染至紧凑离屏 RenderTarget 后，直接按 DOM 占位框 getBoundingClientRect() 裁切绘制到主画布
+ * - 渲染至紧凑离屏 RenderTarget 后，按缓存的 DOM 占位框矩形裁切绘制到主画布（避免每帧强制回流）
  * - 画质降档时仅缩减分辨率和侧镜刷新频率，绝不隐藏三面镜（T15）
  */
 export class MirrorSystem {
@@ -31,6 +39,17 @@ export class MirrorSystem {
   readonly sideFeed: THREE.ShaderMaterial;
 
   private slots: MirrorSlots = { left: null, center: null, right: null };
+  private canvasRect: CachedRect | null = null;
+  private readonly slotRects: Record<keyof MirrorSlots, CachedRect | null> = {
+    left: null,
+    center: null,
+    right: null,
+  };
+  private rectsDirty = true;
+  private resizeObserver?: ResizeObserver;
+  private readonly onResize = (): void => {
+    this.rectsDirty = true;
+  };
   private frameCounter = 0;
   private sideInterval = 1;
 
@@ -41,6 +60,10 @@ export class MirrorSystem {
   constructor(viewer: Viewer, initialQuality: QualityPreset) {
     this.viewer = viewer;
     this.sideInterval = initialQuality.sideMirrorInterval;
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', this.onResize, { passive: true });
+      window.addEventListener('orientationchange', this.onResize, { passive: true });
+    }
 
     this.blitMaterial = new THREE.ShaderMaterial({
       uniforms: {
@@ -149,6 +172,47 @@ export class MirrorSystem {
 
   bindSlots(slots: MirrorSlots): void {
     this.slots = slots;
+    this.rectsDirty = true;
+    this.resizeObserver?.disconnect();
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(this.onResize);
+      this.resizeObserver.observe(this.viewer.canvas);
+      for (const key of ['left', 'center', 'right'] as const) {
+        const el = slots[key];
+        if (el) this.resizeObserver.observe(el);
+      }
+    }
+  }
+
+  invalidateRects(): void {
+    this.rectsDirty = true;
+  }
+
+  private syncRects(): void {
+    const cRect = this.viewer.canvas.getBoundingClientRect();
+    this.canvasRect = {
+      left: cRect.left,
+      top: cRect.top,
+      bottom: cRect.bottom,
+      width: cRect.width,
+      height: cRect.height,
+    };
+    for (const key of ['left', 'center', 'right'] as const) {
+      const el = this.slots[key];
+      if (!el) {
+        this.slotRects[key] = null;
+        continue;
+      }
+      const r = el.getBoundingClientRect();
+      this.slotRects[key] = {
+        left: r.left,
+        top: r.top,
+        bottom: r.bottom,
+        width: r.width,
+        height: r.height,
+      };
+    }
+    this.rectsDirty = false;
   }
 
   /** 镜面使用线性离屏目标。加载期间先用中央镜绘制车模，三面镜共用这批材质程序。 */
@@ -186,9 +250,19 @@ export class MirrorSystem {
 
   renderMirrors(carRoot: THREE.Object3D): void {
     const renderer = this.viewer.renderer;
-    const canvas = this.viewer.canvas;
-    const canvasRect = canvas.getBoundingClientRect();
-    if (canvasRect.width <= 0 || canvasRect.height <= 0) return;
+    const needsSync =
+      this.rectsDirty ||
+      !this.canvasRect ||
+      this.canvasRect.width <= 0 ||
+      this.canvasRect.height <= 0 ||
+      (['left', 'center', 'right'] as const).some(key => {
+        if (!this.slots[key]) return false;
+        const r = this.slotRects[key];
+        return !r || r.width < 4 || r.height < 4;
+      });
+    if (needsSync) this.syncRects();
+    const canvasRect = this.canvasRect;
+    if (!canvasRect || canvasRect.width <= 0 || canvasRect.height <= 0) return;
 
     this.frameCounter++;
     const wasCarVisible = carRoot.visible;
@@ -200,11 +274,8 @@ export class MirrorSystem {
 
     for (let i = 0; i < this.channels.length; i++) {
       const ch = this.channels[i]!;
-      const el = this.slots[ch.key];
-      if (!el) continue;
-
-      const rect = el.getBoundingClientRect();
-      if (rect.width < 4 || rect.height < 4) continue;
+      const rect = this.slotRects[ch.key];
+      if (!rect || rect.width < 4 || rect.height < 4) continue;
 
       // 低画质档位下左右侧镜隔帧轮流更新，中央镜始终每帧刷新
       const shouldUpdateTarget =
@@ -235,18 +306,15 @@ export class MirrorSystem {
     renderer.shadowMap.autoUpdate = prevShadowAuto;
     carRoot.visible = wasCarVisible;
 
-    // 2. 将三面镜翻转后按 DOM 占位框坐标绘制到主画布顶层
+    // 2. 将三面镜翻转后按缓存矩形坐标绘制到主画布顶层
     renderer.setRenderTarget(null);
     const prevAutoClear = renderer.autoClear;
     renderer.autoClear = false;
     renderer.setScissorTest(true);
 
     for (const ch of this.channels) {
-      const el = this.slots[ch.key];
-      if (!el) continue;
-
-      const rect = el.getBoundingClientRect();
-      if (rect.width < 4 || rect.height < 4) continue;
+      const rect = this.slotRects[ch.key];
+      if (!rect || rect.width < 4 || rect.height < 4) continue;
 
       const vx = Math.floor(rect.left - canvasRect.left);
       const vy = Math.floor(canvasRect.height - (rect.bottom - canvasRect.top));
@@ -266,6 +334,12 @@ export class MirrorSystem {
   }
 
   dispose(): void {
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = undefined;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('resize', this.onResize);
+      window.removeEventListener('orientationchange', this.onResize);
+    }
     for (const ch of this.channels) {
       ch.target.dispose();
     }

@@ -1,3 +1,4 @@
+import { nextExit, EXIT_CONFIRM_METERS } from '../shared/core.js';
 import {
   HUD_H,
   HUD_W,
@@ -7,6 +8,16 @@ import {
   fitText,
   traceRoundRect,
 } from '../hud-draw.js';
+
+const ITEM_NAMES = {
+  'zh-CN': { missile: '导弹', emp: 'EMP', frog: '奶蛙' },
+  en: { missile: 'Missile', emp: 'EMP', frog: 'Frog' },
+};
+
+const TARGET_NAMES = {
+  'zh-CN': { truck: '货车', sedan: '轿车', van: '面包车', suv: 'SUV', police: '警车', etrike: '三轮', ebike: '电瓶车', rogue: '恶车' },
+  en: { truck: 'Truck', sedan: 'Sedan', van: 'Van', suv: 'SUV', police: 'Patrol', etrike: 'E-trike', ebike: 'E-bike', rogue: 'Rogue' },
+};
 
 export const VEHICLE_ORDER = ['sedan-v1', 'police', 'su7', 'v800'];
 
@@ -63,6 +74,7 @@ const END_REASON_COPY = {
     scrap: '车辆报废',
     arrested: '连续逆行 / 执法逮捕',
     policeCrash: '撞击巡逻警车',
+    exit: '驶离高速 · 结算',
   },
   en: {
     normal: 'Drive completed',
@@ -70,6 +82,7 @@ const END_REASON_COPY = {
     scrap: 'Vehicle totaled',
     arrested: 'Arrested on highway',
     policeCrash: 'Hit patrol police car',
+    exit: 'Exited highway',
   },
 };
 
@@ -126,6 +139,16 @@ export function computeDetailLayout(safe) {
   const touchBrake = { x: HUD_W - safe.right - gasW - 14 - 134, y: padY + 12, w: 134, h: 124 };
   const touchSlowmo = { x: HUD_W - safe.right - 148, y: padY - 122, w: 148, h: 88 };
 
+  // 高速判官 V2：3 格道具栏 + 发射道具大按钮（≥ 88×88，避开底栏踏板）
+  const itemRowY = padY - 230;
+  const itemSlots = [0, 1, 2].map((i) => ({
+    x: x0 + i * 100,
+    y: itemRowY,
+    w: 92,
+    h: 88,
+  }));
+  const touchItem = { x: HUD_W - safe.right - 156, y: itemRowY, w: 156, h: 88 };
+
   // --- 弹层面板通用矩形 ---
   const panel = { x: x0 + 18, y: top + 120, w: w - 36, h: Math.max(760, bot - top - 160) };
   const px = panel.x + 28;
@@ -161,7 +184,7 @@ export function computeDetailLayout(safe) {
 
   return {
     home: { vehicleBtns, startBtn, homeNav, topBgm, topLang, infoBox: { x: x0, y: vY + 98, w, h: 58 } },
-    driving: { btnPause, btnRecover, btnView, btnSiren, mirrors, touchLeft, touchRight, touchBrake, touchGas, touchSlowmo },
+    driving: { btnPause, btnRecover, btnView, btnSiren, mirrors, touchLeft, touchRight, touchBrake, touchGas, touchSlowmo, itemSlots, touchItem },
     panel,
     pauseBtns,
     settingBtns,
@@ -409,6 +432,113 @@ export function drawDetailHud(ctx, fontFamily, layout, ui) {
         fill: sim.timeScale < 0.9 ? 'rgba(245, 217, 78, 0.9)' : 'rgba(18, 32, 46, 0.82)',
         color: sim.timeScale < 0.9 ? '#102030' : '#f4f9fc',
       });
+    }
+
+    // 高速判官 V2：3 格道具栏 + 发射按钮 + 悬赏通缉 / 出口匝道提示
+    const combat = sim.combat;
+    if (combat && sim.mode === 'arcade') {
+      const iDict = ITEM_NAMES[isZh ? 'zh-CN' : 'en'];
+      for (let i = 0; i < d.itemSlots.length; i++) {
+        const slot = combat.slots?.[i];
+        const sel = combat.selected === i;
+        drawButton(ctx, d.itemSlots[i], slot ? iDict[slot.kind] || slot.kind : String(i + 1), {
+          subLabel: slot ? `×${slot.count}` : (isZh ? '空' : '—'),
+          font: `800 22px ${fontFamily}`,
+          subFont: `700 20px ${fontFamily}`,
+          fill: sel ? 'rgba(245, 217, 78, 0.9)' : 'rgba(14, 26, 38, 0.84)',
+          stroke: sel ? '#fff6bf' : 'rgba(218, 236, 250, 0.3)',
+          color: sel ? '#0d1926' : '#f4f9fc',
+          subColor: sel ? '#0d1926' : '#f5d94e',
+          cut: 10,
+        });
+      }
+      const curItem = combat.slots?.[combat.selected];
+      drawButton(ctx, d.touchItem, curItem ? (isZh ? `发射${iDict[curItem.kind]}` : `Fire ${iDict[curItem.kind]}`) : (isZh ? '无道具' : 'Empty'), {
+        font: `800 24px ${fontFamily}`,
+        fill: curItem ? 'rgba(245, 118, 42, 0.92)' : 'rgba(18, 32, 46, 0.56)',
+        stroke: curItem ? '#ffe58f' : 'rgba(218, 236, 250, 0.2)',
+        color: '#ffffff',
+        cut: 12,
+      });
+
+      const noticeY = d.mirrors.center.y + d.mirrors.center.h + 150;
+      const p = combat.pursuit;
+      if (p && p.status === 'capture' && sim.simTime - (p.end ?? 0) < 1.85) {
+        drawChamferBox(ctx, 130, noticeY, HUD_W - 260, 74, {
+          cut: 12,
+          fill: 'rgba(16, 118, 72, 0.92)',
+          stroke: '#8effc8',
+          accent: '#f5d94e',
+        });
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `italic 900 34px ${fontFamily}`;
+        ctx.fillStyle = '#fff9d6';
+        ctx.fillText(isZh ? `成功捕获！+${p.bounty}` : `CAPTURED! +${p.bounty}`, HUD_W / 2, noticeY + 37);
+        ctx.restore();
+      } else if (p && p.end === null) {
+        const tName = TARGET_NAMES[isZh ? 'zh-CN' : 'en'][p.kind] || p.kind;
+        drawChamferBox(ctx, 56, noticeY, HUD_W - 112, 64, {
+          cut: 10,
+          fill: 'rgba(68, 16, 20, 0.88)',
+          stroke: '#ff6e64',
+          accent: '#ff4242',
+        });
+        const hpRatio = Math.max(0, Math.min(1, p.hp / Math.max(1, p.maxHp)));
+        ctx.fillStyle = 'rgba(255, 70, 70, 0.35)';
+        ctx.fillRect(68, noticeY + 50, (HUD_W - 136) * hpRatio, 8);
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `800 22px ${fontFamily}`;
+        ctx.fillStyle = '#fff5f2';
+        ctx.fillText(
+          fitText(ctx, isZh ? `悬赏${tName} +${p.bounty} · 剩余 ${Math.ceil(p.hp)} HP` : `WANTED ${tName} +${p.bounty} · ${Math.ceil(p.hp)} HP`, HUD_W - 140),
+          HUD_W / 2,
+          noticeY + 26,
+        );
+        ctx.restore();
+      }
+
+      const upcoming = nextExit(sim.distanceMeters);
+      const rem = upcoming === null ? Infinity : upcoming - sim.distanceMeters;
+      const rampY = noticeY + 74;
+      if (sim.rampMeters > 0) {
+        drawChamferBox(ctx, 110, rampY, HUD_W - 220, 48, {
+          cut: 8,
+          fill: 'rgba(7, 103, 78, 0.9)',
+          stroke: '#ffe96b',
+        });
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `800 22px ${fontFamily}`;
+        ctx.fillStyle = '#fff9d6';
+        ctx.fillText(
+          isZh ? `驶离高速中 · 还需 ${Math.ceil(EXIT_CONFIRM_METERS - sim.rampMeters)} m` : `Exiting · ${Math.ceil(EXIT_CONFIRM_METERS - sim.rampMeters)} m`,
+          HUD_W / 2,
+          rampY + 24,
+        );
+        ctx.restore();
+      } else if (rem <= 2000) {
+        drawChamferBox(ctx, 130, rampY, HUD_W - 260, 48, {
+          cut: 8,
+          fill: 'rgba(7, 103, 78, 0.86)',
+          stroke: '#ffe96b',
+        });
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `700 22px ${fontFamily}`;
+        ctx.fillStyle = '#ffe96b';
+        ctx.fillText(
+          isZh ? `↗ 前方 ${Math.ceil(rem)} m 出口结算` : `↗ Exit in ${Math.ceil(rem)} m`,
+          HUD_W / 2,
+          rampY + 24,
+        );
+        ctx.restore();
+      }
     }
 
     // 多点触控方向键与踏板

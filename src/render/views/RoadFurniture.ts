@@ -11,7 +11,7 @@ const steel = 0xb3b5ae;
 const frame = 0x788483;
 
 /** 同一截面沿道路连续拉伸。正反面共用压弯的波形板，折边朝向路面。 */
-export function barriers(): THREE.Group {
+export function barriers(outer: 'all' | 'skipRight' | 'onlyRight' = 'all'): THREE.Group {
   const group = new THREE.Group();
   const main = new StaticBatch(), posts = new StaticBatch(), studs = new StaticBatch();
   const metal = new THREE.MeshStandardMaterial({
@@ -21,14 +21,21 @@ export function barriers(): THREE.Group {
   const reflect = new THREE.MeshBasicMaterial({vertexColors:true});
   // 填料止于路缘石内侧，再向石内埋入 1 cm，避免同位置的外立面在行驶时闪烁。
   const curbWidth = 0.19;
-  main.box(0x696659,0,0.065,0,2*(mid-curbWidth+0.01),0.13,length);
-  main.box(0x374845,0,0.74,0,0.28,0.12,length);
+  if (outer !== 'onlyRight') {
+    main.box(0x696659,0,0.065,0,2*(mid-curbWidth+0.01),0.13,length);
+    main.box(0x374845,0,0.74,0,0.28,0.12,length);
+  }
   const profile = [-0.027,0.005,0.052,0.054,0.004,-0.017,0.004,0.054,0.052,0.005,-0.027];
   for (const side of [-1,1]) {
-    main.box(0xb4b0a4,side*(mid-curbWidth/2),0.112,0,curbWidth,0.22,length);
-    main.box(0x7a7d72,side*(mid-0.23),0.28,0,0.17,0.42,length);
-    main.box(0x96948a,side*(edge+0.24),0,0,0.56,0.07,length);
+    if (outer === 'onlyRight' && side < 0) continue;
+    if (outer !== 'onlyRight') {
+      main.box(0xb4b0a4,side*(mid-curbWidth/2),0.112,0,curbWidth,0.22,length);
+      main.box(0x7a7d72,side*(mid-0.23),0.28,0,0.17,0.42,length);
+    }
+    const skipRight = side > 0 && outer === 'skipRight';
+    if (!skipRight) main.box(0x96948a,side*(edge+0.24),0,0,0.56,0.07,length);
     for (const inside of [true,false]) {
+      if (inside ? outer === 'onlyRight' : skipRight) continue;
       const dir = side*(inside ? 1 : -1);
       const x = side*(inside ? mid-0.105 : edge+0.08);
       for (let i=1;i<profile.length;i++) {
@@ -54,7 +61,7 @@ export function barriers(): THREE.Group {
       }
     }
   }
-  for (let j=0;j<length/1.6;j++) {
+  for (let j=0;outer !== 'onlyRight' && j<length/1.6;j++) {
     const z = -length/2+(j+0.5)*1.6;
     posts.box(0x395047,0,0.47,z,0.09,0.76,0.12);
     posts.box(0x1e5c45,0,1.195,z,0.49,0.85,0.053,-0.29);
@@ -151,4 +158,40 @@ export function overheadSigns(): Record<Biome,THREE.Group> {
     return group;
   };
   return {plain:make('plain'),mountain:make('mountain'),suburb:make('suburb')};
+}
+
+/** 四张 3:1 宽幅海报共用全跨门架。画面以两根立柱为中心，覆盖行车道和应急车道。 */
+export function overheadBillboards(textures: readonly THREE.Texture[]): THREE.Group[] {
+  if (!textures.length) return [];
+  const left = 0.54, right = edge + 0.83;
+  const centerX = (left + right) / 2, width = right - left, height = width / 3;
+  const bottom = 4.35, top = bottom + height, centerY = (bottom + top) / 2;
+  const parts = new StaticBatch();
+  const column = new THREE.CylinderGeometry(0.20,0.25,top,12);
+  for (const x of [left,right]) {
+    parts.add(column,steel,x,top/2,0);
+    parts.box(0x93938c,x,0.58,0,0.82,1.16,0.94);
+    for (const y of [1.18,bottom-0.24]) parts.box(frame,x,y,0,0.52,0.12,0.54);
+  }
+  for (const y of [bottom+0.12,top-0.12]) {
+    parts.box(steel,centerX,y,0,width,0.22,0.48);
+  }
+  for (let j=0;j<8;j++) {
+    const x = left + j*width/8;
+    parts.beam(frame,[x,j%2 ? bottom : top,0],[x+width/8,j%2 ? top : bottom,0],0.11);
+  }
+  parts.box(0x283239,centerX,centerY,0.38,width+0.24,height+0.24,0.28);
+  const support = parts.mesh(new THREE.MeshStandardMaterial({vertexColors:true,metalness:0.42,roughness:0.54}),3);
+  support.castShadow = true;
+  const panel = new THREE.PlaneGeometry(width,height);
+  return textures.map((map, index) => {
+    const group = new THREE.Group();
+    group.name = `BillboardPoster-${index}`;
+    const face = new THREE.Mesh(panel,new THREE.MeshBasicMaterial({map,toneMapped:false}));
+    face.name = 'BillboardArtwork';
+    face.position.set(centerX,centerY,0.54);
+    face.layers.set(3);
+    group.add(support.clone(),face);
+    return group;
+  });
 }

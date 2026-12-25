@@ -83,6 +83,7 @@ const notices = {
   'ofl-1.1': 'assets/fonts/OFL.txt',
   'apache-2.0': 'licenses/Apache-2.0.txt',
   'project-internal': 'licenses/ASSETS.md',
+  'user-provided': 'licenses/ASSETS.md',
 };
 const required = ['licenses/three-MIT.txt','licenses/xviewer-MIT.txt',...Object.values(notices)];
 for (const file of new Set(required)) {
