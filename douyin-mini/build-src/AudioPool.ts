@@ -37,6 +37,11 @@ const SPEED_EASTER_EGGS: Readonly<Record<string, ReadonlyArray<{ speed: number; 
   ],
 };
 
+const CRASH_EASTER_EGGS: Readonly<Record<string, string>> = {
+  su7: 'voice-su7-crash',
+  v800: 'voice-v800-crash',
+};
+
 const POOL_SIZE = 2;
 
 /**
@@ -68,6 +73,7 @@ export class AudioPool {
   private lastPickupVoiceAt = -Infinity;
   private lastWrongWayVoiceAt = -Infinity;
   private lastMaxSpeedVoiceAt = -Infinity;
+  private lastCrashVoiceAt = -Infinity;
   private endlessSpoken = false;
   private voiceAudio: HTMLAudioElement | null = null;
   private readonly voiceCache = new Map<string, HTMLAudioElement>();
@@ -160,6 +166,7 @@ export class AudioPool {
     this.lastPickupVoiceAt = -Infinity;
     this.lastWrongWayVoiceAt = -Infinity;
     this.lastMaxSpeedVoiceAt = -Infinity;
+    this.lastCrashVoiceAt = -Infinity;
     this.endlessSpoken = false;
     try { this.voiceAudio?.pause(); } catch {}
     try { this.engine?.pause(); } catch {}
@@ -223,11 +230,17 @@ export class AudioPool {
       return;
     }
 
+    const now = state.realTime;
     while (this.played < state.impacts.length) {
       const hit = state.impacts[this.played++]!;
       const strength = Math.min(1, hit.peakImpulse / 14500);
       if (hit.appliedDamage >= 22) this.playSfx('glassCrash', 0.48 + strength * 0.4);
       else this.playSfx('crash', 0.36 + strength * 0.48);
+      const crashVoice = CRASH_EASTER_EGGS[state.vehicle];
+      if (crashVoice && hit.kind !== 'debris' && now - this.lastCrashVoiceAt >= 4) {
+        this.lastCrashVoiceAt = now;
+        this.speakFile(crashVoice, 0.94);
+      }
     }
 
     if (state.result || state.timeScale === 0) {
@@ -271,7 +284,6 @@ export class AudioPool {
       } catch {}
     }
 
-    const now = state.realTime;
     const activeList = state.activeIncidents.length
       ? state.activeIncidents
       : (state.incident?.outcome === 'active' ? [state.incident] : []);

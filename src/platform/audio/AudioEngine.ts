@@ -22,6 +22,11 @@ const SPEED_EASTER_EGGS: Readonly<Record<string, ReadonlyArray<{ speed: number; 
   ],
 };
 
+const CRASH_EASTER_EGGS: Readonly<Record<string, string>> = {
+  su7: 'voice-su7-crash',
+  v800: 'voice-v800-crash',
+};
+
 /** 驾驶声与本站提供的短音效共用总线。持续音复用声道，碰撞与警示仅在正式驾驶/练习的事件边沿播放。 */
 export class AudioEngine {
   private ctx?: AudioContext;
@@ -43,6 +48,7 @@ export class AudioEngine {
   private lastPickupVoiceAt = -Infinity;
   private lastWrongWayVoiceAt = -Infinity;
   private lastMaxSpeedVoiceAt = -Infinity;
+  private lastCrashVoiceAt = -Infinity;
   private endlessSpoken = false;
   private readonly warnedIds = new Set<string>();
   private lastRewardId = 0;
@@ -84,6 +90,7 @@ export class AudioEngine {
     this.lastPickupVoiceAt = -Infinity;
     this.lastWrongWayVoiceAt = -Infinity;
     this.lastMaxSpeedVoiceAt = -Infinity;
+    this.lastCrashVoiceAt = -Infinity;
     this.endlessSpoken = false;
     this.warnedIds.clear();
     this.lastRewardId = 0;
@@ -257,7 +264,7 @@ export class AudioEngine {
   private build(ctx: AudioContext): void {
     this.ctx = ctx;
     // 异步解码可选音效，网络或解码失败时保留 HUD，不能阻塞接管。
-    for (const name of ['frog', 'cheer', 'capture', 'voice-su7-100', 'voice-su7-150', 'voice-su7-180', 'voice-v800-100', 'voice-v800-130', 'voice-v800-150']) this.loadCue(ctx, name);
+    for (const name of ['frog', 'cheer', 'capture', 'voice-su7-100', 'voice-su7-150', 'voice-su7-180', 'voice-su7-crash', 'voice-v800-100', 'voice-v800-130', 'voice-v800-150', 'voice-v800-crash']) this.loadCue(ctx, name);
     this.ensureLocale();
     this.bus = ctx.createGain();
     this.bus.gain.value = 0.46;
@@ -483,13 +490,21 @@ export class AudioEngine {
   update(state: SimReadonlyState, warning: boolean, throttle: number, playerSiren = false): void {
     const c = this.ctx;
     if (!c || c.state !== 'running' || state.demo || state.replay) return;
-    while (this.played < state.impacts.length) this.impact(state.impacts[this.played++]!);
+    const t = c.currentTime;
+    while (this.played < state.impacts.length) {
+      const hit = state.impacts[this.played++]!;
+      this.impact(hit);
+      const crashVoice = CRASH_EASTER_EGGS[state.vehicle];
+      if (crashVoice && hit.kind !== 'debris' && t - this.lastCrashVoiceAt >= 4) {
+        this.lastCrashVoiceAt = t;
+        this.playRawVoice(crashVoice, 0.94);
+      }
+    }
     if (state.result || state.timeScale === 0) {
       if (!this.muted) this.mute();
       return;
     }
     this.bgm.setState({ ducked: false, speedKmh: state.pose.speedKmh });
-    const t = c.currentTime;
     const smooth = (param: AudioParam, value: number) => param.setTargetAtTime(value, t, 0.075);
     if (this.muted) {
       smooth(this.running!.gain, 1);

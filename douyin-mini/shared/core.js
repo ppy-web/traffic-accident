@@ -6434,6 +6434,10 @@ const SPEED_EASTER_EGGS = {
 		}
 	]
 };
+const CRASH_EASTER_EGGS = {
+	su7: "voice-su7-crash",
+	v800: "voice-v800-crash"
+};
 const POOL_SIZE = 2;
 /**
 * 预制 44.1 kHz MP3 固定池化音频播放器（零 Web Audio 实时合成节点）。
@@ -6463,6 +6467,7 @@ var AudioPool = class {
 	lastPickupVoiceAt = -1e400;
 	lastWrongWayVoiceAt = -1e400;
 	lastMaxSpeedVoiceAt = -1e400;
+	lastCrashVoiceAt = -1e400;
 	endlessSpoken = false;
 	voiceAudio = null;
 	voiceCache = /* @__PURE__ */ new Map();
@@ -6551,6 +6556,7 @@ var AudioPool = class {
 		this.lastPickupVoiceAt = -1e400;
 		this.lastWrongWayVoiceAt = -1e400;
 		this.lastMaxSpeedVoiceAt = -1e400;
+		this.lastCrashVoiceAt = -1e400;
 		this.endlessSpoken = false;
 		try {
 			this.voiceAudio?.pause();
@@ -6616,11 +6622,17 @@ var AudioPool = class {
 			} catch {}
 			return;
 		}
+		const now = state.realTime;
 		while (this.played < state.impacts.length) {
 			const hit = state.impacts[this.played++];
 			const strength = Math.min(1, hit.peakImpulse / 14500);
 			if (hit.appliedDamage >= 22) this.playSfx("glassCrash", .48 + strength * .4);
 			else this.playSfx("crash", .36 + strength * .48);
+			const crashVoice = CRASH_EASTER_EGGS[state.vehicle];
+			if (crashVoice && hit.kind !== "debris" && now - this.lastCrashVoiceAt >= 4) {
+				this.lastCrashVoiceAt = now;
+				this.speakFile(crashVoice, .94);
+			}
 		}
 		if (state.result || state.timeScale === 0) {
 			try {
@@ -6659,7 +6671,6 @@ var AudioPool = class {
 				} else if (!this.siren.paused) this.siren.pause();
 			} catch {}
 		}
-		const now = state.realTime;
 		const activeList = state.activeIncidents.length ? state.activeIncidents : state.incident?.outcome === "active" ? [state.incident] : [];
 		for (const inc of activeList) {
 			if (this.warnedIds.has(inc.id)) continue;
