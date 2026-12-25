@@ -14,8 +14,8 @@ export function createView(canvas) {
     stencil: false,
   });
 
-  // 第一层通用安全基线：DPR 严格封顶 1.5
-  const initialDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  // 移动端安全基线：DPR 封顶 1.25 降低填充率压力与发热
+  const initialDpr = Math.min(window.devicePixelRatio || 1, 1.25);
   renderer.setPixelRatio(initialDpr);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;

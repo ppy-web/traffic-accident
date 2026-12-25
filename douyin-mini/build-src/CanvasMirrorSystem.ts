@@ -35,7 +35,7 @@ export class CanvasMirrorSystem {
   readonly sideFeed: THREE.ShaderMaterial;
   private rects: MirrorSlotRects = { left: null, center: null, right: null };
   private frameCounter = 0;
-  private sideInterval = 2;
+  private sideInterval = 4;
 
   private readonly tmpWorldPos = new THREE.Vector3();
   private readonly tmpWorldLook = new THREE.Vector3();
@@ -155,8 +155,8 @@ export class CanvasMirrorSystem {
       const rect = this.rects[ch.key];
       if (!rect || rect.w < 4 || rect.h < 4) continue;
 
-      const shouldUpdate = this.frameCounter === 1 || ch.key === 'center' ||
-        this.frameCounter % this.sideInterval === (ch.key === 'left' ? 0 : 1);
+      const shouldUpdate = this.frameCounter === 1 ||
+        (ch.key === 'center' ? this.frameCounter % 2 === 0 : this.frameCounter % this.sideInterval === (ch.key === 'left' ? 1 : 3));
       if (!shouldUpdate) continue;
 
       const aspect = rect.w / rect.h;

@@ -193,8 +193,12 @@ function frame(now) {
     slowFrames = Math.max(0, slowFrames - 1);
   }
 
-  active?.update?.(simClock, dt);
-  view.render(active?.renderExtra ? (w, h) => active.renderExtra(w, h) : undefined);
+  try {
+    active?.update?.(simClock, dt);
+    view.render(active?.renderExtra ? (w, h) => active.renderExtra(w, h) : undefined);
+  } catch (err) {
+    console.error('[临界车距] 主循环异常（已自动兜底续帧）', err && err.message ? err.message : String(err));
+  }
 
   if (!readySent && active && activeName === wanted) {
     readySent = true;

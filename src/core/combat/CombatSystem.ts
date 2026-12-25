@@ -74,14 +74,14 @@ export class CombatSystem {
   }
 
   snapshot(): CombatSnapshot {
-    return structuredClone({
+    return JSON.parse(JSON.stringify({
       state: this.live, rewards: this.rewards.save(), supply: this.items.save(),
       pursuitIndex: this.pursuitIndex, shotId: this.shotId, pendingUse: this.pendingUse,
-    });
+    })) as CombatSnapshot;
   }
 
   restore(snapshot: CombatSnapshot): void {
-    const s = structuredClone(snapshot);
+    const s = JSON.parse(JSON.stringify(snapshot)) as CombatSnapshot;
     this.live = s.state;
     this.items.restore(s.supply);
     this.rewards.restore(s.rewards);

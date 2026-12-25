@@ -1129,17 +1129,17 @@ var CombatSystem = class {
 		this.pendingUse = false;
 	}
 	snapshot() {
-		return structuredClone({
+		return JSON.parse(JSON.stringify({
 			state: this.live,
 			rewards: this.rewards.save(),
 			supply: this.items.save(),
 			pursuitIndex: this.pursuitIndex,
 			shotId: this.shotId,
 			pendingUse: this.pendingUse
-		});
+		}));
 	}
 	restore(snapshot) {
-		const s = structuredClone(snapshot);
+		const s = JSON.parse(JSON.stringify(snapshot));
 		this.live = s.state;
 		this.items.restore(s.supply);
 		this.rewards.restore(s.rewards);
@@ -6392,18 +6392,6 @@ const SFX_FILES = {
 	capture: "detail/assets/audio/capture.mp3",
 	cheer: "detail/assets/audio/cheer.mp3"
 };
-const VOICE_KEYS = [
-	"exit",
-	"voice-wanted",
-	"voice-captured",
-	"voice-escaped",
-	"voice-pickup",
-	"voice-endless",
-	"voice-wrongway",
-	"voice-brakefail",
-	"voice-blowout",
-	"voice-maxspeed"
-];
 const SPEED_EASTER_EGGS = {
 	su7: [
 		{
@@ -6438,10 +6426,11 @@ const CRASH_EASTER_EGGS = {
 	su7: "voice-su7-crash",
 	v800: "voice-v800-crash"
 };
-const POOL_SIZE = 2;
+const SFX_POOL_MAX = 4;
 /**
-* 预制 44.1 kHz MP3 固定池化音频播放器（零 Web Audio 实时合成节点）。
-* 每个音效最多创建 POOL_SIZE 个音频槽位并复播，彻底避免内存泄漏与 runtime-audio 拦截。
+* 预制 44.1 kHz MP3 固定小池音频播放器（零 Web Audio 实时合成节点）。
+* 全程最多只占用 8 个 Audio 实例（bgm/engine/siren + 4 个复用 SFX 槽 + 1 个复用语音槽），
+* 彻底避免抖音真机 InnerAudioContext 数量超限导致的卡死或无声。
 */
 var AudioPool = class {
 	unlocked = false;
@@ -6451,7 +6440,9 @@ var AudioPool = class {
 	bgm = null;
 	engine = null;
 	siren = null;
-	pools = /* @__PURE__ */ new Map();
+	sfxPool = [];
+	sfxSrcs = [];
+	sfxCursor = 0;
 	warnedIds = /* @__PURE__ */ new Set();
 	played = 0;
 	lastRewardId = 0;
@@ -6470,11 +6461,11 @@ var AudioPool = class {
 	lastCrashVoiceAt = -1e400;
 	endlessSpoken = false;
 	voiceAudio = null;
-	voiceCache = /* @__PURE__ */ new Map();
+	voiceCurrentSrc = "";
 	makeAudio(src, loop = false, volume = .5) {
 		try {
 			if (typeof Audio === "undefined") return null;
-			const el = new Audio(src);
+			const el = src ? new Audio(src) : new Audio();
 			el.loop = loop;
 			el.volume = volume;
 			return el;
@@ -6487,16 +6478,13 @@ var AudioPool = class {
 		this.bgm = this.makeAudio("detail/assets/audio/bgm-loop.mp3", true, .34);
 		this.engine = this.makeAudio("detail/assets/audio/engine-loop.mp3", true, .16);
 		this.siren = this.makeAudio("detail/assets/audio/siren-loop.mp3", true, .24);
-		for (const [key, src] of Object.entries(SFX_FILES)) {
-			const items = [];
-			for (let i = 0; i < POOL_SIZE; i++) {
-				const a = this.makeAudio(src, false, .6);
-				if (a) items.push(a);
+		this.voiceAudio = this.makeAudio(void 0, false, .9);
+		for (let i = 0; i < SFX_POOL_MAX; i++) {
+			const a = this.makeAudio(void 0, false, .6);
+			if (a) {
+				this.sfxPool.push(a);
+				this.sfxSrcs.push("");
 			}
-			this.pools.set(key, {
-				items,
-				cursor: 0
-			});
 		}
 	}
 	unlock() {
@@ -6573,41 +6561,34 @@ var AudioPool = class {
 	}
 	speakFile(id, volume = .9) {
 		if (!this.unlocked || !this.active) return;
-		let el = this.voiceCache.get(id);
-		if (!el) {
-			const created = this.makeAudio(`detail/assets/audio/${id}.mp3`, false, volume);
-			if (!created) return;
-			el = created;
-			this.voiceCache.set(id, el);
-		}
+		const el = this.voiceAudio;
+		if (!el) return;
+		const src = `detail/assets/audio/${id}.mp3`;
 		try {
-			if (this.voiceAudio && this.voiceAudio !== el) this.voiceAudio.pause();
-			this.voiceAudio = el;
-			el.volume = volume;
-			el.currentTime = 0;
+			el.pause();
+			if (this.voiceCurrentSrc !== src) {
+				this.voiceCurrentSrc = src;
+				el.src = src;
+			} else el.currentTime = 0;
+			el.volume = Math.max(0, Math.min(1, volume));
 			const p = el.play();
 			if (p && typeof p.catch === "function") p.catch(() => {});
 		} catch {}
 	}
-	preloadVoices(locale) {
-		const lang = locale === "en" ? "en" : "zh";
-		for (const key of VOICE_KEYS) {
-			const id = `${key}-${lang}`;
-			if (!this.voiceCache.has(id)) {
-				const el = this.makeAudio(`detail/assets/audio/${id}.mp3`, false, .85);
-				if (el) this.voiceCache.set(id, el);
-			}
-		}
-	}
+	preloadVoices(_locale) {}
 	playSfx(key, volume = .55) {
-		if (!this.unlocked || !this.active) return;
-		const pool = this.pools.get(key);
-		if (!pool || !pool.items.length) return;
-		const audio = pool.items[pool.cursor % pool.items.length];
-		pool.cursor++;
+		if (!this.unlocked || !this.active || !this.sfxPool.length) return;
+		const src = SFX_FILES[key];
+		if (!src) return;
+		const idx = this.sfxCursor++ % this.sfxPool.length;
+		const audio = this.sfxPool[idx];
 		try {
+			audio.pause();
+			if (this.sfxSrcs[idx] !== src) {
+				this.sfxSrcs[idx] = src;
+				audio.src = src;
+			} else audio.currentTime = 0;
 			audio.volume = Math.max(0, Math.min(1, volume));
-			audio.currentTime = 0;
 			const p = audio.play();
 			if (p && typeof p.catch === "function") p.catch(() => {});
 		} catch {}
@@ -6773,12 +6754,16 @@ var AudioPool = class {
 		try {
 			this.voiceAudio?.pause();
 		} catch {}
+		for (const a of this.sfxPool) try {
+			a.pause();
+		} catch {}
+		this.sfxPool.length = 0;
+		this.sfxSrcs.length = 0;
 		this.voiceAudio = null;
-		this.voiceCache.clear();
+		this.voiceCurrentSrc = "";
 		this.bgm = null;
 		this.engine = null;
 		this.siren = null;
-		this.pools.clear();
 	}
 };
 // douyin-mini/build-src/CloudStorage.ts

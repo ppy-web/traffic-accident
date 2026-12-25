@@ -7301,7 +7301,7 @@ var CanvasMirrorSystem = class {
 		right: null
 	};
 	frameCounter = 0;
-	sideInterval = 2;
+	sideInterval = 4;
 	tmpWorldPos = new THREE.Vector3();
 	tmpWorldLook = new THREE.Vector3();
 	tmpUp = new THREE.Vector3(0, 1, 0);
@@ -7407,7 +7407,7 @@ var CanvasMirrorSystem = class {
 			const ch = this.channels[i];
 			const rect = this.rects[ch.key];
 			if (!rect || rect.w < 4 || rect.h < 4) continue;
-			if (!(this.frameCounter === 1 || ch.key === "center" || this.frameCounter % this.sideInterval === (ch.key === "left" ? 0 : 1))) continue;
+			if (!(this.frameCounter === 1 || (ch.key === "center" ? this.frameCounter % 2 === 0 : this.frameCounter % this.sideInterval === (ch.key === "left" ? 1 : 3)))) continue;
 			const aspect = rect.w / rect.h;
 			if (Math.abs(ch.camera.aspect - aspect) > .02) {
 				ch.camera.aspect = aspect;
