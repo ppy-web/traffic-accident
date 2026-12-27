@@ -535,5 +535,12 @@
   "personaBulldozerTitle": "移动推土机",
   "personaBulldozerNote": "出发时运的是渣土，回来时顺手清了整条街。",
   "personaGravelRunTitle": "一粒都没洒",
-  "personaGravelRunNote": "这么重的一车货，连个急脾气都没颠出来。"
+  "personaGravelRunNote": "这么重的一车货，连个急脾气都没颠出来。",
+  "dailyChallenge": "今日挑战",
+  "dailyHint": "同日同车同路线，挑战本机最佳",
+  "dailyReturn": "返回自由驾驶",
+  "dailyStart": "开始挑战",
+  "dailyStats": "{day}  ·  已挑战 {count} 次  ·  最佳 {score} 分",
+  "dailyAgain": "再刷今日纪录",
+  "dailyTemporary": "仅本次可用"
 }

@@ -173,6 +173,14 @@ export class ReviewScreens {
     element('result-overlay').classList.toggle('unscored', !scored);
     element('result-overlay').classList.toggle('arcade-mode', scored && isArcade);
     const heading = scored ? (isArcade ? 'judgeTitle' : 'resultTitle') : 'resultUnscoredTitle';
+    const daily = s.daily;
+    const badge = element('daily-result');
+    badge.hidden = !daily;
+    if (daily) badge.textContent = this.t('dailyChallenge') + '  ·  ' + this.t('dailyStats', {
+      day: daily.day.slice(4,6) + '/' + daily.day.slice(6),
+      count: daily.attempts, score: daily.bestScore.toLocaleString(this.i18n.current),
+    }) + (daily.saved ? '' : '  ·  ' + this.t('dailyTemporary'));
+    element('btn-restart').querySelector('span')!.textContent = this.t(daily ? 'dailyAgain' : 'restartDrive');
     element('result-title').textContent = this.t(police ? 'gameOver' : heading);
     element('result-reason').textContent = [
       ...(r.stageReached ? [this.stageName(r.stageReached)] : []),

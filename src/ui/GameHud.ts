@@ -82,6 +82,8 @@ export class GameHud {
   private readonly pointers = new Map<number, { button: HTMLElement; key: Parameters<AppCommands['setTouchButton']>[0] }>();
   private readonly vehicleButtons = document.querySelectorAll<HTMLButtonElement>('[data-vehicle]');
   private pickerLocale = '';
+  private pickerDaily?: HudSnapshot['daily'];
+  private pickerMode?: HudSnapshot['gameMode'];
   private picked?: PlayerVehicle;
   private lastToastId = 0;
   private gamepadConnected = false;
@@ -101,6 +103,7 @@ export class GameHud {
     }
     const click = (id: string, run: () => void) => element(id).addEventListener('click', run);
     click('btn-start', commands.startDrive);
+    click('btn-daily', commands.toggleDaily);
     this.vehicleButtons.forEach(button => {
       button.addEventListener('click', () => commands.setVehicle(button.dataset.vehicle as PlayerVehicle));
     });
@@ -289,7 +292,16 @@ export class GameHud {
   }
 
   private renderVehiclePicker(id: PlayerVehicle): void {
-    if (this.picked === id && this.pickerLocale === this.i18n.current) return;
+    const { daily, gameMode } = this.lastStoreSnap;
+    if (this.picked === id && this.pickerLocale === this.i18n.current &&
+        this.pickerDaily === daily && this.pickerMode === gameMode) return;
+    this.pickerDaily = daily;
+    this.pickerMode = gameMode;
+    const button = element('btn-daily');
+    button.hidden = gameMode !== 'arcade';
+    button.setAttribute('aria-pressed', String(!!daily));
+    button.title = this.i18n.t(daily ? 'dailyReturn' : 'dailyHint');
+    element('drive-label').textContent = this.i18n.t(daily ? 'dailyStart' : 'startDriving');
     this.picked = id;
     this.pickerLocale = this.i18n.current;
     const spec = PLAYER_VEHICLES[id];
@@ -297,9 +309,16 @@ export class GameHud {
     const hint = this.i18n.t('vehicleHint_' + id, {
       speed: spec.maxSpeedKmh, sway: spec.swayAboveKmh ?? 0,
     });
-    this.vehicleButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.vehicle === id)));
-    info.textContent = hint;
-    info.classList.toggle('challenge', !!spec.fragileBrakes);
+    this.vehicleButtons.forEach(b => {
+      b.setAttribute('aria-pressed', String(b.dataset.vehicle === id));
+      b.disabled = !!daily;
+    });
+    info.textContent = daily ? this.i18n.t('dailyStats', {
+      day: daily.day.slice(4,6) + '/' + daily.day.slice(6),
+      count: daily.attempts, score: daily.bestScore.toLocaleString(this.i18n.current),
+    }) : hint;
+    info.title = hint;
+    info.classList.toggle('challenge', !daily && !!spec.fragileBrakes);
     element('key-drive').textContent = this.i18n.t(spec.fragileBrakes ? 'keyAccelerate' : 'keyThrottle');
     element('key-stop').textContent = this.i18n.t(spec.fragileBrakes ? 'keyBrakeFailure' : 'keyReverse');
     const hideSirenKey = id !== 'police';

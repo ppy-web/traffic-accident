@@ -535,5 +535,12 @@
   "personaBulldozerTitle": "Road Roller",
   "personaBulldozerNote": "You delivered the gravel and cleared the road on the way.",
   "personaGravelRunTitle": "Steady Hauler",
-  "personaGravelRunNote": "A full load and a smooth ride all the way."
+  "personaGravelRunNote": "A full load and a smooth ride all the way.",
+  "dailyChallenge": "Daily",
+  "dailyHint": "Same car and seed today. Beat your best.",
+  "dailyReturn": "Return to free drive",
+  "dailyStart": "Start daily",
+  "dailyStats": "{day}  ·  Runs {count}  ·  Best {score}",
+  "dailyAgain": "Retry daily",
+  "dailyTemporary": "Session only"
 }

@@ -14,6 +14,7 @@ export { nextExit, stageAt } from '../core/world/StageTimeline';
 export type { ItemKind } from '../core/combat/CombatSystem';
 
 export interface HudSnapshot {
+  daily?: import('../platform/storage/DailyStore').DailyProgress;
   combat?: import('../core/combat/CombatSystem').CombatState;
   rampMeters?: number;
   targetGap?: number;
@@ -88,6 +89,7 @@ export interface AppCommands {
   togglePause(): void;
   toggleLanguage(): void;
   startDrive(): void;
+  toggleDaily(): void;
   backHome(): void;
   endDrive(): void;
   restart(): void;

@@ -145,15 +145,16 @@ async function bootstrap(): Promise<void> {
   if (isPlayerVehicle(urlVehicle)) uiStore.patch({ vehicle: urlVehicle });
   const saveAssists = () => {
     try {
-      const { warning, distanceHint, laneAssist, reducedMotion, bgm, itemSfx, gameMode, slowMode, vehicle } = uiStore.snapshot;
+      const { warning, distanceHint, laneAssist, reducedMotion, bgm, itemSfx, gameMode, slowMode } = uiStore.snapshot;
       localStorage.setItem('cd_assists_v1', JSON.stringify({
-        warning, distanceHint, laneAssist, reducedMotion, bgm, itemSfx, gameMode, slowMode, slowModeCustom, vehicle,
+        warning, distanceHint, laneAssist, reducedMotion, bgm, itemSfx, gameMode, slowMode, slowModeCustom, vehicle: session.preferredVehicle,
       }));
     } catch { /* storage is optional */ }
   };
   const commands: AppCommands = {
     retryBoot: () => window.location.reload(),
     startDrive: session.start,
+    toggleDaily: session.toggleDaily,
     backHome: session.home,
     endDrive: session.end,
     restart: session.restart,

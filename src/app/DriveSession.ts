@@ -6,6 +6,7 @@ import type { PhysicsAdapter } from '../core/physics/PhysicsAdapter';
 import type { AudioEngine } from '../platform/audio/AudioEngine';
 import type { InputSystem } from '../platform/input/InputSystem';
 import type { CameraRig } from '../render/camera/CameraRig';
+import { DailyStore, localDay } from '../platform/storage/DailyStore';
 import { RecordsStore } from '../platform/storage/RecordsStore';
 import type { UIStore } from './UIStore';
 
@@ -15,6 +16,9 @@ export class DriveSession {
   private practice?: Simulation;
   private makePhysics!: () => PhysicsAdapter;
   private readonly records = new RecordsStore();
+  private readonly daily = new DailyStore();
+  private freeVehicle?: PlayerVehicle;
+  private checkDayAt = 0;
   private driveId = '';
   private lastRecoverMs = -Infinity;
   private highlightEnd = 0;
@@ -62,7 +66,23 @@ export class DriveSession {
     }
   }
 
+  /** 切换挑战只临时借用指定车型，不改动自由驾驶的车辆偏好。 */
+  get preferredVehicle(): PlayerVehicle {
+    return this.freeVehicle ?? this.store.snapshot.vehicle;
+  }
+
+  toggleDaily = (): void => {
+    const s = this.store.snapshot;
+    if (!this.official || !s.home || s.loading || s.gameMode !== 'arcade') return;
+    const daily = s.daily ? undefined : this.daily.get();
+    const vehicle = daily?.vehicle ?? this.preferredVehicle;
+    this.freeVehicle = daily ? s.vehicle : undefined;
+    this.official.startDemo(daily?.seed ?? this.nextSeed(), PLAYER_VEHICLES[vehicle]);
+    this.store.patch({ daily, vehicle, policeSiren: false });
+  };
+
   setGameMode(mode: GameMode): void {
+    if (mode !== 'arcade' && this.store.snapshot.daily) this.toggleDaily();
     this.official?.setGameMode(mode);
     if (this.store.snapshot.home && this.official) {
       this.official.startDemo(this.nextSeed());
@@ -72,7 +92,7 @@ export class DriveSession {
 
   setVehicle(vehicle: PlayerVehicle): void {
     const s = this.store.snapshot;
-    if (!s.home || s.loading || s.vehicle === vehicle) return;
+    if (!s.home || s.loading || s.daily || s.vehicle === vehicle) return;
     this.official.startDemo(this.official.seed, PLAYER_VEHICLES[vehicle]);
     this.store.patch({ vehicle, policeSiren: false });
   }
@@ -91,17 +111,21 @@ export class DriveSession {
     this.practice?.dispose();
     this.practice = undefined;
     this.camera.setMode('chase');
+    const daily = this.store.snapshot.daily ? (home ? this.daily.get() : this.daily.begin()) : undefined;
+    const vehicle = daily?.vehicle ?? this.store.snapshot.vehicle;
     if (home) {
-      this.official.startDemo(this.nextSeed());
+      this.official.startDemo(daily?.seed ?? this.nextSeed(), PLAYER_VEHICLES[vehicle]);
       this.audio.setBgmContext({ ducked: true, speedKmh: 80 });
     } else {
       this.driveId = Date.now() + '-' + Math.random().toString(36).slice(2);
       this.audio.unlock();
       this.audio.setBgmContext({ ducked: false, speedKmh: 80 });
-      if (takeover) this.official.takeOver();
+      // 挑战从完整的固定步起点开局，不继承首页演示已驶过的时间或车流位置。
+      if (daily) this.official.resetDrive(80, daily.seed, PLAYER_VEHICLES[vehicle], true);
+      else if (takeover) this.official.takeOver();
       else this.official.resetDrive(80, this.nextSeed());
     }
-    this.store.patch({ home, paused: false, result: null, incident: null, activeIncidents: [], practiceOriginal: null,
+    this.store.patch({ home, daily, vehicle, paused: false, result: null, incident: null, activeIncidents: [], practiceOriginal: null,
       replay: false, replayPlaying: false, highlight: false, cameraMode: 'chase', speedKmh: 80,
       distanceKm: 0, damagePct: 0, avoidedCount: 0, slowRemaining: 0, gapMeters: null,
       braking: false, reversing: false, brakeFailed: false, nailPunctured: false, tireBlowout: false,
@@ -138,8 +162,10 @@ export class DriveSession {
       this.highlightStart = this.highlightTime = exit ? range.end : Math.max(range.start, range.end - 1.35);
       this.current.seekHighlight(this.highlightTime);
     }
-    this.records.finish(this.driveId, result, this.practice ? 'practice' : 'official');
-    this.store.patch({ paused: false, result, highlight, incident: result.incident,
+    let daily = this.store.snapshot.daily;
+    if (!this.practice && daily) daily = this.daily.finish(daily.day, result.judgeScore);
+    else if (!daily) this.records.finish(this.driveId, result, this.practice ? 'practice' : 'official');
+    this.store.patch({ paused: false, result, daily, highlight, incident: result.incident,
       policeAlert: { status: 'none', remaining: 0, duration: 0, seq: 0 }, policeSiren: false,
       damagePct: Math.round(result.damagePct), distanceKm: result.distanceMeters / 1000,
       records: this.records.snapshot, storageAvailable: this.records.available });
@@ -263,6 +289,14 @@ export class DriveSession {
 
   update(dt: number, throttle: number, horn = false): SimReadonlyState {
     const s = this.store.snapshot;
+    if (s.home && s.daily && Date.now() >= this.checkDayAt) {
+      this.checkDayAt = Date.now() + 1000;
+      if (localDay() !== s.daily.day) {
+        const daily = this.daily.get();
+        this.official.startDemo(daily.seed, PLAYER_VEHICLES[daily.vehicle]);
+        this.store.patch({ daily, vehicle: daily.vehicle });
+      }
+    }
     if (s.highlight) {
       this.highlightTime += dt * (s.result?.reason === 'exit' ? 0.14 : 0.37);
       if (this.highlightTime >= this.highlightEnd + 0.38) this.skipHighlight();

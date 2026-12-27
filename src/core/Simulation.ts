@@ -298,7 +298,7 @@ export class Simulation {
   }
 
   /** 按指定初速重置玩家小轿车到中车道（默认 80 km/h 一键接管，也支持 0 km/h 静止起步验证） */
-  resetDrive(initialSpeedKmh = 80, seed?: number, spec = this.spec): void {
+  resetDrive(initialSpeedKmh = 80, seed?: number, spec = this.spec, daily = false): void {
     this.vehicleSpec = spec;
     if (seed !== undefined) this.currentSeed = seed >>> 0;
     this.rng.setState(this.currentSeed);
@@ -315,11 +315,11 @@ export class Simulation {
     this.impacts.reset();
     this.endResolver.reset();
     this.arcadeRewards.reset();
-    this.combat.reset(this.currentSeed);
+    this.combat.reset(this.currentSeed, daily);
     this.pursuits.length = 0;
     this.pursuitPractice = false;
     this.rampMeters = 0;
-    this.scheduler.reset();
+    this.scheduler.reset(daily ? this.currentSeed : undefined);
     this.recorder.reset();
     this.result = null;
     this.replaySample = null;
@@ -1062,7 +1062,7 @@ export class Simulation {
     this.pursuits.length = 0;
     this.pursuitPractice = false;
     this.rampMeters = 0;
-    this.scheduler.reset();
+    this.scheduler.reset(entry.combat?.supply.dailySeed);
     this.lastSmash = null;
     this.lastExplosion = null;
     this.police.reset();

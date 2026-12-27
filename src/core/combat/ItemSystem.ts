@@ -35,6 +35,7 @@ export interface Inventory {
 }
 
 export interface SupplySchedule {
+  dailySeed?: number;
   seed: number;
   nextDistance: number;
   nextId: number;
@@ -47,40 +48,49 @@ export class ItemSystem {
   private readonly rng = new SeededRandom();
   private nextDistance = 0;
   private nextId = 1;
+  private dailySeed?: number;
 
-  reset(seed: number): void {
+  get isDaily(): boolean { return this.dailySeed !== undefined; }
+
+  reset(seed: number, daily = false): void {
+    this.dailySeed = daily ? seed : undefined;
     this.rng.setState(seed ^ 0x2fa5b61);
     this.nextDistance = this.rng.range(600, 800);
     this.nextId = 1;
   }
 
   save(): SupplySchedule {
-    return { seed: this.rng.getState(), nextDistance: this.nextDistance, nextId: this.nextId };
+    return { dailySeed: this.dailySeed, seed: this.rng.getState(), nextDistance: this.nextDistance, nextId: this.nextId };
   }
 
   restore(s: SupplySchedule): void {
+    this.dailySeed = s.dailySeed;
     this.rng.setState(s.seed);
     this.nextDistance = s.nextDistance;
     this.nextId = s.nextId;
   }
 
   supply(inv: Inventory, distance: number, s: number, x: number, pursuing: boolean, hazard: boolean): void {
+    // 日赛的普通补给按里程独立采样，不因追击、快修或其他随机奖励提前投放或换道。
+    if (this.isDaily) pursuing = hazard = false;
     if (pursuing && this.nextDistance > distance + 360 && !inv.boxes.some(b => b.s > s + 140)) {
       this.nextDistance = distance + 360;
     }
     if (this.nextDistance > distance + 360 || inv.boxes.length >= 4) return;
+    const rng = this.dailySeed === undefined ? this.rng
+      : new SeededRandom(this.dailySeed ^ Math.round(this.nextDistance * 100));
     const nearest = lanes.reduce((a, b) =>
       Math.abs(getForwardLaneCenterX(b) - x) < Math.abs(getForwardLaneCenterX(a) - x) ? b : a);
-    const lane = pursuing && this.rng.next() < 0.55 ? nearest : this.rng.pick(lanes)!;
+    const lane = pursuing && rng.next() < 0.55 ? nearest : rng.pick(lanes)!;
     inv.boxes.push({
       id: this.nextId++,
       s: s + Math.max(0, this.nextDistance - distance),
       x: getForwardLaneCenterX(lane),
-      kind: this.rng.pick(availableItems(this.nextDistance))!,
+      kind: rng.pick(availableItems(this.nextDistance))!,
     });
     const stage = Math.min(3, Math.floor(this.nextDistance / 10000));
-    const spacing = this.nextDistance < 2000 ? this.rng.range(600, 800)
-      : pursuing ? this.rng.range(145, 220) : this.rng.range(410, 570) - stage * 45;
+    const spacing = this.nextDistance < 2000 ? rng.range(600, 800)
+      : pursuing ? rng.range(145, 220) : rng.range(410, 570) - stage * 45;
     this.nextDistance += (hazard && distance >= 2000 ? 1.35 : 1) * spacing;
   }
 

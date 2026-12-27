@@ -1,3 +1,4 @@
+import { SeededRandom } from '../rng/SeededRandom';
 import type { Incident, ScenarioType } from '../model';
 import type { ScenarioDef, ScenarioInstance, TrafficOverride, WorldQuery } from './types';
 import { areScenariosCompatible } from './advancedHazards';
@@ -31,6 +32,7 @@ const MAX_CONCURRENT = 2;
 
 /** 仅用于无并发险情时发布的追击。保存调度游标，不把原局的计分事件带入练习。 */
 export interface SchedulerSnapshot {
+  dailySeed?: number;
   pending: ScenarioType | null;
   lastType: ScenarioType | null;
   lastEndedAt: number;
@@ -84,6 +86,7 @@ export class ScenarioScheduler {
   private readonly drawn = new Set<ScenarioType>();
   private seq = 0;
   private previousCompleted = 0;
+  private dailySeed?: number;
 
   constructor(defs: readonly ScenarioDef[], options?: SchedulerOptions) {
     this.defs = defs;
@@ -126,6 +129,7 @@ export class ScenarioScheduler {
 
   snapshotSchedule(): SchedulerSnapshot {
     return {
+      dailySeed: this.dailySeed,
       pending: this.pending?.id ?? null, lastType: this.lastType, lastEndedAt: this.lastEndedAt,
       lastEndedByType: [...this.lastEndedByType], completedCount: this.completedCount,
       drawn: [...this.drawn], seq: this.seq, stageDistance: this.stageDistance,
@@ -134,7 +138,7 @@ export class ScenarioScheduler {
   }
 
   restoreSchedule(snapshot: SchedulerSnapshot): void {
-    this.reset();
+    this.reset(snapshot.dailySeed);
     this.pending = this.allDefs.find(def => def.id === snapshot.pending) ?? null;
     this.lastType = snapshot.lastType;
     this.lastEndedAt = snapshot.lastEndedAt;
@@ -175,6 +179,15 @@ export class ScenarioScheduler {
       if (nonRepeat.length) return nonRepeat;
     }
     return ready;
+  }
+
+  /** 日赛按序号抽签。只挑无需特定地形的单一险情，等到车位和安全距离允许再启动。 */
+  private nextDaily(seed: number): ScenarioDef | null {
+    const defs = this.defs.filter(d => !d.isAvailable && (this.seq > 0 || !this.unlockAfterFirst.has(d.id)));
+    if (defs.every(d => this.drawn.has(d.id))) this.drawn.clear();
+    const pool = defs.filter(d => !this.drawn.has(d.id) && d.id !== this.lastType);
+    const rng = new SeededRandom(seed ^ Math.imul(this.seq + 1, 0x7e119b));
+    return rng.pick(pool) ?? null;
   }
 
   private mergeOverrides(simTime: number): TrafficOverride[] {
@@ -270,11 +283,13 @@ export class ScenarioScheduler {
     const due = this.completedCount === 0 ? this.firstDelaySec : this.lastEndedAt + gap;
     const remaining = due - ctx.simTime;
     if (this.completedCount && ctx.simTime - this.lastEndedAt < Math.min(2, gap)) return [];
-    if (this.forcedScenario && this.pending?.id !== this.forcedScenario) this.pending = null;
-    if (!this.forcedScenario && this.pending && !this.available(this.pending, ctx)) {
-      this.pending = null;
+    if (this.dailySeed !== undefined) {
+      this.pending ??= this.nextDaily(this.dailySeed);
+    } else {
+      if (this.forcedScenario && this.pending?.id !== this.forcedScenario) this.pending = null;
+      if (!this.forcedScenario && this.pending && !this.available(this.pending, ctx)) this.pending = null;
+      this.pending ??= ctx.rng.pick(this.eligibleDefs(ctx)) ?? null;
     }
-    this.pending ??= ctx.rng.pick(this.eligibleDefs(ctx)) ?? null;
     if (!this.pending) return [];
     const def = this.pending;
     const plan = remaining <= 1e-6 && (!ctx.cargo || def.id !== 'fallingCargo') ? def.canTrigger(ctx) : null;
@@ -289,7 +304,9 @@ export class ScenarioScheduler {
     this.pending = null;
 
     // L 多重险情：较低概率在本轮主险情后叠加第二个兼容事件（经典模式关闭，保证零额外 RNG 消耗）
-    if (this.forcedMultiHazard) {
+    if (this.dailySeed !== undefined) {
+      this.wantSecondary = false;
+    } else if (this.forcedMultiHazard) {
       this.wantSecondary = true;
       this.secondaryDeadline = ctx.simTime + 3.2;
     } else if (this.enableMultiHazard && !this.forcedScenario && this.completedCount >= this.multiHazardMinCompleted) {
@@ -364,7 +381,8 @@ export class ScenarioScheduler {
     return lastEnded;
   }
 
-  reset(): void {
+  reset(dailySeed?: number): void {
+    this.dailySeed = dailySeed;
     this.activeInstances.length = 0;
     this.records.length = 0;
     this.lastEndedByType.clear();
