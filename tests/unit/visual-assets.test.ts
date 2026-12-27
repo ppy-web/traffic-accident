@@ -200,6 +200,24 @@ describe('道路流式分段', () => {
 });
 
 describe('奶蛙司机模型与车顶净空', () => {
+  it('驾驶舱按发射时间还原手势，回握、拍盘与减弱动效不会残留手势', () => {
+    const hands = new CockpitDriverHands({ rimRadius: 0.178, tubeRadius: 0.019 });
+    const finger = hands.rightHand.getObjectByName('Fingertip0')!;
+    const initial = finger.position.clone();
+    const launch = { id: 1, at: 2, kind: 'frog' as const };
+    hands.react(launch, 2.2, false, false);
+    expect(finger.position.y).toBeGreaterThan(0.06);
+    hands.react(launch, 2.6, false, false);
+    expect(finger.position.equals(initial)).toBe(true);
+    hands.react({ ...launch, kind: 'emp' }, 2.2, true, false);
+    expect(hands.wheelFollowGroup.position.y).toBeGreaterThan(0.009);
+    hands.react(launch, 2.2, true, true);
+    expect(hands.wheelFollowGroup.position.y).toBe(0);
+    hands.updateHorn(true, 0.1);
+    hands.react(launch, 2.2, false, false);
+    expect(finger.position.equals(initial)).toBe(true);
+  });
+
   it('MilkFrogMesh 足底贴地且缩放后在 SU7 与 V800 车顶以下留有净空', () => {
     const frog = new MilkFrogMesh();
     const box = new THREE.Box3().setFromObject(frog);

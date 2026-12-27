@@ -254,6 +254,14 @@ export class AudioEngine {
       }
     }
     this.lastItemTotal = total;
+    // 贴身发射时弹体可能在一个物理步内命中并消失。
+    const launch = state.combat?.lastLaunch;
+    if (launch && launch.id > this.lastShot && t - launch.at < 0.25 &&
+        !state.combat?.projectiles.some(shot => shot.id === launch.id)) {
+      this.lastShot = launch.id;
+      if (launch.kind === 'frog') this.cue('frog', 0.7, { group: 'item' });
+      else this.launch(launch.kind === 'emp');
+    }
     for (const shot of state.combat?.projectiles ?? []) {
       if (this.lastShot < shot.id) {
         this.lastShot = shot.id;

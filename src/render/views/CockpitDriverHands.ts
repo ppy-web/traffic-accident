@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { CombatState } from '../../core/combat/CombatSystem';
 
 const YELLOW_HEX = 0xf6c43e;
 const BROWN_HEX = 0x5b3e1d;
@@ -133,12 +134,14 @@ function buildGrippingHand(
 
     // 近端指节：沿轮缘外侧向前包绕，从驾驶位俯视可清晰辨认三根圆润小手指
     const prox = new THREE.Mesh(fingerProxGeo, handBrownMat);
+    prox.name = 'FingerBase' + i;
     prox.position.set(side * (tr + 0.014 + bulge), yOff, -0.001);
     prox.rotation.set(Math.PI / 2 - 0.18, 0, -side * (0.26 + (i - 1) * 0.07));
     group.add(prox);
 
     // 远端指尖：紧扣轮缘朝向风挡的一侧
     const dist = new THREE.Mesh(fingerDistGeo, handBrownMat);
+    dist.name = 'Fingertip' + i;
     dist.position.set(side * (tr * 0.24), yOff, -(tr + 0.008 + bulge * 0.5));
     dist.rotation.set(0.08, side * 0.18, Math.PI / 2 - side * 0.08);
     group.add(dist);
@@ -146,6 +149,7 @@ function buildGrippingHand(
 
   // 上方短胖拇指：自然斜搭在轮缘内侧上方（经典握盘姿势，辨识度极高）
   const thumb = new THREE.Mesh(thumbGeo, handBrownMat);
+  thumb.name = 'Thumb';
   thumb.position.set(side * (tr * 0.22), 0.026, tr + 0.008);
   thumb.rotation.set(-0.22, side * 0.32, side * 0.58);
   group.add(thumb);
@@ -177,6 +181,10 @@ export class CockpitDriverHands {
   readonly rightHand: THREE.Group;
 
   private readonly arms: DynamicArm[] = [];
+  private readonly digits: { node: THREE.Object3D; rest: THREE.Vector3; rotation: THREE.Quaternion;
+    raised: THREE.Vector3; target: THREE.Quaternion; thumb: boolean }[] = [];
+  private celebration = 0;
+  private startled = 0;
   private readonly rimRadius: number;
   private readonly rimOffsetZ: number;
   private readonly gripSpread: number;
@@ -261,6 +269,19 @@ export class CockpitDriverHands {
 
     this.leftHand = buildSide(-1);
     this.rightHand = buildSide(1);
+    // 两节胶囊绕指根伸展。保留原握姿供鸣笛、松手和回放跳转时精确还原。
+    for (const [name, x, y, z, angle] of [
+      ['FingerBase0', 0.042, 0.036, 0.009, -0.36],
+      ['Fingertip0', 0.054, 0.066, 0.009, -0.42],
+      ['FingerBase1', 0.025, 0.034, 0.009, 0.27],
+      ['Fingertip1', 0.015, 0.064, 0.009, 0.34],
+      ['Thumb', 0.018, 0.05, 0.025, 0.24],
+    ] as const) {
+      const node = this.rightHand.getObjectByName(name)!;
+      this.digits.push({ node, rest: node.position.clone(), rotation: node.quaternion.clone(),
+        raised: new THREE.Vector3(x, y, z), target: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, angle)),
+        thumb: name === 'Thumb' });
+    }
     this.setWheelAngle(0);
   }
 
@@ -375,6 +396,39 @@ export class CockpitDriverHands {
       this.applyRightHandPose(reducedMotion);
       this.updateArmMesh(this.arms[1]!);
     }
+  }
+
+  /** 以模拟时钟求姿态，拖回进度条时不必重放一遍动画。鸣笛优先占用右手。 */
+  react(launch: CombatState['lastLaunch'], time: number, danger: boolean, reduced: boolean): void {
+    const age = launch ? time - launch.at : -1;
+    const active = !reduced && !this.hornActive && age >= 0 && age < 0.45;
+    const blend = active ? THREE.MathUtils.smoothstep(age, 0, 0.13) * (1 - THREE.MathUtils.smoothstep(age, 0.27, 0.45)) : 0;
+    const tension = danger && !reduced ? Math.sin(time * 56) * 0.0024 : 0;
+    if (!blend && !this.celebration && !tension && !this.startled) return;
+    this.celebration = blend;
+    this.startled = tension;
+    const lift = launch?.kind === 'emp' ? blend : 0;
+    const s = this.handScale;
+    this.wheelFollowGroup.position.y = (lift * 0.012 + tension) * s;
+    this.wheelFollowGroup.position.z = this.rimOffsetZ + lift * 0.015 * s;
+    this.wheelFollowGroup.updateMatrix();
+    this.applyRightHandPose(reduced);
+    if (lift) {
+      this.rightHand.position.y += lift * 0.012 * s;
+      this.rightHand.position.z += lift * 0.015 * s;
+    } else if (blend) {
+      this.hubPos.set(0.16 * s, 0.177 * s, this.rimOffsetZ + 0.082 * s);
+      this.rightHand.position.lerp(this.hubPos, blend);
+      this.hubQuat.setFromEuler(this.tmpEuler.set(-0.18, -0.3, -0.08));
+      this.rightHand.quaternion.slerp(this.hubQuat, blend);
+    }
+    this.rightHand.position.y -= tension * s;
+    for (const d of this.digits) {
+      const amount = !lift && d.thumb === (launch?.kind !== 'frog') ? blend : 0;
+      d.node.position.lerpVectors(d.rest, d.raised, amount);
+      d.node.quaternion.slerpQuaternions(d.rotation, d.target, amount);
+    }
+    for (const arm of this.arms) this.updateArmMesh(arm);
   }
 
   private applyRightHandPose(reducedMotion: boolean): void {

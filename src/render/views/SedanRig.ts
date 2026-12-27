@@ -47,7 +47,7 @@ export class SedanRig {
   private readonly calipers: (THREE.Object3D | undefined)[];
   private readonly steeringWheel: THREE.Object3D;
   private readonly steeringWheelRestPos = new THREE.Vector3();
-  private readonly driverHands: CockpitDriverHands;
+  readonly driverHands: CockpitDriverHands;
   private lastWheelAngle = 0;
   private readonly lamps: THREE.MeshStandardMaterial[] = [];
   private readonly windows: THREE.Mesh[] = [];

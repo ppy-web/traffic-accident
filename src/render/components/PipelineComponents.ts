@@ -181,6 +181,7 @@ export class PresenterComponent extends Component {
     const activeHorn = !screen.home && !screen.paused && !screen.result && !screen.replay && !screen.highlight &&
       this.ctx.latestInput.horn;
     this.ctx.carView.updateHorn(activeHorn, dt, screen.reducedMotion);
+    this.ctx.carView.reactToDrive(state, screen.reducedMotion);
     this.ctx.carView.syncDamage(state.damage);
     const showroom = !!screen.result && screen.result.score !== null &&
       !screen.highlight && !screen.replay && !screen.practiceOriginal;

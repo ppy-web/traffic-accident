@@ -9,7 +9,7 @@ import { PlayerBody, rideHeight } from './vehicles/PlayerBody';
 import { plateTexture, SedanDisplays } from './SedanDisplays';
 import type { ModelMode } from '../../app/UIStore';
 import { BodyDamage } from '../effects/BodyDamage';
-import type { Damage } from '../../core/Simulation';
+import type { Damage, SimReadonlyState } from '../../core/Simulation';
 import type { PlayerVehicle, VehiclePose } from '../../core/types';
 import { PLAYER_VEHICLES } from '../../core/PlayerVehicles';
 
@@ -311,6 +311,15 @@ export class CarView {
         this.fallbackWheelRestPos.z - recoil * 0.008,
       );
     }
+  }
+
+  reactToDrive(state: SimReadonlyState, reduced: boolean): void {
+    if (!this.inside) return;
+    const pose = state.pose;
+    const danger = !!(pose.braking && pose.speedKmh > 70 || pose.skidding || pose.tireBlowout ||
+      !state.replay && state.activeIncidents.length);
+    const hands = this.mode === 'glb' ? this.rigs[this.reduced && this.rigs[1] ? 1 : 0]?.driverHands : this.cockpitHands;
+    hands?.react(state.combat?.lastLaunch, state.simTime, danger, reduced);
   }
 
   syncPose(
