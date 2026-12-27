@@ -267,6 +267,7 @@ async function bootstrap(): Promise<void> {
     const carView = new CarView(maps['roadside-trees']);
     const roadView = new HighwayView(maps);
     const trafficView = new TrafficView();
+    trafficView.candidates.warm();
     const canvas = document.getElementById('canvas') as HTMLCanvasElement;
     // WebGL 上下文创建后不能切换 MSAA。小屏按最高档的像素数估算，限制平板显存开销。
     const maxPixels = window.innerWidth * window.innerHeight *
@@ -331,6 +332,7 @@ async function bootstrap(): Promise<void> {
       mirrors?.applyQuality(preset);
       roadView.detail = preset.sceneryDetail;
       trafficView.models.detailRange = preset.trafficModelRange;
+      trafficView.setShadowsEnabled(preset.tier === 'Q3' || preset.tier === 'Q2');
       const lowDetail = quality.isMobile || preset.tier === 'Q1' || preset.tier === 'Q0';
       if (!quality.isMobile && lowDetail) ensureLightModel();
       carView.setDetail(lowDetail);
@@ -348,6 +350,7 @@ async function bootstrap(): Promise<void> {
 
     quality.applyToViewer(viewer);
     viewer.scene.add(trafficView.root);
+    void viewer.compiler.add(trafficView.candidates.root).catch(error => console.warn('[Candidate precompile]', error));
     mirrors.prepareTraffic(trafficView.models.root);
 
     // 7. 对齐首帧姿态并按 architecture.md §3.2 的固定顺序挂载 xviewer 组件

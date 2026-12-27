@@ -37,8 +37,8 @@ function lettering(b: Coachwork, words: string, size: number, x: number, y: numb
 }
 
 /** 双色短鼻面包车。车壳腰线以下给前后轮拱留空，轮心由 Rapier 的悬挂位置驱动。 */
-export function minivan(reduced: boolean) {
-  const b = new Coachwork(reduced);
+export function minivan(reduced: boolean, npc = false) {
+  const b = new Coachwork(reduced, npc ? 0.45 : undefined);
   const mint = clearcoatFinish(0x138c88, .36, .31, .89, .09, 'Coachwork');
   const cream = clearcoatFinish(0xffedc2, .24, .32, .78, .12, 'Coachwork');
   const glass = glazing();
@@ -87,30 +87,38 @@ export function minivan(reduced: boolean) {
     }
     b.box(steel, v(.876*side,.445,0), v(.036,.042,1.914));
     b.box(rubber, v(.593*side,2.045,.28), v(.056,.086,2.57), .018);
-    lettering(b, '山 道 配 送', .971, .875*side, .884, .1, side);
+    if (!npc) lettering(b, '山 道 配 送', .971, .875*side, .884, .1, side);
   }
   for (const z of [-.842,1.314]) b.box(steel, v(0,2.104,z), v(1.49,.055,.09), .019);
-  // 透过后窗能看到捆扎好的货物，留出中央后视通道。
-  const carton = finish(0xc5975b, .02, .82), tape = finish(0xe4c282, .01, .78);
-  for (const side of sides) {
-    const count = side < 0 ? 1 : 2;
-    for (let i = 0; i < count; i++) {
-      const x = side * .457, y = 1.197 + i * .231;
-      b.box(carton, v(x,y,1.69), v(.52,.22,.63), .015);
-      b.box(tape, v(x,y,1.69), v(.105,.224,.642), .005);
-      b.box(trim, v(x+.143,y,2.009), v(.115,.023,.006));
+  if (!npc) {
+    // 透过后窗能看到捆扎好的货物，留出中央后视通道。
+    const carton = finish(0xc5975b, .02, .82), tape = finish(0xe4c282, .01, .78);
+    for (const side of sides) {
+      const count = side < 0 ? 1 : 2;
+      for (let i = 0; i < count; i++) {
+        const x = side * .457, y = 1.197 + i * .231;
+        b.box(carton, v(x,y,1.69), v(.52,.22,.63), .015);
+        b.box(tape, v(x,y,1.69), v(.105,.224,.642), .005);
+        b.box(trim, v(x+.143,y,2.009), v(.115,.023,.006));
+      }
     }
   }
   b.box(tail, v(0,1.887,2.127), v(.484,.04,.023), .008);
   b.box(rubber, v(.14,1.291,2.13), v(.77,.025,.021), .009, new THREE.Euler(0,0,.14));
-  lettering(b, '山 道 配 送', .88, 0, 1.006, 2.193);
-  lettering(b, '沪A·TF210', .48, 0, .651, 2.19, 0, '#ffffff', '#164391');
+  if (npc) {
+    const plate = finish(0x164391, .15, .4);
+    b.box(plate, v(0, .651, 2.195), v(.46, .125, .018));
+    b.box(plate, v(0, .52, -2.205), v(.46, .125, .018));
+  } else {
+    lettering(b, '山 道 配 送', .88, 0, 1.006, 2.193);
+    lettering(b, '沪A·TF210', .48, 0, .651, 2.19, 0, '#ffffff', '#164391');
+  }
   return b;
 }
 
 /** 工程自卸车，独立驾驶室、带加强筋的翻斗和收紧的防尘篷布。 */
-export function dumpTruck(reduced: boolean) {
-  const b = new Coachwork(reduced);
+export function dumpTruck(reduced: boolean, npc = false) {
+  const b = new Coachwork(reduced, npc ? 0.45 : undefined);
   const orange = clearcoatFinish(0xe85f18, .48, .3, .72, .16, 'Coachwork');
   const yellow = clearcoatFinish(0xffb11c, .41, .34, .61, .14, 'Coachwork');
   const canvas = finish(0x185952, .02, .94);
@@ -167,8 +175,14 @@ export function dumpTruck(reduced: boolean) {
     }
   }
   for (const y of [1.364,2.052,2.681]) b.box(orange, v(0,y,3.773), v(2.316,.123,.13), .019);
-  lettering(b, '保 持 车 距', 1.728, 0, 2.361, 3.762, 0, '#291a12');
-  lettering(b, '沪B·H165', .524, 0, .874, 3.78, 0, '#15171a', '#ffba27');
+  if (npc) {
+    const plate = finish(0xffba27, .15, .4);
+    b.box(plate, v(0, .874, 3.782), v(.52, .14, .018));
+    b.box(plate, v(0, .66, -3.845), v(.52, .14, .018));
+  } else {
+    lettering(b, '保 持 车 距', 1.728, 0, 2.361, 3.762, 0, '#291a12');
+    lettering(b, '沪B·H165', .524, 0, .874, 3.78, 0, '#15171a', '#ffba27');
+  }
   b.box(trim, v(0,.874,3.754), v(.618,.192,.044), .02);
   return b;
 }

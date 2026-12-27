@@ -136,8 +136,11 @@ export function roundedLoop(pts: readonly (readonly [number, number])[], cornerR
 /** 按材质合批，同一套轮辋几何可以在四个轮心复用。只在第一次选择车型时生成。 */
 export class Coachwork {
   private readonly groups = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  readonly detailScale: number;
 
-  constructor(readonly reduced = false) {}
+  constructor(readonly reduced = false, detailScale?: number) {
+    this.detailScale = detailScale ?? (reduced ? 0.5 : 1);
+  }
 
   add(mat: THREE.Material, geo: THREE.BufferGeometry): void {
     const batch = this.groups.get(mat) ?? [];
@@ -149,7 +152,8 @@ export class Coachwork {
 
   box(mat: THREE.Material, center: THREE.Vector3, size: THREE.Vector3, corner = 0,
     rotation?: THREE.Euler): void {
-    const geo = corner > 0
+    const useRounded = corner > 0 && (this.detailScale >= 0.5 || (Math.max(size.x, size.y, size.z) >= 1.5 && corner >= 0.06));
+    const geo = useRounded
       ? new RoundedBoxGeometry(size.x, size.y, size.z, this.reduced ? 1 : 2, corner)
       : new THREE.BoxGeometry(size.x, size.y, size.z);
     if (rotation) geo.applyQuaternion(new THREE.Quaternion().setFromEuler(rotation));
@@ -158,16 +162,21 @@ export class Coachwork {
 
   tube(mat: THREE.Material, points: THREE.Vector3[], radius: number, closed = false,
     segments = Math.max(3, points.length * 2)): void {
-    const count = this.reduced ? Math.max(3, Math.round(segments * .55)) : segments;
-    this.add(mat, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, closed), count, radius, this.reduced ? 4 : 6, closed));
+    if (this.detailScale < 0.5 && radius <= 0.0032) return;
+    const scale = this.detailScale < 0.5 ? this.detailScale : this.reduced ? 0.55 : 1;
+    const count = scale < 1 ? Math.max(3, Math.round(segments * scale)) : segments;
+    const radial = this.detailScale < 0.5 ? 3 : this.reduced ? 4 : 6;
+    this.add(mat, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, closed), count, radius, radial, closed));
   }
 
   line(mat: THREE.Material, n: number, radius: number, point: (t: number) => THREE.Vector3): void {
+    if (this.detailScale < 0.5 && radius <= 0.0032) return;
     this.tube(mat, Array.from({ length: n + 1 }, (_, i) => point(i / n)), radius, false, n);
   }
 
   /** 用折线直接生成平滑圆管（避免 CatmullRom 在急转弯处过冲鼓包）。 */
   polyline(mat: THREE.Material, points: THREE.Vector3[], radius: number, closed = false): void {
+    if (this.detailScale < 0.5 && radius <= 0.0032) return;
     const path = new THREE.CurvePath<THREE.Vector3>();
     const end = closed ? points.length : points.length - 1;
     for (let i = 0; i < end; i++) {
@@ -176,15 +185,16 @@ export class Coachwork {
       if (a.distanceToSquared(b) > 1e-8) path.add(new THREE.LineCurve3(a, b));
     }
     if (!path.curves.length) return;
-    const radial = this.reduced ? 4 : 6;
-    const segs = this.reduced ? Math.max(4, Math.round(path.curves.length * 0.7)) : Math.max(4, path.curves.length);
+    const radial = this.detailScale < 0.5 ? 3 : this.reduced ? 4 : 6;
+    const scale = this.detailScale < 0.5 ? Math.max(0.45, this.detailScale * 1.4) : this.reduced ? 0.7 : 1;
+    const segs = scale < 1 ? Math.max(4, Math.round(path.curves.length * scale)) : Math.max(4, path.curves.length);
     this.add(mat, new THREE.TubeGeometry(path, segs, radius, radial, closed));
   }
 
   skin(mat: THREE.Material, nx: number, ny: number, point: (u: number, t: number) => THREE.Vector3): void {
-    if (this.reduced) {
-      if (nx > 2) nx = Math.ceil(nx * .5);
-      if (ny > 2) ny = Math.ceil(ny * .5);
+    if (this.detailScale < 1) {
+      if (nx > 2) nx = Math.max(2, Math.ceil(nx * this.detailScale));
+      if (ny > 2) ny = Math.max(2, Math.ceil(ny * this.detailScale));
     }
     const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
     for (let y = 0; y <= ny; y++) {
@@ -224,19 +234,19 @@ export class Coachwork {
     if (loop.length > 2 && loop[0]!.distanceToSquared(loop[loop.length - 1]!) < 1e-6) loop.pop();
     const center = loop.reduce((s, p) => s.add(p), new THREE.Vector2()).multiplyScalar(1 / loop.length);
     const n = loop.length;
-    const ny = options?.radialSteps ?? 4;
+    const ny = this.detailScale < 0.5 ? 1 : (options?.radialSteps ?? 4);
     this.skin(mat, n, ny, (u, t) => {
       const idx = Math.round(u * n) % n;
       const edge = loop[idx]!;
       const k = 1 - (1 - t) ** 1.35;
       return project(lerp(center.x, edge.x, k), lerp(center.y, edge.y, k), 1 - k);
     });
-    if (options?.border) {
+    if (options?.border && !(this.detailScale < 0.5 && (options.radius ?? 0.006) <= 0.005)) {
       // 沿多边形外环构造无 Frenet 扭曲的均匀棱柱边框，彻底消除闭环拐角黑疙瘩
       const r = options.radius ?? 0.006;
       const borderPts = loop.map(p => project(p.x, p.y, 0));
       const innerPts = loop.map(p => project(lerp(p.x, center.x, 0.08), lerp(p.y, center.y, 0.08), 0));
-      const sides = this.reduced ? 4 : 6;
+      const sides = this.detailScale < 0.5 ? 3 : this.reduced ? 4 : 6;
       this.skin(options.border, n, sides, (u, t) => {
         const i = Math.round(u * n) % n;
         const p = borderPts[i]!;
@@ -268,6 +278,69 @@ export class Coachwork {
       parent.add(mesh);
     }
     this.groups.clear();
+  }
+
+  /**
+   * 将所有部件烘焙为“顶点色车身 + 独立刹车尾灯”两份合并几何体，供 NPC 实例化零额外着色器复用。
+   * 跳过带贴图的文字徽标，并把玻璃压实为不透明深色反光玻璃，避免车流透明重绘开销。
+   */
+  buildBaked(): { body: THREE.BufferGeometry; tail: THREE.BufferGeometry } {
+    const bodyParts: THREE.BufferGeometry[] = [];
+    const tailParts: THREE.BufferGeometry[] = [];
+    const tone = new THREE.Color();
+
+    const normalize = (geo: THREE.BufferGeometry, color?: THREE.Color): THREE.BufferGeometry => {
+      if (!geo.getAttribute('normal')) geo.computeVertexNormals();
+      for (const key of Object.keys(geo.attributes)) {
+        if (key !== 'position' && key !== 'normal') geo.deleteAttribute(key);
+      }
+      if (!geo.index) {
+        geo.setIndex(Array.from({ length: geo.getAttribute('position').count }, (_, i) => i));
+      }
+      if (color) {
+        const count = geo.getAttribute('position').count;
+        const arr = new Float32Array(count * 3);
+        for (let i = 0; i < count; i++) color.toArray(arr, i * 3);
+        geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+      }
+      return geo;
+    };
+
+    for (const [material, geometries] of this.groups) {
+      if ('map' in material && material.map) {
+        for (const geo of geometries) geo.dispose();
+        continue;
+      }
+      if (material.name === 'Tail') {
+        for (const geo of geometries) tailParts.push(normalize(geo));
+        continue;
+      }
+      if (material.name === 'Glass') {
+        tone.setHex(0x162430);
+      } else if (material.name === 'Led') {
+        tone.setHex(0xf5fcff);
+      } else if ('color' in material && material.color instanceof THREE.Color) {
+        tone.copy(material.color);
+      } else {
+        tone.setHex(0x88929a);
+      }
+      for (const geo of geometries) bodyParts.push(normalize(geo, tone));
+    }
+    this.groups.clear();
+
+    const mergeAndDispose = (parts: THREE.BufferGeometry[]) => {
+      if (!parts.length) return new THREE.BufferGeometry();
+      const merged = parts.length === 1 ? parts[0]! : mergeGeometries(parts);
+      if (parts.length > 1) {
+        for (const geo of parts) geo.dispose();
+      }
+      return merged;
+    };
+
+    return {
+      body: mergeAndDispose(bodyParts),
+      tail: mergeAndDispose(tailParts),
+    };
   }
 }
 

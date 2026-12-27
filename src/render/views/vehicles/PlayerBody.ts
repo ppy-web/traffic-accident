@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PLAYER_VEHICLES } from '../../../core/PlayerVehicles';
 import type { VehiclePose, VehicleSpec } from '../../../core/types';
 import type { BodyDamage } from '../../effects/BodyDamage';
 import { dumpTruck, minivan } from './UtilityBodies';
@@ -33,8 +34,8 @@ class Body implements BodyDetailContext {
   readonly backup = finish(0xa8bccb, .58, .20, 'Backup');
   readonly led = finish(0xf0fbff, .10, .16, 'Led');
 
-  constructor(private readonly spec: VehicleSpec, reduced: boolean) {
-    this.parts = new Coachwork(reduced);
+  constructor(private readonly spec: VehicleSpec, reduced: boolean, private readonly npc = false) {
+    this.parts = new Coachwork(reduced, npc ? 0.24 : undefined);
     this.mpv = spec.id === 'v800';
     const rows = this.mpv ? v800 : su7;
     this.l = spec.chassisSize.length / 2;
@@ -78,7 +79,8 @@ class Body implements BodyDetailContext {
     this.doors();
     if (this.mpv) buildVanDetails(this);
     else buildSportDetails(this);
-    this.badges();
+    if (this.npc) this.npcPlates();
+    else this.badges();
   }
 
   sideWidth(y: number, z: number): number {
@@ -172,20 +174,27 @@ class Body implements BodyDetailContext {
       for (const axle of sides) {
         const center = (this.spec.axleCenterZ ?? 0) + axle * this.spec.wheelBaseHalf;
         const cut = (u: number) => center + (u * 2 - 1) * (this.spec.wheelRadius + .072);
-        b.skin(this.seam, 44, 2, (u, t) => {
-          const p = cut(u);
-          return this.side(sign, this.arch(p) + .002, p, -.246 * t - .004);
-        });
-        b.line(this.paint, 40, .011, u => this.side(sign, this.arch(cut(u)) + .005, cut(u), .003));
         const radius = this.spec.wheelRadius;
-        b.skin(this.seam, 28, 2, (u, t) => {
-          const a = u * Math.PI, r = radius + .032;
-          return v(sign * (.657 + .292 * t), radius + r * Math.sin(a), center + r * Math.cos(a));
-        });
-        b.skin(this.seam, 28, 1, (u, t) => {
-          const a = Math.PI * u, r = radius + .076;
-          return v(sign * .657, lerp(mpv ? .235 : .172, radius + r * Math.sin(a), t), center + r * Math.cos(a));
-        });
+        if (this.npc) {
+          b.skin(this.seam, 14, 1, (u, t) => {
+            const a = Math.PI * u, r = radius + .076;
+            return v(sign * .657, lerp(mpv ? .235 : .172, radius + r * Math.sin(a), t), center + r * Math.cos(a));
+          });
+        } else {
+          b.skin(this.seam, 44, 2, (u, t) => {
+            const p = cut(u);
+            return this.side(sign, this.arch(p) + .002, p, -.246 * t - .004);
+          });
+          b.line(this.paint, 40, .011, u => this.side(sign, this.arch(cut(u)) + .005, cut(u), .003));
+          b.skin(this.seam, 28, 2, (u, t) => {
+            const a = u * Math.PI, r = radius + .032;
+            return v(sign * (.657 + .292 * t), radius + r * Math.sin(a), center + r * Math.cos(a));
+          });
+          b.skin(this.seam, 28, 1, (u, t) => {
+            const a = Math.PI * u, r = radius + .076;
+            return v(sign * .657, lerp(mpv ? .235 : .172, radius + r * Math.sin(a), t), center + r * Math.cos(a));
+          });
+        }
       }
     }
     // 机盖和后备厢之间留出座舱开口，透过玻璃顶可以看到座椅与中控台。
@@ -382,7 +391,7 @@ class Body implements BodyDetailContext {
       b.line(this.gloss, 26, .008, u => this.cabinTop(.92 * sign, lerp(a, front, u), .004));
       b.line(this.gloss, 22, .007, u => this.cabinTop(.92 * sign, lerp(rear, d, u), .003));
     }
-    this.interior(a, d);
+    if (!this.npc) this.interior(a, d);
   }
 
   // 透过前后挡与全景玻璃可见的仪表台、独立头枕和后排靠背。
@@ -518,7 +527,7 @@ class Body implements BodyDetailContext {
       const z = mpv ? -1.22 : -.64;
       const y = this.belt(z) + (mpv ? .058 : .052);
       const housing = (mat: THREE.Material, w: number, h: number, d: number, dy: number, dz: number) => {
-        const geo = new THREE.SphereGeometry(1, 18, 10).scale(w, h, d).rotateY(.20 * sign);
+        const geo = new THREE.SphereGeometry(1, this.npc ? 8 : 18, this.npc ? 5 : 10).scale(w, h, d).rotateY(.20 * sign);
         b.add(mat, geo.translate(sign * 1.015, y + dy, z + dz));
       };
       b.tube(this.gloss, [
@@ -547,6 +556,23 @@ class Body implements BodyDetailContext {
         this.parts.skin(mat, nx, 1, (u, t) => at(u, edge, out * t));
         this.parts.skin(mat, ny, 1, (u, t) => at(edge, u, out * t));
       }
+    }
+  }
+
+  /** NPC 烘焙版本使用纯色新能源/商务车牌，避免额外生成 Canvas 贴图与独立绘制批次。 */
+  private npcPlates() {
+    const { mpv } = this;
+    const plateMat = finish(mpv ? 0x1a4a92 : 0xbef0d4, .2, .35);
+    for (const sign of sides) {
+      const y = mpv ? (sign === 1 ? .912 : .445) : (sign === 1 ? .362 : .422);
+      const out = mpv ? .018 : sign > 0 ? .034 : .018;
+      const halfW = mpv ? (sign === 1 ? .245 : .268) : .258;
+      const halfH = .074;
+      const depth = this.end(sign, 0, y, out).z;
+      this.parts.skin(this.seam, 1, 1, (u, t) =>
+        v(sign * (2 * u - 1) * (halfW + .012), y + (halfH * 2 + .018) * (t - .5), depth));
+      this.parts.skin(plateMat, 1, 1, (u, t) =>
+        v(sign * (2 * u - 1) * halfW, y + halfH * 2 * (t - .5), depth + sign * .004));
     }
   }
 
@@ -595,6 +621,49 @@ class Body implements BodyDetailContext {
       this.parts.skin(logo, 5, 5, (u, t) => this.top((.5 - u) * .078, -2.478 + .076 * t, .006));
     }
   }
+}
+
+/** 为 NPC 车流构造轻量候选车型（含贴地车轮），保持与玩家车库同款外观轮廓与配色。 */
+export function buildNpcCandidateCoachwork(id: 'su7' | 'v800' | 'minivan' | 'heavy-truck'): Coachwork {
+  const spec = PLAYER_VEHICLES[id];
+  const parts = id === 'heavy-truck'
+    ? dumpTruck(true, true)
+    : id === 'minivan'
+      ? minivan(true, true)
+      : new Body(spec, true, true).parts;
+
+  const tire = finish(0x171a1f, .06, .76, 'Tire');
+  const rimMat = finish(id === 'v800' ? 0xe4e2dc : id === 'su7' ? 0xd2dbe3 : 0xbfc4c1, .75, .24);
+  const hubMat = finish(id === 'su7' ? 0x202630 : 0x2d3238, .4, .4);
+  const caliperMat = finish(0xe11f18, .35, .28);
+  const r = spec.wheelRadius;
+  const width = id === 'heavy-truck' ? 0.24 : id === 'minivan' ? 0.22 : 0.26;
+  const addWheel = (x: number, z: number, side: -1 | 1, showCaliper: boolean) => {
+    parts.add(tire, new THREE.CylinderGeometry(r, r, width, 12).rotateZ(Math.PI / 2).translate(x, r, z));
+    parts.add(rimMat, new THREE.CylinderGeometry(r * (id === 'v800' ? 0.72 : 0.66), r * (id === 'v800' ? 0.72 : 0.66), width + 0.014, 12)
+      .rotateZ(Math.PI / 2).translate(x + side * 0.004, r, z));
+    parts.add(hubMat, new THREE.CylinderGeometry(r * (id === 'v800' ? 0.18 : 0.34), r * (id === 'v800' ? 0.18 : 0.34), width + 0.024, 8)
+      .rotateZ(Math.PI / 2).translate(x + side * 0.008, r, z));
+    if (showCaliper) {
+      parts.box(caliperMat, v(x + side * (width * 0.36), r + 0.02, z + 0.14), v(0.05, 0.18, 0.075));
+    }
+  };
+
+  const centerZ = spec.axleCenterZ ?? 0;
+  for (let i = 0; i < 4; i++) {
+    const side: -1 | 1 = i % 2 ? 1 : -1;
+    const x = side * spec.wheelTrackHalf;
+    const z = centerZ + (i < 2 ? -1 : 1) * spec.wheelBaseHalf;
+    addWheel(x, z, side, id === 'su7');
+    if (id === 'heavy-truck' && i >= 2) {
+      // 双后桥内外双胎，与玩家重卡完全一致
+      const innerX = x - side * 0.249;
+      addWheel(innerX, z, side, false);
+      addWheel(x, z + 1.08, side, false);
+      addWheel(innerX, z + 1.08, side, false);
+    }
+  }
+  return parts;
 }
 
 /** 平路上的底盘高度，展台与驾驶共用。射线悬架的静态压缩量约 7.3 cm。 */

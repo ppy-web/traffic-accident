@@ -224,8 +224,20 @@ export class PresenterComponent extends Component {
     this.ctx.roadView.setWeather(weather);
     this.lights.update(this.ctx.carView.root, state.originOffsetZ, showroom ? 0 : weather.night,
       weather.rain, this.ctx.quality.preset.tier !== 'Q0');
-    this.ctx.trafficView.update(state.traffic, state.originOffsetZ, state.alpha,
-      playerS, state.cargo, viewRange, signalTime, screen.reducedMotion, state.roadHazards, weather.night);
+    this.ctx.trafficView.update(
+      state.traffic,
+      state.originOffsetZ,
+      state.alpha,
+      playerS,
+      state.cargo,
+      viewRange,
+      signalTime,
+      screen.reducedMotion,
+      state.roadHazards,
+      weather.night,
+      state.vehicle,
+      !!state.pose.reversing,
+    );
 
     this.ctx.updateLighting(state.originOffsetZ - this.ctx.carView.root.position.z, speedKmh, exposureBoost,
       weather, screen.reducedMotion ? 0 : state.simTime);

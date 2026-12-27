@@ -222,8 +222,15 @@ export class ExtraTrafficMeshes {
     this.signalLights = new THREE.InstancedMesh(lampGeo, lampMat, 96);
     this.signalLights.frustumCulled = false;
     this.signalLights.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.signalLights.visible = false;
     this.signalLights.count = 0;
     this.root.add(this.signalLights);
+  }
+
+  setShadowsEnabled(enabled: boolean): void {
+    for (const k of EXTRA_KINDS) {
+      this.batches[k].castShadow = enabled;
+    }
   }
 
   private makeBatch(geo: THREE.BufferGeometry, mat: THREE.Material): THREE.InstancedMesh {
@@ -232,6 +239,7 @@ export class ExtraTrafficMeshes {
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    mesh.visible = false;
     mesh.count = 0;
     this.root.add(mesh);
     return mesh;
@@ -293,11 +301,17 @@ export class ExtraTrafficMeshes {
 
   commit(): void {
     for (const k of EXTRA_KINDS) {
-      this.batches[k].count = this.counts[k];
-      this.batches[k].instanceMatrix.needsUpdate = true;
+      const count = this.counts[k];
+      const mesh = this.batches[k];
+      mesh.count = count;
+      mesh.visible = count > 0;
+      if (count > 0) mesh.instanceMatrix.needsUpdate = true;
     }
     this.signalLights.count = this.signalCount;
-    this.signalLights.instanceMatrix.needsUpdate = true;
-    if (this.signalLights.instanceColor) this.signalLights.instanceColor.needsUpdate = true;
+    this.signalLights.visible = this.signalCount > 0;
+    if (this.signalCount > 0) {
+      this.signalLights.instanceMatrix.needsUpdate = true;
+      if (this.signalLights.instanceColor) this.signalLights.instanceColor.needsUpdate = true;
+    }
   }
 }
