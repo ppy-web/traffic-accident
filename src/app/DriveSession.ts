@@ -243,7 +243,7 @@ export class DriveSession {
     this.audio.unlock();
     const state = next.getReadonlyState();
     this.store.patch({ practiceOriginal: original, result: null, paused: false, replay: false,
-      policeAlert: { status: 'none', remaining: 0, duration: 0, seq: 0 }, policeSiren: false,
+      policeAlert: { status: 'none', remaining: 0, duration: 0, seq: 0 }, policeSiren: !!state.sirenActive,
       cameraMode: 'chase', incident: state.incident, damagePct: Math.round(state.damagePct),
       speedKmh: Math.round(state.pose.speedKmh), distanceKm: state.distanceMeters / 1000 });
   };

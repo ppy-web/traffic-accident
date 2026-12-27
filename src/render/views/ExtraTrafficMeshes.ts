@@ -255,7 +255,7 @@ export class ExtraTrafficMeshes {
     halfW: number,
     halfL: number,
     height: number,
-    opts: { hazard?: boolean; wrongWay?: boolean; reversing?: boolean; blinkOn: boolean },
+    opts: { indicator?: -1 | 1; hazard?: boolean; wrongWay?: boolean; reversing?: boolean; blinkOn: boolean },
   ): void {
     const pushLamp = (lx: number, ly: number, lz: number, sx: number, sy: number, hex: number) => {
       if (this.signalCount >= 96) return;
@@ -281,10 +281,11 @@ export class ExtraTrafficMeshes {
         pushLamp(s * (halfW * 0.62), y, halfL + 0.08, 1.5, 1.3, 0xffffff);
       }
     }
-    if (opts.hazard && opts.blinkOn) {
+    if ((opts.hazard || opts.indicator) && opts.blinkOn) {
       // 危险双闪琥珀灯（前后两侧同步闪烁）
       const zEnd = opts.wrongWay ? -halfL - 0.1 : halfL + 0.1;
       for (const s of [-1, 1]) {
+        if (!opts.hazard && opts.indicator !== s) continue;
         pushLamp(s * (halfW * 0.78), y + 0.06, zEnd, 1.45, 1.35, 0xffaa00);
       }
     }

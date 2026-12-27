@@ -200,9 +200,9 @@ export class TrafficView {
         }
       }
       // 渲染双闪、逆行远光、倒车白灯等高辨识信号
-      if ((car.hazardLights || car.wrongWay || car.reversing) && !car.smashed && Math.abs(car.s - playerS) < 260) {
+      if ((car.indicator || car.hazardLights || car.wrongWay || car.reversing) && !car.smashed && Math.abs(car.s - playerS) < 260) {
         this.extras.addSignals(this.dummy, wid / 2, len / 2, hei, {
-          hazard: car.hazardLights,
+          hazard: car.hazardLights, indicator: car.indicator,
           wrongWay: car.wrongWay,
           reversing: car.reversing,
           blinkOn,

@@ -306,6 +306,7 @@ export class FrameRing {
     this.data[base + 7] = pose.rotation.w;
     this.data[base + 8] = pose.forwardSpeedMs;
     this.data[base + 9] =
+      (input?.sirenActive ? 512 : 0) |
       (pose.braking ? 1 : 0) |
       (pose.reversing ? 2 : 0) |
       (pose.brakeFailed ? 4 : 0) |
@@ -333,6 +334,7 @@ export class FrameRing {
         (car.smashed ? 16384 : 0) |
         (car.honking ? 32768 : 0) |
         (car.blockade ? 65536 : 0) |
+        (car.indicator === -1 ? 524288 : car.indicator === 1 ? 1048576 : 0) |
         (car.wrecked ? 131072 : 0) | (car.exploded ? 262144 : 0);
       this.data[o] = car.id;
       this.data[o + 1] = car.x;
@@ -628,6 +630,7 @@ export class FrameRing {
         blockade: (flags & 65536) !== 0,
         wrecked: (flags & 131072) !== 0,
         exploded: (flags & 262144) !== 0,
+        indicator: flags & 524288 ? -1 : flags & 1048576 ? 1 : undefined,
         launchY,
         launchPitch,
         launchRoll,
@@ -665,7 +668,7 @@ export class FrameRing {
       traffic,
       cargo,
       roadHazards,
-      input,
+      input: playerFlags & 512 ? { ...input, sirenActive: true } : input,
     };
   }
 
@@ -710,6 +713,7 @@ export function copyCombat(state: CombatState): CombatState {
 }
 
 export interface IncidentSnapshotEntry {
+  sirenActive?: boolean;
   combat?: CombatSnapshot;
   schedule?: SchedulerSnapshot;
   rampMeters?: number;

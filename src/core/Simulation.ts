@@ -128,6 +128,7 @@ export interface SimReadonlyState {
   impacts: readonly MergedImpact[];
   result: Result | null;
   replay: boolean;
+  sirenActive?: boolean;
   arcade: ArcadeStats;
   combat?: CombatState;
   rampMeters?: number;
@@ -509,6 +510,7 @@ export class Simulation {
         s: playerS,
         x: this.prevPose.position.x,
         speed: -this.prevPose.linearVelocity.z,
+        sirenActive: this.spec.id === 'police' && this.input.sirenActive,
       },
       judging ? this.combat.beforeStep(h, this.combatContext(this.prevPose), overrides) : overrides,
       this.cargo,
@@ -965,6 +967,7 @@ export class Simulation {
     this.recorder.snapshots.save({
       highlights: { ...this.highlights },
       incidentId,
+      sirenActive: this.input.sirenActive,
       combat: this.mode === 'arcade' ? this.combat.snapshot() : undefined,
       schedule: this.combat.state.pursuit?.id === incidentId ? this.scheduler.snapshotSchedule() : undefined,
       rampMeters: this.rampMeters,
@@ -1029,6 +1032,7 @@ export class Simulation {
     this.police.reset();
     this.input = { throttle: 0, brake: 0, steer: 0 };
     this.slowRemaining = 0;
+    this.input.sirenActive = entry.sirenActive;
     this.completedBefore = entry.completedCount ?? 0;
     this.result = null;
     this.replaySample = null;
@@ -1102,6 +1106,7 @@ export class Simulation {
       impacts: this.impacts.records,
       result: this.result,
       replay: replay !== null,
+      sirenActive: replay ? replay.input.sirenActive : this.input.sirenActive,
       arcade: this.arcadeRewards.snapshot(),
       policeAlert: replay ? { ...EMPTY_POLICE_ALERT } : this.police.snapshot(),
       lastSmash: this.lastSmash,

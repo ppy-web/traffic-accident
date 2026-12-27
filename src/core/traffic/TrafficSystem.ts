@@ -8,6 +8,7 @@ import { pickArcadeKind, VEHICLE_KIND_SPECS, type VehicleKind } from './VehicleK
 
 export type Lane = 0 | 1 | 2 | 3;
 interface RoadUser {
+  sirenActive?: boolean;
   s: number;
   x: number;
   speed: number;
@@ -38,6 +39,7 @@ export interface TrafficCar extends RoadUser {
   punctureSec?: number;
   /** 危险报警双闪灯 */
   hazardLights?: boolean;
+  indicator?: -1 | 1;
   /** 正在高速倒车 */
   reversing?: boolean;
   /** 在正向车道内逆向驶来 */
@@ -316,6 +318,42 @@ export class TrafficSystem {
   }
 
   // 简化 MOBIL：有显著加速度收益、后车无需急刹且目标车道有空位时才变道。
+  /** 同车道整车让道前检查前后两秒的纵向间距。相邻车只在本车道内靠边。 */
+  private yieldToSiren(car: TrafficCar, player: RoadUser): number | undefined {
+    const ahead = car.s - player.s;
+    if (!player.sirenActive || player.speed < 0 || ahead < 15 || ahead > 90 ||
+        car.direction < 0 || car.lane === 3 || car.rogue || car.bounty || car.hazardLights ||
+        car.wrongWay || car.reversing || car.blockade || car.wrecked || car.disabledSec) return;
+    const center = getForwardLaneCenterX(car.lane);
+    const dx = center - player.x;
+    const width = HIGHWAY_SPEC.laneWidth;
+    if (Math.abs(dx) > 1.5 * width) return;
+    if (Math.abs(dx) > width / 2) {
+      const side = dx < 0 ? -1 : 1;
+      car.indicator = side;
+      return center + side * Math.min(0.42, (width - vehicleWidth(car)) / 2 - 0.16);
+    }
+    if (Math.abs(car.x - center) > 0.4) return center;
+    for (const lane of LANES) {
+      if (Math.abs(lane - car.lane) !== 1) continue;
+      const x = getForwardLaneCenterX(lane);
+      const blocked = this.cars.some(other => {
+        if (other === car || other.smashed || (other.lane !== lane && Math.abs(other.x - x) > 2.4)) return false;
+        if (other.direction < 0) return false;
+        const gap = other.s - car.s;
+        const relative = (other.wrongWay || other.reversing ? -other.speed : other.speed) - car.speed;
+        const clearance = (vehicleLength(car) + vehicleLength(other)) / 2 + 9;
+        return Math.abs(gap) < clearance || Math.sign(gap) * (gap + 2.3 * relative) < clearance;
+      });
+      if (blocked) continue;
+      car.indicator = lane < car.lane ? -1 : 1;
+      car.lane = lane;
+      car.cooldown = 6;
+      return x;
+    }
+    return center;
+  }
+
   private chooseLane(car: TrafficCar, player: RoadUser, current: number): void {
     if (car.direction < 0 || car.lane === 3 || car.wrongWay || car.reversing || car.smashed) return;
     if (VEHICLE_KIND_SPECS[vehicleKind(car)].innateRogue) return;
@@ -345,6 +383,7 @@ export class TrafficSystem {
     for (const car of this.cars) {
       car.prevS = car.s;
       car.prevX = car.x;
+      car.indicator = undefined;
       car.cooldown = Math.max(0, car.cooldown - h);
 
       // 已被街机模式撞飞的违规目标：高抛翻滚飞出高速，随后在远端重置回收
@@ -491,7 +530,8 @@ export class TrafficSystem {
           a = leader ? Math.min(desired, acceleration({ ...car, cruise: Math.max(42, override.approachSpeed) }, leader)) : desired;
         }
         if (override?.braking) a = Math.min(a, override.brakeDecel ?? -7);
-        if (!override) this.chooseLane(car, player, a);
+        const yieldX = override ? undefined : this.yieldToSiren(car, player);
+        if (!override && yieldX === undefined) this.chooseLane(car, player, a);
         car.braking = !override?.ignoreLeader && a < -0.8;
         car.speed = Math.max(0, car.speed + a * h);
         car.s += car.direction * car.speed * h;
@@ -507,8 +547,8 @@ export class TrafficSystem {
         const laneCenter = car.direction === 1
           ? getForwardLaneCenterX(car.lane)
           : getOppositeLaneCenterX(car.lane === 3 ? 2 : car.lane);
-        const target = (override?.targetX ?? laneCenter) + wobbleOffset;
-        const limit = override?.lateralSpeed ?? (wobbleAmp > 0 ? 2.8 : 1.6);
+        const target = (override?.targetX ?? yieldX ?? laneCenter) + wobbleOffset;
+        const limit = override?.lateralSpeed ?? (yieldX !== undefined ? 2.45 : wobbleAmp > 0 ? 2.8 : 1.6);
         const gain = override?.lateralSpeed ? 4 : (wobbleAmp > 0 ? 2.5 : 2);
         const lateral = Math.max(-limit, Math.min(limit, (target - car.x) * gain));
         car.x += lateral * h;

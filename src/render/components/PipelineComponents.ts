@@ -110,7 +110,9 @@ export class SimulationComponent extends Component {
     if (this.ctx.executionOrderLog.length < 10) {
       this.ctx.executionOrderLog.push('Simulation(10)');
     }
-    if (!this.ctx.uiStore.snapshot.paused && !this.ctx.uiStore.snapshot.result) this.ctx.sim.setInput(this.ctx.latestInput.controls);
+    if (!this.ctx.uiStore.snapshot.paused && !this.ctx.uiStore.snapshot.result) this.ctx.sim.setInput({
+      ...this.ctx.latestInput.controls, sirenActive: this.ctx.uiStore.snapshot.policeSiren,
+    });
     const activeHorn = !this.ctx.uiStore.snapshot.home && !this.ctx.uiStore.snapshot.paused &&
       !this.ctx.uiStore.snapshot.result && !this.ctx.uiStore.snapshot.replay &&
       !this.ctx.uiStore.snapshot.highlight && this.ctx.latestInput.horn;
@@ -165,7 +167,7 @@ export class PresenterComponent extends Component {
     const screen = this.ctx.uiStore.snapshot;
     const signalTime = screen.home ? state.realTime : state.simTime;
     this.ctx.carView.setVehicle(state.vehicle);
-    const sirenLightsOn = screen.home || screen.policeSiren || state.policeAlert.status !== 'none';
+    const sirenLightsOn = screen.home || state.sirenActive || screen.policeSiren || state.policeAlert.status !== 'none';
     const coasting = screen.highlight && screen.result?.reason === 'exit';
     const pose = coasting ? exitCoast(state.pose, state.distanceMeters, this.ctx.session.highlightProgress,
       this.ctx.sim.spec.wheelRadius) : state.pose;
