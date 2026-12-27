@@ -506,5 +506,6 @@
   "target-ebike": "E-bike",
   "target-tractor": "Tractor",
   "target-police": "Patrol",
-  "judgeItem-oil-banana": "Oil peel"
+  "judgeItem-oil-banana": "Oil peel",
+  "judgeItem-grapple-net": "Magnet net"
 }

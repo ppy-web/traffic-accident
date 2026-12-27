@@ -1,4 +1,5 @@
 import { vehicleLength, vehicleWidth, type TrafficCar } from '../traffic/TrafficSystem';
+import { identifyTarget } from './JudgeLedger';
 import type { ItemKind } from './ItemSystem';
 
 export interface Projectile {
@@ -8,6 +9,7 @@ export interface Projectile {
   age: number;
   kind: ItemKind;
   hostile: boolean;
+  targetId?: number;
 }
 
 const missileSpeed = 150;
@@ -16,6 +18,21 @@ const frogSpeed = 115;
 const frogRange = 140;
 const empRadius = 28;
 const empDuration = 0.85;
+
+export function aimNet(cars: readonly TrafficCar[], s: number, x: number) {
+  let closest = 80;
+  let targetId: number | undefined;
+  for (const car of cars) {
+    const ds = car.s - s;
+    const dx = Math.abs(car.x - x);
+    if (ds <= 0 || ds > closest || dx > 1.4 + ds * 0.42 || car.smashed || car.direction < 0 || car.disabledSec) continue;
+    const identity = identifyTarget(car);
+    if (identity === 'civilian' || identity === 'police') continue;
+    const distance = Math.hypot(ds, dx);
+    if (distance <= closest) { closest = distance; targetId = car.id; }
+  }
+  return targetId === undefined ? null : { targetId };
+}
 
 export function aimMissile(cars: readonly TrafficCar[], s: number, x: number) {
   let closest = Infinity;
@@ -33,8 +50,13 @@ export function aimMissile(cars: readonly TrafficCar[], s: number, x: number) {
 }
 
 export function fire(
-  shots: Projectile[], id: number, kind: ItemKind, s: number, x: number, hostile = false,
+  shots: Projectile[], id: number, kind: ItemKind, s: number, x: number, hostile = false, targetId?: number,
 ): boolean {
+  if (kind === 'grapple-net') {
+    if (targetId === undefined || shots.some(p => p.targetId === targetId)) return false;
+    shots.push({ id, kind, s, x, age: 0, hostile: false, targetId });
+    return true;
+  }
   const flies = kind === 'frog' || kind === 'missile';
   if (flies && shots.filter(p => p.kind === 'missile' || p.kind === 'frog').length >= 3) return false;
   if (kind === 'oil-banana' && shots.filter(p => p.kind === kind).length >= 3) return false;
@@ -60,6 +82,20 @@ export function stepProjectiles(
     const p = shots[i]!;
     const first = p.age === 0;
     p.age += h;
+    if (p.kind === 'grapple-net') {
+      const target = cars.find(c => c.id === p.targetId && !c.smashed);
+      if (!target || p.age > 0.85) { shots.splice(i, 1); continue; }
+      const ds = target.s - p.s;
+      const dx = target.x - p.x;
+      const fraction = Math.min(1, 190 * h / Math.max(0.01, Math.hypot(dx, ds)));
+      p.x += dx * fraction;
+      p.s += ds * fraction;
+      if (fraction === 1) {
+        hit(target, p.kind);
+        shots.splice(i, 1);
+      }
+      continue;
+    }
     if (p.kind === 'oil-banana') {
       // 固定在道路坐标，单次触发。跟车碾过油膜或 8 秒后回收。
       const target = cars.find(car => car.direction > 0 && !car.smashed && car.s < s &&

@@ -35,6 +35,7 @@ export interface TrafficCar extends RoadUser {
   hp?: number;
   counterCooldown?: number;
   disabledSec?: number;
+  tethered?: boolean;
   slipSec?: number;
   punctureSec?: number;
   /** 危险报警双闪灯 */
@@ -416,6 +417,12 @@ export class TrafficSystem {
         const minX = car.direction > 0 ? HIGHWAY_SPEC.medianWidth / 2 + halfWidth : -TOTAL_ROAD_WIDTH / 2 + halfWidth;
         const maxX = car.direction > 0 ? TOTAL_ROAD_WIDTH / 2 - halfWidth : -HIGHWAY_SPEC.medianWidth / 2 - halfWidth;
         car.x = Math.min(maxX, Math.max(minX, car.x - Math.sin(sway) * Math.min(7, car.speed) * h));
+        if (car.tethered) {
+          const rail = car.x < (minX + maxX) * 0.5 ? minX : maxX;
+          car.x += (rail - car.x) * Math.min(1, 7 * h);
+          car.lane = rail === minX ? 0 : 2;
+          if (!car.disabledSec) car.tethered = false;
+        }
         if (!car.disabledSec && !car.slipSec) car.hazardLights = false;
         continue;
       }
@@ -582,6 +589,7 @@ export class TrafficSystem {
     car.prevX = car.x = laneCenter;
     car.speed = car.cruise;
     car.bounty = car.hp = car.counterCooldown = undefined;
+    car.tethered = false;
     car.slipSec = car.disabledSec = undefined;
     car.loaded = car.truck;
     car.smashed = false;

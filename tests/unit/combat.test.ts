@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CombatSystem, emptyCombatState, type CombatContext } from '../../src/core/combat/CombatSystem';
 import { ItemSystem, ITEM_KINDS } from '../../src/core/combat/ItemSystem';
 import { captureReward, identifyTarget } from '../../src/core/combat/JudgeLedger';
-import { aimMissile, fire, stepProjectiles, type Projectile } from '../../src/core/combat/Projectiles';
+import { aimMissile, aimNet, fire, stepProjectiles, type Projectile } from '../../src/core/combat/Projectiles';
 import type { Incident } from '../../src/core/model';
 import { ArcadeRewards } from '../../src/core/scoring/ArcadeRewards';
 import { TrafficSystem, type TrafficCar } from '../../src/core/traffic/TrafficSystem';
@@ -145,7 +145,18 @@ describe('道具箱与判定', () => {
     expect(first.reward.validHitCount).toBe(1);
     if (kind === 'frog') expect(first.reward.popup?.key).toBe('bonusMilkFrog');
     if (kind === 'emp') expect(first.target.disabledSec).toBe(3.5);
-    expect(first.target.smashed).toBe(true);
+    if (kind === 'grapple-net') {
+      expect(first.target.tethered).toBe(true);
+      expect(first.target.disabledSec).toBe(2.5);
+    } else expect(first.target.smashed).toBe(true);
+  });
+
+  it('拖网避开普通车和警车，只锁定扇区内最近的违规目标；无锁定不消耗', () => {
+    const cars = [car(1, 12), car(2, 20, { kind: 'police' }), car(3, 81, { rogue: true })];
+    expect(aimNet(cars, 0, x)).toBeNull();
+    expect(fire([], 1, 'grapple-net', 0, x)).toBe(false);
+    cars.push(car(4, 65, { rogue: true }), car(5, 50, { kind: 'etrike' }));
+    expect(aimNet(cars, 0, x)).toEqual({ targetId: 5 });
   });
 
   it('香蕉只拦后车，未命中 8 秒后回收，同屏不超过三个', () => {

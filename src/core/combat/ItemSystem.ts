@@ -1,11 +1,11 @@
 import { SeededRandom } from '../rng/SeededRandom';
 import { getForwardLaneCenterX } from '../world/HighwayConfig';
 
-export const ITEM_KINDS = ['missile', 'emp', 'frog', 'oil-banana'] as const;
+export const ITEM_KINDS = ['missile', 'emp', 'frog', 'oil-banana', 'grapple-net'] as const;
 export type ItemKind = typeof ITEM_KINDS[number];
 /** 开局优先给进攻道具，后续按投放里程逐步加入战术道具。 */
 export function availableItems(distance: number): readonly ItemKind[] {
-  return distance < 1800 ? ITEM_KINDS.slice(0, 3) : ITEM_KINDS;
+  return distance < 1800 ? ITEM_KINDS.slice(0, 3) : distance < 4000 ? ITEM_KINDS.slice(0, 4) : ITEM_KINDS;
 }
 
 export const ITEM_SLOT_COUNT = 3;

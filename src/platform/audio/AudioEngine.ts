@@ -198,6 +198,11 @@ export class AudioEngine {
 
   private launch(kind: ItemKind): void {
     if (!this.itemSfxEnabled || !this.itemBus) return;
+    if (kind === 'grapple-net') {
+      this.cue('snap', 0.72, { group: 'item', rate: 1.52 });
+      this.pulse(0, 155, 1040, 0.21, 0.29, 0, this.itemBus);
+      return;
+    }
     if (kind === 'oil-banana') {
       this.cue('slip', 0.84, { group: 'item', rate: 0.82 });
       this.pulse(0, 600, 160, 0.19, 0.33, 0, this.itemBus);

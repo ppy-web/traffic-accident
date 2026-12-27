@@ -4,7 +4,7 @@ import type { ArcadeRewards, RewardSnapshot } from '../scoring/ArcadeRewards';
 import type { TrafficCar, TrafficSystem } from '../traffic/TrafficSystem';
 import { ITEM_SLOT_COUNT, ItemSystem, type Inventory, type ItemKind, type ItemSlotIndex, type SupplySchedule } from './ItemSystem';
 import { identifyTarget } from './JudgeLedger';
-import { aimMissile, fire, stepProjectiles, type Projectile } from './Projectiles';
+import { aimMissile, aimNet, fire, stepProjectiles, type Projectile } from './Projectiles';
 import { announcePursuit, finishPursuit, pursuitOverride, type PursuitState } from './PursuitSystem';
 
 export type { ItemKind, PursuitState, Projectile };
@@ -118,7 +118,8 @@ export class CombatSystem {
     const { pursuit: p, slots, selected, projectiles } = this.live;
     this.items.supply(this.live, ctx.distance, ctx.s, ctx.x, p?.end === null, !!ctx.incidents.length);
     const slot = slots[selected];
-    if (this.pendingUse && slot && fire(projectiles, ++this.shotId, slot.kind, ctx.s, ctx.x)) {
+    const net = this.pendingUse && slot?.kind === 'grapple-net' ? aimNet(this.traffic.cars, ctx.s, ctx.x) : null;
+    if (this.pendingUse && slot && fire(projectiles, ++this.shotId, slot.kind, ctx.s, ctx.x, false, net?.targetId)) {
       this.live.lastLaunch = { id: this.shotId, kind: slot.kind, at: ctx.time };
       slot.count--;
       if (slot.count <= 0) {
@@ -177,6 +178,16 @@ export class CombatSystem {
     fx.playerHit = stepProjectiles(state.projectiles, h, cars, this.prevS, ctx.s, ctx.x, (car, kind) => {
       const identity = identifyTarget(car, ctx.incidents);
       fx.changed = true;
+      if (kind === 'grapple-net') {
+        car.disabledSec = 2.5;
+        car.speed = 0;
+        car.tethered = true;
+        if (identity === 'wanted' && p) {
+          p.counter = null;
+          this.damageTarget(p, car, 30, ctx.time, true);
+        } else this.rewards.onTargetHit(ctx.time, true);
+        return;
+      }
       if (kind === 'emp') car.disabledSec = 3.5;
       if (identity === 'wanted' && p) {
         if (kind === 'frog') car.slipSec = 1.5;
@@ -210,7 +221,9 @@ export class CombatSystem {
 
     if (p && p.end === null) this.resolvePursuit(p, target, ctx);
     if (fx.playerHit) fx.changed = true;
-    state.lock = state.slots[state.selected]?.kind === 'missile' ? aimMissile(cars, ctx.s, ctx.x) : null;
+    const kind = state.slots[state.selected]?.kind;
+    state.lock = kind === 'grapple-net' ? aimNet(cars, ctx.s, ctx.x)
+      : kind === 'missile' ? aimMissile(cars, ctx.s, ctx.x) : null;
     return fx;
   }
 

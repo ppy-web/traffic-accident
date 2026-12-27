@@ -334,6 +334,7 @@ export class FrameRing {
         (car.smashed ? 16384 : 0) |
         (car.honking ? 32768 : 0) |
         (car.blockade ? 65536 : 0) |
+        (car.tethered ? 2097152 : 0) |
         (car.indicator === -1 ? 524288 : car.indicator === 1 ? 1048576 : 0) |
         (car.wrecked ? 131072 : 0) | (car.exploded ? 262144 : 0);
       this.data[o] = car.id;
@@ -630,6 +631,7 @@ export class FrameRing {
         blockade: (flags & 65536) !== 0,
         wrecked: (flags & 131072) !== 0,
         exploded: (flags & 262144) !== 0,
+        tethered: !!(flags & 2097152),
         indicator: flags & 524288 ? -1 : flags & 1048576 ? 1 : undefined,
         launchY,
         launchPitch,

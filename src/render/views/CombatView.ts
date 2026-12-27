@@ -62,6 +62,12 @@ function supply() {
 }
 
 function projectile(kind: ItemKind): THREE.Object3D {
+  if (kind === 'grapple-net') {
+    const net = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({
+      color: 0x3cf7ff, wireframe: true, transparent: true, opacity: 0.82, depthWrite: false, toneMapped: false,
+    }));
+    return net;
+  }
   if (kind === 'oil-banana') {
     const batch = new StaticBatch();
     batch.add(new THREE.CylinderGeometry(1.72, 1.81, 0.045, 20), 0x302745, 0, 0.06, 0);
@@ -139,6 +145,7 @@ export class CombatView {
   readonly root = new THREE.Group();
   private readonly boxes: THREE.Group[] = [];
   private readonly shots = new Map<ItemKind, THREE.Object3D[]>();
+  private readonly nets: THREE.Object3D[] = [];
   private readonly wanted = marker();
   private readonly lock = reticle();
 
@@ -182,7 +189,11 @@ export class CombatView {
       }
       obj.visible = true;
       obj.position.set(p.x, 0, origin - p.s);
-      if (p.kind === 'oil-banana') {
+      if (p.kind === 'grapple-net') {
+        obj.position.y = 1.1;
+        obj.scale.setScalar(0.35 + Math.min(1.3, p.age * 5));
+        obj.rotation.z = reduced ? 0 : p.age * 7;
+      } else if (p.kind === 'oil-banana') {
         obj.scale.setScalar(Math.min(1, p.age * 7, (8 - p.age) * 4));
         if (!reduced) obj.rotation.y = Math.min(1, p.age * 3) * Math.PI;
       } else if (p.kind === 'frog') {
@@ -206,6 +217,20 @@ export class CombatView {
       }
     }
 
+    let used = 0;
+    for (const car of state.traffic) {
+      if (!car.tethered || car.smashed || Math.abs(car.s - s) > 150) continue;
+      let net = this.nets[used++];
+      if (!net) {
+        net = projectile('grapple-net');
+        this.root.add(net);
+        this.nets.push(net);
+      }
+      net.visible = true;
+      net.position.set(car.x, vehicleHeight(car) / 2, origin - car.s);
+      net.scale.set(vehicleWidth(car) * 0.76, vehicleHeight(car) * 0.82, car.truck ? 5 : 3);
+    }
+    for (; used < this.nets.length; used++) this.nets[used]!.visible = false;
     this.wanted.g.visible = this.lock.visible = false;
     const p = c.pursuit;
     if (p?.end === null) {
@@ -226,7 +251,7 @@ export class CombatView {
         this.lock.visible = true;
         this.lock.position.set(target.x, vehicleHeight(target) * .55, origin - target.s);
         this.lock.scale.set(vehicleWidth(target) * .72, vehicleHeight(target) * .65, 1);
-        (this.lock.material as THREE.MeshBasicMaterial).color.setHex(0xff362e);
+        (this.lock.material as THREE.MeshBasicMaterial).color.setHex(c.slots[c.selected]?.kind === 'grapple-net' ? 0x33eeff : 0xff362e);
       }
     }
   }
