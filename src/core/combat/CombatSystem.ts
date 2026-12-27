@@ -12,6 +12,7 @@ export { ITEM_PICKUP_COUNT, type ItemBox, type ItemSlot } from './ItemSystem';
 
 export interface CombatState extends Inventory {
   projectiles: Projectile[];
+  shieldSec?: number;
   lastLaunch?: { id: number; kind: ItemKind; at: number };
   lock: { targetId: number } | null;
   pursuit: PursuitState | null;
@@ -118,8 +119,15 @@ export class CombatSystem {
     const { pursuit: p, slots, selected, projectiles } = this.live;
     this.items.supply(this.live, ctx.distance, ctx.s, ctx.x, p?.end === null, !!ctx.incidents.length);
     const slot = slots[selected];
+    if (this.live.shieldSec) this.live.shieldSec = Math.max(0, this.live.shieldSec - h);
     const net = this.pendingUse && slot?.kind === 'grapple-net' ? aimNet(this.traffic.cars, ctx.s, ctx.x) : null;
-    if (this.pendingUse && slot && fire(projectiles, ++this.shotId, slot.kind, ctx.s, ctx.x, false, net?.targetId)) {
+    if (this.pendingUse && slot && (slot.kind === 'juggernaut'
+      ? !this.live.shieldSec
+      : fire(projectiles, ++this.shotId, slot.kind, ctx.s, ctx.x, false, net?.targetId))) {
+      if (slot.kind === 'juggernaut') {
+        this.live.shieldSec = 5;
+        this.shotId++;
+      }
       this.live.lastLaunch = { id: this.shotId, kind: slot.kind, at: ctx.time };
       slot.count--;
       if (slot.count <= 0) {
@@ -176,6 +184,7 @@ export class CombatSystem {
     if (target && p && this.ramDamage) this.damageTarget(p, target, this.ramDamage, ctx.time, false);
 
     fx.playerHit = stepProjectiles(state.projectiles, h, cars, this.prevS, ctx.s, ctx.x, (car, kind) => {
+      if (kind === 'juggernaut') return;
       const identity = identifyTarget(car, ctx.incidents);
       fx.changed = true;
       if (kind === 'grapple-net') {

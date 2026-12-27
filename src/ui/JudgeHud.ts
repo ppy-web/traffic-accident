@@ -5,6 +5,7 @@ import './styles/judge.css';
 
 const icons: Record<ItemKind, string> = {
   'grapple-net': '<path d="M4 4h16l2 9-10 9L2 13zM4 4l13 13M20 4 7 17M2 13l9-9m11 9-9-9M8 4l-2 9h12L16 4"/>',
+  juggernaut: '<path d="M12 2 3 6v6q1 7 9 10 8-3 9-10V6zM7 12l4 4 6-8"/>',
   'oil-banana': '<path d="M12 2v6Q11 18 2 17l4-4 3-8m3 3q6 11 10 8l-5-4-3-8m-2 6 1 10-4 2 1-9"/>',
   missile: '<path d="M8 15C9 8 15 4 21 3c0 6-4 12-11 13l-2-1Zm4-6-6 1-3 4 5 1m7-1-1 5-4 2v-5M6 18l-3 3"/><circle cx="16" cy="8" r="1.6"/>',
   emp: '<path d="M14 2 7 13h4l-1 9 7-12h-4zM6 6a8 8 0 0 0 0 12m12 0a8 8 0 0 0 0-12"/>',
@@ -66,7 +67,10 @@ export class JudgeHud {
       if (slot.getAttribute('aria-pressed') !== String(selected)) slot.setAttribute('aria-pressed', String(selected));
     });
     const item = c.slots[c.selected];
-    this.use.disabled = !item || s.replay || (item.kind === 'grapple-net' && !c.lock);
+    const shield = c.shieldSec ?? 0;
+    rack.classList.toggle('shielded', shield > 0);
+    if (shield > 0) rack.dataset.shield = '◆ ' + shield.toFixed(1) + ' s';
+    this.use.disabled = !item || s.replay || (item.kind === 'juggernaut' && shield > 0) || (item.kind === 'grapple-net' && !c.lock);
     const name = this.i18n.t(item ? 'judgeItem-' + item.kind : 'useItem');
     if (this.use.firstElementChild!.textContent !== name) this.use.firstElementChild!.textContent = name;
     const p = c.pursuit;

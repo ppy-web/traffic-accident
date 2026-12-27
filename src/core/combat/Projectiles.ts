@@ -52,6 +52,7 @@ export function aimMissile(cars: readonly TrafficCar[], s: number, x: number) {
 export function fire(
   shots: Projectile[], id: number, kind: ItemKind, s: number, x: number, hostile = false, targetId?: number,
 ): boolean {
+  if (kind === 'juggernaut') return false;
   if (kind === 'grapple-net') {
     if (targetId === undefined || shots.some(p => p.targetId === targetId)) return false;
     shots.push({ id, kind, s, x, age: 0, hostile: false, targetId });

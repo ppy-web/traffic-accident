@@ -516,7 +516,8 @@ export class Simulation {
       this.cargo,
     );
     this.physics.syncExitRamp?.(judging ? this.distanceMeters : null, this.prevPose.position.z);
-    this.physics.syncTraffic(this.traffic.cars, this.originOffsetZ, playerS, isArcade);
+    const shield = judging && !!this.combat.state.shieldSec;
+    this.physics.syncTraffic(this.traffic.cars, this.originOffsetZ, playerS, isArcade, shield);
     const activeInput = this.police.status === 'arrested'
       ? { throttle: 0, brake: this.spec.fragileBrakes ? 0 : 0.75, steer: 0 }
       : this.input;
@@ -550,6 +551,7 @@ export class Simulation {
         this.smashSeq,
         this.lastSmash,
         this.lastExplosion,
+        shield,
       );
       this.smashSeq = smashOutcome.smashSeq;
       this.lastSmash = smashOutcome.lastSmash;
@@ -572,7 +574,7 @@ export class Simulation {
           this.cargoBreakTime = upd.record.firstAt + (isArcade ? 0.05 : 0.18);
           if (isArcade) {
             if (upd.isNew) {
-              this.damageModel.applyReducedScratch('front', 1.5);
+              if (!shield) this.damageModel.applyReducedScratch('front', 1.5);
               this.arcadeRewards.onDebrisSmash(this.clock.simTime);
               const boom = this.rng.next() < 0.35;
               const cue: SmashCue = {
@@ -596,10 +598,14 @@ export class Simulation {
             ? { maxSingleDamage: 10, scale: 0.75 }
             : { maxSingleDamage: 20, scale: 1.15 }
           : undefined;
-        const applied = this.damageModel.applyUpdate(upd, this.spec.massKg, damageOptions);
         const hitCar = upd.record.kind === 'traffic' && upd.record.actorId !== undefined
           ? this.traffic.cars.find(c => c.id === upd.record.actorId)
           : undefined;
+        if (shield && hitCar?.kind !== 'police') {
+          if (hitCar?.bounty && upd.isNew) this.combat.ram(hitCar, 20);
+          continue;
+        }
+        const applied = this.damageModel.applyUpdate(upd, this.spec.massKg, damageOptions);
         if (isArcade && hitCar && upd.isNew) {
           if (hitCar.bounty) this.combat.ram(hitCar, upd.record.peakImpulse / this.spec.massKg);
           else if (!hitCar.rogue && !hitCar.smashed) this.arcadeRewards.onNormalCollision();
@@ -734,7 +740,7 @@ export class Simulation {
         this.roadHazards.push({ id: ++this.hazardSeq, kind: 'nails', lane, ...fx.nails,
           width: 2.5, length: 1.5, redLaneHint: true });
       }
-      if (fx.playerHit) {
+      if (fx.playerHit && !shield) {
         const damage = this.damageModel.clone();
         damage.rear += Math.min(6, 100 - this.damagePct);
         this.damageModel.setDamage(damage);

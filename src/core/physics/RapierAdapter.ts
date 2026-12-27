@@ -464,13 +464,13 @@ export class RapierAdapter implements PhysicsAdapter {
     this.cargoBody = null;
   }
 
-  syncTraffic(cars: readonly TrafficCar[], origin: number, playerS: number, softRogue = false): void {
+  syncTraffic(cars: readonly TrafficCar[], origin: number, playerS: number, softRogue = false, shield = false): void {
     const world = this.requireWorld();
     const syncRange = Math.max(150, Math.abs(this.computeForwardSpeedMs()) * 3.5);
     for (const car of cars) {
       if (car.direction < 0) continue;
       let body = this.traffic.get(car.id);
-      const skipBody = !!car.smashed || (softRogue && !!car.rogue) || Math.abs(car.s - playerS) > syncRange;
+      const skipBody = (shield && car.kind !== 'police' && !car.bounty) || !!car.smashed || (softRogue && !!car.rogue) || Math.abs(car.s - playerS) > syncRange;
       if (skipBody) {
         if (body) {
           for (let i = 0; i < body.numColliders(); i++) {

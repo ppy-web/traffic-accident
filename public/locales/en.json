@@ -507,5 +507,6 @@
   "target-tractor": "Tractor",
   "target-police": "Patrol",
   "judgeItem-oil-banana": "Oil peel",
-  "judgeItem-grapple-net": "Magnet net"
+  "judgeItem-grapple-net": "Magnet net",
+  "judgeItem-juggernaut": "Shield"
 }

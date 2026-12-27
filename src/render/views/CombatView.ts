@@ -146,17 +146,33 @@ export class CombatView {
   private readonly boxes: THREE.Group[] = [];
   private readonly shots = new Map<ItemKind, THREE.Object3D[]>();
   private readonly nets: THREE.Object3D[] = [];
+  private readonly shield = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `varying float edge;
+      void main(){vec4 p=modelViewMatrix*vec4(position,1.);
+      edge=pow(1.-abs(dot(normalize(normalMatrix*normal),normalize(-p.xyz))),2.);
+      gl_Position=projectionMatrix*p;}`,
+    fragmentShader: `varying float edge;
+      void main(){gl_FragColor=vec4(1.,.64,.06,.028+.92*edge);}`,
+  }));
   private readonly wanted = marker();
   private readonly lock = reticle();
 
   constructor() {
-    this.root.add(this.wanted.g, this.lock);
+    this.root.add(this.wanted.g, this.lock, this.shield);
   }
 
   update(state: SimReadonlyState, reduced: boolean, visible: boolean): void {
     const c = state.combat;
     this.root.visible = !!c && visible && state.mode === 'arcade' && !state.demo;
     if (!this.root.visible || !c) return;
+    this.shield.visible = !!c.shieldSec;
+    if (this.shield.visible) {
+      const pos = state.pose.position;
+      this.shield.position.set(pos.x, pos.y + 0.22, pos.z);
+      this.shield.quaternion.copy(state.pose.rotation);
+      this.shield.scale.set(1.68, 1.45, 3.15);
+    }
     const origin = state.originOffsetZ;
     const s = origin - state.pose.position.z;
     const time = reduced ? 0 : state.simTime;

@@ -15,6 +15,12 @@
   margin-right: auto;
   pointer-events: auto;
 }
+#item-rack.shielded { outline: 2px solid #ffda52; outline-offset: 3px; box-shadow: 0 0 16px #ffce4644; }
+#item-rack.shielded::after {
+  content: attr(data-shield); position: absolute; bottom: calc(100% + 4px); right: 0;
+  background: #ffda52; color: #1b2332; font: 800 12px/18px system-ui; padding: 0 7px;
+  pointer-events: none; white-space: nowrap;
+}
 #item-rack button {
   height: 48px;
   touch-action: manipulation;

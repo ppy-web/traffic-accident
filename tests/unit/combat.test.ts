@@ -1,3 +1,5 @@
+import { Simulation } from '../../src/core/Simulation';
+import { RapierAdapter } from '../../src/core/physics/RapierAdapter';
 import { describe, expect, it } from 'vitest';
 import { CombatSystem, emptyCombatState, type CombatContext } from '../../src/core/combat/CombatSystem';
 import { ItemSystem, ITEM_KINDS } from '../../src/core/combat/ItemSystem';
@@ -142,6 +144,11 @@ describe('道具箱与判定', () => {
     expect(first.state.state.slots).toEqual([{ kind: 'missile', count: 10 }, null, null]);
     expect(first.state.state.selected).toBe(0);
     expect(snap.state.slots[1]).toEqual({ kind, count: 1 });
+    if (kind === 'juggernaut') {
+      expect(first.state.state.shieldSec).toBeCloseTo(5 - 79 * h);
+      expect(first.reward.validHitCount).toBe(0);
+      return;
+    }
     expect(first.reward.validHitCount).toBe(1);
     if (kind === 'frog') expect(first.reward.popup?.key).toBe('bonusMilkFrog');
     if (kind === 'emp') expect(first.target.disabledSec).toBe(3.5);
@@ -149,6 +156,40 @@ describe('道具箱与判定', () => {
       expect(first.target.tethered).toBe(true);
       expect(first.target.disabledSec).toBe(2.5);
     } else expect(first.target.smashed).toBe(true);
+  });
+
+  it('实车穿过普通车时金钟罩保速免伤、弹飞目标，快照复现结果', async () => {
+    const sim = new Simulation(new RapierAdapter(), undefined, { mode: 'arcade', seed: 9 });
+    try {
+      await sim.init(108);
+      sim.captureIncidentSnapshot('shield');
+      const entry = sim.snapshots.get('shield')!;
+      entry.combat!.state.slots[0] = { kind: 'juggernaut', count: 1 };
+      entry.traffic = [car(1, 9, { speed: 0 })];
+      for (let i = 0; i < 2; i++) {
+        sim.restoreIncidentSnapshot('shield');
+        sim.useItem();
+        for (let k = 0; k < 30; k++) sim.update(h);
+        const state = sim.getReadonlyState();
+        expect(state.damagePct).toBe(0);
+        expect(state.traffic[0]?.smashed).toBe(true);
+        expect(state.pose.speedKmh).toBeGreaterThan(95);
+        expect(state.arcade.popup?.fromItem).toBe(true);
+      }
+    } finally { sim.dispose(); }
+  });
+
+  it('金钟罩生效 5 秒，不允许重复扣库存刷新时长', () => {
+    const combat = new CombatSystem(new TrafficSystem(), new ArcadeRewards());
+    combat.reset(9);
+    combat.state.slots[0] = { kind: 'juggernaut', count: 2 };
+    combat.use();
+    combat.beforeStep(h, ctx);
+    expect(combat.state.shieldSec).toBe(5);
+    combat.use();
+    for (let i = 0; i < 301; i++) combat.beforeStep(h, ctx);
+    expect(combat.state.shieldSec).toBe(0);
+    expect(combat.state.slots[0].count).toBe(1);
   });
 
   it('拖网避开普通车和警车，只锁定扇区内最近的违规目标；无锁定不消耗', () => {

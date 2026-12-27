@@ -1,11 +1,12 @@
 import { SeededRandom } from '../rng/SeededRandom';
 import { getForwardLaneCenterX } from '../world/HighwayConfig';
 
-export const ITEM_KINDS = ['missile', 'emp', 'frog', 'oil-banana', 'grapple-net'] as const;
+export const ITEM_KINDS = ['missile', 'emp', 'frog', 'oil-banana', 'grapple-net', 'juggernaut'] as const;
 export type ItemKind = typeof ITEM_KINDS[number];
 /** 开局优先给进攻道具，后续按投放里程逐步加入战术道具。 */
 export function availableItems(distance: number): readonly ItemKind[] {
-  return distance < 1800 ? ITEM_KINDS.slice(0, 3) : distance < 4000 ? ITEM_KINDS.slice(0, 4) : ITEM_KINDS;
+  const count = distance < 1800 ? 3 : distance < 4000 ? 4 : distance < 6500 ? 5 : 6;
+  return ITEM_KINDS.slice(0, count);
 }
 
 export const ITEM_SLOT_COUNT = 3;
@@ -91,16 +92,17 @@ export class ItemSystem {
         continue;
       }
       if (box.s < Math.min(prevS, s) - 2 || box.s > Math.max(prevS, s) + 2 || Math.abs(box.x - x) > 1.48) continue;
+      const count = box.kind === 'juggernaut' ? 1 : box.kind === 'oil-banana' || box.kind === 'grapple-net' ? 3 : ITEM_PICKUP_COUNT;
       const existing = inv.slots.find(s => s?.kind === box.kind && s.count < MAX_ITEM_STACK);
       if (existing) {
-        existing.count = Math.min(MAX_ITEM_STACK, existing.count + ITEM_PICKUP_COUNT);
+        existing.count = Math.min(MAX_ITEM_STACK, existing.count + count);
         inv.boxes.splice(i, 1);
         picked = true;
         continue;
       }
       const slot = inv.slots.indexOf(null);
       if (slot < 0) continue;
-      inv.slots[slot] = { kind: box.kind, count: ITEM_PICKUP_COUNT };
+      inv.slots[slot] = { kind: box.kind, count };
       if (!inv.slots[inv.selected]) inv.selected = slot as ItemSlotIndex;
       inv.boxes.splice(i, 1);
       picked = true;

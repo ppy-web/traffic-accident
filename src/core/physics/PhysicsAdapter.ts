@@ -49,7 +49,7 @@ export interface PhysicsAdapter {
   spawnPlayerVehicle(spec: VehicleSpec, position: Vec3, initialSpeedKmh: number): void;
   /** 将翻覆或卡住的玩家车辆一键摆正到指定安全位置，不重置车流与车损 */
   recoverVehicle(position: Vec3, speedMs?: number): void;
-  syncTraffic(cars: readonly TrafficCar[], origin: number, playerS: number, softRogue?: boolean): void;
+  syncTraffic(cars: readonly TrafficCar[], origin: number, playerS: number, softRogue?: boolean, shield?: boolean): void;
   dropCargo(truck: TrafficCar, origin: number): void;
   readCargo(origin: number): CargoPose | null;
   removeCargo(): void;
