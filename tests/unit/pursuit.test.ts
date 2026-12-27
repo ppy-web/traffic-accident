@@ -54,7 +54,7 @@ describe('通缉、反击与逮捕', () => {
 
   it('无伤判定保留累计受伤记录，进站不能洗掉追击受损，快照还原任务', () => {
     for (const damaged of [true, false]) {
-      const { combat, car, ctx } = chase();
+      const { combat, car, ctx, rewards } = chase();
       combat.state.mission = { kind: 'capture', goal: 1, progress: 0 };
       const clean = combat.snapshot();
       combat.beforeStep(h, ctx);
@@ -64,9 +64,24 @@ describe('通缉、反击与逮捕', () => {
       combat.ram(car, 1);
       combat.afterStep(h, ctx);
       expect(combat.state.mission.progress).toBe(damaged ? 0 : 1);
+      expect(rewards.snapshot().popup?.points).toBe(2000 * (damaged ? 1.3 : 1.8));
       combat.restore(clean);
       expect(combat.state.mission.progress).toBe(0);
     }
+  });
+
+  it('先快修再受伤，哪怕总损伤低于追击起点也失去无伤奖励', () => {
+    const { combat, car, p, ctx, rewards } = chase();
+    p.damageAtStart = 50;
+    combat.resupply(5000, 35);
+    const saved = combat.snapshot();
+    combat.restore(saved);
+    combat.state.pursuit!.hp = 1;
+    combat.beforeStep(h, { ...ctx, damage: 15 });
+    combat.ram(car, 2);
+    combat.afterStep(h, { ...ctx, damage: 16 });
+    expect(combat.state.pursuit?.damaged).toBe(true);
+    expect(rewards.snapshot().popup?.points).toBe(2600);
   });
 
   it('百吨王仅替代高级通缉，障碍可重试、可躲避，逮捕只给一次三车道奖励', () => {

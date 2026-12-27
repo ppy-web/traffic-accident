@@ -145,10 +145,10 @@ export class ArcadeRewards {
     return this.triggerPopup('bonusTargetHit', 60, simTime, 'smash', true, fromItem);
   }
 
-  onCapture(simTime: number, bounty: number, damage: number, elapsed: number): RewardPopup {
+  onCapture(simTime: number, bounty: number, damaged: boolean, elapsed: number): RewardPopup {
     this.captureCount++;
     // 最后一击已计入连击，抓获本身不再叠加一次。
-    return this.triggerPopup('bonusCapture', captureReward(bounty, damage, elapsed), simTime, 'smash', false);
+    return this.triggerPopup('bonusCapture', captureReward(bounty, damaged, elapsed), simTime, 'smash', false);
   }
 
   /** 撞碎掉落木箱的正向奖励 */

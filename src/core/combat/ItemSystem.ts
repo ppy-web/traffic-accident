@@ -104,10 +104,12 @@ export class ItemSystem {
     }
   }
 
-  restock(inv: Inventory): void {
+  restock(inv: Inventory, distance: number): void {
     const slot = inv.slots.indexOf(null);
     if (slot >= 0) {
-      inv.slots[slot] = { kind: this.rng.pick(ITEM_KINDS)!, count: 5 };
+      // 快修与路面补给共用解锁里程。优先填入还没有的道具，避免同类占两格。
+      const pool = availableItems(distance).filter(kind => !inv.slots.some(item => item?.kind === kind));
+      inv.slots[slot] = { kind: this.rng.pick(pool)!, count: 5 };
       if (!inv.slots[inv.selected]) inv.selected = slot as ItemSlotIndex;
     } else {
       const target = this.rng.pick(inv.slots.filter(s => s && s.count < MAX_ITEM_STACK));

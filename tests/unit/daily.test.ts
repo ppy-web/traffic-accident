@@ -66,7 +66,7 @@ describe('每日挑战', () => {
       const out = [];
       items.reset(20261227, true);
       for (let d = 0; d < 32_000; d += 13) {
-        if (changed && d === 5005) items.restock(inv);
+        if (changed && d === 5005) items.restock(inv, d);
         if (changed && d === 10010) {
           const snap = items.save();
           items.reset(42);

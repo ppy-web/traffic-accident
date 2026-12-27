@@ -30,6 +30,6 @@ export function enforcementReward(car: TrafficCar, collision: boolean, frog: boo
   };
 }
 
-export function captureReward(bounty: number, damage: number, elapsed: number): number {
-  return bounty * (1 + (damage <= 0 ? 0.5 : 0) + (elapsed <= 30 ? 0.3 : 0));
+export function captureReward(bounty: number, damaged: boolean, elapsed: number): number {
+  return bounty * (1 + (damaged ? 0 : 0.5) + (elapsed <= 30 ? 0.3 : 0));
 }

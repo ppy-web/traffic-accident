@@ -110,8 +110,10 @@ export class CombatSystem {
     return this.live.mission !== before;
   }
 
-  resupply(): void {
-    this.items.restock(this.live);
+  resupply(distance: number, repaired: number): void {
+    this.items.restock(this.live, distance);
+    const p = this.live.pursuit;
+    if (p && p.end === null) p.repaired = (p.repaired ?? 0) + repaired;
   }
 
   cycle(slot?: number): void {
@@ -277,7 +279,9 @@ export class CombatSystem {
       this.finish(ctx.time);
       return;
     }
-    if (ctx.damage > p.damageAtStart) p.damaged = true;
+    // 累加修复量，追击中先受伤再快修或先快修再受伤都不能获得无伤加成。
+    const damage = ctx.damage + (p.repaired ?? 0) - p.damageAtStart;
+    if (damage > 1e-6) p.damaged = true;
     if (p.hp === 0) {
       const fromItem = !!this.effects.blast?.fromItem;
       finishPursuit(p, car, ctx.time, true);
@@ -288,7 +292,7 @@ export class CombatSystem {
       this.effects.changed = true;
       if (p.boss === 'freight') this.items.jackpot(this.live, ctx.time, Math.max(ctx.s + 32, car.s), car.x);
       if (!p.damaged) this.credit('capture', ctx.time);
-      this.rewards.onCapture(ctx.time, p.bounty, ctx.damage - p.damageAtStart, ctx.time - p.start);
+      this.rewards.onCapture(ctx.time, p.bounty, !!p.damaged, ctx.time - p.start);
     } else if (Math.abs(car.s - ctx.s) > 600 || ctx.time - p.start >= 90) {
       this.finish(ctx.time);
     }

@@ -49,14 +49,30 @@ describe('执法身份与记账', () => {
     expect(rewards.onRogueSmash(civilian, 2, false)).toMatchObject({ key: 'bonusStrike', points: 240 * 1.5 * 3, tone: 'smash' });
     expect(rewards.onRogueSmash(police, 3, false, true)).toMatchObject({ key: 'bonusMilkFrog', points: 400 * 1.5 * 4, tone: 'smash' });
     expect(rewards.snapshot()).toMatchObject({ validHitCount: 4, combo: 4, funScore: 480 + 1152 + 1080 + 2400 });
-    expect(captureReward(2000, 0, 30)).toBe(3600);
-    expect(captureReward(4000, 0, 31)).toBe(6000);
-    expect(captureReward(4000, 1, 30)).toBe(5200);
-    expect(captureReward(4000, 1, 31)).toBe(4000);
+    expect(captureReward(2000, false, 30)).toBe(3600);
+    expect(captureReward(4000, false, 31)).toBe(6000);
+    expect(captureReward(4000, true, 30)).toBe(5200);
+    expect(captureReward(4000, true, 31)).toBe(4000);
   });
 });
 
 describe('道具箱与判定', () => {
+  it('首站不会提前解锁金钟罩或重复占格，后续站点按里程开放', () => {
+    const items = new ItemSystem();
+    const kinds = new Set();
+    for (let seed = 0; seed < 64; seed++) {
+      const inv = emptyCombatState();
+      inv.slots = [{ kind: 'missile', count: 2 }, { kind: 'frog', count: 1 }, null];
+      items.reset(seed);
+      items.restock(inv, 5000);
+      expect(['grapple-net', 'emp', 'oil-banana']).toContain(inv.slots[2]?.kind);
+      inv.slots[2] = null;
+      items.restock(inv, 15000);
+      kinds.add(inv.slots.at(-1)?.kind);
+    }
+    expect(kinds.has('juggernaut')).toBe(true);
+  });
+
   it('里程刷新可复现，追击加密，每次拾取 10 个，同类叠加至 99，两格异类满后不吞第三个箱子', () => {
     function supplies(chase: boolean) {
       const items = new ItemSystem();

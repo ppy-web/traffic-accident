@@ -710,10 +710,11 @@ export class Simulation {
         if (combat.pit?.center !== center) combat.pit = { center, elapsed: 0 };
         if (this.damagePct < 100 && serviceStep(combat.pit, this.distanceMeters, nextPose.position.x,
           nextPose.speedKmh, deltaZ, h, this.clock.simTime)) {
+          const previousDamage = this.damagePct;
           this.damageModel.repair(35);
           this.physics.repairVehicle?.();
           nextPose = this.physics.getVehiclePose();
-          this.combat.resupply();
+          this.combat.resupply(this.distanceMeters, previousDamage - this.damagePct);
           this.arcadeRewards.clearCombo();
           exact = true;
         }
