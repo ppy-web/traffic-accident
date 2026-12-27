@@ -318,17 +318,14 @@ export class GameHud {
       count: daily.attempts, score: daily.bestScore.toLocaleString(this.i18n.current),
     }) : hint;
     info.title = hint;
-    info.classList.toggle('challenge', !daily && !!spec.fragileBrakes);
-    element('key-drive').textContent = this.i18n.t(spec.fragileBrakes ? 'keyAccelerate' : 'keyThrottle');
-    element('key-stop').textContent = this.i18n.t(spec.fragileBrakes ? 'keyBrakeFailure' : 'keyReverse');
+    element('key-drive').textContent = this.i18n.t('keyThrottle');
+    element('key-stop').textContent = this.i18n.t('keyReverse');
     const hideSirenKey = id !== 'police';
     element('key-siren-dt').hidden = hideSirenKey;
     element('key-siren-dd').hidden = hideSirenKey;
-    element('pad-drive').textContent = this.i18n.t(spec.fragileBrakes ? 'keyAccelerate' : 'keyThrottle');
-    element('pad-stop').textContent = this.i18n.t(spec.fragileBrakes ? 'keyBrakeFailure' : 'keyReverse');
-    element('touch-tip').textContent = this.i18n.t(spec.fragileBrakes ? 'challengeTip' : 'mobileTip', {
-      sway: spec.swayAboveKmh ?? 0,
-    });
+    element('pad-drive').textContent = this.i18n.t('keyThrottle');
+    element('pad-stop').textContent = this.i18n.t('keyReverse');
+    element('touch-tip').textContent = this.i18n.t('mobileTip');
     element('traffic-rules').textContent = this.i18n.t('trafficRules', { limit: WRONG_WAY_LIMIT_METERS / 1000 });
   }
 
