@@ -56,6 +56,13 @@ export async function checkLayout(screen) {
     if (el.getBoundingClientRect().width > 0 && el.scrollWidth > el.clientWidth + 2)
       issues.push((el.id || el.className)+' overflows by '+(el.scrollWidth-el.clientWidth));
   }
+  if (screen === 'result') {
+    const slot = document.getElementById('showroom').getBoundingClientRect();
+    const poster = document.getElementById('btn-poster').getBoundingClientRect();
+    const hint = document.querySelector('#showroom .drag-label').getBoundingClientRect();
+    if (!poster.width || poster.left < slot.left - 1 || poster.bottom > slot.bottom + 1 || poster.top < slot.top - 1 ||
+        poster.right > hint.left + 1) issues.push('poster action overlaps drag hint or leaves showroom');
+  }
   if (screen === 'controls' || screen === 'settings') {
     const section = document.getElementById(screen);
     if (section.scrollHeight > section.clientHeight + 1) issues.push(screen + ' needs scrolling');

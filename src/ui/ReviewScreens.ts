@@ -1,4 +1,5 @@
 import { persona, personaValues, pickArcadePersona, type AppCommands, type Biome, type HudSnapshot, type Incident, type Result } from '../app/UIStore';
+import { vehicles } from '../platform/i18n/VehicleNames';
 import type { I18n } from '../platform/i18n/I18n';
 import { iconMarkup } from './icons';
 
@@ -24,7 +25,6 @@ const reasons = {
   arrested: 'endArrested', policeCrash: 'endPoliceCrash', exit: 'judgeExit',
 };
 const bestLabels = { judgeScore: 'judgePoints', stageReached: 'judgeStage', captureCount: 'judgeCaptures' };
-const vehicles = { 'sedan-v1': 'vehicleSedan', police: 'vehiclePolice', su7: 'vehicleSu7', v800: 'vehicleV800', minivan: 'vehicleMinivan', 'heavy-truck': 'vehicleTruck' };
 const stoppedByPolice = (r: Result) => r.reason === 'arrested' || r.reason === 'policeCrash';
 const replayLabel = (r: Result) => stoppedByPolice(r) || r.reason === 'exit' ? 'replayEnd' : r.incident ? 'replayLast' : 'replayCrash';
 const impacts = { traffic: 'hitTraffic', guardrail: 'hitRail', debris: 'hitDebris', unknown: 'hitOther' };
@@ -84,6 +84,7 @@ export class ReviewScreens {
   constructor(private readonly i18n: I18n, private readonly commands: AppCommands) {
     const click = (id: string, run: () => void) => element(id).addEventListener('click',run);
     click('btn-restart', commands.restart);
+    click('btn-poster', () => void this.downloadPoster());
     click('btn-result-home', commands.backHome);
     click('btn-skip', () => {
       if (this.shown?.reason === 'exit') this.celebrated = this.shown;
@@ -162,7 +163,29 @@ export class ReviewScreens {
     return stage === 4 ? this.t('judgeEndless') : this.t('judgeStageNumber', { n: stage });
   }
 
+  private async downloadPoster(): Promise<void> {
+    const button = element('btn-poster') as HTMLButtonElement;
+    if (button.disabled) return;
+    const result = this.shown;
+    const caption = element('poster-caption');
+    button.disabled = true;
+    let status: string;
+    try {
+      await this.commands.savePoster();
+      status = 'posterReady';
+    } catch {
+      status = 'posterRetry';
+    } finally { button.disabled = false; }
+    if (this.shown !== result) return;
+    caption.textContent = this.t(status);
+    window.clearTimeout(this.posterTimer);
+    this.posterTimer = window.setTimeout(() => { caption.textContent = this.t('posterSave'); }, 2400);
+  }
+
+  private posterTimer = 0;
+
   private summary(r: Result, s: HudSnapshot): void {
+    element('poster-caption').textContent = this.t('posterSave');
     const scored = r.score !== null;
     const isArcade = r.gameMode === 'arcade';
     const police = stoppedByPolice(r);

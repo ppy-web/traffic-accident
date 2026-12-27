@@ -542,5 +542,11 @@
   "dailyStart": "Start daily",
   "dailyStats": "{day}  ·  Runs {count}  ·  Best {score}",
   "dailyAgain": "Retry daily",
-  "dailyTemporary": "Session only"
+  "dailyTemporary": "Session only",
+  "posterBrand": "HIGHWAY JUDGE",
+  "posterGrade": "GRADE",
+  "posterSeed": "SEED",
+  "posterSave": "Save card",
+  "posterReady": "PNG ready",
+  "posterRetry": "Retry export"
 }

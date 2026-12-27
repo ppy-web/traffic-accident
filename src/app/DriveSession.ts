@@ -20,6 +20,9 @@ export class DriveSession {
   private freeVehicle?: PlayerVehicle;
   private checkDayAt = 0;
   private driveId = '';
+  private startedOn = '';
+
+  get driveDay(): string { return this.startedOn; }
   private lastRecoverMs = -Infinity;
   private highlightEnd = 0;
   private highlightTime = 0;
@@ -117,6 +120,7 @@ export class DriveSession {
       this.official.startDemo(daily?.seed ?? this.nextSeed(), PLAYER_VEHICLES[vehicle]);
       this.audio.setBgmContext({ ducked: true, speedKmh: 80 });
     } else {
+      this.startedOn = daily?.day ?? localDay();
       this.driveId = Date.now() + '-' + Math.random().toString(36).slice(2);
       this.audio.unlock();
       this.audio.setBgmContext({ ducked: false, speedKmh: 80 });

@@ -37,6 +37,27 @@ button.chamfer-box.language { padding: 0 12px; gap: 6px; min-height: 38px; font-
 .result-stats span, #damage-zones span, .score-heading > div > span { font-size: 14px; color: var(--ink-muted); }
 #showroom { position: relative; min-height: clamp(218px,36vh,420px); touch-action: none; cursor: grab; margin-block: 8px; }
 #showroom:active { cursor: grabbing; }
+#btn-poster {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  min-height: 38px;
+  padding: 0 13px;
+  gap: 7px;
+  color: #a3ffe0;
+  background: #103b3def;
+  font-size: 14px;
+  white-space: nowrap;
+  border-bottom: 2px solid #75e3bd;
+}
+#btn-poster:hover { background: #195651; }
+#btn-poster:disabled { cursor: progress; }
+@media (max-width: 680px), (max-height: 480px) {
+  #btn-poster { min-height: 32px; padding: 0 8px; font-size: 12px; gap: 4px; }
+  #btn-poster svg { width: 15px; height: 15px; }
+  .drag-label { max-width: 48%; }
+}
 #showroom:focus-visible { outline:2px solid var(--accent-yellow); outline-offset:2px; }
 .drag-label { position: absolute; top: 6px; right: 0; display: flex; gap: 6px; align-items: center; font-size: 12px; pointer-events: none; }
 .drag-label svg { width: 20px; height: 20px; }

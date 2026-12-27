@@ -10,6 +10,7 @@ const anchors = {
 /** 与驾驶场景共享 WebGL 上下文、几何和损伤材质，只改变展台副本的朝向。 */
 export class Showroom {
   private readonly scene = new THREE.Scene();
+  private readonly floor: THREE.Mesh;
   private readonly camera = new THREE.PerspectiveCamera(30,1,0.1,32);
   private readonly slot = document.getElementById('showroom')!;
   private last?: Result;
@@ -35,13 +36,14 @@ export class Showroom {
     ctx.fillRect(0,0,256,256);
     const map = new THREE.CanvasTexture(floorMap);
     map.colorSpace = THREE.SRGBColorSpace;
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(7.1,5.0),
+    const floor = this.floor = new THREE.Mesh(new THREE.PlaneGeometry(7.1,5.0),
       new THREE.MeshBasicMaterial({map,transparent:true,toneMapped:false,depthWrite:false}));
     floor.rotation.x = -Math.PI / 2;
     floor.renderOrder = -1;
     this.scene.add(key,rim,new THREE.HemisphereLight(0xe6f2ff,0x9baeb9,1.4),floor);
     let dragX = 0;
     this.slot.addEventListener('pointerdown', e => {
+      if (e.target instanceof Element && e.target.closest('button')) return;
       this.slot.setPointerCapture(e.pointerId);
       dragX = e.clientX;
     });
@@ -60,6 +62,60 @@ export class Showroom {
       const delta = (e as CustomEvent<number>).detail;
       if (Number.isFinite(delta)) this.angle += delta;
     });
+  }
+
+  /** 仅在保存时离屏重绘。独立的高清缓冲避免默认画布被浏览器清空或受手机分辨率限制。 */
+  capture(renderer: THREE.WebGLRenderer, car: CarView, result: Result): HTMLCanvasElement {
+    if (!this.model || this.last !== result || renderer.getContext().isContextLost()) {
+      throw Error('Showroom is not ready');
+    }
+    const width = 1080, height = 720;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw Error('Canvas unavailable');
+    const target = new THREE.WebGLRenderTarget(width, height, {
+      colorSpace: THREE.SRGBColorSpace, samples: Math.min(4, renderer.capabilities.maxSamples),
+    });
+    const previous = renderer.getRenderTarget();
+    const clear = renderer.getClearColor(new THREE.Color());
+    const alpha = renderer.getClearAlpha();
+    const camera = this.camera.clone();
+    this.frame(camera, car, width / height);
+    this.model.rotation.set(0, this.angle, 0);
+    const bytes = new Uint8Array(width * height * 4);
+    try {
+      this.floor.visible = false;
+      renderer.setRenderTarget(target);
+      renderer.setClearColor(0, 0);
+      renderer.clear();
+      renderer.render(this.scene, camera);
+      renderer.readRenderTargetPixels(target, 0, 0, width, height, bytes);
+    } finally {
+      this.floor.visible = true;
+      renderer.setRenderTarget(previous);
+      renderer.setClearColor(clear, alpha);
+      target.dispose();
+    }
+    // WebGL 的首行为底边。按行翻转，留出透明背景供海报合成。
+    const pixels = ctx.createImageData(width, height);
+    const stride = width * 4;
+    for (let row = 0; row < height; row++) {
+      const at = row * stride;
+      pixels.data.set(bytes.subarray(at, at + stride), (height - 1 - row) * stride);
+    }
+    if (!bytes.some((v, i) => i % 4 === 3 && v > 0)) throw Error('Empty showroom');
+    ctx.putImageData(pixels, 0, 0);
+    return canvas;
+  }
+
+  private frame(camera: THREE.PerspectiveCamera, car: CarView, aspect: number): void {
+    camera.aspect = aspect;
+    const dist = Math.max(6.1, 10.8 / aspect) * (car.spec.chassisSize.length / 4.4);
+    camera.position.set(0, .67 + dist * .295, dist);
+    camera.lookAt(0, car.spec.id === 'heavy-truck' ? 1.38 : car.spec.id === 'v800' || car.spec.id === 'minivan' ? .86 : .59, 0);
+    camera.updateProjectionMatrix();
   }
 
   reset(): void {
@@ -88,12 +144,8 @@ export class Showroom {
     renderer.setClearColor(0x10191f,1);
     renderer.clear();
     if (rect.width && rect.height) {
-      this.camera.aspect = rect.width / rect.height;
       const size = car.spec.chassisSize;
-      const dist = Math.max(6.1,10.8 / this.camera.aspect) * (size.length / 4.4);
-      this.camera.position.set(0,0.67 + dist * 0.295,dist);
-      this.camera.lookAt(0,car.spec.id === 'heavy-truck' ? 1.38 : car.spec.id === 'v800' || car.spec.id === 'minivan' ? .86 : .59,0);
-      this.camera.updateProjectionMatrix();
+      this.frame(this.camera, car, rect.width / rect.height);
       renderer.setViewport(rect.left - canvas.left,canvas.bottom - rect.bottom,rect.width,rect.height);
       renderer.render(this.scene,this.camera);
       renderer.setViewport(0,0,canvas.width,canvas.height);

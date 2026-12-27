@@ -93,6 +93,7 @@ export interface AppCommands {
   backHome(): void;
   endDrive(): void;
   restart(): void;
+  savePoster(): Promise<void>;
   startReplay(): void;
   exitReplay(): void;
   toggleReplay(): void;

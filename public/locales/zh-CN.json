@@ -542,5 +542,11 @@
   "dailyStart": "开始挑战",
   "dailyStats": "{day}  ·  已挑战 {count} 次  ·  最佳 {score} 分",
   "dailyAgain": "再刷今日纪录",
-  "dailyTemporary": "仅本次可用"
+  "dailyTemporary": "仅本次可用",
+  "posterBrand": "高速判官",
+  "posterGrade": "评级",
+  "posterSeed": "种子",
+  "posterSave": "保存战绩卡",
+  "posterReady": "已导出 PNG",
+  "posterRetry": "导出失败，重试"
 }

@@ -401,6 +401,14 @@ export class MirrorComponent extends Component {
   private readonly ctx: PipelineContext;
   private wasMirrorsVisible = false;
 
+  captureCar(): HTMLCanvasElement {
+    const { result, highlight, replay, practiceOriginal } = this.ctx.uiStore.snapshot;
+    if (!result || result.score === null || highlight || replay || practiceOriginal) {
+      throw Error('No scored result');
+    }
+    return this.showroom.capture(this.viewer.renderer, this.ctx.carView, result);
+  }
+
   constructor(ctx: PipelineContext) {
     super();
     this.ctx = ctx;

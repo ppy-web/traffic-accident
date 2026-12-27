@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 
@@ -30,6 +30,7 @@ try {
   page.setDefaultTimeout(45_000);
   const errors = [];
   page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
+  page.on('requestfailed', r => errors.push(r.url() + ' ' + r.failure()?.errorText));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)); });
   const click = selector => page.locator(selector).click();
   const visible = selector => page.locator(selector).waitFor();
@@ -101,6 +102,49 @@ try {
   const score = await page.evaluate(() => window.__M0_DEBUG__.getSnapshot().result.judgeScore);
   assert.ok(score > 0);
   assert.equal((await today()).bestScore, score);
+  // 离线导出。两次之间只旋转车辆，车身区域像素必须改变，PNG 屏幕尺寸无关。
+  const exportCard = async name => {
+    const saved = page.waitForEvent('download', { timeout: 15_000 });
+    await click('#btn-poster');
+    const download = await saved;
+    assert.equal(download.suggestedFilename(), 'highway-judge-20261227-sedan-v1.png');
+    const file = out + '/v21-poster-' + name + '.png';
+    await download.saveAs(file);
+    const bytes = await readFile(file);
+    assert.equal(bytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    assert.equal(bytes.readUInt32BE(16), 1080);
+    assert.equal(bytes.readUInt32BE(20), 1920);
+    return page.evaluate(async data => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,' + data;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = 72;
+      canvas.height = 36;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 180, 630, 720, 360, 0, 0, 72, 36);
+      return Array.from(ctx.getImageData(0, 0, 72, 36).data);
+    }, bytes.toString('base64'));
+  };
+  await page.waitForLoadState('networkidle');
+  await page.context().setOffline(true);
+  const original = await exportCard('zh');
+  await page.locator('#showroom').focus();
+  for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowLeft');
+  const rotated = await exportCard('rotated');
+  assert.ok(original.filter((v, i) => Math.abs(v - rotated[i]) > 12).length > 700);
+  // 更换语言会按需预载本地语音包，完成后再断网验证英文导出。
+  await page.context().setOffline(false);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await click('#result-overlay [data-language]');
+  await check('result');
+  await shot('result-small');
+  await page.waitForLoadState('networkidle');
+  await page.context().setOffline(true);
+  await exportCard('en');
+  await page.context().setOffline(false);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await click('#result-overlay [data-language]');
   await click('#btn-replay');
   await click('#btn-replay-exit');
   await click('#btn-timeline');

@@ -9,6 +9,7 @@ import './ui/styles/review.css';
 
 import * as THREE from 'three';
 import { Orientation, PerformanceMonitor, Viewer, type GLTFAsset } from '@xviewer.js/core';
+import { saveResultPoster } from './platform/share/ResultPoster';
 import { UIStore, type AppCommands } from './app/UIStore';
 import { randomSeed } from './core/rng/SeededRandom';
 import { Simulation, type GameMode, type ScenarioType } from './core/Simulation';
@@ -115,6 +116,7 @@ async function bootstrap(): Promise<void> {
   const session = new DriveSession(uiStore, input, cameraRig, audio, nextSeed);
   const perfOverlay = perfEnabled ? new PerfOverlay(uiStore,i18n,() => session.current?.seed ?? initialSeed) : null;
   let viewer: Viewer | null = null;
+  let mirrorComponent: MirrorComponent;
   let mirrors: MirrorSystem | null = null;
   let slowModeCustom = false;
   try {
@@ -158,6 +160,12 @@ async function bootstrap(): Promise<void> {
     backHome: session.home,
     endDrive: session.end,
     restart: session.restart,
+    savePoster: async () => {
+      const { result, daily } = uiStore.snapshot;
+      if (!result || result.score === null) throw Error('No scored result');
+      const run = { day: session.driveDay, seed: session.current.seed, daily: !!daily };
+      await saveResultPoster(mirrorComponent.captureCar(), result, run, i18n);
+    },
     startReplay: session.startReplay,
     exitReplay: session.exitReplay,
     toggleReplay: session.toggleReplay,
@@ -441,7 +449,8 @@ async function bootstrap(): Promise<void> {
     viewer.add(new PresenterComponent(ctx));
     viewer.add(new CameraRigComponent(ctx));
     viewer.add(new SpeedPostComponent(ctx));
-    viewer.add(new MirrorComponent(ctx));
+    mirrorComponent = new MirrorComponent(ctx);
+    viewer.add(mirrorComponent);
     const adjustQuality = (direction: -1 | 1) => {
       const screen = uiStore.snapshot;
       if (!viewer || screen.paused || screen.result || screen.loading || document.hidden) return;
