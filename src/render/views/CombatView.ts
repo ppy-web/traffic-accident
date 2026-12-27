@@ -3,7 +3,7 @@ import type { SimReadonlyState } from '../../core/Simulation';
 import type { ItemKind } from '../../core/combat/CombatSystem';
 import { vehicleHeight, vehicleWidth } from '../../core/traffic/TrafficSystem';
 import { cargoHeight } from '../../core/combat/BossCargo';
-import { obstacle } from './BossVehicles';
+import { DriftSmoke, obstacle } from './BossVehicles';
 import { MilkFrogMesh } from './MilkFrogMesh';
 import { StaticBatch } from './StaticBatch';
 
@@ -160,6 +160,7 @@ function repairSparks() {
 export class CombatView {
   private readonly sparks = repairSparks();
   readonly root = new THREE.Group();
+  private readonly smoke = new DriftSmoke();
   private readonly cargo: THREE.Object3D[] = [];
   private readonly boxes: THREE.Group[] = [];
   private readonly shots = new Map<ItemKind, THREE.Object3D[]>();
@@ -177,7 +178,7 @@ export class CombatView {
   private readonly lock = reticle();
 
   constructor() {
-    this.root.add(this.sparks, this.wanted.g, this.lock, this.shield);
+    this.root.add(this.smoke.mesh, this.sparks, this.wanted.g, this.lock, this.shield);
   }
 
   update(state: SimReadonlyState, reduced: boolean, visible: boolean): void {
@@ -289,10 +290,13 @@ export class CombatView {
     }
     for (; used < this.nets.length; used++) this.nets[used]!.visible = false;
     this.wanted.g.visible = this.lock.visible = false;
+    this.smoke.mesh.visible = false;
     const p = c.pursuit;
     if (p?.end === null) {
       const target = state.traffic.find(car => car.id === p.targetId);
       if (target) {
+        if (p.counter === 'smoke') this.smoke.update(
+          target.x, origin - target.s, time, p.counterUntil - state.simTime, reduced);
         const { g, health } = this.wanted;
         const scale = Math.max(1, Math.abs(target.s - s) * .04);
         g.visible = true;

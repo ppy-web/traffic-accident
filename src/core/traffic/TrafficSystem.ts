@@ -7,7 +7,7 @@ import { getForwardLaneCenterX, getOppositeLaneCenterX, HIGHWAY_SPEC, TOTAL_ROAD
 import { pickArcadeKind, VEHICLE_KIND_SPECS, type VehicleKind } from './VehicleKinds';
 
 export type Lane = 0 | 1 | 2 | 3;
-export type BossKind = 'freight';
+export type BossKind = 'freight' | 'drift';
 interface RoadUser {
   boss?: BossKind;
   sirenActive?: boolean;
@@ -80,7 +80,7 @@ export const TRAFFIC_LENGTH = 4.4;
 export const TRAFFIC_WIDTH = 1.82;
 export const TRUCK_LENGTH = 8.17;
 export const TRUCK_WIDTH = 2.34;
-export const vehicleKind = (car: RoadUser): VehicleKind => car.boss === 'freight' ? 'truck' : car.kind ?? (car.truck ? 'truck' : 'sedan');
+export const vehicleKind = (car: RoadUser): VehicleKind => car.boss === 'freight' ? 'truck' : car.boss === 'drift' ? 'sedan' : car.kind ?? (car.truck ? 'truck' : 'sedan');
 export const vehicleLength = (car: RoadUser) => car.boss === 'freight' ? 13.2 : VEHICLE_KIND_SPECS[vehicleKind(car)].length;
 export const vehicleWidth = (car: RoadUser) => VEHICLE_KIND_SPECS[vehicleKind(car)].width;
 export const vehicleHeight = (car: RoadUser) => car.boss === 'freight' ? 4.05 : VEHICLE_KIND_SPECS[vehicleKind(car)].height;
@@ -561,7 +561,8 @@ export class TrafficSystem {
         const gain = override?.lateralSpeed ? 4 : (wobbleAmp > 0 ? 2.5 : 2);
         const lateral = Math.max(-limit, Math.min(limit, (target - car.x) * gain));
         car.x += lateral * h;
-        car.yaw = car.direction < 0 ? Math.PI : -Math.atan2(lateral, Math.max(5, car.speed));
+        const driftAngle = car.boss === 'drift' ? .026 * lateral : 0;
+        car.yaw = car.direction < 0 ? Math.PI : -Math.atan2(lateral, Math.max(5, car.speed)) - driftAngle;
       }
 
       // 在雾外回收，避开同车道车辆。高速下按车速拉远回收边界。

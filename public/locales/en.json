@@ -515,5 +515,7 @@
   "rainWarning": "Rain ahead · grip drops to 88%",
   "target-freight": "Frog Hauler",
   "judgeBoss": "Boss pursuit",
-  "counter-cargo": "Cargo drop"
+  "counter-cargo": "Cargo drop",
+  "target-drift": "Drift King",
+  "counter-smoke": "Smoke & spikes"
 }

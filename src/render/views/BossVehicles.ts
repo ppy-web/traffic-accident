@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { StaticBatch } from './StaticBatch';
 import { DashboardBobblehead } from './DashboardBobblehead';
 
@@ -64,4 +65,77 @@ export function freightBoss() {
   }
   g.add(b.mesh(paint), trim.mesh(lights), shell, heads);
   return g;
+}
+
+/** 低底盘、宽体轮眉与高位固定尾翼。 */
+export function driftBoss() {
+  const g = new THREE.Group(), b = new StaticBatch(), trim = new StaticBatch();
+  const cyan = 0x1de5e5, ink = 0x141627, gold = 0xf69a1a;
+  const panel = new RoundedBoxGeometry(1, 1, 1, 2, .15);
+  b.add(panel, cyan, 0, .54, 0, 1.8, .64, 4.38);
+  b.add(panel, ink, 0, .99, .24, 1.62, .67, 2.67);
+  b.add(panel, cyan, 0, 1.325, .26, 1.42, .127, 1.55);
+  b.box(ink, 0, .86, -1.59, .94, .027, 1.03);
+  b.box(ink, 0, .2, 0, 1.84, .1, 4.42);
+  b.box(ink, 0, .66, 2.165, 1.66, .24, .095);
+  b.box(ink, 0, 1.32, 2, 1.96, .082, .34);
+  trim.box(0xeafffc, 0, .625, 2.22, .48, .14, .02);
+  trim.box(0xf05cff, 0, .183, 2.23, 1.76, .046, .026);
+  for (const side of [-1, 1]) {
+    b.box(ink, side*.6, 1.06, 1.98, .056, .51, .127);
+    b.box(cyan, side*.968, 1.33, 2, .042, .17, .4);
+    b.box(ink, side*.91, .84, -.77, .24, .092, .15);
+    b.box(gold, side*.908, .54, 0, .026, .17, 1.95);
+    trim.box(0xff354e, side*.56, .695, 2.223, .48, .091, .027);
+    trim.box(0xacfaff, side*.55, .693, -2.15, .52, .11, .1);
+    trim.box(0xfe70da, side*.928, .185, 0, .035, .046, 2.7);
+    for (const z of [-1.4, 1.4]) {
+      b.add(panel, cyan, side*.798, .59, z, .34, .42, 1.01);
+      b.add(wheel, 0x10111c, side*.86, .346, z, .33, .346, .346);
+      b.add(wheel, gold, side*1.027, .346, z, .032, .233, .233);
+      b.add(wheel, ink, side*1.043, .346, z, .033, .13, .13);
+    }
+  }
+  g.add(b.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .32, metalness: .22,
+    emissive: 0x031415 })), trim.mesh(lights));
+  return g;
+}
+
+/** 烟团沿来路散开，边缘用着色器淡出，不遮挡通缉标记。 */
+export class DriftSmoke {
+  readonly mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, uniforms: { alpha: { value: 0 } },
+    vertexShader: `
+      varying vec2 st;
+      void main(){
+        st=uv;
+        gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+      }`,
+    fragmentShader: `
+      varying vec2 st;
+      uniform float alpha;
+      void main(){
+        float r = length(st-.5)*2.;
+        gl_FragColor=vec4(.7,.86,.98, alpha*(1.-smoothstep(.08,1.,r)));
+      }`,
+  }), 16);
+  private readonly matrix = new THREE.Matrix4();
+
+  constructor() { this.mesh.frustumCulled = false; }
+
+  update(x: number, z: number, time: number, left: number, reduced: boolean) {
+    this.mesh.visible = left > 0;
+    if (!this.mesh.visible) return;
+    this.mesh.position.set(x, 0, z);
+    this.mesh.material.uniforms.alpha!.value = Math.min(.26, left) * (reduced ? .33 : 1);
+    for (let i = 0; i < 16; i++) {
+      const side = i % 2 ? 1 : -1;
+      const u = (Math.floor(i / 2) / 8 + (reduced ? 0 : time * 1.58)) % 1;
+      const size = (.95 + u * 5) * Math.sin(Math.PI * u);
+      this.matrix.makeScale(size, size * .65, 1).setPosition(side * (.65 + 1.05*u),
+        .27 + u * .95, 1.8 + u * 10);
+      this.mesh.setMatrixAt(i, this.matrix);
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
 }

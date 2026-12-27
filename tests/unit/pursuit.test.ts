@@ -86,6 +86,26 @@ describe('通缉、反击与逮捕', () => {
     expect(rewards.snapshot().captureCount).toBe(1);
   });
 
+  it('漂移王交战时可达 220 km/h，连续蛇行、烟幕只撒一次钉，控制道具打断', () => {
+    const { combat, car, p, ctx } = chase(3, 21900);
+    expect(p).toMatchObject({ boss: 'drift', hp: 180, bounty: 8000 });
+    car.s = car.prevS = 48;
+    car.counterCooldown = 0;
+    ctx.speed = 85;
+    ctx.time = .6;
+    const a = combat.beforeStep(h, ctx)[0]!;
+    expect(a.approachSpeed! * 3.6).toBeCloseTo(220);
+    expect(combat.afterStep(h, ctx).nails).toBeTruthy();
+    expect(p.counter).toBe('smoke');
+    ctx.time += 1.15;
+    const b = combat.beforeStep(h, ctx)[0]!;
+    expect(a.targetX! - b.targetX!).toBeGreaterThan(6);
+    expect(combat.afterStep(h, ctx).nails).toBeNull();
+    car.disabledSec = 1;
+    expect(combat.beforeStep(h, ctx)[0]!.targetX).toBeUndefined();
+    expect(p.counter).toBeNull();
+  });
+
   it('五种反击按相对车位互斥触发，撒钉和射击仅在开始帧发射，高级车才射击', () => {
     expect(chooseCounter(4, 3.5, false)).toBe('ram');
     expect(chooseCounter(9, 0, false)).toBe('brake');

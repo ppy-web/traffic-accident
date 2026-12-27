@@ -7,7 +7,7 @@ import { getForwardLaneCenterX } from '../world/HighwayConfig';
 import { stageAt } from '../world/StageTimeline';
 import { identifyTarget } from './JudgeLedger';
 
-type Counter = 'ram' | 'brake' | 'nails' | 'weave' | 'shot' | 'cargo';
+type Counter = 'ram' | 'brake' | 'nails' | 'weave' | 'shot' | 'cargo' | 'smoke';
 export interface PursuitState {
   id: string;
   targetId: number;
@@ -34,7 +34,7 @@ export function pursuitMilestone(index: number): number {
 /** 仅替代高级通缉，按局种子和序号抽取，不扰动车流或补给的随机序列。 */
 export function bossAt(seed: number, index: number): BossKind | undefined {
   const roll = new SeededRandom(seed ^ Math.imul(index + 1, 0x9e3779b1)).next();
-  return roll < .2 ? 'freight' : undefined;
+  return roll < .2 ? 'freight' : roll < .4 ? 'drift' : undefined;
 }
 
 export function announcePursuit(
@@ -62,7 +62,7 @@ export function announcePursuit(
   const boss = advanced ? bossAt(seed, index) : undefined;
   car.boss = boss;
   car.bounty = boss ? 8000 : advanced ? 4000 : 2000;
-  car.hp = boss ? 240 : advanced ? 160 : 100;
+  car.hp = boss === 'freight' ? 240 : boss === 'drift' ? 180 : advanced ? 160 : 100;
   car.counterCooldown = 2;
   return {
     id: `pursuit-${index + 1}`, targetId: car.id, kind: vehicleKind(car), boss,
@@ -96,18 +96,28 @@ export function pursuitOverride(
   const impaired = car.disabledSec || car.slipSec;
   if (ctx.time >= p.counterUntil || impaired) p.counter = null;
   if (!impaired && !p.counter && !car.counterCooldown && p.status === 'chasing') {
-    p.counter = p.boss === 'freight' && ds >= 34 && ds <= 120 ? 'cargo' : chooseCounter(ds, dx, advanced);
+    p.counter = p.boss === 'freight' && ds >= 34 && ds <= 120 ? 'cargo'
+      : p.boss === 'drift' && ds >= 20 && ds <= 88 ? 'smoke'
+      : chooseCounter(ds, dx, advanced);
     if (p.counter) {
-      p.counterUntil = ctx.time + (p.counter === 'weave' ? 2.2 : p.counter === 'brake' ? 1.35 : 0.85);
+      p.counterUntil = ctx.time + (p.counter === 'smoke' ? 1.8 : p.counter === 'weave' ? 2.2 : p.counter === 'brake' ? 1.35 : 0.85);
       p.counterX = ctx.x;
       car.counterCooldown = p.counter === 'cargo' ? 4.2 : hard ? 3.6 : advanced ? 4.8 : 6.4;
-      if (p.counter === 'nails' || p.counter === 'shot' || p.counter === 'cargo') fire(p.counter);
+      if (p.counter === 'smoke') fire('nails');
+      else if (p.counter === 'nails' || p.counter === 'shot' || p.counter === 'cargo') fire(p.counter);
     }
   }
 
   // 远处略慢于玩家，贴近后提速。玩家停车时目标仍有最低车速，可自然逃脱。
   const speed = Math.min(p.boss === 'freight' ? 47 : advanced ? 70 : 56, Math.max(14, ctx.speed + (ds > 65 ? -10 : ds > 15 ? -1 : 7)));
   const override: TrafficOverride = { id: car.id, approachSpeed: speed, rogue: false, hazardLights: false };
+  if (p.boss === 'drift' && !impaired) {
+    // 远处等待追近，进入交战距离才全速蛇行，低速车型仍有出手机会。
+    const phase = (ctx.time - p.start) * 2.65;
+    override.approachSpeed = Math.min(220 / 3.6, ds > 85 ? Math.max(14, ctx.speed - 11) : ctx.speed + 8);
+    override.targetX = getForwardLaneCenterX(1) + Math.sin(phase) * 3.55;
+    override.lateralSpeed = 8.7;
+  }
   if (p.counter === 'brake') {
     override.braking = true;
     override.brakeDecel = hard ? -16 : -12;
