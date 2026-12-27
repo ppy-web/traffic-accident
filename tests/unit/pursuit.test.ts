@@ -209,6 +209,48 @@ describe('通缉、反击与逮捕', () => {
     }
   });
 
+  it('64 组 Boss 从满血到逮捕，快照还原最后一发不重复计分或掉箱', () => {
+    const bosses = { freight: 0, drift: 0 };
+    for (let seed = 1; seed <= 512 && bosses.freight + bosses.drift < 64; seed++) {
+      const { combat, car, p, ctx, rewards, traffic } = chase(seed, 21900);
+      if (!p.boss) continue;
+      bosses[p.boss]++;
+      const hp = p.boss === 'freight' ? 240 : 180;
+      const hits = Math.ceil(hp / 35);
+      expect(p).toMatchObject({ hp, maxHp: hp, bounty: 8000 });
+      traffic.cars.splice(0, traffic.cars.length, car);
+      car.s = car.prevS = 4;
+      combat.state.slots[0] = { kind: 'missile', count: hits };
+      const shoot = () => {
+        combat.use();
+        combat.beforeStep(h, ctx);
+        return combat.afterStep(h, ctx);
+      };
+      for (let i = 1; i < hits; i++) {
+        shoot();
+        expect(p.hp).toBe(hp - 35 * i);
+        expect(rewards.snapshot().captureCount).toBe(0);
+        ctx.time += h;
+      }
+      const before = combat.snapshot(), target = structuredClone(car);
+      const finish = () => {
+        expect(shoot().smash?.exploded).toBe(true);
+        expect(combat.state.pursuit).toMatchObject({ hp: 0, status: 'capture' });
+        combat.beforeStep(h, ctx);
+        combat.afterStep(h, ctx);
+        expect(rewards.snapshot()).toMatchObject({ captureCount: 1, validHitCount: hits });
+        expect(combat.state.boxes.filter(b => b.reward)).toHaveLength(p.boss === 'freight' ? 3 : 0);
+        return combat.snapshot();
+      };
+      const result = finish();
+      traffic.cars[0] = target;
+      combat.restore(before);
+      expect(finish()).toEqual(result);
+    }
+    expect(bosses.freight + bosses.drift).toBe(64);
+    expect(Math.min(bosses.freight, bosses.drift)).toBeGreaterThan(0);
+  });
+
   it('64 个种子的真实车流固定步回归，每场通缉都按时抓获或逃脱', () => {
     let captured = 0;
     let escaped = 0;
