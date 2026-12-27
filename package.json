@@ -1,6 +1,6 @@
 {
   "name": "highway-judge",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "description": "高速判官 · Highway Judge — 高速公路执法与趣味驾驶游戏",
