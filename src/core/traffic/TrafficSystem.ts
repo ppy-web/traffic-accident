@@ -91,6 +91,8 @@ const FRONT = 520;
 // IDM 自由加速项和动态期望间距项，单位 m、s。
 function acceleration(car: TrafficCar, leader?: RoadUser): number {
   const v = car.speed;
+  // 静止车的期望车速可能为 0。避免 IDM 自由加速项计算 0 / 0。
+  if (car.cruise <= 0) return v > 0 ? -9 : 0;
   let penalty = 0;
   if (leader) {
     const gap = Math.max(0.1, (leader.s - car.s) * car.direction - (vehicleLength(car) + vehicleLength(leader)) / 2);

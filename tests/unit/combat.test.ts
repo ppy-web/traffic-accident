@@ -159,12 +159,21 @@ describe('道具箱与判定', () => {
     } else expect(first.target.smashed).toBe(true);
   });
 
+  it('零巡航的静止车保持有限坐标，其他车辆能正常跟车', () => {
+    const traffic = new TrafficSystem();
+    traffic.cars.push(car(1, 36, { speed: 0, cruise: 0 }), car(2, 4, { speed: 12 }));
+    for (let i = 0; i < 60; i++) traffic.step(h, { s: -40, x, speed: 0 }, []);
+    expect(traffic.cars[0]).toMatchObject({ speed: 0, s: 36 });
+    expect(traffic.cars[0]!.yaw).toBeCloseTo(0);
+    expect(traffic.cars[1]!.s).toBeLessThan(36);
+  });
+
   it.each([true, false])('重卡实撞车损减半，违规目标为 %s', async rogue => {
     const sim = new Simulation(new RapierAdapter(), PLAYER_VEHICLES['heavy-truck'], { mode: 'arcade', seed: 9 });
     try {
       await sim.init(125);
       sim.captureIncidentSnapshot('truck');
-      sim.snapshots.get('truck')!.traffic = [car(1, 10, { speed: 0, kind: rogue ? 'tractor' : 'sedan', rogue })];
+      sim.snapshots.get('truck')!.traffic = [car(1, 10, { speed: 0, cruise: 0, kind: rogue ? 'tractor' : 'sedan', rogue })];
       sim.restoreIncidentSnapshot('truck');
       for (let i = 0; i < 24; i++) sim.update(h);
       const state = sim.getReadonlyState();
