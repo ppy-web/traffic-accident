@@ -21,6 +21,7 @@ export interface PursuitState {
   firstHit: number | null;
   end: number | null;
   damageAtStart: number;
+  damaged?: boolean;
   counter: Counter | null;
   counterUntil: number;
   counterX: number;

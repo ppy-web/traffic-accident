@@ -517,5 +517,10 @@
   "judgeBoss": "首领通缉",
   "counter-cargo": "货物掉落",
   "target-drift": "秋名山漂移王",
-  "counter-smoke": "烟幕撒钉"
+  "counter-smoke": "烟幕撒钉",
+  "mission-frog": "奶蛙击飞",
+  "mission-capture": "无伤逮捕",
+  "mission-near": "高速擦肩",
+  "mission-intercept": "道具命中通缉车",
+  "missionDone": "悬赏完成 · 结算倍率 +0.3×"
 }

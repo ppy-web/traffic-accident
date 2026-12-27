@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyDamage, type ArcadeStats, type Incident } from '../../src/core/model';
+import { creditMission, drawMission } from '../../src/core/scoring/MissionSystem';
 import { scoreSession, type ScoreInput } from '../../src/core/scoring/ScoringEngine';
 import { RecordsStore } from '../../src/platform/storage/RecordsStore';
 
@@ -30,6 +31,22 @@ describe('判官积分与百分制评级', () => {
     expect(scoreSession({ ...base, distanceMeters, reason })).toMatchObject({
       stageReached, exitedAt, stageMultiplier, judgeScore, funScore: 999,
     });
+  });
+
+  it('种子任务独立抽取、进度封顶，完成后仅判官倍率加 0.3', () => {
+    const missions = Array.from({ length: 64 }, (_, seed) => drawMission(seed));
+    expect(new Set(missions.map(m => m.kind)).size).toBe(4);
+    for (const [seed, m] of missions.entries()) {
+      expect(drawMission(seed)).toEqual(m);
+      const wrong = m.kind === 'frog' ? 'near' : 'frog';
+      expect(creditMission(m, wrong, 1)).toBe(m);
+      const done = creditMission(m, m.kind, 2, 99);
+      expect(done.progress).toBe(m.goal);
+      expect(creditMission(done, m.kind, 6)).toBe(done);
+      expect(scoreSession({ ...base, mission: m }).stageMultiplier).toBe(1);
+      expect(scoreSession({ ...base, mission: done })).toMatchObject({ judgeScore: 1299, stageMultiplier: 1.3, score: 100 });
+      expect(scoreSession({ ...base, mission: done, reason: 'scrap' }).stageMultiplier).toBe(.8);
+    }
   });
 
   it('打击表现、车况及按阶段归一的战果独立计分，各分项封顶', () => {

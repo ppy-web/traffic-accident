@@ -19,6 +19,7 @@ export interface ScoreInput {
   gameMode?: GameMode;
   arcadeStats?: ArcadeStats;
   stageReached?: Result['stageReached'];
+  mission?: Result['mission'];
   durationSec?: number;
 }
 
@@ -50,8 +51,10 @@ function judgeResult(input: ScoreInput, stats: ArcadeStats, damagePct: number) {
     exiting ? (rampAt(input.distanceMeters) ?? input.distanceMeters) - 1 : input.distanceMeters,
   );
   const exitedAt = exiting ? ([10, 20, 30] as const)[stageReached - 1] ?? null : null;
-  const stageMultiplier = input.reason === 'severe' || input.reason === 'scrap' ? 0.5
+  const baseMultiplier = input.reason === 'severe' || input.reason === 'scrap' ? 0.5
     : stageReached === 4 ? 2.5 : exiting ? 1 + (stageReached - 1) * 0.5 : 1;
+  const mission = input.mission && { ...input.mission };
+  const stageMultiplier = round1(baseMultiplier + (mission?.completedAt !== undefined ? .3 : 0));
   const judgeScore = Math.max(0, Math.round(stats.funScore * stageMultiplier));
   const captureCount = stats.captureCount ?? 0;
   const validHitCount = stats.validHitCount ?? 0;
@@ -63,7 +66,7 @@ function judgeResult(input: ScoreInput, stats: ArcadeStats, damagePct: number) {
   };
   const score = Math.round(judgeComponents.strikes + judgeComponents.condition + judgeComponents.achievements);
   return {
-    stageReached, exitedAt, stageMultiplier, judgeScore, judgeComponents, score,
+    stageReached, exitedAt, stageMultiplier, mission, judgeScore, judgeComponents, score,
     captureCount, validHitCount,
   };
 }

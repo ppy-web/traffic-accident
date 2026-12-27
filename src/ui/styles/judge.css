@@ -79,6 +79,28 @@
 }
 #item-rack #touch-item:disabled { color: #c2cdd1; cursor: default; }
 #item-rack button:active:enabled { transform: translateY(2px); }
+#mission-badge {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  padding: 5px 10px;
+  color: #ffe296;
+  border-inline-start: 3px solid #ffcb4e;
+  background: #14202ae8;
+}
+#mission-badge.earned { color: #163036; background: #ffdb64; }
+@media (min-width: 821px) and (min-height: 551px) {
+  .drive-notices #mission-badge {
+    position: absolute;
+    right: calc(50% - 50vw + max(20px, env(safe-area-inset-right)));
+    top: calc(max(16px, env(safe-area-inset-top)) + 48px - max(15vh, 112px));
+  }
+}
+@media (max-height: 550px) and (orientation: landscape) {
+  .drive-notices:has(#pursuit-notice:not([hidden]), #hazard-warning:not([hidden])) #mission-badge:not(.earned) {
+    display: none;
+  }
+}
 #pursuit-notice, #ramp-notice {
   grid-column: 1 / -1;
   max-width: 96vw;

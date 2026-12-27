@@ -143,6 +143,7 @@ export interface Result extends JudgeSummary {
   score: number | null;
   grade: Grade | null;
   stageMultiplier?: number;
+  mission?: import('./scoring/MissionSystem').Mission;
   validHitCount?: number;
   judgeComponents?: { strikes: number; condition: number; achievements: number };
   /** 自车完好 40 / 乘员 25 / 他车 15 / 反应 10 / 操作 10 */

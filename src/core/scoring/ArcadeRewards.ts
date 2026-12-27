@@ -58,6 +58,8 @@ export class ArcadeRewards {
     this.lastMilestoneBand = 0;
   }
 
+  get nearMisses(): number { return this.nearMissCount; }
+
   /** 每固定步推进高速计分、极速统计与擦肩超车判定 */
   step(
     h: number,

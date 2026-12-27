@@ -25,6 +25,7 @@ export class JudgeHud {
   private readonly slots = [element('item-slot-0'), element('item-slot-1'), element('item-slot-2')];
   private readonly use = element('touch-item') as HTMLButtonElement;
   private readonly banner = element('capture-banner');
+  private readonly mission = element('mission-badge');
   private readonly pursuit = element('pursuit-notice');
   private readonly ramp = element('ramp-notice');
   private skipped = '';
@@ -50,8 +51,17 @@ export class JudgeHud {
     rack.hidden = !c || s.gameMode !== 'arcade' || s.home || (!!s.result && !s.replay);
     if (!c || rack.hidden) {
       this.skipped = '';
-      this.banner.hidden = this.pursuit.hidden = this.ramp.hidden = true;
+      this.mission.hidden = this.banner.hidden = this.pursuit.hidden = this.ramp.hidden = true;
       return;
+    }
+    const m = c.mission;
+    const done = m?.completedAt !== undefined;
+    this.mission.hidden = !m || (done && s.simTime - m.completedAt! > 3);
+    if (m && !this.mission.hidden) {
+      const text = done ? '★ ' + this.i18n.t('missionDone')
+        : '◇ ' + this.i18n.t('mission-' + m.kind) + '  ' + m.progress + '/' + m.goal;
+      if (this.mission.textContent !== text) this.mission.textContent = text;
+      this.mission.classList.toggle('earned', done);
     }
     this.slots.forEach((slot, i) => {
       const item = c.slots[i];

@@ -206,7 +206,8 @@ export class ReviewScreens {
     if (isArcade) {
       const funScore = Math.max(0, r.funScore ?? 0);
       element('result-fun-score').textContent = (r.judgeScore ?? funScore).toLocaleString(this.i18n.current);
-      element('result-factor').textContent = funScore.toLocaleString(this.i18n.current) + ' × ' + (r.stageMultiplier ?? 1).toFixed(1);
+      element('result-factor').textContent = funScore.toLocaleString(this.i18n.current) + ' × ' + (r.mission?.completedAt !== undefined
+          ? '(' + (r.stageMultiplier! - .3).toFixed(1) + ' + 0.3★)' : (r.stageMultiplier ?? 1).toFixed(1));
       element('result-rating').textContent = this.t('judgeRating', { n: r.score! });
       const newBests = s.records?.recent[0]?.newBests ?? [];
       const badges = element('result-badges');

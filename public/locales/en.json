@@ -517,5 +517,10 @@
   "judgeBoss": "Boss pursuit",
   "counter-cargo": "Cargo drop",
   "target-drift": "Drift King",
-  "counter-smoke": "Smoke & spikes"
+  "counter-smoke": "Smoke & spikes",
+  "mission-frog": "Frog launches",
+  "mission-capture": "Clean arrest",
+  "mission-near": "Close passes",
+  "mission-intercept": "Hit suspects with items",
+  "missionDone": "Mission clear · +0.3× bonus"
 }

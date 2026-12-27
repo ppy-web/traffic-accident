@@ -52,6 +52,23 @@ describe('通缉、反击与逮捕', () => {
     expect(combat.announce(11900, 0, 14, 0, [])).toMatchObject({ bounty: 4000, hp: 160 });
   });
 
+  it('无伤判定保留累计受伤记录，进站不能洗掉追击受损，快照还原任务', () => {
+    for (const damaged of [true, false]) {
+      const { combat, car, ctx } = chase();
+      combat.state.mission = { kind: 'capture', goal: 1, progress: 0 };
+      const clean = combat.snapshot();
+      combat.beforeStep(h, ctx);
+      combat.afterStep(h, { ...ctx, damage: damaged ? 2 : 0 });
+      combat.state.pursuit!.hp = 1;
+      combat.beforeStep(h, ctx);
+      combat.ram(car, 1);
+      combat.afterStep(h, ctx);
+      expect(combat.state.mission.progress).toBe(damaged ? 0 : 1);
+      combat.restore(clean);
+      expect(combat.state.mission.progress).toBe(0);
+    }
+  });
+
   it('百吨王仅替代高级通缉，障碍可重试、可躲避，逮捕只给一次三车道奖励', () => {
     expect(chase(6, 1900).p.boss).toBeUndefined();
     const { car, p, ctx, combat, rewards } = chase(6, 12000);

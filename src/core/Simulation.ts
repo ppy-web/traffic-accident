@@ -783,6 +783,7 @@ export class Simulation {
       pursuitFinished = this.updatePursuit();
       exact ||= fx.changed || pursuitFinished;
     }
+    const nearMisses = this.arcadeRewards.nearMisses;
     this.arcadeRewards.step(
       h,
       this.clock.simTime,
@@ -794,6 +795,9 @@ export class Simulation {
       isArcade && deltaZ > 0 && !nextPose.reversing,
     );
 
+    if (judging && this.arcadeRewards.nearMisses > nearMisses) {
+      exact = this.combat.credit('near', this.clock.simTime, this.arcadeRewards.nearMisses - nearMisses) || exact;
+    }
     const endedIncidents = this.scheduler.afterStepAll(h, this.buildWorldQuery(nextPose));
     exact ||= endedIncidents.length > 0 || this.scheduler.activeIncidents.some(inc => inc.firstInput === this.clock.simTime);
     if (endedIncidents.length > 0) {
@@ -953,6 +957,7 @@ export class Simulation {
       massKg: this.spec.massKg,
       replayAvailable: this.recorder.hasReplay,
       gameMode: this.mode === 'arcade' ? 'arcade' : undefined,
+      mission: this.mode === 'arcade' ? this.combat.state.mission : undefined,
       arcadeStats: this.mode === 'arcade' ? this.arcadeRewards.snapshot() : undefined,
       durationSec: this.clock.simTime,
       risk: !this.history.length && lockedReason !== 'exit' && lockedReason !== 'normal' && lockedReason !== 'arrested'

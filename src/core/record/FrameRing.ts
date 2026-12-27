@@ -709,6 +709,7 @@ export function copyCombat(state: CombatState): CombatState {
     ], selected: state.selected,
     boxes: state.boxes.map(box => ({ ...box, reward: box.reward && { ...box.reward } })),
     cargoDrops: state.cargoDrops?.map(d => ({ ...d })),
+    mission: state.mission && { ...state.mission },
     pit: state.pit && { ...state.pit },
     shieldSec: state.shieldSec,
     lastLaunch: state.lastLaunch && { ...state.lastLaunch },

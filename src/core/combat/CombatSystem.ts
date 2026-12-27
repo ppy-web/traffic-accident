@@ -1,3 +1,4 @@
+import { creditMission, drawMission, type Mission, type MissionKind } from '../scoring/MissionSystem';
 import { advanceCargo, dropCargo, type BossCargo } from './BossCargo';
 import type { PitStop } from '../world/PitStopTimeline';
 import type { Incident } from '../model';
@@ -17,6 +18,7 @@ export interface CombatState extends Inventory {
   cargoDrops?: BossCargo[];
   shieldSec?: number;
   pit?: PitStop;
+  mission?: Mission;
   lastLaunch?: { id: number; kind: ItemKind; at: number };
   lock: { targetId: number } | null;
   pursuit: PursuitState | null;
@@ -78,6 +80,7 @@ export class CombatSystem {
     this.seed = seed;
     this.items.reset(seed);
     this.live = emptyCombatState();
+    this.live.mission = drawMission(seed);
     this.pursuitIndex = this.shotId = 0;
     this.pendingUse = false;
   }
@@ -98,6 +101,13 @@ export class CombatSystem {
     this.pursuitIndex = s.pursuitIndex;
     this.shotId = s.shotId;
     this.pendingUse = s.pendingUse;
+  }
+
+  credit(kind: MissionKind, time: number, count = 1): boolean {
+    const before = this.live.mission;
+    if (!before) return false;
+    this.live.mission = creditMission(before, kind, time, count);
+    return this.live.mission !== before;
   }
 
   resupply(): void {
@@ -238,6 +248,7 @@ export class CombatSystem {
         fx.blast = { x: ctx.x, s: ctx.s, scale: 2.8, explosive: true, fromItem: true };
       }
       if (identity === 'police') fx.policeHit = true;
+      if (kind === 'frog' && fx.smash && identity !== 'police') this.credit('frog', ctx.time);
       this.rewards.onRogueSmash(car, ctx.time, false, kind === 'frog');
     });
 
@@ -256,6 +267,7 @@ export class CombatSystem {
     if (p.hp <= 0 || p.end !== null) return;
     p.firstHit ??= time;
     p.hp = car.hp = Math.max(0, p.hp - damage);
+    if (fromItem) this.credit('intercept', time);
     this.rewards.onTargetHit(time, fromItem);
     this.effects.changed = true;
   }
@@ -265,6 +277,7 @@ export class CombatSystem {
       this.finish(ctx.time);
       return;
     }
+    if (ctx.damage > p.damageAtStart) p.damaged = true;
     if (p.hp === 0) {
       const fromItem = !!this.effects.blast?.fromItem;
       finishPursuit(p, car, ctx.time, true);
@@ -274,6 +287,7 @@ export class CombatSystem {
       this.effects.blast = { x: car.x, s: car.s, scale: 3.1, explosive: true, fromItem };
       this.effects.changed = true;
       if (p.boss === 'freight') this.items.jackpot(this.live, ctx.time, Math.max(ctx.s + 32, car.s), car.x);
+      if (!p.damaged) this.credit('capture', ctx.time);
       this.rewards.onCapture(ctx.time, p.bounty, ctx.damage - p.damageAtStart, ctx.time - p.start);
     } else if (Math.abs(car.s - ctx.s) > 600 || ctx.time - p.start >= 90) {
       this.finish(ctx.time);
