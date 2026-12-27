@@ -10,6 +10,8 @@ const outDir = 'output/benchmark';
 const reportDir = 'output/qa';
 const configs = {
   chrome: { channel: 'chrome', width: 1920, height: 1080 },
+  rain: { channel: 'chrome', width: 1920, height: 1080 },
+  'rain-mobile': { channel: 'chrome', width: 390, height: 844, mobile: true },
   edge: { channel: 'msedge', width: 1920, height: 1080 },
   portrait: { channel: 'chrome', width: 390, height: 844, mobile: true },
   landscape: { channel: 'chrome', width: 844, height: 390, mobile: true },
@@ -49,7 +51,8 @@ try {
           initialTier: window.readDrive().tier };
       });
       await page.locator('#btn-start').click();
-      await page.evaluate(() => window.prepareDrive());
+      const rain = name.startsWith('rain');
+      await page.evaluate(rain => window.prepareDrive(rain), rain);
       console.log(name, boot);
       const result = await page.evaluate(async ([seconds,warmup]) => {
         const start = performance.now();
@@ -102,7 +105,8 @@ try {
       await writeFile(reportDir + '/' + name + (uncapped ? '-uncapped' : '') + '.json',JSON.stringify(report,null,2)+'\n');
       console.log(name,result.fps,'FPS, P95',result.p95ms,'ms',result.phases.map(p=>[p.sec,p.tier,p.biome,p.camera]), result.last);
       assert.deepEqual(errors,[]);
-      assert.equal(result.initial.traffic,38);
+      assert.equal(result.initial.traffic, rain ? 43 : 41);
+      if (rain) assert(result.initial.distance >= 20400 && result.last.distance < 30000);
       if (seconds >= 60) {
         assert(result.duration >= seconds);
         assert(result.last.events > result.initial.events);
