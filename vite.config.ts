@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig, type Plugin } from 'vite';
 
 /**
@@ -73,6 +74,8 @@ function dedupeThreeDecodersPlugin(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [xviewerCompatPlugin(), dedupeThreeDecodersPlugin()],
+  // 各进程独立初始化 Rapier、车流和回放缓冲，避免按逻辑核数启动大量物理世界。
+  test: { maxWorkers: 2 },
   build: {
     target: 'es2022',
     sourcemap: false,
