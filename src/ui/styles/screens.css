@@ -255,6 +255,7 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 12px 24px; font
   #arcade-toast { font-size: 16px; padding: 7px 12px; max-width: 94vw; }
 }
 @media (max-height: 650px) and (orientation: portrait) {
+  .hero { top: 37%; }
   .hero .brand-slashes { display: none; }
   .hero h1 { font-size: min(15vw, 9vh); }
   #vehicle-picker { margin-block: 1.5vh; }
