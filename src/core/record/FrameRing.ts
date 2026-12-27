@@ -644,9 +644,10 @@ export class FrameRing {
     const older = this.combat[slotA];
     const newer = this.combat[slotB];
     const combat = older && copyCombat(older);
-    if (combat?.pursuit && combat.pursuit.end === null) {
+    if (combat?.pursuit) {
       const target = traffic.find(c => c.id === combat.pursuit!.targetId);
-      if (target) {
+      if (target && (combat.pursuit.end === null || target.smashed)) target.boss = combat.pursuit.boss;
+      if (target && combat.pursuit.end === null) {
         target.bounty = combat.pursuit.bounty;
         target.hp = combat.pursuit.hp;
       }
@@ -706,7 +707,8 @@ export function copyCombat(state: CombatState): CombatState {
       state.slots[1] ? { ...state.slots[1] } : null,
       state.slots[2] ? { ...state.slots[2] } : null,
     ], selected: state.selected,
-    boxes: state.boxes.map(box => ({ ...box })),
+    boxes: state.boxes.map(box => ({ ...box, reward: box.reward && { ...box.reward } })),
+    cargoDrops: state.cargoDrops?.map(d => ({ ...d })),
     pit: state.pit && { ...state.pit },
     shieldSec: state.shieldSec,
     lastLaunch: state.lastLaunch && { ...state.lastLaunch },

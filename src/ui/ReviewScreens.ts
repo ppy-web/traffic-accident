@@ -344,7 +344,7 @@ export class ReviewScreens {
         stat(time(inc.contact ?? inc.end ?? first),this.outcome(inc) + ' · ' + this.t('retryDamage') + ' ' + pct(inc.damageDelta)));
     }
     const bottom = node('footer');
-    const audit = node('small',pursuit ? this.t(inc.bounty === 2 ? 'judgeElite' : 'judgeRegular')
+    const audit = node('small',pursuit ? this.t(inc.bounty === 3 ? 'judgeBoss' : inc.bounty === 2 ? 'judgeElite' : 'judgeRegular')
       + ' · ' + this.t('retryDamage') + ' ' + pct(inc.damageDelta) : this.t('eventBill',{
       reaction: inc.reactionPoints ?? 0,
       maneuver: inc.maneuverPoints ?? 0,

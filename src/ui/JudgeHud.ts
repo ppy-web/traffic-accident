@@ -83,7 +83,7 @@ export class JudgeHud {
       notice(this.pursuit, p?.status === 'escaped' ? this.i18n.t('targetEscaped') : '', 0);
     } else {
       const gap = s.targetGap ?? 0;
-      const headline = this.i18n.t('targetWanted', { kind: this.i18n.t('target-' + p.kind), bounty: p.bounty });
+      const headline = this.i18n.t('targetWanted', { kind: this.i18n.t('target-' + (p.boss ?? p.kind)), bounty: p.bounty });
       const detail = p.counter ? this.i18n.t('counter-' + p.counter) : (gap < 0 ? '▼ ' : '▲ ') + Math.abs(gap) + ' m';
       notice(this.pursuit, headline + '  ·  ' + detail + '  ·  ' + Math.ceil(p.hp) + ' HP', p.hp / p.maxHp);
     }

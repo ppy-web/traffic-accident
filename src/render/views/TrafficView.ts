@@ -5,6 +5,7 @@ import type { CargoPose, RoadHazard } from '../../core/types';
 import { ExtraTrafficMeshes } from './ExtraTrafficMeshes';
 import { RoadHazardView } from './RoadHazardView';
 import { TrafficModels } from './TrafficModels';
+import { freightBoss } from './BossVehicles';
 import { PoliceLights } from './PoliceCar';
 
 const PAINT = [0x9caeba, 0x2e4758, 0xb64132, 0xe2e5e4, 0x264663, 0x404649, 0xb3a390];
@@ -92,6 +93,7 @@ export class TrafficView {
   readonly models = new TrafficModels();
   private readonly extras = new ExtraTrafficMeshes();
   private readonly hazards = new RoadHazardView();
+  private freight?: THREE.Group;
   private readonly patrolLights = new PoliceLights();
   private readonly batches: THREE.InstancedMesh[];
   private readonly dummy = new THREE.Object3D();
@@ -153,6 +155,7 @@ export class TrafficView {
     viewRange = 325, simTime = 0, reducedMotion = false, roadHazards: readonly RoadHazard[] = [], night = 0): void {
     this.models.begin(cargo, origin);
     this.hazards.update(roadHazards, origin, playerS, simTime, reducedMotion);
+    if (this.freight) this.freight.visible = false;
     this.patrolLights.root.visible = false;
     this.extras.begin();
     this.glow.count = this.headlights.count = 0;
@@ -211,6 +214,13 @@ export class TrafficView {
           reversing: car.reversing,
           blinkOn,
         });
+      }
+      if (car.boss === 'freight') {
+        if (!this.freight) this.root.add(this.freight = freightBoss());
+        this.freight.visible = true;
+        this.freight.position.copy(this.dummy.position);
+        this.freight.quaternion.copy(this.dummy.quaternion);
+        continue;
       }
       if (kind === 'police') {
         const bar = this.patrolLights.root;

@@ -52,6 +52,40 @@ describe('通缉、反击与逮捕', () => {
     expect(combat.announce(11900, 0, 14, 0, [])).toMatchObject({ bounty: 4000, hp: 160 });
   });
 
+  it('百吨王仅替代高级通缉，障碍可重试、可躲避，逮捕只给一次三车道奖励', () => {
+    expect(chase(6, 1900).p.boss).toBeUndefined();
+    const { car, p, ctx, combat, rewards } = chase(6, 12000);
+    expect(p).toMatchObject({ boss: 'freight', kind: 'truck', hp: 240, bounty: 8000 });
+    car.s = car.prevS = 58;
+    car.counterCooldown = 0;
+    combat.beforeStep(h, ctx);
+    combat.afterStep(h, ctx);
+    expect(p.counter).toBe('cargo');
+    expect(combat.state.cargoDrops?.map(d => d.kind)).toEqual(['frog', 'crate', 'frog']);
+    const original = combat.snapshot();
+    const drop = combat.state.cargoDrops![1]!;
+    drop.age = .65;
+    ctx.s = drop.s;
+    combat.beforeStep(h, ctx);
+    expect(combat.afterStep(h, ctx).playerHit).toBe(true);
+    combat.restore(original);
+    expect(combat.snapshot()).toEqual(original);
+    ctx.x = -10;
+    combat.beforeStep(h, ctx);
+    expect(combat.afterStep(h, ctx).playerHit).toBe(false);
+    combat.state.pursuit!.hp = 1;
+    combat.beforeStep(h, ctx);
+    combat.ram(car, 2);
+    combat.afterStep(h, ctx);
+    expect(rewards.snapshot().popup?.points).toBe(8000 * 1.8); // 首击，连击倍率仍为 1
+    combat.beforeStep(h, ctx);
+    combat.afterStep(h, ctx);
+    const prizes = combat.state.boxes.filter(b => b.reward);
+    expect(prizes).toHaveLength(3);
+    expect(new Set(prizes.map(b => b.x)).size).toBe(3);
+    expect(rewards.snapshot().captureCount).toBe(1);
+  });
+
   it('五种反击按相对车位互斥触发，撒钉和射击仅在开始帧发射，高级车才射击', () => {
     expect(chooseCounter(4, 3.5, false)).toBe('ram');
     expect(chooseCounter(9, 0, false)).toBe('brake');

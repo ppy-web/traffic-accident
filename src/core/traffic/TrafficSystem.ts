@@ -7,7 +7,9 @@ import { getForwardLaneCenterX, getOppositeLaneCenterX, HIGHWAY_SPEC, TOTAL_ROAD
 import { pickArcadeKind, VEHICLE_KIND_SPECS, type VehicleKind } from './VehicleKinds';
 
 export type Lane = 0 | 1 | 2 | 3;
+export type BossKind = 'freight';
 interface RoadUser {
+  boss?: BossKind;
   sirenActive?: boolean;
   s: number;
   x: number;
@@ -31,7 +33,7 @@ export interface TrafficCar extends RoadUser {
   /** 违规/乱入高速目标（电动三轮、二轮、农机、逆行、倒车、恶意加塞等） */
   rogue?: boolean;
   /** 通缉期间保留同一辆交通车，避免距离回收将其突然传送。 */
-  bounty?: 2000 | 4000;
+  bounty?: 2000 | 4000 | 8000;
   hp?: number;
   counterCooldown?: number;
   disabledSec?: number;
@@ -78,10 +80,10 @@ export const TRAFFIC_LENGTH = 4.4;
 export const TRAFFIC_WIDTH = 1.82;
 export const TRUCK_LENGTH = 8.17;
 export const TRUCK_WIDTH = 2.34;
-export const vehicleKind = (car: RoadUser): VehicleKind => car.kind ?? (car.truck ? 'truck' : 'sedan');
-export const vehicleLength = (car: RoadUser) => VEHICLE_KIND_SPECS[vehicleKind(car)].length;
+export const vehicleKind = (car: RoadUser): VehicleKind => car.boss === 'freight' ? 'truck' : car.kind ?? (car.truck ? 'truck' : 'sedan');
+export const vehicleLength = (car: RoadUser) => car.boss === 'freight' ? 13.2 : VEHICLE_KIND_SPECS[vehicleKind(car)].length;
 export const vehicleWidth = (car: RoadUser) => VEHICLE_KIND_SPECS[vehicleKind(car)].width;
-export const vehicleHeight = (car: RoadUser) => VEHICLE_KIND_SPECS[vehicleKind(car)].height;
+export const vehicleHeight = (car: RoadUser) => car.boss === 'freight' ? 4.05 : VEHICLE_KIND_SPECS[vehicleKind(car)].height;
 const LANES: (0 | 1 | 2)[] = [0, 1, 2];
 const BACK = 340;
 const FRONT = 520;
@@ -584,6 +586,7 @@ export class TrafficSystem {
       if (!this.cars.some(o => o !== car && !o.smashed && Math.abs(o.x - laneCenter) < 2 && Math.abs(o.s - s) < 55)) break;
       s += Math.sign(edge) * 56;
     }
+    car.boss = undefined;
     const spec = VEHICLE_KIND_SPECS[vehicleKind(car)];
     car.prevS = car.s = s;
     car.prevX = car.x = laneCenter;

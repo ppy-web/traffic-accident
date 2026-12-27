@@ -487,15 +487,17 @@ export class RapierAdapter implements PhysicsAdapter {
       if (car.direction < 0) continue;
       let body = this.traffic.get(car.id);
       const skipBody = (shield && car.kind !== 'police' && !car.bounty) || !!car.smashed || (softRogue && !!car.rogue) || Math.abs(car.s - playerS) > syncRange;
-      if (skipBody) {
+      const shape = car.boss ?? car.kind;
+      if (skipBody || (body && body.userData !== shape)) {
         if (body) {
           for (let i = 0; i < body.numColliders(); i++) {
             this.colliderToTrafficId.delete(body.collider(i).handle);
           }
           world.removeRigidBody(body);
           this.traffic.delete(car.id);
+          body = undefined;
         }
-        continue;
+        if (skipBody) continue;
       }
       const halfH = vehicleHeight(car) / 2;
       if (!body) {
@@ -512,7 +514,7 @@ export class RapierAdapter implements PhysicsAdapter {
           body.setTranslation({ x: car.prevX, y: halfH, z: origin - car.prevS }, true);
         }
       }
-      body.userData = car.kind;
+      body.userData = shape;
       body.setNextKinematicTranslation({ x: car.x, y: halfH, z: origin - car.s });
       body.setNextKinematicRotation({ x: 0, y: Math.sin(car.yaw / 2), z: 0, w: Math.cos(car.yaw / 2) });
     }

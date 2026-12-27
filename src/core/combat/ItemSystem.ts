@@ -13,6 +13,7 @@ export const ITEM_SLOT_COUNT = 3;
 export type ItemSlotIndex = 0 | 1 | 2;
 
 export interface ItemBox {
+  reward?: { at: number; x: number };
   id: number;
   s: number;
   x: number;
@@ -81,6 +82,16 @@ export class ItemSystem {
     const spacing = this.nextDistance < 2000 ? this.rng.range(600, 800)
       : pursuing ? this.rng.range(145, 220) : this.rng.range(410, 570) - stage * 45;
     this.nextDistance += (hazard && distance >= 2000 ? 1.35 : 1) * spacing;
+  }
+
+  jackpot(inv: Inventory, time: number, s: number, x: number): void {
+    // 三条车道各有补给，优先补充已携带的道具，满格也能吃到。
+    const held = inv.slots.filter((slot): slot is ItemSlot => !!slot && slot.count < MAX_ITEM_STACK);
+    for (const lane of lanes) {
+      const kind = held.length ? held[lane % held.length]!.kind : this.rng.pick(ITEM_KINDS)!;
+      inv.boxes.push({ id: this.nextId++, kind, x: getForwardLaneCenterX(lane), s: s + 12 * lane,
+        reward: { at: time, x } });
+    }
   }
 
   restock(inv: Inventory): void {

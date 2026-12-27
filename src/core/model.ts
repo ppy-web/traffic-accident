@@ -75,7 +75,7 @@ export interface Incident {
   id: string;
   type: ScenarioType;
   pursuitOutcome?: 'capture' | 'escaped';
-  bounty?: 1 | 2;
+  bounty?: 1 | 2 | 3;
   targetId: number;
   /** 多车类险情（如 F 龟速并排堵路）涉及的全部目标车 ID */
   targetIds?: number[];

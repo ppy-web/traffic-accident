@@ -512,5 +512,8 @@
   "pitDone": "Repaired · Restocked",
   "pitRepair": "Repairing · Hold lane",
   "pitApproach": "↗ Pit {meters} m · ≤120 km/h",
-  "rainWarning": "Rain ahead · grip drops to 88%"
+  "rainWarning": "Rain ahead · grip drops to 88%",
+  "target-freight": "Frog Hauler",
+  "judgeBoss": "Boss pursuit",
+  "counter-cargo": "Cargo drop"
 }

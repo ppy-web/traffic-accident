@@ -1,17 +1,19 @@
+import { SeededRandom } from '../rng/SeededRandom';
 import type { Incident } from '../model';
 import type { TrafficOverride } from '../scenarios/types';
-import { vehicleKind, type TrafficCar } from '../traffic/TrafficSystem';
+import { vehicleKind, type BossKind, type TrafficCar } from '../traffic/TrafficSystem';
 import type { VehicleKind } from '../traffic/VehicleKinds';
 import { getForwardLaneCenterX } from '../world/HighwayConfig';
 import { stageAt } from '../world/StageTimeline';
 import { identifyTarget } from './JudgeLedger';
 
-type Counter = 'ram' | 'brake' | 'nails' | 'weave' | 'shot';
+type Counter = 'ram' | 'brake' | 'nails' | 'weave' | 'shot' | 'cargo';
 export interface PursuitState {
   id: string;
   targetId: number;
   kind: VehicleKind;
-  bounty: 2000 | 4000;
+  boss?: BossKind;
+  bounty: 2000 | 4000 | 8000;
   hp: number;
   maxHp: number;
   status: 'wanted' | 'chasing' | 'capture' | 'escaped';
@@ -29,9 +31,15 @@ export function pursuitMilestone(index: number): number {
   return 10000 * Math.floor(index / 2) + (index % 2 ? 6650 : 1900);
 }
 
+/** 仅替代高级通缉，按局种子和序号抽取，不扰动车流或补给的随机序列。 */
+export function bossAt(seed: number, index: number): BossKind | undefined {
+  const roll = new SeededRandom(seed ^ Math.imul(index + 1, 0x9e3779b1)).next();
+  return roll < .2 ? 'freight' : undefined;
+}
+
 export function announcePursuit(
   cars: readonly TrafficCar[], index: number, distance: number, playerS: number, time: number,
-  damage: number, incidents: readonly Incident[],
+  damage: number, incidents: readonly Incident[], seed = 1,
 ): PursuitState | null {
   if (incidents.length || distance < pursuitMilestone(index)) return null;
   const candidates = cars.filter(c => c.direction > 0 && c.lane !== 3 && !c.smashed && !c.wrecked &&
@@ -51,11 +59,13 @@ export function announcePursuit(
   }
   const stage = stageAt(distance);
   const advanced = stage >= 3 || (stage === 2 && index % 2 === 0);
-  car.bounty = advanced ? 4000 : 2000;
-  car.hp = advanced ? 160 : 100;
+  const boss = advanced ? bossAt(seed, index) : undefined;
+  car.boss = boss;
+  car.bounty = boss ? 8000 : advanced ? 4000 : 2000;
+  car.hp = boss ? 240 : advanced ? 160 : 100;
   car.counterCooldown = 2;
   return {
-    id: `pursuit-${index + 1}`, targetId: car.id, kind: vehicleKind(car),
+    id: `pursuit-${index + 1}`, targetId: car.id, kind: vehicleKind(car), boss,
     bounty: car.bounty, hp: car.hp, maxHp: car.hp, status: 'wanted',
     start: time, firstHit: null, end: null, damageAtStart: damage, counter: null,
     counterUntil: 0, counterX: car.x,
@@ -75,28 +85,28 @@ export function chooseCounter(ds: number, dx: number, advanced: boolean): Counte
 export function pursuitOverride(
   p: PursuitState, car: TrafficCar, h: number,
   ctx: { s: number; x: number; time: number; distance: number; speed: number },
-  fire: (kind: 'nails' | 'shot') => void,
+  fire: (kind: 'nails' | 'shot' | 'cargo') => void,
 ): TrafficOverride {
   const ds = car.s - ctx.s;
   const dx = Math.abs(car.x - ctx.x);
-  const advanced = p.bounty === 4000;
+  const advanced = p.bounty >= 4000;
   const hard = stageAt(ctx.distance) >= 3;
   if (p.status === 'wanted' && Math.abs(ds) <= 300) p.status = 'chasing';
   car.counterCooldown = Math.max(0, (car.counterCooldown ?? 0) - h);
   const impaired = car.disabledSec || car.slipSec;
   if (ctx.time >= p.counterUntil || impaired) p.counter = null;
   if (!impaired && !p.counter && !car.counterCooldown && p.status === 'chasing') {
-    p.counter = chooseCounter(ds, dx, advanced);
+    p.counter = p.boss === 'freight' && ds >= 34 && ds <= 120 ? 'cargo' : chooseCounter(ds, dx, advanced);
     if (p.counter) {
       p.counterUntil = ctx.time + (p.counter === 'weave' ? 2.2 : p.counter === 'brake' ? 1.35 : 0.85);
       p.counterX = ctx.x;
-      car.counterCooldown = hard ? 3.6 : advanced ? 4.8 : 6.4;
-      if (p.counter === 'nails' || p.counter === 'shot') fire(p.counter);
+      car.counterCooldown = p.counter === 'cargo' ? 4.2 : hard ? 3.6 : advanced ? 4.8 : 6.4;
+      if (p.counter === 'nails' || p.counter === 'shot' || p.counter === 'cargo') fire(p.counter);
     }
   }
 
   // 远处略慢于玩家，贴近后提速。玩家停车时目标仍有最低车速，可自然逃脱。
-  const speed = Math.min(advanced ? 70 : 56, Math.max(14, ctx.speed + (ds > 65 ? -10 : ds > 15 ? -1 : 7)));
+  const speed = Math.min(p.boss === 'freight' ? 47 : advanced ? 70 : 56, Math.max(14, ctx.speed + (ds > 65 ? -10 : ds > 15 ? -1 : 7)));
   const override: TrafficOverride = { id: car.id, approachSpeed: speed, rogue: false, hazardLights: false };
   if (p.counter === 'brake') {
     override.braking = true;
@@ -114,6 +124,7 @@ export function finishPursuit(p: PursuitState, car: TrafficCar | undefined, time
   p.counter = null;
   p.end = time;
   if (car) {
+    if (!capture) car.boss = undefined;
     car.bounty = undefined;
     car.hp = undefined;
     car.counterCooldown = undefined;

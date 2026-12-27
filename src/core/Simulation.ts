@@ -443,7 +443,7 @@ export class Simulation {
 
   private registerPursuit(p: PursuitState): void {
     this.pursuits.push({
-      id: p.id, type: 'pursuit', targetId: p.targetId, bounty: p.bounty === 4000 ? 2 : 1,
+      id: p.id, type: 'pursuit', targetId: p.targetId, bounty: p.boss ? 3 : p.bounty === 4000 ? 2 : 1,
       start: p.start, firstVisible: p.start, firstInput: null, contact: null, end: null, outcome: 'active',
       damageAtStart: this.damagePct, damageDelta: 0, speedKmh: this.currentPose.speedKmh,
     });

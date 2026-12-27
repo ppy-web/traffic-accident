@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import type { SimReadonlyState } from '../../core/Simulation';
 import type { ItemKind } from '../../core/combat/CombatSystem';
 import { vehicleHeight, vehicleWidth } from '../../core/traffic/TrafficSystem';
+import { cargoHeight } from '../../core/combat/BossCargo';
+import { obstacle } from './BossVehicles';
 import { MilkFrogMesh } from './MilkFrogMesh';
 import { StaticBatch } from './StaticBatch';
 
@@ -158,6 +160,7 @@ function repairSparks() {
 export class CombatView {
   private readonly sparks = repairSparks();
   readonly root = new THREE.Group();
+  private readonly cargo: THREE.Object3D[] = [];
   private readonly boxes: THREE.Group[] = [];
   private readonly shots = new Map<ItemKind, THREE.Object3D[]>();
   private readonly nets: THREE.Object3D[] = [];
@@ -198,6 +201,20 @@ export class CombatView {
     const origin = state.originOffsetZ;
     const s = origin - state.pose.position.z;
     const time = reduced ? 0 : state.simTime;
+    for (const obj of this.cargo) obj.visible = false;
+    for (const d of c.cargoDrops ?? []) {
+      let obj = this.cargo.find(o => !o.visible && o.name === d.kind);
+      if (!obj) {
+        obj = obstacle(d.kind);
+        obj.name = d.kind;
+        this.cargo.push(obj);
+        this.root.add(obj);
+      }
+      obj.visible = true;
+      obj.position.set(d.x, cargoHeight(d), origin - d.s);
+      obj.rotation.y = reduced ? 0 : d.vx * .2;
+      obj.rotation.x = reduced ? 0 : Math.sin(d.age * 9) * Math.max(0, 1 - d.age);
+    }
     for (const box of this.boxes) box.visible = false;
     let boxUsed = 0;
     for (let i = 0; i < c.boxes.length; i++) {
@@ -210,7 +227,9 @@ export class CombatView {
         this.root.add(box);
       }
       box.visible = true;
-      box.position.set(item.x, 0, origin - item.s);
+      const travel = item.reward && !reduced ? Math.max(0, 1 - (time - item.reward.at) / .37) : 0;
+      box.position.set(THREE.MathUtils.lerp(item.x, item.reward?.x ?? item.x, travel),
+        11 * travel * (1 - travel), origin - item.s);
       box.children[0]!.position.y = 1.48 + Math.sin(time * 3.4) * .24;
       box.children[0]!.rotation.y = time * 1.6;
       box.children[1]!.scale.setScalar(1.48 + Math.sin(time * 4.2) * .22);

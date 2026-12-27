@@ -1,3 +1,4 @@
+import { advanceCargo, dropCargo, type BossCargo } from './BossCargo';
 import type { PitStop } from '../world/PitStopTimeline';
 import type { Incident } from '../model';
 import type { TrafficOverride } from '../scenarios/types';
@@ -13,6 +14,7 @@ export { ITEM_PICKUP_COUNT, type ItemBox, type ItemSlot } from './ItemSystem';
 
 export interface CombatState extends Inventory {
   projectiles: Projectile[];
+  cargoDrops?: BossCargo[];
   shieldSec?: number;
   pit?: PitStop;
   lastLaunch?: { id: number; kind: ItemKind; at: number };
@@ -25,6 +27,7 @@ export interface CombatSnapshot {
   rewards: RewardSnapshot;
   supply: SupplySchedule;
   pursuitIndex: number;
+  seed?: number;
   shotId: number;
   pendingUse: boolean;
 }
@@ -61,6 +64,7 @@ export class CombatSystem {
   private live = emptyCombatState();
   private effects = emptyEffects();
   private pursuitIndex = 0;
+  private seed = 1;
   private shotId = 0;
   private pendingUse = false;
   private ramDamage = 0;
@@ -71,6 +75,7 @@ export class CombatSystem {
   get state(): CombatState { return this.live; }
 
   reset(seed: number): void {
+    this.seed = seed;
     this.items.reset(seed);
     this.live = emptyCombatState();
     this.pursuitIndex = this.shotId = 0;
@@ -80,7 +85,7 @@ export class CombatSystem {
   snapshot(): CombatSnapshot {
     return structuredClone({
       state: this.live, rewards: this.rewards.save(), supply: this.items.save(),
-      pursuitIndex: this.pursuitIndex, shotId: this.shotId, pendingUse: this.pendingUse,
+      pursuitIndex: this.pursuitIndex, seed: this.seed, shotId: this.shotId, pendingUse: this.pendingUse,
     });
   }
 
@@ -89,6 +94,7 @@ export class CombatSystem {
     this.live = s.state;
     this.items.restore(s.supply);
     this.rewards.restore(s.rewards);
+    this.seed = s.seed ?? this.seed;
     this.pursuitIndex = s.pursuitIndex;
     this.shotId = s.shotId;
     this.pendingUse = s.pendingUse;
@@ -110,7 +116,7 @@ export class CombatSystem {
 
   announce(distance: number, s: number, time: number, damage: number, incidents: readonly Incident[]): PursuitState | null {
     if (this.live.pursuit) return null;
-    const p = announcePursuit(this.traffic.cars, this.pursuitIndex, distance, s, time, damage, incidents);
+    const p = announcePursuit(this.traffic.cars, this.pursuitIndex, distance, s, time, damage, incidents, this.seed);
     if (p) {
       this.pursuitIndex++;
       this.live.pursuit = p;
@@ -164,7 +170,8 @@ export class CombatSystem {
       const car = this.traffic.cars.find(c => c.id === p.targetId);
       if (car && !car.smashed && car.bounty) {
         combined.unshift(pursuitOverride(p, car, h, ctx, kind => {
-          if (kind === 'nails') this.effects.nails = { s: car.s - 4, x: car.x };
+          if (kind === 'cargo') this.live.cargoDrops = dropCargo(car);
+          else if (kind === 'nails') this.effects.nails = { s: car.s - 4, x: car.x };
           else fire(projectiles, ++this.shotId, 'missile', car.s, car.x, true);
           this.effects.changed = true;
         }));
@@ -234,6 +241,9 @@ export class CombatSystem {
       this.rewards.onRogueSmash(car, ctx.time, false, kind === 'frog');
     });
 
+    if (state.cargoDrops?.length && advanceCargo(state.cargoDrops, h, this.prevS, ctx.s, ctx.x)) {
+      fx.playerHit = true;
+    }
     if (p && p.end === null) this.resolvePursuit(p, target, ctx);
     if (fx.playerHit) fx.changed = true;
     const kind = state.slots[state.selected]?.kind;
@@ -263,6 +273,7 @@ export class CombatSystem {
       this.effects.smash = car;
       this.effects.blast = { x: car.x, s: car.s, scale: 3.1, explosive: true, fromItem };
       this.effects.changed = true;
+      if (p.boss === 'freight') this.items.jackpot(this.live, ctx.time, Math.max(ctx.s + 32, car.s), car.x);
       this.rewards.onCapture(ctx.time, p.bounty, ctx.damage - p.damageAtStart, ctx.time - p.start);
     } else if (Math.abs(car.s - ctx.s) > 600 || ctx.time - p.start >= 90) {
       this.finish(ctx.time);
