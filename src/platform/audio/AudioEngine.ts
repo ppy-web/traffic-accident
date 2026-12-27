@@ -1,6 +1,28 @@
 import type { SimReadonlyState, MergedImpact } from '../../core/Simulation';
 import { nextExit } from '../../core/world/StageTimeline';
 import { BgmEngine } from './BgmEngine';
+import { loadAudio } from './loadAudio';
+
+const EFFECTS = [
+  'engine', 'asphalt', 'dent', 'crash', 'metal', 'glass', 'blast', 'squeal', 'flyby',
+  'airhorn', 'snap', 'blowout', 'splash', 'snow', 'slip', 'emp', 'rocket', 'capture', 'cheer', 'frog',
+] as const;
+
+const SPEECH = [
+  'exit', 'voice-wanted', 'voice-captured', 'voice-escaped', 'voice-pickup',
+  'voice-endless', 'voice-wrongway', 'voice-brakefail', 'voice-blowout', 'voice-maxspeed',
+] as const;
+
+type Speech = typeof SPEECH[number];
+type CueName = typeof EFFECTS[number] | `${Speech}-${'zh' | 'en'}`;
+type CueGroup = 'item' | 'impact' | 'effect';
+
+interface CueOptions {
+  group?: CueGroup;
+  pan?: number;
+  rate?: number;
+  offset?: number;
+}
 
 interface Voice {
   gain: GainNode;
@@ -17,17 +39,21 @@ export class AudioEngine {
   private running?: GainNode;
   private noise?: AudioBuffer;
   private motor: { osc: OscillatorNode; gain: GainNode }[] = [];
+  private engine?: Voice;
+  private road?: Voice;
   private tyre?: Voice;
+  private braking = false;
+  private lastSquealAt = -Infinity;
   private wind?: Voice;
   private passing: Voice[] = [];
   private siren?: { osc1: OscillatorNode; osc2: OscillatorNode; filter: BiquadFilterNode; gain: GainNode };
   private playerHorn?: { osc1: OscillatorNode; osc2: OscillatorNode; filter: BiquadFilterNode; gain: GainNode };
   private readonly bgm = new BgmEngine();
-  private readonly cues = new Map<string, AudioBuffer>();
+  private readonly cues = new Map<CueName, AudioBuffer>();
   private readonly loadedLangs = new Set<'zh' | 'en'>();
-  private readonly playing = new Set<AudioBufferSourceNode>();
-  private readonly itemPlaying = new Set<AudioBufferSourceNode>();
+  private readonly playing = new Map<AudioScheduledSourceNode, CueGroup>();
   private voiceNode?: AudioBufferSourceNode;
+  private voicePriority = 0;
   private lastShot = 0;
   private lastItemTotal = 0;
   private lastPickupVoiceAt = -Infinity;
@@ -69,7 +95,7 @@ export class AudioEngine {
     if (this.ctx && this.itemBus) {
       this.itemBus.gain.setTargetAtTime(enabled ? 1 : 0, this.ctx.currentTime, 0.02);
     }
-    if (!enabled) this.stopItemCues();
+    if (!enabled) this.stopCues('items');
   }
 
   setBgmContext(opts: { ducked?: boolean; speedKmh?: number }): void {
@@ -87,8 +113,8 @@ export class AudioEngine {
     }
   }
 
-  reset(): void {
-    this.stopCues();
+  reset(keepImpactTail = false): void {
+    this.stopCues(keepImpactTail ? 'exceptImpacts' : 'all');
     this.lastShot = 0;
     this.lastItemTotal = 0;
     this.lastPickupVoiceAt = -Infinity;
@@ -99,6 +125,8 @@ export class AudioEngine {
     this.lastRewardId = 0;
     this.lastExplosionId = 0;
     this.played = 0;
+    this.braking = false;
+    this.lastSquealAt = -Infinity;
     this.prevBrakeFailed = false;
     this.lastBrakeAlarmAt = -Infinity;
     this.prevPunctured = false;
@@ -111,95 +139,84 @@ export class AudioEngine {
     this.mute();
   }
 
-  private cue(name: string, volume = 1, isItem = false): void {
+  private cue(
+    name: CueName, volume: number, { group = 'effect', pan = 0, rate = 1, offset = 0 }: CueOptions = {},
+  ): AudioBufferSourceNode | undefined {
+    const isItem = group === 'item';
     if (isItem && !this.itemSfxEnabled) return;
     const ctx = this.ctx;
-    const targetBus = isItem ? (this.itemBus ?? this.bus) : this.bus;
+    const bus = isItem ? this.itemBus : this.bus;
     const buffer = this.cues.get(name);
-    if (!ctx || !targetBus || !buffer) return;
+    if (!ctx || !bus || !buffer) return;
     const node = ctx.createBufferSource();
     const gain = ctx.createGain();
-    gain.gain.value = volume;
     node.buffer = buffer;
-    node.connect(gain).connect(targetBus);
-    this.playing.add(node);
-    if (isItem) this.itemPlaying.add(node);
-    node.onended = () => {
-      this.playing.delete(node);
-      this.itemPlaying.delete(node);
-    };
-    node.start();
+    node.playbackRate.value = rate;
+    if (offset > 0) {
+      gain.gain.setValueAtTime(0, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(volume, ctx.currentTime + 0.012);
+    } else gain.gain.value = volume;
+    node.connect(gain);
+    if (pan) {
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, pan));
+      gain.connect(panner).connect(bus);
+    } else gain.connect(bus);
+    this.track(node, group);
+    node.start(0, offset);
+    return node;
   }
 
   cheer(): void { this.cue('cheer', 0.82); }
 
-  private speak(key: string, volume = 0.95, isItem = false): void {
-    if (isItem && !this.itemSfxEnabled) return;
+  private clearVoice(): void {
+    this.voiceNode = undefined;
+    this.voicePriority = 0;
+    this.bgm.setSpeaking(false);
+  }
+
+  private speak(key: Speech): void {
+    const isItem = key === 'voice-pickup';
+    const priority = ['voice-blowout', 'voice-brakefail', 'voice-wrongway'].includes(key) ? 3
+      : isItem || key === 'voice-maxspeed' ? 1 : 2;
+    if (priority < this.voicePriority) return;
     const lang = document.documentElement.lang === 'en' ? 'en' : 'zh';
     this.ensureLocale(lang);
-    const targetBus = isItem ? (this.itemBus ?? this.bus) : this.bus;
-    const buffer = this.cues.get(`${key}-${lang}`);
-    if (!this.ctx || !targetBus || !buffer) return;
-    if (this.voiceNode) {
-      try { this.voiceNode.stop(); } catch { /* 已结束 */ }
-      this.playing.delete(this.voiceNode);
-      this.itemPlaying.delete(this.voiceNode);
-      this.voiceNode = undefined;
-    }
-    const node = this.ctx.createBufferSource();
-    const gain = this.ctx.createGain();
-    gain.gain.value = volume;
-    node.buffer = buffer;
-    node.connect(gain).connect(targetBus);
+    // 英文出口录音比其余提示轻约 13 dB，开头有 780 ms 空白。
+    const quietExit = key === 'exit' && lang === 'en';
+    const node = this.cue(`${key}-${lang}`, quietExit ? 3.7 : 0.88, {
+      group: isItem ? 'item' : 'effect',
+      offset: quietExit ? 0.73 : 0.09,
+    });
+    if (!node) return;
+    this.voiceNode?.stop();
     this.voiceNode = node;
-    this.playing.add(node);
-    if (isItem) this.itemPlaying.add(node);
+    this.voicePriority = priority;
+    this.bgm.setSpeaking(true);
+  }
+
+  private launch(emp: boolean): void {
+    if (!this.itemSfxEnabled || !this.itemBus) return;
+    this.cue(emp ? 'emp' : 'rocket', 0.91, { group: 'item', rate: 0.96 + Math.random() * 0.08 });
+    this.pulse(0, emp ? 410 : 230, 46, 0.24, emp ? 0.41 : 0.25, 0, this.itemBus);
+  }
+
+  private track(node: AudioScheduledSourceNode, group: CueGroup): void {
+    this.playing.set(node, group);
     node.onended = () => {
       this.playing.delete(node);
-      this.itemPlaying.delete(node);
-      if (this.voiceNode === node) this.voiceNode = undefined;
+      if (this.voiceNode === node) this.clearVoice();
     };
-    node.start();
   }
 
-  private playMissileLaunch(): void {
-    if (!this.itemSfxEnabled || !this.ctx || !this.itemBus) return;
-    const t = this.ctx.currentTime;
-    const whoosh = this.makeNoise(this.itemBus, 'bandpass', 1100, false);
-    whoosh.filter.frequency.exponentialRampToValueAtTime(280, t + 0.55);
-    whoosh.gain.gain.setValueAtTime(0.58, t);
-    whoosh.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.58);
-    whoosh.source.stop(t + 0.62);
-    this.pulse(0, 260, 48, 0.52, 0.32, 0, this.itemBus);
-  }
-
-  private playEmpBlast(): void {
-    if (!this.itemSfxEnabled || !this.ctx || !this.itemBus) return;
-    const t = this.ctx.currentTime;
-    const zap = this.makeNoise(this.itemBus, 'highpass', 1400, false);
-    zap.gain.gain.setValueAtTime(0.36, t);
-    zap.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.65);
-    zap.source.stop(t + 0.68);
-    this.pulse(0, 420, 32, 0.72, 0.65, 0, this.itemBus);
-    this.pulse(0, 1280, 160, 0.28, 0.42, 0.03, this.itemBus);
-  }
-
-  private stopItemCues(): void {
-    for (const node of this.itemPlaying) {
-      try { node.stop(); } catch { /* 已结束 */ }
+  stopCues(which: 'all' | 'items' | 'exceptImpacts' = 'all'): void {
+    for (const [node, group] of this.playing) {
+      if (which === 'items' && group !== 'item') continue;
+      if (which === 'exceptImpacts' && group === 'impact') continue;
+      node.stop();
       this.playing.delete(node);
-      if (this.voiceNode === node) this.voiceNode = undefined;
+      if (this.voiceNode === node) this.clearVoice();
     }
-    this.itemPlaying.clear();
-  }
-
-  stopCues(): void {
-    for (const node of this.playing) {
-      try { node.stop(); } catch { /* 已结束 */ }
-    }
-    this.playing.clear();
-    this.itemPlaying.clear();
-    this.voiceNode = undefined;
   }
 
   private judgeSounds(state: SimReadonlyState): void {
@@ -207,9 +224,7 @@ export class AudioEngine {
     const exit = nextExit(state.distanceMeters);
     if (exit && exit - state.distanceMeters <= 500 && !this.warnedIds.has('exit' + exit)) {
       this.warnedIds.add('exit' + exit);
-      const lang = document.documentElement.lang === 'en' ? 'en' : 'zh';
-      this.ensureLocale(lang);
-      this.cue(`exit-${lang}`);
+      this.speak('exit');
     }
     if (state.distanceMeters >= 30000 && !this.endlessSpoken) {
       this.endlessSpoken = true;
@@ -222,7 +237,7 @@ export class AudioEngine {
         this.speak('voice-wanted');
       } else if (p.status === 'capture' && !this.warnedIds.has(p.id)) {
         this.warnedIds.add(p.id);
-        this.cue('capture', 0.82);
+        this.cue('capture', 0.64);
         this.speak('voice-captured');
       } else if (p.status === 'escaped' && !this.warnedIds.has('esc-' + p.id)) {
         this.warnedIds.add('esc-' + p.id);
@@ -230,18 +245,21 @@ export class AudioEngine {
       }
     }
     const total = (state.combat?.slots ?? []).reduce((sum, s) => sum + (s?.count ?? 0), 0);
-    if (total > this.lastItemTotal && t - this.lastPickupVoiceAt >= 6) {
-      this.lastPickupVoiceAt = t;
-      if (this.itemSfxEnabled) this.speak('voice-pickup', 0.95, true);
+    if (total > this.lastItemTotal && this.itemSfxEnabled) {
+      this.pulse(0, 690, 740, 0.12, 0.1, 0, this.itemBus);
+      this.pulse(0, 932, 1108, 0.11, 0.16, 0.075, this.itemBus);
+      if (t - this.lastPickupVoiceAt >= 6) {
+        this.lastPickupVoiceAt = t;
+        this.speak('voice-pickup');
+      }
     }
     this.lastItemTotal = total;
     for (const shot of state.combat?.projectiles ?? []) {
       if (this.lastShot < shot.id) {
         this.lastShot = shot.id;
         if (!this.itemSfxEnabled) continue;
-        if (shot.kind === 'frog') this.cue('frog', 0.35, true);
-        else if (shot.kind === 'emp') this.playEmpBlast();
-        else this.playMissileLaunch();
+        if (shot.kind === 'frog') this.cue('frog', 0.7, { group: 'item', rate: 0.98 + Math.random() * 0.07 });
+        else this.launch(shot.kind === 'emp');
       }
     }
   }
@@ -252,7 +270,12 @@ export class AudioEngine {
     this.bgm.setState({ ducked: true });
   }
 
+  resume(): void {
+    if (this.ctx) this.unlock();
+  }
+
   suspend(): void {
+    this.stopCues();
     this.mute();
     this.bgm.setEnabled(false);
     void this.ctx?.suspend().catch(() => {});
@@ -267,10 +290,15 @@ export class AudioEngine {
     this.muted = true;
   }
 
-  private loadCue(ctx: AudioContext, name: string): void {
-    void fetch('./assets/audio/' + name + '.mp3').then(r => r.arrayBuffer())
-      .then(bytes => ctx.decodeAudioData(bytes))
-      .then(buffer => this.cues.set(name, buffer)).catch(() => {});
+  private loadCue(ctx: AudioContext, name: CueName): void {
+    void loadAudio(ctx, name).then(buffer => {
+      if (ctx !== this.ctx) return;
+      if (name === 'engine' || name === 'asphalt') {
+        const loop = this.makeVoice(this.running!, 'lowpass', 1600, true, buffer);
+        if (name === 'engine') this.engine = loop;
+        else this.road = loop;
+      } else this.cues.set(name, buffer);
+    }).catch(() => { /* 保留合成层和画面反馈 */ });
   }
 
   /** 按当前语言懒加载对应语音包，避免首屏同时下载并解码中英文两套音频。 */
@@ -279,21 +307,20 @@ export class AudioEngine {
     const target = lang ?? (document.documentElement.lang === 'en' ? 'en' : 'zh');
     if (this.loadedLangs.has(target)) return;
     this.loadedLangs.add(target);
-    const localized = [
-      'exit', 'voice-wanted', 'voice-captured', 'voice-escaped', 'voice-pickup',
-      'voice-endless', 'voice-wrongway', 'voice-brakefail', 'voice-blowout', 'voice-maxspeed',
-    ];
-    for (const key of localized) this.loadCue(this.ctx, `${key}-${target}`);
+    for (const key of SPEECH) this.loadCue(this.ctx, `${key}-${target}`);
   }
 
   private build(ctx: AudioContext): void {
     this.ctx = ctx;
-    // 异步解码可选音效，网络或解码失败时保留 HUD，不能阻塞接管。
-    for (const name of ['frog', 'cheer', 'capture']) this.loadCue(ctx, name);
-    this.ensureLocale();
     this.bus = ctx.createGain();
-    this.bus.gain.value = 0.46;
+    this.bus.gain.value = 0.65;
     const compressor = ctx.createDynamicsCompressor();
+    // 峰值留给撞击和爆炸，避免默认压缩器把持续车声反复抬高。
+    compressor.threshold.value = -12;
+    compressor.knee.value = 9;
+    compressor.ratio.value = 6;
+    compressor.attack.value = 0.003;
+    compressor.release.value = 0.16;
     this.bus.connect(compressor).connect(ctx.destination);
     this.itemBus = ctx.createGain();
     this.itemBus.gain.value = this.itemSfxEnabled ? 1 : 0;
@@ -313,14 +340,14 @@ export class AudioEngine {
       this.motor.push({ osc, gain });
       osc.start();
     }
-    this.wind = this.makeNoise(this.running, 'lowpass', 410);
-    this.tyre = this.makeNoise(this.running, 'bandpass', 1200);
-    for (let i = 0; i < 4; i++) this.passing.push(this.makeNoise(this.running, 'bandpass', 260));
+    this.wind = this.makeVoice(this.running, 'lowpass', 410);
+    this.tyre = this.makeVoice(this.running, 'bandpass', 1200);
+    for (let i = 0; i < 4; i++) this.passing.push(this.makeVoice(this.running, 'bandpass', 260));
     // 警笛持续声道（供巡逻警车通缉/逮捕警报与玩家警车专属警笛开关共用，暂停/结束时随 running 静音）
     const sirenFilter = ctx.createBiquadFilter();
     sirenFilter.type = 'lowpass';
     sirenFilter.frequency.value = 1850;
-    sirenFilter.Q.value = 2.0;
+    sirenFilter.Q.value = 0.2;
     const sirenGain = ctx.createGain();
     sirenGain.gain.value = 0;
     sirenFilter.connect(sirenGain).connect(this.running);
@@ -341,7 +368,7 @@ export class AudioEngine {
     const hornFilter = ctx.createBiquadFilter();
     hornFilter.type = 'lowpass';
     hornFilter.frequency.value = 1950;
-    hornFilter.Q.value = 1.6;
+    hornFilter.Q.value = 0.4;
     const hornGain = ctx.createGain();
     hornGain.gain.value = 0;
     hornFilter.connect(hornGain).connect(this.running);
@@ -358,14 +385,16 @@ export class AudioEngine {
     hornOsc1.start();
     hornOsc2.start();
     this.playerHorn = { osc1: hornOsc1, osc2: hornOsc2, filter: hornFilter, gain: hornGain };
-    this.bgm.attach(ctx, this.bus, this.noise);
     this.bgm.setEnabled(this.bgmEnabled);
+    this.bgm.attach(ctx, this.bus);
+    for (const name of EFFECTS) this.loadCue(ctx, name);
+    this.ensureLocale();
   }
 
-  private makeNoise(bus: AudioNode, type: BiquadFilterType, frequency: number, loop = true): Voice {
+  private makeVoice(bus: AudioNode, type: BiquadFilterType, frequency: number, loop = true, buffer = this.noise!): Voice {
     const c = this.ctx!;
     const source = c.createBufferSource();
-    source.buffer = this.noise!;
+    source.buffer = buffer;
     source.loop = loop;
     const filter = c.createBiquadFilter();
     filter.type = type;
@@ -374,6 +403,7 @@ export class AudioEngine {
     gain.gain.value = 0;
     const pan = c.createStereoPanner();
     source.connect(filter).connect(gain).connect(pan).connect(bus);
+    if (!loop) this.track(source, 'effect');
     source.start(0, Math.random() * 0.8);
     return { source, filter, gain, pan };
   }
@@ -395,86 +425,56 @@ export class AudioEngine {
     o.frequency.setValueAtTime(hz, start);
     o.frequency.exponentialRampToValueAtTime(endHz,start + length);
     g.gain.setValueAtTime(0.001, start);
-    g.gain.linearRampToValueAtTime(volume,start + 0.008);
+    g.gain.linearRampToValueAtTime(volume, start + 0.006);
+    g.gain.setValueAtTime(volume * 0.78, start + length * 0.18);
     g.gain.exponentialRampToValueAtTime(0.001,start + length);
     p.pan.value = pan;
     o.connect(g).connect(p).connect(targetBus);
+    this.track(o, targetBus === this.itemBus ? 'item' : 'effect');
     o.start(start);
     o.stop(start + length);
   }
 
   private impact(hit: MergedImpact): void {
-    const pan = hit.region === 'left' ? -0.87 : hit.region === 'right' ? 0.87 : 0;
+    const pan = hit.region === 'left' ? -0.78 : hit.region === 'right' ? 0.78 : 0;
     const strength = Math.min(1, hit.peakImpulse / 14500);
-    const c = this.ctx!;
-    const t = c.currentTime;
-    const crash = this.makeNoise(this.bus!, 'lowpass', hit.kind === 'debris' ? 850 : 1950, false);
-    crash.pan.pan.value = pan;
-    crash.gain.gain.setValueAtTime(0.4 + 1.6 * strength, t);
-    crash.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22 + strength * 0.5);
-    crash.source.stop(t + 0.8);
-    this.pulse(pan, hit.region === 'rear' ? 102 : 152, 34, 0.33 + strength, 0.33);
-    if (hit.appliedDamage >= 22) {
-      const glass = this.makeNoise(this.bus!, 'highpass', 4800, false);
-      glass.pan.pan.value = pan;
-      glass.gain.gain.setValueAtTime(0.3,t + 0.04);
-      glass.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.68);
-      glass.source.stop(t + 0.7);
-      for (let i = 0; i < 9; i++) {
-        const pitch = 2300 + (i * 1193) % 4400;
-        this.pulse(pan, pitch, pitch * 0.92, 0.07, 0.15, 0.03 + i * 0.03);
-      }
-    }
+    const rate = 1.08 - strength * 0.21 + Math.random() * 0.07;
+    const sample = hit.kind === 'guardrail' ? 'metal' : strength > 0.42 ? 'crash' : 'dent';
+    this.cue(sample, 0.42 + 0.58 * strength, {
+      group: 'impact', pan, rate: hit.kind === 'debris' ? rate * 1.3 : rate,
+    });
+    this.pulse(pan, hit.region === 'rear' ? 102 : 152, 34, 0.12 + strength * 0.32, 0.26);
+    if (hit.appliedDamage >= 22) this.cue('glass', 0.72, { group: 'impact', pan: pan * 0.7, rate });
   }
 
-  /** 独立立体声爆炸轰鸣（当场爆或飞行途中二次爆炸均实时触发） */
   private playExplosion(pan: number, scale: number, fromItem = false): void {
-    const targetBus = fromItem ? (this.itemBus ?? this.bus!) : this.bus!;
-    const c = this.ctx!;
-    const t = c.currentTime;
-    const gainScale = Math.min(1.25, 0.75 + scale * 0.28);
-    // 低频爆轰冲击波
-    const boom = this.makeNoise(targetBus, 'lowpass', 460, false);
-    boom.pan.pan.value = pan;
-    boom.gain.gain.setValueAtTime(0.85 * gainScale, t);
-    boom.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.68);
-    boom.source.stop(t + 0.74);
-    // 中高频火焰爆裂噼啪
-    const crackle = this.makeNoise(targetBus, 'bandpass', 1750, false);
-    crackle.pan.pan.value = pan;
-    crackle.gain.gain.setValueAtTime(0.42 * gainScale, t + 0.02);
-    crackle.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
-    crackle.source.stop(t + 0.46);
-    // 深沉低音震动下潜
-    this.pulse(pan, 148, 24, 0.65 * gainScale, 0.46, 0, targetBus);
-    this.pulse(pan, 280, 58, 0.28 * gainScale, 0.22, 0.02, targetBus);
+    const gain = Math.min(1.1, 0.56 + scale * 0.19);
+    this.cue('blast', gain, {
+      group: fromItem ? 'item' : 'effect', pan, rate: Math.max(0.74, 1.17 - scale * 0.11),
+    });
+    this.pulse(pan, 130, 32, 0.36 * gain, 0.4, 0, fromItem ? this.itemBus : this.bus);
   }
 
   /** E 尊界 V800 断刹瞬间机械崩断 + 驾驶舱双音警报 */
   private playBrakeSnapAlarm(): void {
-    const c = this.ctx!;
-    const t = c.currentTime;
-    const snap = this.makeNoise(this.bus!, 'bandpass', 2400, false);
-    snap.gain.gain.setValueAtTime(0.45, t);
-    snap.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
-    snap.source.stop(t + 0.16);
-    this.pulse(0, 320, 75, 0.34, 0.16);
+    this.cue('snap', 0.8);
+    this.pulse(0, 320, 75, 0.24, 0.16);
     this.playBrakeBeep();
   }
 
   /** E 尊界 V800 断刹周期性仪表盘声音报警 */
   private playBrakeBeep(): void {
-    this.pulse(0, 1280, 1260, 0.17, 0.12);
-    this.pulse(0, 960, 940, 0.17, 0.14, 0.15);
-    this.pulse(0, 1280, 1260, 0.15, 0.12, 0.32);
+    this.pulse(0, 1175, 1155, 0.13, 0.16, 0.06);
+    this.pulse(0, 880, 870, 0.11, 0.18, 0.22);
+    this.pulse(0, 1175, 1155, 0.12, 0.16, 0.39);
   }
 
   /** D 压到钉子泄气嘶嘶声 */
   private playNailHiss(): void {
     const c = this.ctx!;
     const t = c.currentTime;
-    const hiss = this.makeNoise(this.bus!, 'highpass', 3400, false);
-    hiss.gain.gain.setValueAtTime(0.24, t);
+    const hiss = this.makeVoice(this.bus!, 'highpass', 3400, false);
+    hiss.gain.gain.linearRampToValueAtTime(0.16, t + 0.018);
     hiss.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.65);
     hiss.source.stop(t + 0.7);
     this.pulse(0, 760, 420, 0.14, 0.16);
@@ -482,67 +482,26 @@ export class AudioEngine {
 
   /** D 延时爆胎瞬间剧烈爆响 */
   private playTireBlowout(side: -1 | 1): void {
-    const c = this.ctx!;
-    const t = c.currentTime;
-    const pan = side * 0.65;
-    const bang = this.makeNoise(this.bus!, 'lowpass', 950, false);
-    bang.pan.pan.value = pan;
-    bang.gain.gain.setValueAtTime(0.88, t);
-    bang.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
-    bang.source.stop(t + 0.42);
-    this.pulse(pan, 195, 36, 0.68, 0.34);
-    // 瘪胎连拍几下提醒
-    this.pulse(pan, 118, 52, 0.24, 0.12, 0.22);
-    this.pulse(pan, 114, 48, 0.22, 0.12, 0.42);
+    const pan = side * 0.68;
+    this.cue('blowout', 0.82, { pan });
+    this.pulse(pan, 185, 38, 0.36, 0.28);
+    this.pulse(pan, 118, 52, 0.18, 0.12, 0.28);
+    this.pulse(pan, 114, 48, 0.15, 0.12, 0.47);
   }
 
-  /** K 压上香蕉皮 / 积水 / 积雪的侧滑音效 */
   private playSkidCue(kind?: 'banana' | 'puddle' | 'snow'): void {
-    const c = this.ctx!;
-    const t = c.currentTime;
     if (kind === 'banana') {
-      // 滑稽下滑哨音 + 轮胎啸叫
-      this.pulse(0, 920, 310, 0.2, 0.26);
-      this.pulse(0, 1480, 680, 0.12, 0.22, 0.08);
-    } else if (kind === 'puddle') {
-      // 车轮劈开深水的哗啦水花声
-      const splash = this.makeNoise(this.bus!, 'bandpass', 1600, false);
-      splash.gain.gain.setValueAtTime(0.42, t);
-      splash.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
-      splash.source.stop(t + 0.6);
+      this.cue('slip', 0.78);
+      this.pulse(0, 950, 295, 0.15, 0.32);
+    } else if (kind) {
+      this.cue(kind === 'puddle' ? 'splash' : 'snow', 0.9);
     }
-    const screech = this.makeNoise(this.bus!, 'bandpass', kind === 'snow' ? 2200 : 2850, false);
-    screech.filter.Q.value = 3.5;
-    screech.gain.gain.setValueAtTime(0.28, t + 0.04);
-    screech.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.72);
-    screech.source.stop(t + 0.78);
+    this.cue('squeal', kind === 'banana' ? 0.52 : 0.31, { rate: kind === 'snow' ? 0.68 : 1.12 });
   }
 
-  /** J 后方失控大货车双音气喇叭（低沉浑厚 185 Hz + 233 Hz 小三度共鸣） */
   private playTruckAirHorn(pan: number, distance: number): void {
-    const c = this.ctx!;
-    const t = c.currentTime;
-    const prox = Math.max(0.22, Math.min(1, 1.15 - distance / 135));
-    const dur = 0.72;
-    const filter = c.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 980;
-    const gain = c.createGain();
-    gain.gain.setValueAtTime(0.001, t);
-    gain.gain.linearRampToValueAtTime(0.26 * prox, t + 0.045);
-    gain.gain.setValueAtTime(0.24 * prox, t + dur - 0.08);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    const p = c.createStereoPanner();
-    p.pan.value = Math.max(-0.85, Math.min(0.85, pan));
-    filter.connect(gain).connect(p).connect(this.bus!);
-    for (const hz of [185, 233]) {
-      const osc = c.createOscillator();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(hz, t);
-      osc.connect(filter);
-      osc.start(t);
-      osc.stop(t + dur + 0.02);
-    }
+    const proximity = Math.max(0.22, Math.min(1, 1.15 - distance / 135));
+    this.cue('airhorn', 0.92 * proximity, { pan, rate: 0.98 + proximity * 0.06 });
   }
 
   /** 拍方向盘瞬间的手掌闷响（搭配双音汽车喇叭一起触发） */
@@ -550,7 +509,7 @@ export class AudioEngine {
     const c = this.ctx;
     if (!c || !this.bus) return;
     const t = c.currentTime;
-    const thump = this.makeNoise(this.bus, 'bandpass', 340, false);
+    const thump = this.makeVoice(this.bus, 'bandpass', 340, false);
     thump.filter.Q.value = 1.4;
     thump.gain.gain.setValueAtTime(0.32, t);
     thump.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
@@ -561,7 +520,13 @@ export class AudioEngine {
   update(state: SimReadonlyState, warning: boolean, throttle: number, playerSiren = false, playerHorn = false): void {
     const c = this.ctx;
     if (!c || c.state !== 'running' || state.demo || state.replay) return;
-    while (this.played < state.impacts.length) this.impact(state.impacts[this.played++]!);
+    // 连环相撞时同一帧只突出最重一击，防止多层玻璃和低音叠成一团。
+    let strongest: MergedImpact | undefined;
+    while (this.played < state.impacts.length) {
+      const hit = state.impacts[this.played++]!;
+      if (!strongest || hit.peakImpulse > strongest.peakImpulse) strongest = hit;
+    }
+    if (strongest) this.impact(strongest);
     if (state.result || state.timeScale === 0) {
       if (!this.muted) this.mute();
       return;
@@ -578,22 +543,42 @@ export class AudioEngine {
     const load = Math.min(1.6, speed / 130);
     const highLoad = Math.max(0, Math.min(1, (speed - 120) / 129));
     const rate = Math.max(0.48, Math.sqrt(state.timeScale));
-    const gear = 1 + [38, 76, 118, 162, 208].filter(limit => speed > limit).length;
-    const pitch = (30 + speed * 2.05 / (0.65 + gear * 0.58) + 10 * throttle + highLoad * 18) * rate;
+    const gear = speed > 208 ? 6 : speed > 162 ? 5 : speed > 118 ? 4 : speed > 76 ? 3 : speed > 38 ? 2 : 1;
+    const pitch = (state.vehicle === 'su7'
+      ? 46 + speed * 0.76 + throttle * 14
+      : 35 + speed * 2.05 / (0.65 + gear * 0.58) + 10 * throttle + highLoad * 18) * rate;
     this.motor.forEach(({ osc, gain }, i) => {
       smooth(osc.frequency, pitch * (i + 1) + i * 0.45);
       smooth(gain.gain, (0.032 + Math.min(1, load) * 0.016 + highLoad * 0.009 + throttle * 0.038) / (i + 1));
     });
-    smooth(this.wind!.gain.gain, Math.min(0.68, load * load * 0.34 + highLoad * 0.22));
+    // 电驱车型保持平滑的高频电机声，燃油车按挡位混入排气脉冲。
+    if (this.engine) {
+      const electric = state.vehicle === 'su7';
+      const ratio = state.vehicle === 'v800' ? 0.82 : state.vehicle === 'police' ? 1.08 : 1;
+      smooth(this.engine.source.playbackRate, Math.max(0.3, pitch * ratio / 158));
+      smooth(this.engine.filter.frequency, 840 + 1800 * throttle + 640 * highLoad);
+      smooth(this.engine.gain.gain, electric ? 0 : 0.24 + 0.18 * throttle + 0.07 * highLoad);
+    }
+    if (this.road) {
+      smooth(this.road.source.playbackRate, (0.73 + load * 0.32) * rate);
+      smooth(this.road.gain.gain, Math.min(0.39, load * 0.32));
+      smooth(this.road.filter.frequency, (1400 + load * 2200) * rate);
+    }
+    smooth(this.wind!.gain.gain, Math.min(0.19, load * load * 0.08 + highLoad * 0.04));
     smooth(this.wind!.filter.frequency, (300 + 620 * Math.min(1.5, load) + highLoad * 420) * rate);
-    smooth(this.tyre!.gain.gain, Math.min(1.2, load) * (state.pose.braking ? 0.36 : 0.18));
-    smooth(this.tyre!.filter.frequency, (720 + Math.min(1.5, load) * 760) * rate);
+    smooth(this.tyre!.gain.gain, Math.min(1.2, load) * (state.pose.braking ? 0.16 : 0.048));
+    smooth(this.tyre!.filter.frequency, (620 + Math.min(1.5, load) * 690) * rate);
+    if (state.pose.braking && !this.braking && !state.pose.skidding && speed > 75 && t - this.lastSquealAt > 1.7) {
+      this.lastSquealAt = t;
+      this.cue('squeal', 0.21 + 0.22 * highLoad, { rate: 1.36 - 0.24 * highLoad });
+    }
+    this.braking = state.pose.braking;
 
     const s = state.originOffsetZ - state.pose.position.z;
     const { x, y, z, w } = state.pose.rotation;
     const rightX = 1 - 2 * (y*y + z*z);
     const rightS = 2 * (w*y - x*z);
-    const near = state.traffic.filter(car => Math.abs(car.s - s) < 58)
+    const near = state.traffic.filter(car => !car.smashed && Math.abs(car.s - s) < 58)
       .sort((a,b) => Math.abs(a.s - s) - Math.abs(b.s - s));
     this.passing.forEach((voice,i) => {
       const car = near[i];
@@ -605,8 +590,9 @@ export class AudioEngine {
       const trafficSpeed = car.wrongWay || car.reversing ? -car.speed : car.direction * car.speed;
       const closing = Math.sign(ds) * (-state.pose.linearVelocity.z - trafficSpeed);
       smooth(voice.pan.pan, (rightX * dx + rightS * ds) / (distance + 0.5));
-      smooth(voice.gain.gain, Math.min(0.5, (car.truck ? 4.5 : 3.2) / (3 + distance) * (1 - distance / 70)));
-      smooth(voice.filter.frequency, (car.truck ? 220 : 420) * (1 + closing / 170) * rate);
+      const proximity = Math.max(0, 1 - distance / 60);
+      smooth(voice.gain.gain, Math.min(0.34, (car.truck ? 3.1 : 2.2) / (3 + distance) * proximity));
+      smooth(voice.filter.frequency, (car.truck ? 265 : 470) * Math.max(0.38, 1 + closing / 170) * rate);
       smooth(voice.source.playbackRate, (1 + closing / 340) * rate);
     });
     // 同步处理全部并发活跃险情（支持 L 多重险情叠加提示）
@@ -644,7 +630,7 @@ export class AudioEngine {
         this.siren.osc1.frequency.setTargetAtTime(hz, t, 0.02);
         this.siren.osc2.frequency.setTargetAtTime(hz * 1.006, t, 0.02);
         this.siren.filter.frequency.setTargetAtTime(1500 + hz * 0.65, t, 0.03);
-        this.siren.gain.gain.setTargetAtTime(0.16, t, 0.04);
+        this.siren.gain.gain.setTargetAtTime(0.115, t, 0.04);
       } else if (wantedSiren) {
         const cycle = 0.5 - 0.5 * Math.cos(t * Math.PI * 2.3);
         const hz = 650 + cycle * 710;
@@ -652,14 +638,14 @@ export class AudioEngine {
         this.siren.osc1.frequency.setTargetAtTime(hz, t, 0.025);
         this.siren.osc2.frequency.setTargetAtTime(hz * 1.006, t, 0.025);
         this.siren.filter.frequency.setTargetAtTime(1400 + hz * 0.6, t, 0.03);
-        this.siren.gain.gain.setTargetAtTime(0.13 * fade, t, 0.04);
+        this.siren.gain.gain.setTargetAtTime(0.085 * fade, t, 0.04);
       } else if (ownSiren) {
         const cycle = 0.5 - 0.5 * Math.cos(t * Math.PI * 2.4);
         const hz = 640 + cycle * 700;
         this.siren.osc1.frequency.setTargetAtTime(hz, t, 0.025);
         this.siren.osc2.frequency.setTargetAtTime(hz * 1.005, t, 0.025);
         this.siren.filter.frequency.setTargetAtTime(1380 + hz * 0.6, t, 0.03);
-        this.siren.gain.gain.setTargetAtTime(0.105, t, 0.045);
+        this.siren.gain.gain.setTargetAtTime(0.074, t, 0.045);
       } else {
         this.siren.gain.gain.setTargetAtTime(0, t, 0.045);
       }
@@ -686,7 +672,8 @@ export class AudioEngine {
               : [400, 500];
         this.playerHorn.osc1.frequency.setTargetAtTime(f1, t, 0.01);
         this.playerHorn.osc2.frequency.setTargetAtTime(f2, t, 0.01);
-        this.playerHorn.gain.gain.setTargetAtTime(0.21, t, 0.012);
+        this.playerHorn.filter.frequency.setTargetAtTime(3.5 * f1, t, 0.018);
+        this.playerHorn.gain.gain.setTargetAtTime(0.17, t, 0.015);
       } else {
         this.playerHorn.gain.gain.setTargetAtTime(0, t, 0.032);
       }
@@ -753,28 +740,28 @@ export class AudioEngine {
       this.lastRewardId = popup.id;
       if (popup.fromItem && !this.itemSfxEnabled) return;
       const rewardBus = popup.fromItem ? (this.itemBus ?? this.bus!) : this.bus!;
-      const comboLift = 1 + (popup.combo - 1) * 0.08;
+      const comboLift = 2 ** ((popup.combo - 1) / 12);
       if (popup.tone === 'smash') {
-        // 清脆撞飞弹射音 + 欢快凯旋三和弦（若触发爆炸则会同步叠加上方的轰鸣音效）
-        const thwack = this.makeNoise(rewardBus, 'bandpass', 1050, false);
-        thwack.gain.gain.setValueAtTime(0.45, t);
-        thwack.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
-        thwack.source.stop(t + 0.2);
-        this.pulse(0, 210, 74, 0.36, 0.14, 0, rewardBus);
-        this.pulse(0, 523 * comboLift, 587 * comboLift, 0.16, 0.13, 0.04, rewardBus);
-        this.pulse(0, 659 * comboLift, 784 * comboLift, 0.17, 0.15, 0.11, rewardBus);
-        this.pulse(0, 1046 * comboLift, 1175 * comboLift, 0.16, 0.24, 0.18, rewardBus);
+        this.pulse(0, 210, 74, 0.2, 0.14, 0, rewardBus);
+        this.pulse(0, 494 * comboLift, 523 * comboLift, 0.13, 0.12, 0.045, rewardBus);
+        this.pulse(0, 622 * comboLift, 659 * comboLift, 0.14, 0.16, 0.11, rewardBus);
+        this.pulse(0, 932 * comboLift, 988 * comboLift, 0.12, 0.28, 0.18, rewardBus);
       } else if (popup.tone === 'nearMiss') {
-        // 擦肩超车清脆两连音
-        this.pulse(0, 660 * comboLift, 880 * comboLift, 0.13, 0.11);
-        this.pulse(0, 990 * comboLift, 1174 * comboLift, 0.12, 0.14, 0.07);
+        const car = near[0];
+        const pan = car ? Math.sign((car.x - state.pose.position.x) * rightX) * 0.76 : 0;
+        this.cue('flyby', 0.58, {
+          pan, rate: 1.2 + highLoad * 0.24, offset: 0.72, group: popup.fromItem ? 'item' : 'effect',
+        });
+        this.pulse(pan, 660 * comboLift, 880 * comboLift, 0.12, 0.11, 0, rewardBus);
+        this.pulse(pan, 990 * comboLift, 1174 * comboLift, 0.12, 0.14, 0.07, rewardBus);
       } else {
         // 极速突破 / 完美避险提示音
         if (popup.key === 'bonusMaxSpeed' && t - this.lastMaxSpeedVoiceAt >= 15) {
           this.lastMaxSpeedVoiceAt = t;
           this.speak('voice-maxspeed');
         }
-        this.pulse(0, 587 * comboLift, 880 * comboLift, 0.14, 0.16);
+        this.pulse(0, 587 * comboLift, 880 * comboLift, 0.14, 0.16, 0, rewardBus);
+        this.pulse(0, 880 * comboLift, 988 * comboLift, 0.12, 0.23, 0.1, rewardBus);
       }
     }
   }

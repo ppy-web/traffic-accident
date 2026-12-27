@@ -56,8 +56,8 @@ export class DriveSession {
 
   onVisibilityChange(hidden: boolean): void {
     if (hidden) this.audio.suspend();
-    else if (this.store.snapshot.bgm) {
-      this.audio.unlock();
+    else {
+      this.audio.resume();
       this.audio.setBgmContext({ ducked: this.store.snapshot.home || this.store.snapshot.paused || !!this.store.snapshot.result });
     }
   }
@@ -126,7 +126,7 @@ export class DriveSession {
   private finish(result: Result): void {
     if (this.store.snapshot.result) return;
     this.input.clear();
-    this.audio.reset();
+    this.audio.reset(result.severeImpact);
     this.audio.setBgmContext({ ducked: true, speedKmh: 80 });
     const range = this.current.frameRing.getRange();
     const exit = result.reason === 'exit';
@@ -252,6 +252,7 @@ export class DriveSession {
     if (!this.practice) return;
     this.input.clear();
     this.audio.reset();
+    this.audio.setBgmContext({ ducked: true, speedKmh: 80 });
     this.practice.dispose();
     this.practice = undefined;
     const state = this.official.getReadonlyState();

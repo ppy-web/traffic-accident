@@ -233,7 +233,7 @@
       "critical": false,
       "fallback": "visual-cue",
       "licenseId": "project-internal",
-      "bytes": 21885
+      "bytes": 17613
     },
     {
       "id": "judge-cheer",
@@ -243,7 +243,7 @@
       "critical": false,
       "fallback": "visual-cue",
       "licenseId": "project-internal",
-      "bytes": 30765
+      "bytes": 29373
     },
     {
       "id": "judge-exit-en",
@@ -273,7 +273,7 @@
       "critical": false,
       "fallback": "visual-cue",
       "licenseId": "project-internal",
-      "bytes": 32301
+      "bytes": 27141
     },
     {
       "id": "judge-voice-wanted-zh",
@@ -454,6 +454,186 @@
       "fallback": "visual-cue",
       "licenseId": "project-internal",
       "bytes": 18861
+    },
+    {
+      "id": "judge-redline",
+      "path": "./assets/audio/redline.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "silence",
+      "licenseId": "project-internal",
+      "bytes": 2298765
+    },
+    {
+      "id": "judge-engine",
+      "path": "./assets/audio/engine.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 24237
+    },
+    {
+      "id": "judge-asphalt",
+      "path": "./assets/audio/asphalt.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 42237
+    },
+    {
+      "id": "judge-dent",
+      "path": "./assets/audio/dent.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 11709
+    },
+    {
+      "id": "judge-crash",
+      "path": "./assets/audio/crash.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 20397
+    },
+    {
+      "id": "judge-glass",
+      "path": "./assets/audio/glass.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 26469
+    },
+    {
+      "id": "judge-metal",
+      "path": "./assets/audio/metal.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 15741
+    },
+    {
+      "id": "judge-blast",
+      "path": "./assets/audio/blast.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 19245
+    },
+    {
+      "id": "judge-rocket",
+      "path": "./assets/audio/rocket.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 11157
+    },
+    {
+      "id": "judge-emp",
+      "path": "./assets/audio/emp.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 12213
+    },
+    {
+      "id": "judge-snap",
+      "path": "./assets/audio/snap.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 9693
+    },
+    {
+      "id": "judge-squeal",
+      "path": "./assets/audio/squeal.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 24549
+    },
+    {
+      "id": "judge-splash",
+      "path": "./assets/audio/splash.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 16173
+    },
+    {
+      "id": "judge-snow",
+      "path": "./assets/audio/snow.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 17853
+    },
+    {
+      "id": "judge-slip",
+      "path": "./assets/audio/slip.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 7053
+    },
+    {
+      "id": "judge-blowout",
+      "path": "./assets/audio/blowout.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 15453
+    },
+    {
+      "id": "judge-airhorn",
+      "path": "./assets/audio/airhorn.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 10989
+    },
+    {
+      "id": "judge-flyby",
+      "path": "./assets/audio/flyby.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 22461
     }
   ]
 }

@@ -70,7 +70,11 @@ function createFakeAudioContext() {
     }
 
     createDynamicsCompressor() {
-      return { connect: vi.fn((dest: unknown) => dest) };
+      return {
+        threshold: makeParam(), knee: makeParam(), ratio: makeParam(),
+        attack: makeParam(), release: makeParam(),
+        connect: vi.fn((dest: unknown) => dest),
+      };
     }
 
     createBuffer(_ch: number, len: number) {
@@ -197,6 +201,92 @@ describe('游戏音乐与道具音效开关', () => {
     vi.unstubAllGlobals();
   });
 
+  function setupAudio(bgm = true) {
+    const fake = createFakeAudioContext();
+    const fetchAudio = vi.fn((_url: string) => Promise.resolve({
+      ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)),
+    }));
+    vi.stubGlobal('AudioContext', fake.FakeAudioContext);
+    vi.stubGlobal('document', { documentElement: { lang: 'zh-CN' } });
+    vi.stubGlobal('fetch', fetchAudio);
+    const audio = new AudioEngine();
+    audio.setBgmEnabled(bgm);
+    audio.unlock();
+    const nodes = audio as unknown as {
+      bgm: { master: { gain: MockParam }; dialogue: { gain: MockParam }; source?: AudioBufferSourceNode };
+      cues: Map<string, AudioBuffer>;
+      voiceNode?: AudioBufferSourceNode;
+      engine?: { gain: { gain: MockParam } };
+    };
+    return { audio, fetchAudio, nodes, ...fake };
+  }
+
+  it('音乐关闭时不下载曲目，连续解锁和快速切换只启动一个循环', async () => {
+    const { audio, fetchAudio, nodes } = setupAudio(false);
+    const requests = () => fetchAudio.mock.calls.filter(([url]) => url.includes('redline.mp3'));
+    expect(requests()).toHaveLength(0);
+    audio.setBgmEnabled(true);
+    audio.unlock();
+    audio.setBgmEnabled(false);
+    audio.setBgmEnabled(true);
+    await vi.waitFor(() => expect(nodes.bgm.source?.loop).toBe(true));
+    const source = nodes.bgm.source;
+    audio.pause();
+    expect(nodes.bgm.master.gain.lastTarget).toBe(0.2);
+    audio.update(makeSimState(), true, 0.3);
+    expect(nodes.bgm.master.gain.lastTarget).toBe(0.5);
+    expect(requests()).toHaveLength(1);
+    expect(nodes.bgm.source).toBe(source);
+  });
+
+  it('紧急播报压低音乐且不会被道具打断，过期回调不会恢复音乐', async () => {
+    const { audio, nodes } = setupAudio();
+    await vi.waitFor(() => expect(nodes.cues.has('voice-blowout-zh')).toBe(true));
+    const state = makeSimState();
+    const combat = emptyCombatState();
+    combat.slots[0] = { kind: 'missile', count: 10 };
+    audio.update({ ...state, combat }, true, 0.5);
+    const pickup = nodes.voiceNode!;
+    expect(pickup.buffer).toBe(nodes.cues.get('voice-pickup-zh'));
+    const pose = { ...state.pose, tireBlowout: true };
+    audio.update({ ...state, combat, pose }, true, 0.5);
+    const urgent = nodes.voiceNode!;
+    expect(urgent.buffer).toBe(nodes.cues.get('voice-blowout-zh'));
+    pickup.onended?.(new Event('ended'));
+    combat.slots[1] = { kind: 'frog', count: 10 };
+    audio.update({ ...state, combat, pose, simTime: 20 }, true, 0.5);
+    expect(nodes.voiceNode).toBe(urgent);
+    expect(nodes.bgm.dialogue.gain.lastTarget).toBeLessThan(1);
+    audio.setBgmEnabled(false);
+    urgent.onended?.(new Event('ended'));
+    expect(nodes.bgm.dialogue.gain.lastTarget).toBe(1);
+    expect(nodes.bgm.master.gain.lastTarget).toBe(0);
+  });
+
+  it('急刹只在按下时响一次，严重碰撞结算保留车体和玻璃尾音，重开即清空', async () => {
+    const { audio, nodes, createdSources } = setupAudio();
+    await vi.waitFor(() => expect(nodes.cues.has('glass')).toBe(true));
+    const state = makeSimState();
+    const pose = { ...state.pose, braking: true };
+    const sources = (name: string) => createdSources.filter(s => s.buffer === nodes.cues.get(name));
+    audio.update({ ...state, pose }, true, 0);
+    audio.update({ ...state, pose }, true, 0);
+    expect(sources('squeal')).toHaveLength(1);
+    expect(nodes.engine?.gain.gain.lastTarget).toBeGreaterThan(0);
+    audio.update({ ...state, pose, vehicle: 'su7', impacts: [{
+      id: 'hit-1', targetId: 1, kind: 'traffic', region: 'left', peakImpulse: 14500,
+      firstAt: 10, lastAt: 10, cabinFactor: 1, appliedDamage: 40,
+    }] }, true, 0);
+    expect(nodes.engine?.gain.gain.lastTarget).toBe(0);
+    audio.reset(true);
+    expect(sources('squeal')[0]?.stopped).toBe(true);
+    expect(sources('crash')[0]?.stopped).toBe(false);
+    expect(sources('glass')[0]?.stopped).toBe(false);
+    audio.reset();
+    expect(sources('glass')[0]?.stopped).toBe(true);
+    expect(sources('crash')[0]?.stopped).toBe(true);
+  });
+
   it('可独立关闭/开启背景音乐与道具音效，关闭道具音效时立即静音并拦截所有道具声音但不影响普通驾驶音效', async () => {
     const { FakeAudioContext, createdGains, createdSources, createdOscs } = createFakeAudioContext();
     vi.stubGlobal('AudioContext', FakeAudioContext);
@@ -270,6 +360,8 @@ describe('游戏音乐与道具音效开关', () => {
     // 同一静音状态下，普通非道具音效（碰撞、非道具爆炸、擦肩超车）仍照常播放
     audio.update(makeSimState({
       simTime: 21,
+      // 碰撞帧也保留背包，避免下一帧 0 → 10 被视为一次新拾取。
+      combat: { ...emptyCombatState(), slots: [{ kind: 'missile', count: 10 }, null, null] },
       impacts: [{
         id: 'hit-1', targetId: 10, kind: 'traffic', region: 'front',
         peakImpulse: 8000, firstAt: 21, lastAt: 21, cabinFactor: 0.5, appliedDamage: 10,

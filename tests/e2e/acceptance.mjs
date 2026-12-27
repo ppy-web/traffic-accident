@@ -28,14 +28,23 @@ try {
       const createCompressor = AudioContext.prototype.createDynamicsCompressor;
       const createOsc = AudioContext.prototype.createOscillator;
       const createNoise = AudioContext.prototype.createBufferSource;
-      const audio = window.audioCheck = { oscillators:0, buffers:0, peak:0 };
+      const audio = window.audioCheck = { oscillators:0, buffers:0, peak:0, musicLoops:0, loopSeconds:0 };
       AudioContext.prototype.createOscillator = function() {
         audio.oscillators++;
         return createOsc.call(this);
       };
       AudioContext.prototype.createBufferSource = function() {
         audio.buffers++;
-        return createNoise.call(this);
+        const node = createNoise.call(this);
+        const start = node.start;
+        node.start = function(...args) {
+          if (node.loop && node.buffer?.duration > 30) {
+            audio.musicLoops++;
+            audio.loopSeconds = node.buffer.duration;
+          }
+          return start.apply(this, args);
+        };
+        return node;
       };
       AudioContext.prototype.createDynamicsCompressor = function() {
         const c = createCompressor.call(this);
@@ -256,7 +265,11 @@ try {
         report.skipped = mobile;
         const original = await records();
         report.audio=await page.evaluate(()=>window.audioCheck);
-        assert(report.audio.peak>0.001 && report.audio.buffers>=8 && report.audio.oscillators>=15);
+        assert(report.audio.peak>0.001 && report.audio.buffers>=8 && report.audio.oscillators>=7);
+        assert.equal(report.audio.musicLoops,1);
+        assert(Math.abs(report.audio.loopSeconds - 96) < 0.03);
+        assert(resources.has('/assets/audio/redline.mp3'));
+        assert(resources.has('/assets/audio/crash.mp3'));
         assert.equal(original.recent.length,1);
         assert.equal(original.recent[0].damagePct,100);
         assert.equal(await el('#result-components > *').count(),5);
