@@ -7,6 +7,7 @@ import { VEHICLE_KIND_SPECS } from '../../src/core/traffic/VehicleKinds';
 import { BIOME_LENGTH, BIOMES } from '../../src/core/world/BiomeTimeline';
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../../src/core/world/HighwayConfig';
 import { driverSeatTransform, MILK_FROG_HEIGHT } from '../../src/render/views/CarView';
+import { DashboardBobblehead } from '../../src/render/views/DashboardBobblehead';
 import { CockpitDriverHands } from '../../src/render/views/CockpitDriverHands';
 import { MilkFrogMesh } from '../../src/render/views/MilkFrogMesh';
 import { rideHeight } from '../../src/render/views/vehicles/PlayerBody';
@@ -200,6 +201,22 @@ describe('道路流式分段', () => {
 });
 
 describe('奶蛙司机模型与车顶净空', () => {
+  it('仪表台公仔按加速度回弹，暂停、跳转和减弱动效时保持稳定', () => {
+    const doll = new DashboardBobblehead();
+    const pose = { forwardSpeedMs: 30, angularVelocity: { y: 0.4 } } as import('../../src/core/types').VehiclePose;
+    doll.update(pose, 1, false);
+    doll.update({ ...pose, forwardSpeedMs: 29 }, 1.06, false);
+    expect(doll.head.rotation.x).toBeLessThan(0);
+    const roll = doll.head.rotation.z;
+    expect(roll).toBeLessThan(0);
+    doll.update(pose, 1.06, false);
+    expect(doll.head.rotation.z).toBe(roll);
+    doll.update(pose, 0, false);
+    expect(doll.head.rotation.z).toBe(0);
+    doll.update(pose, 0.02, true);
+    expect(doll.head.rotation.x).toBe(0);
+  });
+
   it('驾驶舱按发射时间还原手势，回握、拍盘与减弱动效不会残留手势', () => {
     const hands = new CockpitDriverHands({ rimRadius: 0.178, tubeRadius: 0.019 });
     const finger = hands.rightHand.getObjectByName('Fingertip0')!;

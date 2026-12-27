@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { GLTFAsset, Viewer } from '@xviewer.js/core';
+import { DashboardBobblehead } from './DashboardBobblehead';
 import { SedanRig } from './SedanRig';
 import { bindPolicePaint, PoliceLights } from './PoliceCar';
 import { CockpitDriverHands } from './CockpitDriverHands';
@@ -55,6 +56,8 @@ export class CarView {
   private readonly contact = new THREE.Group();
   private readonly glbWrapper = new THREE.Group();
   private readonly fallbackGroup = new THREE.Group();
+  private readonly bobble = new DashboardBobblehead();
+  private readonly dashboardMount = new THREE.Vector3();
   private readonly cockpitRig = new THREE.Group();
   private readonly driverRig = new THREE.Group();
   private readonly driverFrog = new MilkFrogMesh();
@@ -97,7 +100,7 @@ export class CarView {
     this.root.name = 'PlayerCarRoot';
     this.root.add(this.glbWrapper);
     this.root.add(this.fallbackGroup);
-    this.root.add(this.cockpitRig);
+    this.root.add(this.cockpitRig, this.bobble.root);
     this.driverRig.name = 'MilkFrogDriverRig';
     this.driverRig.rotation.y = Math.PI;
     this.driverFrog.name = 'MilkFrogDriver';
@@ -200,6 +203,8 @@ export class CarView {
       paint(active);
       for (const mat of plates) mat.map = active ? this.policePlate : this.plate;
     });
+    // 共享的驾驶舱坐标，公仔底座贴近中控屏正上方，避开屏幕遮挡。
+    if (!this.rigs.length) this.dashboardMount.set(0.035, rig.eye.y - 0.155, rig.eye.z - 0.77);
     this.rigs.push(rig);
     return rig.root;
   }
@@ -255,6 +260,9 @@ export class CarView {
 
   setCameraPerspective(isCockpit: boolean, inTransit = false): void {
     this.inside = isCockpit;
+    this.bobble.root.visible = isCockpit && !inTransit;
+    if (this.mode === 'glb') this.bobble.root.position.copy(this.dashboardMount);
+    else this.bobble.root.position.set(0.11, 0.386, -0.94);
     this.driverRig.visible = !inTransit && !isCockpit;
     this.patrolLights.root.visible = this.vehicle === 'police' && !isCockpit && !inTransit;
     this.patrolLights.root.position.y = this.mode === 'glb' ? .625 : .755;
@@ -316,6 +324,7 @@ export class CarView {
   reactToDrive(state: SimReadonlyState, reduced: boolean): void {
     if (!this.inside) return;
     const pose = state.pose;
+    this.bobble.update(pose, state.simTime, reduced);
     const danger = !!(pose.braking && pose.speedKmh > 70 || pose.skidding || pose.tireBlowout ||
       !state.replay && state.activeIncidents.length);
     const hands = this.mode === 'glb' ? this.rigs[this.reduced && this.rigs[1] ? 1 : 0]?.driverHands : this.cockpitHands;
