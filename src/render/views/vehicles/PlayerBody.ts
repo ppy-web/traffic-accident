@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { VehiclePose, VehicleSpec } from '../../../core/types';
 import type { BodyDamage } from '../../effects/BodyDamage';
-import { minivan } from './UtilityBodies';
+import { dumpTruck, minivan } from './UtilityBodies';
 import { AlloyWheels } from './AlloyWheel';
 import { Coachwork, badge, clearcoatFinish, finish, lerp, miBadge, profile, smoothstep, v } from './Coachwork';
 import type { BodyDetailContext } from './bodyDetailContext';
@@ -612,7 +612,8 @@ export class PlayerBody {
   constructor(spec: VehicleSpec, damage: BodyDamage, readonly reduced: boolean) {
     const shell = new THREE.Group();
     shell.position.y = .006 - rideHeight(spec);
-    if (spec.id === 'minivan') minivan(reduced).build(shell);
+    if (spec.id === 'heavy-truck') dumpTruck(reduced).build(shell);
+    else if (spec.id === 'minivan') minivan(reduced).build(shell);
     else new Body(spec, reduced).parts.build(shell);
     this.root.add(shell);
     damage.bind(shell, this.root);

@@ -14,6 +14,8 @@ export interface DamageApplyOptions {
   maxSingleDamage?: number;
   /** 冲量转车损比例系数，默认 6 */
   scale?: number;
+  /** 在最低值与上限确定后再应用车型减免。 */
+  factor?: number;
 }
 
 export interface DamageApplyResult {
@@ -65,7 +67,8 @@ export class DamageModel {
     const scale = options?.scale ?? 6;
     const maxSingle = options?.maxSingleDamage ?? 100;
     // 终局碰撞只分配剩余车损，四区之和应与累计记录一致。
-    const targetAmount = Math.min(computeDamageAmount(rec.peakImpulse, massKg, scale, maxSingle), prevApplied + 100 - beforeTotal);
+    const raw = computeDamageAmount(rec.peakImpulse, massKg, scale, maxSingle);
+    const targetAmount = Math.min(raw * (options?.factor ?? 1), prevApplied + 100 - beforeTotal);
 
     if (update.isNew) {
       this.state[rec.region] = Math.min(100, this.state[rec.region] + targetAmount);

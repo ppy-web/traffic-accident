@@ -3,7 +3,29 @@ import { Coachwork, clearcoatFinish, finish, lerp, miBadge, v } from './Coachwor
 import type { VehicleSpec, WheelPose } from '../../../core/types';
 
 /** 胎面绕 X 轴旋转，制动钳只随悬挂和转向移动。局部 +X 为轮辋外侧。 */
+function utilityRim(spec: VehicleSpec, reduced: boolean) {
+  const r = spec.wheelRadius;
+  const batch = new Coachwork(reduced);
+  const tire = finish(0x191a20, .04, .76, 'Tire');
+  const steel = finish(0xbfc4c1, .68, .31);
+  const disk = (mat: THREE.Material, radius: number, x: number, width: number, y = 0, z = 0, n = 26) =>
+    batch.add(mat, new THREE.CylinderGeometry(radius,radius,width,reduced ? Math.max(6, n/2) : n)
+      .rotateZ(Math.PI/2).translate(x,y,z));
+  disk(tire, r, 0, .234);
+  disk(steel, .638*r, .095, .058);
+  disk(tire, .343*r, .125, .022);
+  disk(steel, .224*r, .147, .03);
+  for (let i = 0; i < 10; i++) {
+    const a = Math.PI*i/5;
+    disk(tire, r*.082, .125, .009, r*.495*Math.sin(a), r*.495*Math.cos(a), 8);
+  }
+  const group = new THREE.Group();
+  batch.build(group);
+  return group;
+}
+
 function rim(spec: VehicleSpec, reduced: boolean) {
+  if (spec.id === 'minivan' || spec.id === 'heavy-truck') return utilityRim(spec, reduced);
   const r = spec.wheelRadius;
   const mpv = spec.id === 'v800';
 
@@ -226,6 +248,16 @@ export class AlloyWheels {
       hub.scale.x = side;
       hub.add(template.clone(), brake.clone());
       group.add(hub);
+      if (spec.id === 'heavy-truck' && i >= 2) {
+        // 双后桥共用同侧悬挂采样，内外双胎随各自主轮同步转动。
+        const rear = hub.children[0]!;
+        const inner = template.clone();
+        inner.position.x = -.249;
+        rear.add(inner);
+        const extra = rear.clone();
+        extra.position.z = 1.08;
+        hub.add(extra);
+      }
       this.hubs.push(hub);
     }
   }
@@ -238,6 +270,7 @@ export class AlloyWheels {
       hub.position.y = lerp(a.localPosition.y, b.localPosition.y, alpha);
       hub.rotation.y = lerp(a.steering, b.steering, alpha);
       hub.children[0]!.rotation.x = lerp(a.rotation, b.rotation, alpha);
+      if (hub.children[2]) hub.children[2].rotation.x = hub.children[0]!.rotation.x;
     }
   }
 }

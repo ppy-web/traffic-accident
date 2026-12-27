@@ -529,5 +529,11 @@
   "personaTofuRunTitle": "秋名山送豆腐",
   "personaTofuRunNote": "车尾甩过去了，豆腐还在原位。",
   "personaExpressCargoTitle": "拉货也超车",
-  "personaExpressCargoNote": "货还没送到，隔壁车道已经签收了你的尾灯。"
+  "personaExpressCargoNote": "货还没送到，隔壁车道已经签收了你的尾灯。",
+  "vehicleTruck": "渣土重卡",
+  "vehicleHint_heavy-truck": "重装渣土车 · {speed} km/h · 撞小车减伤，提早刹车",
+  "personaBulldozerTitle": "移动推土机",
+  "personaBulldozerNote": "出发时运的是渣土，回来时顺手清了整条街。",
+  "personaGravelRunTitle": "一粒都没洒",
+  "personaGravelRunNote": "这么重的一车货，连个急脾气都没颠出来。"
 }

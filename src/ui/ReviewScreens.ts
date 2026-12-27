@@ -24,7 +24,7 @@ const reasons = {
   arrested: 'endArrested', policeCrash: 'endPoliceCrash', exit: 'judgeExit',
 };
 const bestLabels = { judgeScore: 'judgePoints', stageReached: 'judgeStage', captureCount: 'judgeCaptures' };
-const vehicles = { 'sedan-v1': 'vehicleSedan', police: 'vehiclePolice', su7: 'vehicleSu7', v800: 'vehicleV800', minivan: 'vehicleMinivan' };
+const vehicles = { 'sedan-v1': 'vehicleSedan', police: 'vehiclePolice', su7: 'vehicleSu7', v800: 'vehicleV800', minivan: 'vehicleMinivan', 'heavy-truck': 'vehicleTruck' };
 const stoppedByPolice = (r: Result) => r.reason === 'arrested' || r.reason === 'policeCrash';
 const replayLabel = (r: Result) => stoppedByPolice(r) || r.reason === 'exit' ? 'replayEnd' : r.incident ? 'replayLast' : 'replayCrash';
 const impacts = { traffic: 'hitTraffic', guardrail: 'hitRail', debris: 'hitDebris', unknown: 'hitOther' };

@@ -197,7 +197,10 @@ export class CombatView {
       const pos = state.pose.position;
       this.shield.position.set(pos.x, pos.y + 0.22, pos.z);
       this.shield.quaternion.copy(state.pose.rotation);
-      this.shield.scale.set(1.68, 1.45, 3.15);
+      if (state.vehicle === 'heavy-truck') {
+        this.shield.position.y += .39;
+        this.shield.scale.set(2.18, 2.7, 5.52);
+      } else this.shield.scale.set(1.68, 1.65, 3.45);
     }
     const origin = state.originOffsetZ;
     const s = origin - state.pose.position.z;

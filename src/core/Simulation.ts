@@ -4,7 +4,7 @@ import { CombatSystem, type CombatState, type PursuitState, emptyCombatState } f
 import { EMPTY_POLICE_ALERT, PoliceEnforcement, POLICE_ARREST_BANNER_SEC, POLICE_ARREST_DELAY_SEC, POLICE_WANTED_SEC } from './enforcement/PoliceEnforcement';
 import { findSafeRecoverySpot, isPoseFlipped, resolveArcadeRogueSmashes, resolveRoadHazardStrikes } from './simulation/StepResolvers';
 import { advanceRamp, EXIT_CONFIRM_METERS } from './world/StageTimeline';
-import { DamageModel } from './damage/DamageModel';
+import { DamageModel, type DamageApplyOptions } from './damage/DamageModel';
 import { EndConditionResolver } from './damage/EndConditionResolver';
 import { ImpactAggregator, type MergedImpact } from './damage/ImpactAggregator';
 import {
@@ -52,7 +52,7 @@ import { emptyHighlights, recordHighlights } from './scoring/DrivingHighlights';
 import { scoreSession } from './scoring/ScoringEngine';
 import { SimClock } from './SimClock';
 import { WRONG_WAY_LIMIT_METERS } from './PlayerVehicles';
-import { TrafficSystem, type TrafficCar } from './traffic/TrafficSystem';
+import { TrafficSystem, vehicleKind, type TrafficCar } from './traffic/TrafficSystem';
 import { DEFAULT_SEDAN_SPEC, type CargoPose, type ControlInput, type RoadHazard, type VehiclePose, type VehicleSpec } from './types';
 import { getForwardLaneCenterX, HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from './world/HighwayConfig';
 
@@ -595,7 +595,7 @@ export class Simulation {
           }
         }
         // 极速狂飙以好玩耐撞为主：单次撞普通车/大车最多 20%、蹭护栏最多 10%，扛 5 次以上重撞才会到 100% 报废
-        const damageOptions = isArcade
+        const damageOptions: DamageApplyOptions | undefined = isArcade
           ? upd.record.kind === 'guardrail'
             ? { maxSingleDamage: 10, scale: 0.75 }
             : { maxSingleDamage: 20, scale: 1.15 }
@@ -607,9 +607,12 @@ export class Simulation {
           if (hitCar?.bounty && upd.isNew) this.combat.ram(hitCar, 20);
           continue;
         }
+        if (damageOptions && this.spec.id === 'heavy-truck' && hitCar && hitCar.kind !== 'police' &&
+            (hitCar.rogue || vehicleKind(hitCar) === 'sedan')) {
+          damageOptions.factor = .5;
+        }
         if (damageOptions && this.spec.id === 'minivan') {
-          damageOptions.scale *= .85;
-          damageOptions.maxSingleDamage *= .85;
+          damageOptions.factor = .85;
         }
         const applied = this.damageModel.applyUpdate(upd, this.spec.massKg, damageOptions);
         if (isArcade && hitCar && upd.isNew) {

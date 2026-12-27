@@ -38,6 +38,28 @@ describe('特色车型', () => {
     } finally { van.dispose(); }
   });
 
+  it('重卡能达到 165 km/h，换道偏慢，同速制动距离明显长于轿车', async () => {
+    const measure = async (id: PlayerVehicle) => {
+      const p = await vehicle(id, 120);
+      try {
+        const turn = drive(p, 10, 1);
+        const yaw = Math.abs(turn.angularVelocity.y);
+        p.spawnPlayerVehicle(PLAYER_VEHICLES[id], { x: 6.825, y: 0, z: 0 }, 120);
+        let stop = p.getVehiclePose();
+        for (let i = 0; i < 540 && stop.speedKmh > 1; i++) stop = drive(p, 1, 0, true);
+        expect(stop.speedKmh).toBeLessThanOrEqual(1);
+        p.spawnPlayerVehicle(PLAYER_VEHICLES[id], { x: 6.825, y: 0, z: 0 }, 110);
+        const max = drive(p, 840);
+        return { yaw, meters: -stop.position.z, speed: max.speedKmh };
+      } finally { p.dispose(); }
+    };
+    const truck = await measure('heavy-truck'), sedan = await measure('sedan-v1');
+    expect(truck.speed).toBeGreaterThan(161);
+    expect(truck.speed).toBeLessThanOrEqual(165.1);
+    expect(truck.yaw).toBeLessThan(sedan.yaw);
+    expect(truck.meters).toBeGreaterThan(sedan.meters * 1.34);
+  });
+
   it('漂移超车沿用高速擦肩的去重窗口，叠加奖励可随快照恢复', () => {
     const car: TrafficCar = { id: 3, kind: 'sedan', x: 3, prevX: 3, s: 50, prevS: 49,
       speed: 25, cruise: 25, yaw: 0, direction: 1, lane: 0, braking: false, cooldown: 0 };

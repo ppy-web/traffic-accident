@@ -13,6 +13,7 @@ const tiers = {
   onDuty: 'S', speedTrap: 'A', quietShift: 'A', redline: 'A',
   vintageSprint: 'S', fullCombo: 'S', parcel: 'A', reverseReader: 'A',
   twoDirections: 'A', marketDay: 'A', gapKeeper: 'A',
+  bulldozer: 'S', gravelRun: 'A',
   tofuRun: 'S', expressCargo: 'A',
   eagleEye: 'A', ironJudge: 'S', bountyHunter: 'A', lastRamp: 'A',
 } as const;
@@ -80,6 +81,8 @@ export function pickArcadePersona(r: PersonaInput): ArcadePersona {
     if (vehicle === 'v800' && h?.brakeFailed) return persona('patrolBrake');
     return persona(speed >= 250 ? 'expressTicket' : 'doorstep');
   }
+  if (vehicle === 'heavy-truck' && rogue >= 4) return persona('bulldozer');
+  if (vehicle === 'heavy-truck' && distance >= 2000 && clean) return persona('gravelRun');
   if (vehicle === 'minivan' && (r.driftPassCount ?? 0) > 0) return persona('tofuRun');
   if (vehicle === 'minivan' && (near >= 2 || distance >= 2000)) return persona('expressCargo');
   if (captures >= 2) return persona('ironJudge');

@@ -1,4 +1,5 @@
 import { Simulation } from '../../src/core/Simulation';
+import { PLAYER_VEHICLES } from '../../src/core/PlayerVehicles';
 import { RapierAdapter } from '../../src/core/physics/RapierAdapter';
 import { describe, expect, it } from 'vitest';
 import { CombatSystem, emptyCombatState, type CombatContext } from '../../src/core/combat/CombatSystem';
@@ -156,6 +157,20 @@ describe('道具箱与判定', () => {
       expect(first.target.tethered).toBe(true);
       expect(first.target.disabledSec).toBe(2.5);
     } else expect(first.target.smashed).toBe(true);
+  });
+
+  it.each([true, false])('重卡实撞车损减半，违规目标为 %s', async rogue => {
+    const sim = new Simulation(new RapierAdapter(), PLAYER_VEHICLES['heavy-truck'], { mode: 'arcade', seed: 9 });
+    try {
+      await sim.init(125);
+      sim.captureIncidentSnapshot('truck');
+      sim.snapshots.get('truck')!.traffic = [car(1, 10, { speed: 0, kind: rogue ? 'tractor' : 'sedan', rogue })];
+      sim.restoreIncidentSnapshot('truck');
+      for (let i = 0; i < 24; i++) sim.update(h);
+      const state = sim.getReadonlyState();
+      expect(state.traffic[0]?.smashed).toBe(true);
+      expect(state.damagePct).toBeCloseTo(rogue ? 1.5 : 10);
+    } finally { sim.dispose(); }
   });
 
   it('实车穿过普通车时金钟罩保速免伤、弹飞目标，快照复现结果', async () => {

@@ -155,11 +155,11 @@ export function resolveArcadeRogueSmashes(
     if (car.s + halfL >= sMin && car.s - halfL <= sMax && Math.abs(car.x - px) <= halfW) {
       const targetSpec = VEHICLE_KIND_SPECS[vehicleKind(car)];
       const reducedScratch = car.wrongWay ? 4 : car.reversing ? 3 : targetSpec.justiceDamagePct;
-      if (!shield) damageModel.applyReducedScratch('front', reducedScratch);
+      if (!shield) damageModel.applyReducedScratch('front', reducedScratch * (spec.id === 'heavy-truck' ? .5 : 1));
       // 撞飞概率（72% 纯高飞）显著高于爆炸概率（18% 飞行途中延时爆炸 + 10% 当场爆炸）
       const roll = rng.next();
       const explodeAtAge = shield ? 0 : roll < 0.72 ? undefined : roll < 0.90 ? rng.range(0.32, 0.62) : 0;
-      traffic.launchRogue(car.id, Math.max(24, steppedPose.forwardSpeedMs), px, explodeAtAge, false, shield ? 1.5 : 1);
+      traffic.launchRogue(car.id, Math.max(24, steppedPose.forwardSpeedMs), px, explodeAtAge, false, shield ? 1.5 : spec.id === 'heavy-truck' ? 1.25 : 1);
       arcadeRewards.onRogueSmash(car, simTime, !shield);
       const cue: SmashCue = {
         id: ++seq,

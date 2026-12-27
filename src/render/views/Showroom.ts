@@ -92,7 +92,7 @@ export class Showroom {
       const size = car.spec.chassisSize;
       const dist = Math.max(6.1,10.8 / this.camera.aspect) * (size.length / 4.4);
       this.camera.position.set(0,0.67 + dist * 0.295,dist);
-      this.camera.lookAt(0,car.spec.id === 'v800' || car.spec.id === 'minivan' ? .86 : .59,0);
+      this.camera.lookAt(0,car.spec.id === 'heavy-truck' ? 1.38 : car.spec.id === 'v800' || car.spec.id === 'minivan' ? .86 : .59,0);
       this.camera.updateProjectionMatrix();
       renderer.setViewport(rect.left - canvas.left,canvas.bottom - rect.bottom,rect.width,rect.height);
       renderer.render(this.scene,this.camera);

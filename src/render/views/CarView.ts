@@ -33,6 +33,10 @@ export function driverSeatTransform(
     const yGround = 1.33 - MILK_FROG_HEIGHT * scale;
     return { position: [-0.365, yGround + 0.006 - rideHeight(spec), -0.09], scale };
   }
+  if (vehicle === 'heavy-truck') {
+    const scale = .58;
+    return { position: [-.53, 2.86 - MILK_FROG_HEIGHT * scale - rideHeight(spec), -2.49], scale };
+  }
   if (vehicle === 'minivan') {
     const scale = .43;
     return { position: [-.365, 1.71 - MILK_FROG_HEIGHT * scale - rideHeight(spec), -.83], scale };

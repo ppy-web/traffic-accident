@@ -529,5 +529,11 @@
   "personaTofuRunTitle": "Tofu Express",
   "personaTofuRunNote": "The van slid sideways. The tofu stayed put.",
   "personaExpressCargoTitle": "Fast Freight",
-  "personaExpressCargoNote": "The cargo is on its way. Everyone else got a view of your taillights."
+  "personaExpressCargoNote": "The cargo is on its way. Everyone else got a view of your taillights.",
+  "vehicleTruck": "Dump truck",
+  "vehicleHint_heavy-truck": "{speed} km/h · Half damage vs. cars · Brake early",
+  "personaBulldozerTitle": "Road Roller",
+  "personaBulldozerNote": "You delivered the gravel and cleared the road on the way.",
+  "personaGravelRunTitle": "Steady Hauler",
+  "personaGravelRunNote": "A full load and a smooth ride all the way."
 }
