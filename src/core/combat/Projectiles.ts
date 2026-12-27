@@ -37,7 +37,8 @@ export function fire(
 ): boolean {
   const flies = kind === 'frog' || kind === 'missile';
   if (flies && shots.filter(p => p.kind === 'missile' || p.kind === 'frog').length >= 3) return false;
-  const offset = flies ? 2.2 : 0;
+  if (kind === 'oil-banana' && shots.filter(p => p.kind === kind).length >= 3) return false;
+  const offset = kind === 'oil-banana' ? -5 : flies ? 2.2 : 0;
   shots.push({ id, kind, s: s + offset, x, age: 0, hostile });
   return true;
 }
@@ -59,6 +60,15 @@ export function stepProjectiles(
     const p = shots[i]!;
     const first = p.age === 0;
     p.age += h;
+    if (p.kind === 'oil-banana') {
+      // 固定在道路坐标，单次触发。跟车碾过油膜或 8 秒后回收。
+      const target = cars.find(car => car.direction > 0 && !car.smashed && car.s < s &&
+        Math.abs(car.x - p.x) < 1.5 + vehicleWidth(car) / 2 &&
+        contactTime(car.prevS - p.s, car.s - p.s, 1.8 + vehicleLength(car) / 2) <= 1);
+      if (target) hit(target, p.kind);
+      if (target || p.age >= 8 - 1e-8) shots.splice(i, 1);
+      continue;
+    }
     if (p.kind === 'emp') {
       if (first) {
         for (const car of cars) {

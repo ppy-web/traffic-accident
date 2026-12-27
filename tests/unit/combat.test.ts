@@ -77,7 +77,7 @@ describe('道具箱与判定', () => {
     }
     const state = emptyCombatState();
     const items = new ItemSystem();
-    for (const [id, kind] of ITEM_KINDS.entries()) {
+    for (const [id, kind] of ITEM_KINDS.slice(0, 3).entries()) {
       state.boxes.push({ id, kind, s: id * 10, x });
       expect(items.pickUp(state, id * 10 - 3, id * 10 + 3, x)).toBe(true);
     }
@@ -125,7 +125,7 @@ describe('道具箱与判定', () => {
     combat.use();
     const snap = combat.snapshot();
     function run() {
-      const target = car(1, kind === 'emp' ? 12 : 72, { kind: 'etrike' });
+      const target = car(1, kind === 'oil-banana' ? -7 : kind === 'emp' ? 12 : 72, { kind: 'etrike' });
       traffic.cars.splice(0, traffic.cars.length, target);
       let hitFrame = -1;
       for (let i = 0; i < 80; i++) {
@@ -146,6 +146,14 @@ describe('道具箱与判定', () => {
     if (kind === 'frog') expect(first.reward.popup?.key).toBe('bonusMilkFrog');
     if (kind === 'emp') expect(first.target.disabledSec).toBe(3.5);
     expect(first.target.smashed).toBe(true);
+  });
+
+  it('香蕉只拦后车，未命中 8 秒后回收，同屏不超过三个', () => {
+    const shots: Projectile[] = [];
+    for (let id = 1; id <= 4; id++) expect(fire(shots, id, 'oil-banana', 20, x)).toBe(id < 4);
+    expect(shots[0]?.s).toBe(15);
+    for (let i = 0; i < 480; i++) stepProjectiles(shots, h, [car(1, 21)], 20, 20, x, () => { throw Error('front'); });
+    expect(shots).toHaveLength(0);
   });
 
   it('导弹与奶蛙可击飞普通车、对向车和警车并给正分', () => {

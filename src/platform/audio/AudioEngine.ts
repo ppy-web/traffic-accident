@@ -1,4 +1,5 @@
 import type { SimReadonlyState, MergedImpact } from '../../core/Simulation';
+import type { ItemKind } from '../../core/combat/ItemSystem';
 import { nextExit } from '../../core/world/StageTimeline';
 import { BgmEngine } from './BgmEngine';
 import { loadAudio } from './loadAudio';
@@ -195,8 +196,18 @@ export class AudioEngine {
     this.bgm.setSpeaking(true);
   }
 
-  private launch(emp: boolean): void {
+  private launch(kind: ItemKind): void {
     if (!this.itemSfxEnabled || !this.itemBus) return;
+    if (kind === 'oil-banana') {
+      this.cue('slip', 0.84, { group: 'item', rate: 0.82 });
+      this.pulse(0, 600, 160, 0.19, 0.33, 0, this.itemBus);
+      return;
+    }
+    if (kind === 'frog') {
+      this.cue('frog', 0.7, { group: 'item', rate: 0.98 + Math.random() * 0.07 });
+      return;
+    }
+    const emp = kind === 'emp';
     this.cue(emp ? 'emp' : 'rocket', 0.91, { group: 'item', rate: 0.96 + Math.random() * 0.08 });
     this.pulse(0, emp ? 410 : 230, 46, 0.24, emp ? 0.41 : 0.25, 0, this.itemBus);
   }
@@ -259,15 +270,13 @@ export class AudioEngine {
     if (launch && launch.id > this.lastShot && t - launch.at < 0.25 &&
         !state.combat?.projectiles.some(shot => shot.id === launch.id)) {
       this.lastShot = launch.id;
-      if (launch.kind === 'frog') this.cue('frog', 0.7, { group: 'item' });
-      else this.launch(launch.kind === 'emp');
+      this.launch(launch.kind);
     }
     for (const shot of state.combat?.projectiles ?? []) {
       if (this.lastShot < shot.id) {
         this.lastShot = shot.id;
         if (!this.itemSfxEnabled) continue;
-        if (shot.kind === 'frog') this.cue('frog', 0.7, { group: 'item', rate: 0.98 + Math.random() * 0.07 });
-        else this.launch(shot.kind === 'emp');
+        this.launch(shot.kind);
       }
     }
   }

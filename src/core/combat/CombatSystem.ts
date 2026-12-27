@@ -180,13 +180,21 @@ export class CombatSystem {
       if (kind === 'emp') car.disabledSec = 3.5;
       if (identity === 'wanted' && p) {
         if (kind === 'frog') car.slipSec = 1.5;
+        if (kind === 'oil-banana') {
+          car.slipSec = 2;
+          car.speed *= 0.32;
+        }
         if (kind !== 'missile') p.counter = null;
-        const damage = { missile: 35, frog: 45, emp: 25 }[kind];
+        const damage = { missile: 35, frog: 45, emp: 25, 'oil-banana': 30 }[kind];
         fx.blast = { x: car.x, s: car.s, scale: kind === 'frog' ? 2.4 : kind === 'emp' ? 2.2 : 1.9, explosive: true, fromItem: true };
         this.damageTarget(p, car, damage, ctx.time, true);
         return;
       }
-      if (kind === 'missile' || kind === 'frog') {
+      if (kind === 'oil-banana') {
+        fx.smash = this.traffic.launchRogue(car.id, ctx.speed, ctx.x, undefined, true, 1.1);
+        car.launchVz = -9;
+        car.honking = false;
+      } else if (kind === 'missile' || kind === 'frog') {
         const power = kind === 'frog' ? 2.1 : 1.65;
         fx.smash = this.traffic.launchRogue(car.id, Math.max(24, ctx.speed), ctx.x, 0, true, power);
         car.exploded = true;

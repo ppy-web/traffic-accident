@@ -4,6 +4,7 @@ import { element } from './ReviewScreens';
 import './styles/judge.css';
 
 const icons: Record<ItemKind, string> = {
+  'oil-banana': '<path d="M12 2v6Q11 18 2 17l4-4 3-8m3 3q6 11 10 8l-5-4-3-8m-2 6 1 10-4 2 1-9"/>',
   missile: '<path d="M8 15C9 8 15 4 21 3c0 6-4 12-11 13l-2-1Zm4-6-6 1-3 4 5 1m7-1-1 5-4 2v-5M6 18l-3 3"/><circle cx="16" cy="8" r="1.6"/>',
   emp: '<path d="M14 2 7 13h4l-1 9 7-12h-4zM6 6a8 8 0 0 0 0 12m12 0a8 8 0 0 0 0-12"/>',
   frog: '<path fill="#f5c542" d="M4 17C2 12 7 12 6 7 6 1 18 1 18 7c-1 5 4 5 2 10-1 5-15 5-16 0Z"/><path stroke="#432" d="M11 10h2"/><g fill="#14232e" stroke="#6ca65b"><circle cx="9" cy="7" r="1.6"/><circle cx="15" cy="7" r="1.6"/></g><ellipse fill="#efe0b9" cx="12" cy="16" rx="5" ry="3"/>',

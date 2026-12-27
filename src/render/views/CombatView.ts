@@ -62,6 +62,17 @@ function supply() {
 }
 
 function projectile(kind: ItemKind): THREE.Object3D {
+  if (kind === 'oil-banana') {
+    const batch = new StaticBatch();
+    batch.add(new THREE.CylinderGeometry(1.72, 1.81, 0.045, 20), 0x302745, 0, 0.06, 0);
+    for (let i = 0; i < 3; i++) {
+      const curl = new THREE.TorusGeometry(0.61, 0.17, 6, 12, Math.PI * 0.8)
+        .rotateZ(Math.PI).translate(0.6, 0.87, 0).rotateY(i * Math.PI * 2 / 3);
+      batch.add(curl, 0xffcd1c, 0, 0, 0);
+    }
+    batch.add(new THREE.CylinderGeometry(0.11, 0.28, 0.96, 8), 0xffeb52, 0, 0.91, 0);
+    return batch.mesh(unlit);
+  }
   if (kind === 'frog') {
     const group = new THREE.Group();
     const frog = new MilkFrogMesh();
@@ -171,7 +182,10 @@ export class CombatView {
       }
       obj.visible = true;
       obj.position.set(p.x, 0, origin - p.s);
-      if (p.kind === 'frog') {
+      if (p.kind === 'oil-banana') {
+        obj.scale.setScalar(Math.min(1, p.age * 7, (8 - p.age) * 4));
+        if (!reduced) obj.rotation.y = Math.min(1, p.age * 3) * Math.PI;
+      } else if (p.kind === 'frog') {
         const frog = obj.children[0] as MilkFrogMesh;
         const shock = obj.children[1] as THREE.Mesh;
         frog.bounce(p.age, reduced);
