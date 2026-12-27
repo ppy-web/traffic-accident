@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import type { GLTFAsset, Viewer } from '@xviewer.js/core';
 import { SedanRig } from './SedanRig';
 import { bindPolicePaint, PoliceLights } from './PoliceCar';
+import { CockpitDriverHands } from './CockpitDriverHands';
 import { MilkFrogMesh } from './MilkFrogMesh';
 import { PlayerBody, rideHeight } from './vehicles/PlayerBody';
 import { plateTexture, SedanDisplays } from './SedanDisplays';
@@ -75,6 +76,9 @@ export class CarView {
   private readonly brakeMaterials: THREE.MeshStandardMaterial[] = [];
 
   private steeringWheelMesh: THREE.Object3D | null = null;
+  private readonly fallbackWheelRestPos = new THREE.Vector3(-0.38, 0.278, -0.49);
+  private cockpitHands: CockpitDriverHands | null = null;
+  private hornActive = false;
   private gaugeCanvas: HTMLCanvasElement;
   private gaugeCtx: CanvasRenderingContext2D;
   private gaugeTexture: THREE.CanvasTexture;
@@ -291,6 +295,24 @@ export class CarView {
     this.bodyDamage.sync(damage);
   }
 
+  updateHorn(pressed: boolean, dt: number, reducedMotion = false): void {
+    this.hornActive = pressed;
+    for (const rig of this.rigs) {
+      rig.updateHorn(this.mode === 'glb' && rig.root.visible && this.glbWrapper.visible && pressed, dt, reducedMotion);
+    }
+    if (!this.cockpitHands) return;
+    const fallbackActive = this.mode === 'fallback' && this.cockpitRig.visible && pressed;
+    this.cockpitHands.updateHorn(fallbackActive, dt, reducedMotion);
+    if (this.steeringWheelMesh) {
+      const recoil = fallbackActive || this.cockpitRig.visible ? this.cockpitHands.wheelRecoil : 0;
+      this.steeringWheelMesh.position.set(
+        this.fallbackWheelRestPos.x,
+        this.fallbackWheelRestPos.y - recoil * 0.004,
+        this.fallbackWheelRestPos.z - recoil * 0.008,
+      );
+    }
+  }
+
   syncPose(
     prev: VehiclePose,
     curr: VehiclePose,
@@ -322,6 +344,8 @@ export class CarView {
         const steer = THREE.MathUtils.lerp(prev.steerAngle, curr.steerAngle, alpha);
         this.driverFrog.rotation.z = THREE.MathUtils.clamp(-steer * 0.24, -0.10, 0.10);
         this.driverFrog.rotation.y = THREE.MathUtils.clamp(steer * 0.30, -0.14, 0.14);
+        const hornLean = this.hornActive ? 0.14 + Math.sin(simTime * 34) * 0.04 : 0;
+        this.driverFrog.rotation.x = hornLean;
         this.driverFrog.position.y = Math.sin(simTime * (4.5 + Math.min(curr.speedKmh, 240) * 0.025)) * 0.015;
       }
     }
@@ -358,10 +382,12 @@ export class CarView {
       }
     }
 
-    // 同步方向盘转角
+    // 同步方向盘转角与驾驶舱奶蛙双手
+    const wheelAngle = THREE.MathUtils.lerp(prev.steerAngle, curr.steerAngle, alpha) * 9;
     if (this.steeringWheelMesh) {
-      this.steeringWheelMesh.rotation.z = curr.steerAngle * 9;
+      this.steeringWheelMesh.rotation.z = wheelAngle;
     }
+    this.cockpitHands?.setWheelAngle(wheelAngle);
 
     // 同步刹车尾灯亮度
     const emissiveIntensity = curr.braking ? 3.2 : 0.7;
@@ -569,6 +595,17 @@ export class CarView {
     }
     this.steeringWheelMesh = wheelGroup;
     this.cockpitRig.add(wheelGroup);
+
+    const cockpitHands = new CockpitDriverHands({
+      rimRadius: 0.165,
+      tubeRadius: 0.018,
+      rimOffsetZ: 0,
+      handScale: 0.93,
+    });
+    cockpitHands.root.position.copy(wheelGroup.position);
+    cockpitHands.root.rotation.x = wheelGroup.rotation.x;
+    this.cockpitHands = cockpitHands;
+    this.cockpitRig.add(cockpitHands.root);
 
     this.cockpitRig.visible = false;
   }

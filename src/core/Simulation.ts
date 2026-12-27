@@ -91,6 +91,7 @@ export interface SmashCue {
   s: number;
   explosive: boolean;
   scale: number;
+  fromItem?: boolean;
 }
 
 export interface SimReadonlyState {
@@ -743,7 +744,16 @@ export class Simulation {
         const s = fx.blast?.s ?? fx.smash!.s;
         const explosive = fx.blast?.explosive ?? !!fx.smash?.exploded;
         const scale = fx.blast?.scale ?? (explosive ? 2.2 : 1.5);
-        this.lastSmash = { id: ++this.smashSeq, at: this.clock.simTime, x, s, y: 1.1, explosive, scale };
+        this.lastSmash = {
+          id: ++this.smashSeq,
+          at: this.clock.simTime,
+          x,
+          s,
+          y: 1.1,
+          explosive,
+          scale,
+          ...(fx.blast?.fromItem ? { fromItem: true } : {}),
+        };
         if (explosive) this.lastExplosion = this.lastSmash;
       }
       pursuitFinished = this.updatePursuit();

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { DEFAULT_SEDAN_SPEC, type VehiclePose } from '../../core/types';
 import type { BodyDamage } from '../effects/BodyDamage';
+import { CockpitDriverHands } from './CockpitDriverHands';
 import type { SedanDisplays } from './SedanDisplays';
 
 // 对应 Rapier 前左、前右、后左、后右。GLB 车头朝 +Z，右轮绕 Y 转过半圈。
@@ -45,6 +46,9 @@ export class SedanRig {
   private readonly wheels: THREE.Object3D[];
   private readonly calipers: (THREE.Object3D | undefined)[];
   private readonly steeringWheel: THREE.Object3D;
+  private readonly steeringWheelRestPos = new THREE.Vector3();
+  private readonly driverHands: CockpitDriverHands;
+  private lastWheelAngle = 0;
   private readonly lamps: THREE.MeshStandardMaterial[] = [];
   private readonly windows: THREE.Mesh[] = [];
   private readonly scale: number;
@@ -62,6 +66,7 @@ export class SedanRig {
     this.calipers = wheelNames.map(id=>model.getObjectByName(id.replace('Wheel_','BrakePad_')));
     this.steeringWheel = model.getObjectByName('Steering_Wheel')!;
     if (!this.steeringWheel) throw new Error('Missing steering wheel');
+    this.steeringWheelRestPos.copy(this.steeringWheel.position);
     this.scale = fitSedan(model,chassisSize.length);
     this.restingHub = this.wheels[0]!.position.y;
     this.root.add(model);
@@ -137,6 +142,17 @@ export class SedanRig {
     this.mirror = mirror;
     car.add(this.root);
     damage.bind(this.root,car);
+    // 挂在车损绑定之后，避免车身凹陷着色器作用到驾驶舱奶蛙双手上。
+    this.driverHands = new CockpitDriverHands({
+      rimRadius: 0.178,
+      tubeRadius: 0.019,
+      rimOffsetZ: -0.01,
+    });
+    const wheelPitch = new THREE.Euler().setFromQuaternion(this.steeringWheel.quaternion, 'XYZ').x;
+    this.driverHands.root.position.copy(this.steeringWheel.position);
+    this.driverHands.root.rotation.set(-wheelPitch, Math.PI, 0, 'YXZ');
+    this.driverHands.root.visible = false;
+    (this.steeringWheel.parent ?? model).add(this.driverHands.root);
     this.exteriorMirror = mirror?.material as THREE.Material | undefined;
     // 车损绑定会隔离各零件的材质。之后再取引用，确保回放、降档和展台仍控制同一组灯。
     this.root.traverse(node => {
@@ -147,10 +163,24 @@ export class SedanRig {
 
   setInside(inside: boolean, mirrorFeed?: THREE.Material): void {
     for (const mesh of this.windows) mesh.visible = !inside;
+    this.driverHands.root.visible = inside;
+    if (inside) this.driverHands.setWheelAngle(this.lastWheelAngle);
     this.screens.material = inside ? this.illuminated : this.dimmed;
     if (this.mirror && this.exteriorMirror) {
       this.mirror.material = inside && mirrorFeed ? mirrorFeed : this.exteriorMirror;
     }
+  }
+
+  updateHorn(pressed: boolean, dt: number, reducedMotion = false): void {
+    const active = this.driverHands.root.visible && pressed;
+    this.driverHands.updateHorn(active, dt, reducedMotion);
+    const recoil = this.driverHands.root.visible ? this.driverHands.wheelRecoil : 0;
+    // 手掌砸中中央喇叭时，方向盘沿转向柱微幅下沉震动一下
+    this.steeringWheel.position.set(
+      this.steeringWheelRestPos.x,
+      this.steeringWheelRestPos.y - recoil * 0.004,
+      this.steeringWheelRestPos.z + recoil * 0.008,
+    );
   }
 
   update(prev: VehiclePose, curr: VehiclePose, alpha: number): void {
@@ -165,7 +195,10 @@ export class SedanRig {
       wheel.position.y = this.restingHub + (height + groundOffset + 0.01 - wheelRadius) / this.scale;
       rollWheel(wheel,i,lerp(from.rotation,to.rotation,alpha),lerp(from.steering,to.steering,alpha),this.calipers[i]);
     }
-    this.steeringWheel.rotation.z = -lerp(prev.steerAngle,curr.steerAngle,alpha) * 9;
+    const wheelAngle = lerp(prev.steerAngle,curr.steerAngle,alpha) * 9;
+    this.lastWheelAngle = wheelAngle;
+    this.steeringWheel.rotation.z = -wheelAngle;
+    if (this.driverHands.root.visible) this.driverHands.setWheelAngle(wheelAngle);
     for (const mat of this.lamps) {
       switch (mat.name) {
         case 'Stop_lamp': mat.emissiveIntensity = curr.braking ? 8 : 0; break;

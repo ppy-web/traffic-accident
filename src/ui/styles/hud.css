@@ -271,6 +271,20 @@
   animation: sirenBtnPulse 0.72s ease-in-out infinite;
 }
 
+.hud-btn.horn-btn.is-on,
+.hud-btn.horn-btn.is-pressed {
+  color: var(--ink-dark);
+  background: var(--accent-yellow);
+  box-shadow: 0 0 18px rgba(245, 217, 78, 0.65);
+}
+
+.hud-btn.horn-btn.is-on .hud-kbd,
+.hud-btn.horn-btn.is-pressed .hud-kbd {
+  color: var(--ink-dark);
+  background: rgba(16, 25, 31, 0.16);
+  border-color: rgba(16, 25, 31, 0.32);
+}
+
 .hud-btn svg {
   width: 15px;
   height: 15px;

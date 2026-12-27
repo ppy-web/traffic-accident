@@ -1,6 +1,6 @@
 # 高速判官 · 玩法升级开发计划（v2.0 正式版）
 
-2026-12-24 · 已确认 · [首版计划](plan.md) · [趣味增强 v1.1](fun-plan.md) · [架构设计](architecture.md)
+2026-12-24 · 已确认 · [首版计划](plan.md) · [趣味增强 v1.1](fun-plan.md) · [后续扩展 v2.1](judge-v2.1-plan.md) · [架构设计](architecture.md)
 
 ## 0. 一句话目标
 

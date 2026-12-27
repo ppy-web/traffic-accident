@@ -7,6 +7,7 @@ import { VEHICLE_KIND_SPECS } from '../../src/core/traffic/VehicleKinds';
 import { BIOME_LENGTH, BIOMES } from '../../src/core/world/BiomeTimeline';
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../../src/core/world/HighwayConfig';
 import { driverSeatTransform, MILK_FROG_HEIGHT } from '../../src/render/views/CarView';
+import { CockpitDriverHands } from '../../src/render/views/CockpitDriverHands';
 import { MilkFrogMesh } from '../../src/render/views/MilkFrogMesh';
 import { rideHeight } from '../../src/render/views/vehicles/PlayerBody';
 import { fitSedan, rollWheel, sedanWheels } from '../../src/render/views/SedanRig';
@@ -219,5 +220,96 @@ describe('奶蛙司机模型与车顶净空', () => {
     const sedanSeat = driverSeatTransform('sedan-v1', 'glb', eye);
     expect(sedanSeat.position[0]).toBeCloseTo(eye.x);
     expect(sedanSeat.position[1] + box.max.y * sedanSeat.scale).toBeLessThan(eye.y + 0.15);
+  });
+
+  it('驾驶舱奶蛙双手紧握方向盘轮缘，随左右转向实时同步转动并更新动态前臂（支持安全克隆）', () => {
+    const hands = new CockpitDriverHands({ rimRadius: 0.178, tubeRadius: 0.019, rimOffsetZ: -0.01 });
+    const leftArm = hands.root.getObjectByName('CockpitArmLeft') as THREE.Mesh;
+    const rightArm = hands.root.getObjectByName('CockpitArmRight') as THREE.Mesh;
+    expect(leftArm).toBeInstanceOf(THREE.Mesh);
+    expect(rightArm).toBeInstanceOf(THREE.Mesh);
+    expect(() => hands.root.clone(true)).not.toThrow();
+
+    const worldPos = (obj: THREE.Object3D) => {
+      hands.root.updateMatrixWorld(true);
+      return obj.getWorldPosition(new THREE.Vector3());
+    };
+
+    // 居中握姿：左手在左上（-X, +Y），右手在右上（+X, +Y），对称且不遮挡 12 点仪表区域
+    const centerL = worldPos(hands.leftHand);
+    const centerR = worldPos(hands.rightHand);
+    expect(centerL.x).toBeLessThan(-0.1);
+    expect(centerR.x).toBeGreaterThan(0.1);
+    expect(centerL.x).toBeCloseTo(-centerR.x, 4);
+    expect(centerL.y).toBeCloseTo(centerR.y, 4);
+    expect(centerL.y).toBeGreaterThan(0.08);
+    expect(Math.hypot(centerL.x, centerL.y)).toBeCloseTo(0.178, 3);
+
+    const armAttr = leftArm.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const beforeWristY = armAttr.getY(armAttr.count - 1);
+
+    // 左转（逆时针为正）：左手下移、右手上移，且始终保持在方向盘轮缘半径上
+    hands.setWheelAngle(0.6);
+    expect(hands.currentAngle).toBeCloseTo(0.6, 4);
+    const leftTurnL = worldPos(hands.leftHand);
+    const leftTurnR = worldPos(hands.rightHand);
+    expect(leftTurnL.y).toBeLessThan(centerL.y - 0.05);
+    expect(leftTurnR.y).toBeGreaterThan(centerR.y + 0.03);
+    expect(Math.hypot(leftTurnL.x, leftTurnL.y)).toBeCloseTo(0.178, 3);
+    expect(Math.hypot(leftTurnR.x, leftTurnR.y)).toBeCloseTo(0.178, 3);
+    expect(armAttr.getY(armAttr.count - 1)).not.toBeCloseTo(beforeWristY, 2);
+
+    // 右转（顺时针为负）：左手上移、右手下移
+    hands.setWheelAngle(-0.6);
+    const rightTurnL = worldPos(hands.leftHand);
+    const rightTurnR = worldPos(hands.rightHand);
+    expect(rightTurnL.y).toBeGreaterThan(centerL.y + 0.03);
+    expect(rightTurnR.y).toBeLessThan(centerR.y - 0.05);
+
+    // 极低速满舵平滑限幅且顶点无 NaN
+    hands.setWheelAngle(3.8);
+    expect(hands.currentAngle).toBeGreaterThan(1.95);
+    expect(hands.currentAngle).toBeLessThan(2.3);
+    for (let i = 0; i < armAttr.count; i++) {
+      expect(Number.isFinite(armAttr.getX(i))).toBe(true);
+      expect(Number.isFinite(armAttr.getY(i))).toBe(true);
+      expect(Number.isFinite(armAttr.getZ(i))).toBe(true);
+    }
+
+    // 按喇叭砸方向盘：右手抬手后砸向中央喇叭盖，左手保持握盘，松开后顺滑回到轮缘
+    hands.setWheelAngle(0);
+    const gripR = worldPos(hands.rightHand);
+    const gripL = worldPos(hands.leftHand);
+    // 抬手蓄力阶段（~50 ms）
+    for (let f = 0; f < 3; f++) hands.updateHorn(true, 1 / 60);
+    const windupR = worldPos(hands.rightHand);
+    expect(windupR.y).toBeGreaterThan(gripR.y);
+    expect(windupR.z).toBeGreaterThan(gripR.z);
+
+    // 砸中中央喇叭盖（~140 ms）
+    let peakRecoil = 0;
+    for (let f = 0; f < 10; f++) {
+      hands.updateHorn(true, 1 / 60);
+      peakRecoil = Math.max(peakRecoil, hands.wheelRecoil);
+    }
+    const slammedR = worldPos(hands.rightHand);
+    const stillL = worldPos(hands.leftHand);
+    expect(hands.hornSlamBlend).toBeCloseTo(1, 3);
+    expect(Math.abs(slammedR.x)).toBeLessThan(0.05);
+    expect(slammedR.y).toBeGreaterThan(0.02);
+    expect(slammedR.y).toBeLessThan(0.08);
+    expect(peakRecoil).toBeGreaterThan(0.1);
+    expect(stillL.distanceTo(gripL)).toBeLessThan(1e-4);
+
+    // 松开后经过回握时间平滑回到 1:45 握点且右臂顶点无 NaN
+    for (let f = 0; f < 40; f++) hands.updateHorn(false, 1 / 60);
+    expect(hands.hornSlamBlend).toBeCloseTo(0, 3);
+    expect(worldPos(hands.rightHand).distanceTo(gripR)).toBeLessThan(1e-3);
+    const rightArmAttr = rightArm.geometry.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < rightArmAttr.count; i++) {
+      expect(Number.isFinite(rightArmAttr.getX(i))).toBe(true);
+      expect(Number.isFinite(rightArmAttr.getY(i))).toBe(true);
+      expect(Number.isFinite(rightArmAttr.getZ(i))).toBe(true);
+    }
   });
 });

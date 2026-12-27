@@ -26,8 +26,10 @@ npm run dev
 | 使用当前道具 | F | RB | 右侧道具按钮 |
 | 切换道具格 | Q | LB | 点击道具槽位 |
 | 翻车复位 | R | — | 复位按钮 |
+| 按喇叭（拍方向盘） | E | L3 | 喇叭按钮（可长按） |
 | 警车专属警笛开关 | H | B（驾驶警车时） | 警笛按钮 |
 | 开关背景音乐 | M | R3 | 音乐按钮 |
+| 开关道具音效 | N | — | 道具音按钮 / 设置开关 |
 | 切换跟车与驾驶舱视角 | C | — | 视角按钮 |
 | 暂停、继续 | Esc | Menu | 暂停、继续按钮 |
 | 手动慢动作 | 空格 | X（手动模式） | 选择手动模式后点慢动作按钮 |
@@ -93,7 +95,7 @@ npm run preview
 
 ## 项目资料
 
-- [首版范围与 T01–T17 验收用例](doc/plan.md) · [架构设计](doc/architecture.md)
+- [首版范围与 T01–T17 验收用例](doc/plan.md) · [高速判官 v2.0 计划](doc/judge-plan.md) · [趣味扩展 v2.1 规划](doc/judge-v2.1-plan.md) · [架构设计](doc/architecture.md)
 - [M0](doc/m0-report.md) · [M1](doc/m1-report.md) · [M2](doc/m2-report.md) · [M3–M6 交付与实测结果](doc/m3-m6-report.md)
 - [素材来源与授权](public/licenses/ASSETS.md) · [运行时资源清单](public/assets/manifest.json)
 

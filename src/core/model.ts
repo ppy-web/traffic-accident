@@ -46,6 +46,7 @@ export interface RewardPopup {
   mult: number;
   at: number;
   tone: 'speed' | 'nearMiss' | 'smash' | 'evade';
+  fromItem?: boolean;
 }
 
 export interface ArcadeStats {

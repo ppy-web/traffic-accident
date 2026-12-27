@@ -244,6 +244,7 @@ export class GamepadUiNavigator {
       'btn-pause': 'Menu',
       'btn-recover': 'View',
       'btn-siren': 'B',
+      'btn-horn': 'L3',
       'btn-view': 'Y',
     };
     for (const [id, padLabel] of Object.entries(map)) {

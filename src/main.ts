@@ -86,6 +86,7 @@ declare global {
       toggleLanguage: () => void;
       toggleModelMode: () => void;
       recoverVehicle: () => void;
+      setHorn: (active: boolean) => void;
       reset80: () => void;
       advanceForTest: (seconds: number, controls: { throttle: number; brake: number; steer: number }, untilIncident?: boolean) => void;
     };
@@ -119,18 +120,21 @@ async function bootstrap(): Promise<void> {
   try {
     const saved = JSON.parse(localStorage.getItem('cd_assists_v1') ?? '{}');
     const bgm = saved.bgm !== false;
+    const itemSfx = saved.itemSfx !== false;
     slowModeCustom = saved.slowModeCustom === true;
     const savedSlow = saved.slowMode;
     const slowMode = savedSlow === 'manual' || savedSlow === 'off'
       ? savedSlow
       : (savedSlow === 'auto' && slowModeCustom ? 'auto' : 'manual');
     audio.setBgmEnabled(bgm);
+    audio.setItemSfxEnabled(itemSfx);
     uiStore.patch({
       warning: saved.warning !== false,
       distanceHint: saved.distanceHint === true,
       laneAssist: saved.laneAssist === true,
       reducedMotion: saved.reducedMotion === true,
       bgm,
+      itemSfx,
       vehicle: isPlayerVehicle(saved.vehicle) ? saved.vehicle : 'sedan-v1',
       gameMode: urlMode ?? 'arcade',
       slowMode,
@@ -141,9 +145,9 @@ async function bootstrap(): Promise<void> {
   if (isPlayerVehicle(urlVehicle)) uiStore.patch({ vehicle: urlVehicle });
   const saveAssists = () => {
     try {
-      const { warning, distanceHint, laneAssist, reducedMotion, bgm, gameMode, slowMode, vehicle } = uiStore.snapshot;
+      const { warning, distanceHint, laneAssist, reducedMotion, bgm, itemSfx, gameMode, slowMode, vehicle } = uiStore.snapshot;
       localStorage.setItem('cd_assists_v1', JSON.stringify({
-        warning, distanceHint, laneAssist, reducedMotion, bgm, gameMode, slowMode, slowModeCustom, vehicle,
+        warning, distanceHint, laneAssist, reducedMotion, bgm, itemSfx, gameMode, slowMode, slowModeCustom, vehicle,
       }));
     } catch { /* storage is optional */ }
   };
@@ -166,6 +170,7 @@ async function bootstrap(): Promise<void> {
     toggleLanguage: () => i18n.toggle(),
     setAssist: (key, value) => {
       if (key === 'bgm') session.setBgm(value);
+      else if (key === 'itemSfx') session.setItemSfx(value);
       else uiStore.patch({ [key]: value });
       saveAssists();
     },
@@ -379,9 +384,9 @@ async function bootstrap(): Promise<void> {
     window.addEventListener('pointerdown', unlockOnce, { passive: true });
     window.addEventListener('keydown', unlockOnce, { passive: true });
     window.addEventListener('keydown', e => {
-      if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        commands.setAssist('bgm', !uiStore.snapshot.bgm);
-      }
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code === 'KeyM') commands.setAssist('bgm', !uiStore.snapshot.bgm);
+      else if (e.code === 'KeyN') commands.setAssist('itemSfx', !uiStore.snapshot.itemSfx);
     });
     document.addEventListener('visibilitychange', () => {
       session.onVisibilityChange(document.hidden);
@@ -415,6 +420,7 @@ async function bootstrap(): Promise<void> {
       },
       latestInput: {
         controls: { throttle: 0, brake: 0, steer: 0 },
+        horn: false,
         actions: { switchView: false, pause: false, slowmo: false, recover: false, siren: false, bgm: false, useItem: false, cycleItem: false },
       },
       latestSimState: initialState,
@@ -480,6 +486,7 @@ async function bootstrap(): Promise<void> {
       },
       toggleView: commands.toggleView,
       recoverVehicle: commands.recoverVehicle,
+      setHorn: (active: boolean) => input.setTouchButton('horn', active),
       toggleLanguage: commands.toggleLanguage,
       toggleModelMode: () => {
         carView.setMode(carView.currentMode === 'glb' ? 'fallback' : 'glb');

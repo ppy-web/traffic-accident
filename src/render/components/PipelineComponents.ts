@@ -111,7 +111,10 @@ export class SimulationComponent extends Component {
       this.ctx.executionOrderLog.push('Simulation(10)');
     }
     if (!this.ctx.uiStore.snapshot.paused && !this.ctx.uiStore.snapshot.result) this.ctx.sim.setInput(this.ctx.latestInput.controls);
-    this.ctx.latestSimState = this.ctx.session.update(dt, this.ctx.latestInput.controls.throttle);
+    const activeHorn = !this.ctx.uiStore.snapshot.home && !this.ctx.uiStore.snapshot.paused &&
+      !this.ctx.uiStore.snapshot.result && !this.ctx.uiStore.snapshot.replay &&
+      !this.ctx.uiStore.snapshot.highlight && this.ctx.latestInput.horn;
+    this.ctx.latestSimState = this.ctx.session.update(dt, this.ctx.latestInput.controls.throttle, activeHorn);
     const snap = this.ctx.uiStore.snapshot;
     const activeDrive = !snap.home && !snap.paused && !snap.result && !snap.highlight && !snap.replay;
     this.ctx.gamepadHaptics?.update(
@@ -175,6 +178,9 @@ export class PresenterComponent extends Component {
       screen.reducedMotion,
       sirenLightsOn,
     );
+    const activeHorn = !screen.home && !screen.paused && !screen.result && !screen.replay && !screen.highlight &&
+      this.ctx.latestInput.horn;
+    this.ctx.carView.updateHorn(activeHorn, dt, screen.reducedMotion);
     this.ctx.carView.syncDamage(state.damage);
     const showroom = !!screen.result && screen.result.score !== null &&
       !screen.highlight && !screen.replay && !screen.practiceOriginal;
@@ -217,6 +223,7 @@ export class PresenterComponent extends Component {
       (darkAdapt === 0 && screen.darkAdapt !== 0) || (glareAdapt === 0 && screen.glareAdapt !== 0);
     const shouldPushHud =
       speedRounded !== this.ctx.uiStore.snapshot.speedKmh || this.hudTimer >= 0.1 || adaptChanged ||
+      screen.horn !== activeHorn ||
       screen.reversing !== !!state.pose.reversing || screen.brakeFailed !== !!state.pose.brakeFailed ||
       screen.nailPunctured !== !!state.pose.nailPunctured || screen.tireBlowout !== !!state.pose.tireBlowout ||
       screen.skidding !== !!state.pose.skidding || screen.rearTruckHonking !== rearTruckHonking ||
@@ -273,6 +280,7 @@ export class PresenterComponent extends Component {
         glareAdapt,
         wrongWayMeters: Math.floor(state.wrongWayMeters),
         flipped: state.flipped,
+        horn: activeHorn,
         policeAlert: state.policeAlert,
         fps: Math.round(perf.fps),
         p95Ms: Number(perf.p95Ms.toFixed(1)),

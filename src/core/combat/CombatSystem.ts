@@ -40,7 +40,7 @@ export interface CombatEffects {
   playerHit: boolean;
   policeHit: boolean;
   smash: TrafficCar | null;
-  blast: { x: number; s: number; scale: number; explosive: boolean } | null;
+  blast: { x: number; s: number; scale: number; explosive: boolean; fromItem?: boolean } | null;
   changed: boolean;
 }
 
@@ -170,7 +170,7 @@ export class CombatSystem {
     if (this.items.pickUp(state, this.prevS, ctx.s, ctx.x)) fx.changed = true;
     const p = state.pursuit;
     const target = p && p.end === null ? cars.find(c => c.id === p.targetId) : undefined;
-    if (target && p && this.ramDamage) this.damageTarget(p, target, this.ramDamage, ctx.time);
+    if (target && p && this.ramDamage) this.damageTarget(p, target, this.ramDamage, ctx.time, false);
 
     fx.playerHit = stepProjectiles(state.projectiles, h, cars, this.prevS, ctx.s, ctx.x, (car, kind) => {
       const identity = identifyTarget(car, ctx.incidents);
@@ -180,19 +180,19 @@ export class CombatSystem {
         if (kind === 'frog') car.slipSec = 1.5;
         if (kind !== 'missile') p.counter = null;
         const damage = { missile: 35, frog: 45, emp: 25 }[kind];
-        fx.blast = { x: car.x, s: car.s, scale: kind === 'frog' ? 2.4 : kind === 'emp' ? 2.2 : 1.9, explosive: true };
-        this.damageTarget(p, car, damage, ctx.time);
+        fx.blast = { x: car.x, s: car.s, scale: kind === 'frog' ? 2.4 : kind === 'emp' ? 2.2 : 1.9, explosive: true, fromItem: true };
+        this.damageTarget(p, car, damage, ctx.time, true);
         return;
       }
       if (kind === 'missile' || kind === 'frog') {
         const power = kind === 'frog' ? 2.1 : 1.65;
         fx.smash = this.traffic.launchRogue(car.id, Math.max(24, ctx.speed), ctx.x, 0, true, power);
         car.exploded = true;
-        fx.blast = { x: car.x, s: car.s, scale: kind === 'frog' ? 2.6 : 2.2, explosive: true };
+        fx.blast = { x: car.x, s: car.s, scale: kind === 'frog' ? 2.6 : 2.2, explosive: true, fromItem: true };
       } else {
         fx.smash = this.traffic.launchRogue(car.id, Math.max(26, ctx.speed), ctx.x, 0, true, 1.55);
         car.exploded = true;
-        fx.blast = { x: ctx.x, s: ctx.s, scale: 2.8, explosive: true };
+        fx.blast = { x: ctx.x, s: ctx.s, scale: 2.8, explosive: true, fromItem: true };
       }
       if (identity === 'police') fx.policeHit = true;
       this.rewards.onRogueSmash(car, ctx.time, false, kind === 'frog');
@@ -204,11 +204,11 @@ export class CombatSystem {
     return fx;
   }
 
-  private damageTarget(p: PursuitState, car: TrafficCar, damage: number, time: number): void {
+  private damageTarget(p: PursuitState, car: TrafficCar, damage: number, time: number, fromItem = false): void {
     if (p.hp <= 0 || p.end !== null) return;
     p.firstHit ??= time;
     p.hp = car.hp = Math.max(0, p.hp - damage);
-    this.rewards.onTargetHit(time);
+    this.rewards.onTargetHit(time, fromItem);
     this.effects.changed = true;
   }
 
@@ -218,11 +218,12 @@ export class CombatSystem {
       return;
     }
     if (p.hp === 0) {
+      const fromItem = !!this.effects.blast?.fromItem;
       finishPursuit(p, car, ctx.time, true);
       this.traffic.launchRogue(car.id, Math.max(24, ctx.speed), ctx.x, 0, true, 2.2);
       car.exploded = true;
       this.effects.smash = car;
-      this.effects.blast = { x: car.x, s: car.s, scale: 3.1, explosive: true };
+      this.effects.blast = { x: car.x, s: car.s, scale: 3.1, explosive: true, fromItem };
       this.effects.changed = true;
       this.rewards.onCapture(ctx.time, p.bounty, ctx.damage - p.damageAtStart, ctx.time - p.start);
     } else if (Math.abs(car.s - ctx.s) > 600 || ctx.time - p.start >= 90) {

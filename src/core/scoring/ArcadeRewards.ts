@@ -132,12 +132,12 @@ export class ArcadeRewards {
     this.validHitCount++;
     if (car.smashed) this.rogueClearedCount++;
     const reward = enforcementReward(car, collision, frog);
-    return this.triggerPopup(reward.key, reward.points, simTime, 'smash', true);
+    return this.triggerPopup(reward.key, reward.points, simTime, 'smash', true, !collision);
   }
 
-  onTargetHit(simTime: number): RewardPopup {
+  onTargetHit(simTime: number, fromItem = false): RewardPopup {
     this.validHitCount++;
-    return this.triggerPopup('bonusTargetHit', 60, simTime, 'smash', true);
+    return this.triggerPopup('bonusTargetHit', 60, simTime, 'smash', true, fromItem);
   }
 
   onCapture(simTime: number, bounty: number, damage: number, elapsed: number): RewardPopup {
@@ -169,6 +169,7 @@ export class ArcadeRewards {
     simTime: number,
     tone: RewardPopup['tone'],
     incCombo: boolean,
+    fromItem = false,
   ): RewardPopup {
     if (incCombo) {
       this.combo = Math.min(5, this.comboTimer > 0 ? this.combo + 1 : 1);
@@ -186,6 +187,7 @@ export class ArcadeRewards {
       mult,
       at: simTime,
       tone,
+      ...(fromItem ? { fromItem: true } : {}),
     };
     this.popup = event;
     return event;

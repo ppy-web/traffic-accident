@@ -46,6 +46,7 @@ export interface HudSnapshot {
   glareAdapt: number;
   wrongWayMeters: number;
   flipped: boolean;
+  horn: boolean;
   policeAlert: PoliceAlertState;
   policeSiren: boolean;
   home: boolean;
@@ -73,6 +74,7 @@ export interface HudSnapshot {
   laneAssist: boolean;
   reducedMotion: boolean;
   bgm: boolean;
+  itemSfx: boolean;
   gameMode: GameMode;
   slowMode: SlowMode;
   gapMeters: number | null;
@@ -97,7 +99,7 @@ export interface AppCommands {
   skipHighlight(): void;
   retryIncident(id: string): void;
   exitPractice(): void;
-  setAssist(key: 'warning' | 'distanceHint' | 'laneAssist' | 'reducedMotion' | 'bgm', value: boolean): void;
+  setAssist(key: 'warning' | 'distanceHint' | 'laneAssist' | 'reducedMotion' | 'bgm' | 'itemSfx', value: boolean): void;
   setGameMode(mode: GameMode): void;
   setVehicle(vehicle: PlayerVehicle): void;
   setSlowMode(value: SlowMode): void;
@@ -106,7 +108,7 @@ export interface AppCommands {
   toggleSiren(): void;
   useItem(): void;
   selectItem(slot: number): void;
-  setTouchButton(button: 'left' | 'right' | 'throttle' | 'brake', pressed: boolean): void;
+  setTouchButton(button: 'left' | 'right' | 'throttle' | 'brake' | 'horn', pressed: boolean): void;
 }
 
 /**
@@ -134,7 +136,7 @@ export class UIStore {
     vehicle: 'sedan-v1', reversing: false, brakeFailed: false,
     nailPunctured: false, tireBlowout: false, skidding: false, rearTruckHonking: false,
     darkAdapt: 0, glareAdapt: 0,
-    wrongWayMeters: 0, flipped: false,
+    wrongWayMeters: 0, flipped: false, horn: false,
     policeAlert: { status: 'none', remaining: 0, duration: 0, seq: 0 },
     policeSiren: false,
     home: true,
@@ -143,7 +145,7 @@ export class UIStore {
     replayStart: 0, replayDuration: 0, replayRate: 1,
     biome: 'plain', avoidedCount: 0, slowRemaining: 0, timeScale: 1,
     practiceOriginal: null, highlight: false, records: null, storageAvailable: true,
-    warning: true, distanceHint: false, laneAssist: false, reducedMotion: false, bgm: true, gameMode: 'arcade',
+    warning: true, distanceHint: false, laneAssist: false, reducedMotion: false, bgm: true, itemSfx: true, gameMode: 'arcade',
     slowMode: 'manual', gapMeters: null, simTime: 0,
     arcade: {
       funScore: 0, combo: 1, maxCombo: 1, comboTimer: 0, speedBand: 0, speedMult: 1,

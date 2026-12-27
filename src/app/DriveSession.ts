@@ -45,6 +45,11 @@ export class DriveSession {
     this.store.patch({ bgm: enabled });
   }
 
+  setItemSfx(enabled: boolean): void {
+    this.audio.setItemSfxEnabled(enabled);
+    this.store.patch({ itemSfx: enabled });
+  }
+
   unlockAudio(): void {
     this.audio.unlock();
   }
@@ -101,7 +106,7 @@ export class DriveSession {
       distanceKm: 0, damagePct: 0, avoidedCount: 0, slowRemaining: 0, gapMeters: null,
       braking: false, reversing: false, brakeFailed: false, nailPunctured: false, tireBlowout: false,
       skidding: false, skidKind: undefined, rearTruckHonking: false, darkAdapt: 0, glareAdapt: 0,
-      wrongWayMeters: 0, flipped: false,
+      wrongWayMeters: 0, flipped: false, horn: false,
       policeAlert: { status: 'none', remaining: 0, duration: 0, seq: 0 }, policeSiren: false });
     this.lastRecoverMs = -Infinity;
   }
@@ -255,7 +260,7 @@ export class DriveSession {
       damagePct: Math.round(state.damagePct), distanceKm: state.distanceMeters / 1000 });
   };
 
-  update(dt: number, throttle: number): SimReadonlyState {
+  update(dt: number, throttle: number, horn = false): SimReadonlyState {
     const s = this.store.snapshot;
     if (s.highlight) {
       this.highlightTime += dt * (s.result?.reason === 'exit' ? 0.14 : 0.37);
@@ -266,7 +271,7 @@ export class DriveSession {
     }
     const state = this.current.update(dt);
     if (!s.home && !s.result && !s.paused) {
-      this.audio.update(state, s.warning, throttle, s.policeSiren);
+      this.audio.update(state, s.warning, throttle, s.policeSiren, horn);
       if (state.result) {
         this.finish(state.result);
         return this.current.getReadonlyState();

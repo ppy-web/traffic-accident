@@ -14,6 +14,7 @@ export interface EdgeActions {
 
 export interface UnifiedInputFrame {
   controls: ControlInput;
+  horn: boolean;
   actions: EdgeActions;
 }
 
@@ -47,6 +48,7 @@ export class InputSystem {
     right: false,
     throttle: false,
     brake: false,
+    horn: false,
   };
   private pendingActions: EdgeActions = {
     switchView: false,
@@ -81,6 +83,7 @@ export class InputSystem {
       if (e.code === 'Space') this.pendingActions.slowmo = true;
       if (e.code === 'KeyR' && !e.ctrlKey && !e.metaKey && !e.altKey) this.pendingActions.recover = true;
       if (e.code === 'KeyH' && !e.ctrlKey && !e.metaKey && !e.altKey) this.pendingActions.siren = true;
+      if (e.code === 'KeyE' && !e.ctrlKey && !e.metaKey && !e.altKey) this.taps.set('KeyE', performance.now() + 95);
     }
     this.keysDown.add(e.code);
   };
@@ -97,6 +100,7 @@ export class InputSystem {
     this.touchState.right = false;
     this.touchState.throttle = false;
     this.touchState.brake = false;
+    this.touchState.horn = false;
     // 保留手柄 prevButtons，仅锁定当前按住的按键直至松开，避免暂停/恢复循环触发。
     this.gamepad.suppressHeld();
   };
@@ -135,9 +139,9 @@ export class InputSystem {
     this.gamepad.detach(target);
   }
 
-  setTouchButton(button: 'left' | 'right' | 'throttle' | 'brake', pressed: boolean): void {
+  setTouchButton(button: 'left' | 'right' | 'throttle' | 'brake' | 'horn', pressed: boolean): void {
     if (pressed && (button === 'left' || button === 'right')) this.taps.delete(button === 'left' ? 'right' : 'left');
-    if (pressed) this.taps.set(button, performance.now() + 75);
+    if (pressed) this.taps.set(button, performance.now() + (button === 'horn' ? 95 : 75));
     this.touchState[button] = pressed;
   }
 
@@ -157,17 +161,20 @@ export class InputSystem {
     const keyLeft = active('KeyA') || active('ArrowLeft');
     const keyRight = active('KeyD') || active('ArrowRight');
     const keyBoost = active('ShiftLeft') || active('ShiftRight');
+    const keyHorn = active('KeyE');
 
     const padThrottle = uiActive ? 0 : pad.controls.throttle;
     const padBrake = uiActive ? 0 : pad.controls.brake;
     const padSteer = uiActive ? 0 : pad.controls.steer;
     const padBoost = !uiActive && !!pad.controls.boost;
+    const padHorn = !uiActive && pad.horn;
 
     const digitalThrottle = keyThrottle || this.touchState.throttle || active('throttle') ? 1 : 0;
     const digitalBrake = keyBrake || this.touchState.brake || active('brake') ? 1 : 0;
     const left = keyLeft || this.touchState.left || active('left') ? 1 : 0;
     const right = keyRight || this.touchState.right || active('right') ? 1 : 0;
     const digitalSteer = right - left;
+    const horn = !uiActive && (keyHorn || this.touchState.horn || active('horn') || padHorn);
 
     const throttle = Math.max(digitalThrottle, padThrottle);
     const brake = Math.max(digitalBrake, padBrake);
@@ -200,6 +207,7 @@ export class InputSystem {
         steer, // -1 左转，+1 右转
         boost: keyBoost || padBoost,
       },
+      horn,
       actions,
     };
   }

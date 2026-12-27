@@ -62,9 +62,12 @@
 
       <main id="home" hidden>
         <div class="home-top-left">
-          <button id="btn-bgm" class="chamfer-box bgm-pill" type="button">
+          <button id="btn-bgm" class="chamfer-box bgm-pill" type="button" aria-pressed="true">
             <span id="bgm-pill-label" data-i18n="bgmOn"></span>
             <kbd class="pad-chip">X</kbd>
+          </button>
+          <button id="btn-item-sfx" class="chamfer-box bgm-pill" type="button" aria-pressed="true">
+            <span id="item-sfx-pill-label" data-i18n="itemSfxOn"></span>
           </button>
         </div>
         <button id="btn-lang" class="chamfer-box lang" data-language>
@@ -123,6 +126,11 @@
               <span data-icon="siren"></span>
               <span id="siren-btn-label" data-i18n="sirenOff">警笛关</span>
               <span class="hud-kbd">H</span>
+            </button>
+            <button id="btn-horn" class="hud-btn chamfer horn-btn" type="button" aria-pressed="false">
+              <span data-icon="horn"></span>
+              <span id="horn-btn-label" data-i18n="hornBtn">喇叭</span>
+              <span class="hud-kbd">E</span>
             </button>
             <button id="btn-view" class="hud-btn chamfer" type="button">
               <span data-icon="cockpit"></span>
@@ -399,6 +407,7 @@
             <label class="setting-row"><span data-i18n="laneAssistTitle"></span><input id="setting-lane" type="checkbox"></label>
             <label class="setting-row setting-motion-row"><span data-i18n="reducedMotionTitle"></span><input id="setting-reduced-motion" type="checkbox"></label>
             <label class="setting-row setting-bgm-row"><span data-i18n="bgmTitle"></span><input id="setting-bgm" type="checkbox" checked></label>
+            <label class="setting-row setting-item-sfx-row"><span data-i18n="itemSfxTitle"></span><input id="setting-item-sfx" type="checkbox" checked></label>
             <label class="setting-row"><span data-i18n="slowmoModeTitle"></span><select id="setting-slowmo"><option value="auto" data-i18n="slowmoAuto"></option><option value="manual" selected data-i18n="slowmoManual"></option><option value="off" data-i18n="slowmoOff"></option></select></label>
           </section>
           <section id="controls" hidden>
@@ -408,6 +417,7 @@
               <dt>S / ↓</dt><dd id="key-stop"></dd>
               <dt>A D / ← →</dt><dd data-i18n="keySteer"></dd>
               <dt>F / Q</dt><dd data-i18n="itemControls"></dd>
+              <dt>E</dt><dd data-i18n="keyHorn"></dd>
               <dt>R</dt><dd data-i18n="keyRecover"></dd>
               <dt id="key-siren-dt" hidden>H</dt><dd id="key-siren-dd" data-i18n="keySiren" hidden></dd>
               <dt>Space</dt><dd data-i18n="keySlowmo"></dd>
@@ -425,7 +435,8 @@
                 <dt>X</dt><dd data-i18n="keySlowmo"></dd>
                 <dt>RB / LB</dt><dd data-i18n="itemControls"></dd>
                 <dt>Y</dt><dd data-i18n="keyCam"></dd>
-                <dt>B / L3</dt><dd data-i18n="keySiren"></dd>
+                <dt>L3</dt><dd data-i18n="keyHorn"></dd>
+                <dt>B</dt><dd data-i18n="keySiren"></dd>
                 <dt>View</dt><dd data-i18n="keyRecover"></dd>
                 <dt>Menu</dt><dd data-i18n="pause"></dd>
                 <dt>R3</dt><dd data-i18n="keyBgm"></dd>

@@ -3,12 +3,12 @@ export const sizes = [[320,568],[360,640],[375,667],[390,844],[568,320],[667,375
 const mirrors = ['#mirror-left','#mirror-center','#mirror-right'];
 const items = ['#item-slot-0','#item-slot-1','#item-slot-2','#touch-item'];
 const screens = {
-  home: ['#btn-lang','#home h1','#btn-start','#home [data-panel=settings]','#home [data-panel=controls]','#home [data-panel=records]'],
-  settings: ['#menu-title','#settings [data-language]','#setting-warning','#setting-distance','#setting-lane','#setting-slowmo','#btn-close'],
+  home: ['#btn-bgm','#btn-item-sfx','#btn-lang','#home h1','#btn-start','#home [data-panel=settings]','#home [data-panel=controls]','#home [data-panel=records]'],
+  settings: ['#menu-title','#settings [data-language]','#setting-warning','#setting-distance','#setting-lane','#setting-bgm','#setting-item-sfx','#setting-slowmo','#btn-close'],
   controls: ['#menu-title','.menu-heading [data-language]','#controls','#btn-close'],
-  drive: [...mirrors,...items,'#btn-view','#btn-pause','#btn-recover','#hud-speed-box','.hud-dist-box','.hud-damage-box',
+  drive: [...mirrors,...items,'#btn-view','#btn-horn','#btn-pause','#btn-recover','#hud-speed-box','.hud-dist-box','.hud-damage-box',
     '#touch-left','#touch-right','#touch-gas','#touch-brake'],
-  assists: [...mirrors,...items,'#btn-view','#btn-pause','#btn-recover','#hud-speed-box','.hud-dist-box','.hud-damage-box',
+  assists: [...mirrors,...items,'#btn-view','#btn-horn','#btn-pause','#btn-recover','#hud-speed-box','.hud-dist-box','.hud-damage-box',
     '#touch-left','#touch-right','#touch-gas','#touch-brake','#hazard-warning','#touch-slowmo','#slowmo-state','#distance-hint'],
   pause: ['#btn-resume','#btn-end','#btn-home','#pause-overlay [data-panel=controls]'],
   result: ['#showroom','#result-scored','#btn-restart','#btn-result-home','#btn-timeline','#btn-replay'],

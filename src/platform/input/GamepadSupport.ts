@@ -39,6 +39,7 @@ export interface GamepadSample {
   connected: boolean;
   id: string;
   controls: ControlInput;
+  horn: boolean;
   actions: GamepadEdgeActions;
   nav: GamepadNavEvents;
   /** 当前活跃的手柄对象，供震动反馈模块复用 */
@@ -142,6 +143,7 @@ function emptySample(connected = false, id = '', gamepad: Gamepad | null = null)
     connected,
     id,
     controls: { throttle: 0, brake: 0, steer: 0, boost: false },
+    horn: false,
     actions: emptyActions(),
     nav: emptyNav(),
     gamepad,
@@ -370,6 +372,7 @@ export class GamepadDriver {
     const throttle = isSuppressed(PAD_BUTTON.RT) ? 0 : applyTriggerDeadzone(buttonValue(pad, PAD_BUTTON.RT), this.cfg.triggerDeadzone);
     const brake = isSuppressed(PAD_BUTTON.LT) ? 0 : applyTriggerDeadzone(buttonValue(pad, PAD_BUTTON.LT), this.cfg.triggerDeadzone);
     const boost = isPressed(PAD_BUTTON.A) && !isSuppressed(PAD_BUTTON.A);
+    const horn = isPressed(PAD_BUTTON.L3) && !isSuppressed(PAD_BUTTON.L3);
 
     const actions: GamepadEdgeActions = {
       switchView: justPressed(PAD_BUTTON.Y),
@@ -378,7 +381,7 @@ export class GamepadDriver {
       cycleItem: justPressed(PAD_BUTTON.LB),
       useItem: justPressed(PAD_BUTTON.RB),
       recover: justPressed(PAD_BUTTON.VIEW),
-      siren: justPressed(PAD_BUTTON.B) || justPressed(PAD_BUTTON.L3),
+      siren: justPressed(PAD_BUTTON.B),
       bgm: justPressed(PAD_BUTTON.R3),
     };
 
@@ -443,6 +446,7 @@ export class GamepadDriver {
       connected: true,
       id: pad.id || 'Gamepad',
       controls: { throttle, brake, steer, boost },
+      horn,
       actions,
       nav,
       gamepad: pad,

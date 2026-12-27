@@ -28,12 +28,16 @@ export class GameHud {
   private readonly settingLane = element('setting-lane') as HTMLInputElement;
   private readonly settingReducedMotion = element('setting-reduced-motion') as HTMLInputElement;
   private readonly settingBgm = element('setting-bgm') as HTMLInputElement;
+  private readonly settingItemSfx = element('setting-item-sfx') as HTMLInputElement;
   private readonly settingSlowmo = element('setting-slowmo') as HTMLSelectElement;
   private readonly bgmLabel = element('bgm-pill-label');
   private readonly bgmBtn = element('btn-bgm');
+  private readonly itemSfxLabel = element('item-sfx-pill-label');
+  private readonly itemSfxBtn = element('btn-item-sfx');
   private readonly touchSlowmo = element('touch-slowmo');
   private readonly drivingAlert = element('driving-alert');
   private readonly recoverBtn = element('btn-recover');
+  private readonly hornBtn = element('btn-horn');
   private readonly sirenBtn = element('btn-siren');
   private readonly sirenLabel = element('siren-btn-label');
   private readonly policeAtmo = element('police-atmosphere');
@@ -101,6 +105,7 @@ export class GameHud {
       button.addEventListener('click', () => commands.setVehicle(button.dataset.vehicle as PlayerVehicle));
     });
     click('btn-bgm', () => commands.setAssist('bgm', !store.snapshot.bgm));
+    click('btn-item-sfx', () => commands.setAssist('itemSfx', !store.snapshot.itemSfx));
     click('btn-pause', commands.togglePause);
     click('btn-recover', commands.recoverVehicle);
     click('btn-siren', commands.toggleSiren);
@@ -114,6 +119,7 @@ export class GameHud {
       ['setting-lane', 'laneAssist'],
       ['setting-reduced-motion', 'reducedMotion'],
       ['setting-bgm', 'bgm'],
+      ['setting-item-sfx', 'itemSfx'],
     ] as const) {
       (element(id) as HTMLInputElement).addEventListener('change', e => commands.setAssist(key, (e.target as HTMLInputElement).checked));
     }
@@ -241,6 +247,7 @@ export class GameHud {
       items.push(['RT', 'padHintGas'], ['LT', 'padHintBrake'], ['LS', 'padHintSteer'],
         ['A', 'padHintBoost'], ['LB', 'cycleItem'], ['RB', 'useItem']);
       if (s.slowMode === 'manual') items.push(['X', 'padHintSlowmo']);
+      items.push(['L3', 'padHintHorn']);
       if (s.vehicle === 'police') items.push(['B', 'padHintSiren']);
       items.push(['R3', 'padHintBgm']);
     } else if (screen === 'pause') {
@@ -348,10 +355,16 @@ export class GameHud {
     if (this.settingLane.checked !== snap.laneAssist) this.settingLane.checked = snap.laneAssist;
     if (this.settingReducedMotion.checked !== snap.reducedMotion) this.settingReducedMotion.checked = snap.reducedMotion;
     if (this.settingBgm.checked !== snap.bgm) this.settingBgm.checked = snap.bgm;
+    if (this.settingItemSfx.checked !== snap.itemSfx) this.settingItemSfx.checked = snap.itemSfx;
     if (this.settingSlowmo.value !== snap.slowMode) this.settingSlowmo.value = snap.slowMode;
     const bgmText = this.i18n.t(snap.bgm ? 'bgmOn' : 'bgmOff');
     if (this.bgmLabel.textContent !== bgmText) this.bgmLabel.textContent = bgmText;
     this.bgmBtn.classList.toggle('is-on', snap.bgm);
+    this.bgmBtn.setAttribute('aria-pressed', String(snap.bgm));
+    const itemSfxText = this.i18n.t(snap.itemSfx ? 'itemSfxOn' : 'itemSfxOff');
+    if (this.itemSfxLabel.textContent !== itemSfxText) this.itemSfxLabel.textContent = itemSfxText;
+    this.itemSfxBtn.classList.toggle('is-on', snap.itemSfx);
+    this.itemSfxBtn.setAttribute('aria-pressed', String(snap.itemSfx));
     this.touchSlowmo.hidden = snap.slowMode !== 'manual' || snap.replay;
     const alert = this.drivingAlert;
     const wrongWay = snap.wrongWayMeters >= 1;
@@ -359,6 +372,10 @@ export class GameHud {
     const faultDanger = snap.tireBlowout || snap.nailPunctured || snap.skidding;
     const danger = wrongWay || flipped || faultDanger || snap.brakeFailed;
     this.recoverBtn.classList.toggle('is-alert', flipped && !snap.home && !snap.paused && !snap.result);
+    this.hornBtn.hidden = snap.replay;
+    this.hornBtn.classList.toggle('is-on', snap.horn);
+    this.hornBtn.setAttribute('aria-pressed', String(snap.horn));
+    this.hornBtn.setAttribute('aria-label', this.i18n.t('hornBtn'));
     this.sirenBtn.hidden = snap.vehicle !== 'police' || snap.replay;
     this.sirenBtn.classList.toggle('is-on', snap.policeSiren);
     this.sirenBtn.setAttribute('aria-pressed', String(snap.policeSiren));
@@ -559,11 +576,12 @@ export class GameHud {
   }
 
   private bindTouchPedals(): void {
-    const map: Array<{ id: string; key: 'left' | 'right' | 'throttle' | 'brake' }> = [
+    const map: Array<{ id: string; key: 'left' | 'right' | 'throttle' | 'brake' | 'horn' }> = [
       { id: '#touch-left', key: 'left' },
       { id: '#touch-right', key: 'right' },
       { id: '#touch-brake', key: 'brake' },
       { id: '#touch-gas', key: 'throttle' },
+      { id: '#btn-horn', key: 'horn' },
     ];
 
     const controls = map.map(item => ({ key: item.key, button: document.querySelector<HTMLElement>(item.id)! }));

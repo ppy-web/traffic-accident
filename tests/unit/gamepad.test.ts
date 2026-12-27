@@ -178,6 +178,7 @@ describe('GamepadDriver 多手柄与防穿透', () => {
           [PAD_BUTTON.X]: { pressed: true },
           [PAD_BUTTON.VIEW]: { pressed: true },
           [PAD_BUTTON.B]: { pressed: true },
+          [PAD_BUTTON.L3]: { pressed: true },
           [PAD_BUTTON.MENU]: { pressed: true },
           [PAD_BUTTON.R3]: { pressed: true },
         },
@@ -190,6 +191,7 @@ describe('GamepadDriver 多手柄与防穿透', () => {
     expect(frame1.controls.brake).toBeGreaterThan(0.18);
     expect(frame1.controls.steer).toBeLessThan(0);
     expect(frame1.controls.boost).toBe(true);
+    expect(frame1.horn).toBe(true);
     expect(frame1.actions).toEqual({
       switchView: true,
       pause: true,
@@ -276,6 +278,7 @@ describe('InputSystem 合并键盘/触屏/手柄', () => {
       buttons: {
         [PAD_BUTTON.RT]: { value: 1 },
         [PAD_BUTTON.B]: { pressed: true },
+        [PAD_BUTTON.L3]: { pressed: true },
         [PAD_BUTTON.MENU]: { pressed: true },
       },
     });
@@ -284,15 +287,17 @@ describe('InputSystem 合并键盘/触屏/手柄', () => {
 
     const uiFrame = input.sample({ uiActive: true, now: 0 });
     expect(uiFrame.controls).toEqual({ throttle: 0, brake: 0, steer: 0, boost: false });
+    expect(uiFrame.horn).toBe(false);
     expect(uiFrame.actions.siren).toBe(false);
     expect(uiFrame.actions.pause).toBe(false);
     expect(input.latestGamepadNav.back).toBe(true);
     expect(input.latestGamepadNav.start).toBe(true);
 
-    // 切回驾驶后模拟输出立即可用（未 suppressed 的 RT/转向）。
+    // 切回驾驶后模拟输出立即可用（未 suppressed 的 RT/转向/喇叭）。
     const driveFrame = input.sample({ uiActive: false, now: 16 });
     expect(driveFrame.controls.throttle).toBe(1);
     expect(driveFrame.controls.steer).toBe(1);
+    expect(driveFrame.horn).toBe(true);
   });
 });
 
