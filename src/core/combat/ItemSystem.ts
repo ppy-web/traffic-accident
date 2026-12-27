@@ -83,6 +83,17 @@ export class ItemSystem {
     this.nextDistance += (hazard && distance >= 2000 ? 1.35 : 1) * spacing;
   }
 
+  restock(inv: Inventory): void {
+    const slot = inv.slots.indexOf(null);
+    if (slot >= 0) {
+      inv.slots[slot] = { kind: this.rng.pick(ITEM_KINDS)!, count: 5 };
+      if (!inv.slots[inv.selected]) inv.selected = slot as ItemSlotIndex;
+    } else {
+      const target = this.rng.pick(inv.slots.filter(s => s && s.count < MAX_ITEM_STACK));
+      if (target) target.count = Math.min(MAX_ITEM_STACK, target.count + 5);
+    }
+  }
+
   pickUp(inv: Inventory, prevS: number, s: number, x: number): boolean {
     let picked = false;
     for (let i = inv.boxes.length - 1; i >= 0; i--) {

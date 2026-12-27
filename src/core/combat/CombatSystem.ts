@@ -1,3 +1,4 @@
+import type { PitStop } from '../world/PitStopTimeline';
 import type { Incident } from '../model';
 import type { TrafficOverride } from '../scenarios/types';
 import type { ArcadeRewards, RewardSnapshot } from '../scoring/ArcadeRewards';
@@ -13,6 +14,7 @@ export { ITEM_PICKUP_COUNT, type ItemBox, type ItemSlot } from './ItemSystem';
 export interface CombatState extends Inventory {
   projectiles: Projectile[];
   shieldSec?: number;
+  pit?: PitStop;
   lastLaunch?: { id: number; kind: ItemKind; at: number };
   lock: { targetId: number } | null;
   pursuit: PursuitState | null;
@@ -90,6 +92,10 @@ export class CombatSystem {
     this.pursuitIndex = s.pursuitIndex;
     this.shotId = s.shotId;
     this.pendingUse = s.pendingUse;
+  }
+
+  resupply(): void {
+    this.items.restock(this.live);
   }
 
   cycle(slot?: number): void {

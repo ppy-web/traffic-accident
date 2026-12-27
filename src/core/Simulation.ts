@@ -1,3 +1,4 @@
+import { nearestPit, serviceStep } from './world/PitStopTimeline';
 import { CombatSystem, type CombatState, type PursuitState, emptyCombatState } from './combat/CombatSystem';
 import { EMPTY_POLICE_ALERT, PoliceEnforcement, POLICE_ARREST_BANNER_SEC, POLICE_ARREST_DELAY_SEC, POLICE_WANTED_SEC } from './enforcement/PoliceEnforcement';
 import { findSafeRecoverySpot, isPoseFlipped, resolveArcadeRogueSmashes, resolveRoadHazardStrikes } from './simulation/StepResolvers';
@@ -694,7 +695,21 @@ export class Simulation {
     if (!this.demo) {
       // 用换原点前的道路位移判断方向。车头被撞反后挂 R 顺行也可解围。
       if (deltaZ > 0) this.distanceMeters += deltaZ;
-      if (isArcade) this.rampMeters = advanceRamp(this.rampMeters, this.distanceMeters, nextPose.position.x, deltaZ);
+      if (isArcade) {
+        this.rampMeters = advanceRamp(this.rampMeters, this.distanceMeters, nextPose.position.x, deltaZ);
+        const center = nearestPit(this.distanceMeters);
+        const combat = this.combat.state;
+        if (combat.pit?.center !== center) combat.pit = { center, elapsed: 0 };
+        if (this.damagePct < 100 && serviceStep(combat.pit, this.distanceMeters, nextPose.position.x,
+          nextPose.speedKmh, deltaZ, h, this.clock.simTime)) {
+          this.damageModel.repair(35);
+          this.physics.repairVehicle?.();
+          nextPose = this.physics.getVehiclePose();
+          this.combat.resupply();
+          this.arcadeRewards.clearCombo();
+          exact = true;
+        }
+      }
       if (deltaZ < -0.001) this.wrongWayMeters -= deltaZ;
       else if (deltaZ > 0.005) this.wrongWayMeters = 0;
       recordHighlights(this.highlights, this.spec, this.prevPose, nextPose, h, this.wrongWayMeters, this.impacts.records.length > 0);

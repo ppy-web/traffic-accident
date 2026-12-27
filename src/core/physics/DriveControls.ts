@@ -9,6 +9,7 @@ export type SlipperyKind = Exclude<RoadHazardKind, 'nails'>;
 export interface DriveControlsState {
   reversing: boolean;
   brakeFailed: boolean;
+  brakeReinforced?: boolean;
   brakePressActive: boolean;
   brakePressHighSpeed: boolean;
   brakePressTime: number;
@@ -109,6 +110,12 @@ export class DriveControls {
     this.state.impactSpinImpulsePending = true;
   }
 
+  repair(): void {
+    if (this.state.brakeFailed) this.state.brakeReinforced = true;
+    this.state.brakeFailed = false;
+    this.recover();
+  }
+
   /** 车辆一键复位时退出倒挡并清除临时失控抖动，但保留本局已触发的 V800 断刹状态。 */
   recover(): void {
     this.state.reversing = false;
@@ -132,7 +139,7 @@ export class DriveControls {
     const speedKmh = Math.abs(speedMs) * 3.6;
     const throttle = Math.max(0, Math.min(1, input.throttle));
     const pedal = Math.max(0, Math.min(1, input.brake));
-    if (spec.fragileBrakes && !s.brakeFailed) {
+    if (spec.fragileBrakes && !s.brakeFailed && !s.brakeReinforced) {
       if (pedal > 0.05) {
         if (!s.brakePressActive) {
           s.brakePressActive = true;

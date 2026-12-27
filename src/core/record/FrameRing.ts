@@ -707,6 +707,7 @@ export function copyCombat(state: CombatState): CombatState {
       state.slots[2] ? { ...state.slots[2] } : null,
     ], selected: state.selected,
     boxes: state.boxes.map(box => ({ ...box })),
+    pit: state.pit && { ...state.pit },
     shieldSec: state.shieldSec,
     lastLaunch: state.lastLaunch && { ...state.lastLaunch },
     projectiles: state.projectiles.map(p => ({ ...p })),

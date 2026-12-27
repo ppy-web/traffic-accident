@@ -508,5 +508,8 @@
   "target-police": "巡逻车",
   "judgeItem-oil-banana": "香蕉油弹",
   "judgeItem-grapple-net": "磁力拖网",
-  "judgeItem-juggernaut": "金钟罩"
+  "judgeItem-juggernaut": "金钟罩",
+  "pitDone": "快修完成 · 已补给",
+  "pitRepair": "快修中 · 保持车道",
+  "pitApproach": "↗ 快修 {meters} m · ≤120 km/h"
 }

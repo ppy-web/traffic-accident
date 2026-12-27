@@ -508,5 +508,8 @@
   "target-police": "Patrol",
   "judgeItem-oil-banana": "Oil peel",
   "judgeItem-grapple-net": "Magnet net",
-  "judgeItem-juggernaut": "Shield"
+  "judgeItem-juggernaut": "Shield",
+  "pitDone": "Repaired · Restocked",
+  "pitRepair": "Repairing · Hold lane",
+  "pitApproach": "↗ Pit {meters} m · ≤120 km/h"
 }

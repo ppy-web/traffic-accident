@@ -141,7 +141,22 @@ function reticle() {
   return mesh;
 }
 
+function repairSparks() {
+  const batch = new StaticBatch();
+  for (let i = 0; i < 18; i++) {
+    const x = Math.cos(i * 2.4) * 1.65, z = Math.sin(i * 2.4) * 2.65;
+    const y = (i * 0.39) % 1.5;
+    const color = i % 3 ? 0x56ffbe : 0xe0ff9c;
+    batch.box(color, x, y, z, 0.22, 0.055, 0.045);
+    batch.box(color, x, y, z, 0.055, 0.22, 0.045);
+  }
+  return batch.mesh(new THREE.MeshBasicMaterial({
+    transparent: true, vertexColors: true, toneMapped: false, depthWrite: false,
+  }));
+}
+
 export class CombatView {
+  private readonly sparks = repairSparks();
   readonly root = new THREE.Group();
   private readonly boxes: THREE.Group[] = [];
   private readonly shots = new Map<ItemKind, THREE.Object3D[]>();
@@ -159,13 +174,20 @@ export class CombatView {
   private readonly lock = reticle();
 
   constructor() {
-    this.root.add(this.wanted.g, this.lock, this.shield);
+    this.root.add(this.sparks, this.wanted.g, this.lock, this.shield);
   }
 
   update(state: SimReadonlyState, reduced: boolean, visible: boolean): void {
     const c = state.combat;
     this.root.visible = !!c && visible && state.mode === 'arcade' && !state.demo;
     if (!this.root.visible || !c) return;
+    const repaired = state.simTime - (c.pit?.servicedAt ?? -Infinity);
+    this.sparks.visible = repaired >= 0 && repaired < 1.2;
+    if (this.sparks.visible) {
+      const pos = state.pose.position;
+      this.sparks.position.set(pos.x, pos.y + (reduced ? 0 : repaired * 1.9), pos.z);
+      (this.sparks.material as THREE.Material).opacity = (1 - repaired / 1.2) * (reduced ? 0.55 : 1);
+    }
     this.shield.visible = !!c.shieldSec;
     if (this.shield.visible) {
       const pos = state.pose.position;

@@ -45,6 +45,7 @@ export interface PhysicsAdapter {
   init(): Promise<void>;
   createRoadGround(width: number, length: number): void;
   /** 用顺行里程把出口安放在当前物理坐标系。null 表示普通主路。 */
+  repairVehicle?(): void;
   syncExitRamp?(distanceMeters: number | null, playerZ: number): void;
   spawnPlayerVehicle(spec: VehicleSpec, position: Vec3, initialSpeedKmh: number): void;
   /** 将翻覆或卡住的玩家车辆一键摆正到指定安全位置，不重置车流与车损 */

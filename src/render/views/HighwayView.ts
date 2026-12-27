@@ -3,6 +3,8 @@ import { SeededRandom } from '../../core/rng/SeededRandom';
 import { biomeAt, BIOME_LENGTH, BIOMES, TUNNEL_CENTER_PHASE, TUNNEL_CHUNK_COUNT, TUNNEL_CHUNK_KEY } from '../../core/world/BiomeTimeline';
 import { HIGHWAY_SPEC } from '../../core/world/HighwayConfig';
 import { RAMP_APPROACH, exitSection, tunnelBlockedByInterchange } from '../../core/world/StageTimeline';
+import { PitStopBay } from './PitStopBay';
+import { PIT_HALF } from '../../core/world/PitStopTimeline';
 import { ExitRamp } from './ExitRamp';
 import { HIGHWAY_FOG_END, HIGHWAY_FOG_MAX, type Landscape } from './Landscape';
 import { pavement, roadSurface } from './Pavement';
@@ -28,6 +30,7 @@ export class HighwayView {
   private readonly sections = new Map<number,ReturnType<HighwayView['build']>>();
   private readonly rails = barriers();
   private openRails?: THREE.Group;
+  private readonly pit = new PitStopBay();
   private readonly exit: ExitRamp;
   inInterchange = false;
   private readonly signs = overheadSigns();
@@ -47,7 +50,7 @@ export class HighwayView {
     this.exit = new ExitRamp(maps.asphalt);
     this.billboards = overheadBillboards([maps['billboard-gx-blue'],maps['billboard-gx-red'],maps['billboard-tts'],maps['billboard-frog-group']]
       .filter((map): map is THREE.Texture => !!map));
-    this.root.add(this.exit.root);
+    this.root.add(this.exit.root, this.pit.root);
     this.asphalt = pavement(maps);
     this.terrain = new Terrain(maps);
     this.scenery = new Scenery(maps.asphalt,maps['day-sky']);
@@ -65,6 +68,7 @@ export class HighwayView {
     const visibility = visibilityBase + speedFactor * (visibilityMax - visibilityBase);
     for (const child of this.root.children) child.visible = false;
     this.inInterchange = false;
+    const pitZ = this.pit.update(distance, playerZ, visibility);
     const splitZ = this.exit.update(distance, playerZ, visibility);
     for (let i=-chunksBehind;i<=chunksAhead;i++) {
       const index = current+i;
@@ -76,8 +80,10 @@ export class HighwayView {
       const interchange = stageCenter !== null && (tunnelAt(key)
         ? tunnelBlockedByInterchange(stageCenter + TUNNEL_CENTER_PHASE - (key + 0.5) * chunkLength)
         : exitSection(stageCenter, bridgeAt(key)));
-      const gap = splitZ !== null && near > splitZ + .001 && far < splitZ + RAMP_APPROACH - .001;
-      if (gap) this.exit.bridgeGap(z);
+      const pitGap = pitZ !== null && near > pitZ - PIT_HALF && far < pitZ + PIT_HALF;
+      const gap = pitGap || splitZ !== null && near > splitZ + .001 && far < splitZ + RAMP_APPROACH - .001;
+      if (pitGap) this.pit.bridgeGap(near, far);
+      else if (gap) this.exit.bridgeGap(z);
       if (index === current) this.inInterchange = interchange;
       const sectionId = key + (gap ? 2 : interchange ? 1 : 0) * period;
       let section = this.sections.get(sectionId);

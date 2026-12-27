@@ -1,3 +1,4 @@
+import { nearestPit, PIT_HALF, PIT_WIDTH, PIT_SERVICE_HALF } from '../world/PitStopTimeline';
 import { TRUCK_LENGTH, vehicleHeight, vehicleLength, vehicleWidth, type TrafficCar } from '../traffic/TrafficSystem';
 import { CARGO_EDGE, type CargoPose } from '../types';
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../world/HighwayConfig';
@@ -75,12 +76,19 @@ export class RapierAdapter implements PhysicsAdapter {
     }
   }
 
+  repairVehicle(): void {
+    this.controls.repair();
+  }
+
   syncExitRamp(distanceMeters: number | null, playerZ: number): void {
     const ground = this.groundBody;
     if (!ground) return;
     // 距离开口还有 20 m 时安装护栏，给最快车辆也留足车头和 CCD 检测距离。
     const exit = distanceMeters === null ? null : rampAt(distanceMeters + 20) ?? rampAt(distanceMeters);
-    const split = exit === null || distanceMeters === null ? undefined : playerZ + distanceMeters - exit;
+    const pit = distanceMeters === null ? 0 : nearestPit(distanceMeters);
+    const isPit = distanceMeters !== null && Math.abs(pit - distanceMeters) <= PIT_HALF + 20;
+    const split = distanceMeters === null || (!isPit && exit === null) ? undefined
+      : playerZ + distanceMeters - (exit ?? pit);
     if (split === this.rampSplitZ || (split !== undefined && this.rampSplitZ !== undefined &&
       Math.abs(split - this.rampSplitZ) < 0.01)) return;
     this.rampSplitZ = split;
@@ -101,6 +109,14 @@ export class RapierAdapter implements PhysicsAdapter {
     const edge = ROAD_EDGE + .1;
     if (split === undefined) {
       rail(edge, this.groundHalfLength, edge, -this.groundHalfLength);
+      return;
+    }
+    if (isPit) {
+      rail(edge, this.groundHalfLength, edge, split + PIT_HALF);
+      rail(edge, split + PIT_HALF, edge + PIT_WIDTH, split + PIT_SERVICE_HALF);
+      rail(edge + PIT_WIDTH, split + PIT_SERVICE_HALF, edge + PIT_WIDTH, split - PIT_SERVICE_HALF);
+      rail(edge + PIT_WIDTH, split - PIT_SERVICE_HALF, edge, split - PIT_HALF);
+      rail(edge, split - PIT_HALF, edge, -this.groundHalfLength);
       return;
     }
     const start = split + RAMP_APPROACH;

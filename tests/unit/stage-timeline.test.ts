@@ -23,7 +23,8 @@ describe('阶段、匝道与无尽', () => {
     expect(tunnelBlockedByInterchange(1500)).toBe(false);
     expect(tunnelBlockedByInterchange(8500)).toBe(true);
     expect(tunnelBlockedByInterchange(10200)).toBe(true);
-    expect(tunnelBlockedByInterchange(35000)).toBe(false);
+    expect(tunnelBlockedByInterchange(35000)).toBe(true); // 无尽快修站
+    expect(tunnelBlockedByInterchange(37000)).toBe(false);
   });
 
   it('压导流线、回到主路或倒车不触发驶出，跨越分流点时只计过线部分', () => {

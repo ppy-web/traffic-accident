@@ -38,6 +38,13 @@ export class DamageModel {
     return damageTotal(this.state);
   }
 
+  repair(points: number): void {
+    const total = this.total;
+    if (!total || points <= 0) return;
+    const scale = Math.max(0, 1 - points / total);
+    for (const key of ['front', 'rear', 'left', 'right'] as const) this.state[key] *= scale;
+  }
+
   clone(): Damage {
     return { ...this.state };
   }

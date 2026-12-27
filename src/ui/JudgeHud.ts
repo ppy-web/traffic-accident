@@ -91,7 +91,15 @@ export class JudgeHud {
     const meters = s.distanceKm * 1000;
     const upcoming = nextExit(meters);
     const remaining = upcoming === null ? Infinity : upcoming - meters;
-    if (s.rampMeters) {
+    const pit = c.pit;
+    const gap = pit ? pit.center - meters : Infinity;
+    if (pit?.servicedAt !== undefined && s.simTime - pit.servicedAt < 2.5) {
+      notice(this.ramp, this.i18n.t('pitDone'), 1);
+    } else if (pit && pit.servicedAt === undefined && gap <= 1000 && gap >= -40) {
+      const label = pit.elapsed > 0 ? this.i18n.t('pitRepair') :
+        this.i18n.t('pitApproach', { meters: Math.max(0, Math.ceil(gap - 40)) });
+      notice(this.ramp, label, pit.elapsed);
+    } else if (s.rampMeters) {
       notice(this.ramp, this.i18n.t('rampOn', { meters: Math.ceil(80 - s.rampMeters) }), s.rampMeters / 80);
     } else if (remaining <= 2000) {
       notice(this.ramp, '↗ ' + this.i18n.t('rampCountdown', { meters: Math.ceil(remaining) }), 1 - remaining / 2000);

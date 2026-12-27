@@ -158,7 +158,9 @@ export class ArcadeRewards {
   }
 
   /** 撞到守规矩普通车时中断连击 */
-  onNormalCollision(): void {
+  onNormalCollision(): void { this.clearCombo(); }
+
+  clearCombo(): void {
     this.combo = 1;
     this.comboTimer = 0;
   }
