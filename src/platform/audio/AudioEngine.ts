@@ -1,5 +1,7 @@
 import type { SimReadonlyState, MergedImpact } from '../../core/Simulation';
 import type { ItemKind } from '../../core/combat/ItemSystem';
+import { weatherAt } from '../../core/world/WeatherTimeline';
+import { tunnelCoverAt } from '../../core/world/BiomeTimeline';
 import { nextExit } from '../../core/world/StageTimeline';
 import { BgmEngine } from './BgmEngine';
 import { loadAudio } from './loadAudio';
@@ -46,6 +48,7 @@ export class AudioEngine {
   private braking = false;
   private lastSquealAt = -Infinity;
   private wind?: Voice;
+  private rain?: Voice;
   private passing: Voice[] = [];
   private siren?: { osc1: OscillatorNode; osc2: OscillatorNode; filter: BiquadFilterNode; gain: GainNode };
   private playerHorn?: { osc1: OscillatorNode; osc2: OscillatorNode; filter: BiquadFilterNode; gain: GainNode };
@@ -368,6 +371,7 @@ export class AudioEngine {
       this.motor.push({ osc, gain });
       osc.start();
     }
+    this.rain = this.makeVoice(this.running, 'bandpass', 3200);
     this.wind = this.makeVoice(this.running, 'lowpass', 410);
     this.tyre = this.makeVoice(this.running, 'bandpass', 1200);
     for (let i = 0; i < 4; i++) this.passing.push(this.makeVoice(this.running, 'bandpass', 260));
@@ -592,6 +596,10 @@ export class AudioEngine {
       smooth(this.road.gain.gain, Math.min(0.39, load * 0.32));
       smooth(this.road.filter.frequency, (1400 + load * 2200) * rate);
     }
+    const rain = state.mode === 'arcade' ? weatherAt(state.distanceMeters).rain : 0;
+    const spray = rain * (1 - .93 * tunnelCoverAt(state.originOffsetZ - state.pose.position.z));
+    smooth(this.rain!.gain.gain, spray * (.042 + .021 * load));
+    smooth(this.rain!.filter.frequency, (2650 + load * 530) * rate);
     smooth(this.wind!.gain.gain, Math.min(0.19, load * load * 0.08 + highLoad * 0.04));
     smooth(this.wind!.filter.frequency, (300 + 620 * Math.min(1.5, load) + highLoad * 420) * rate);
     smooth(this.tyre!.gain.gain, Math.min(1.2, load) * (state.pose.braking ? 0.16 : 0.048));

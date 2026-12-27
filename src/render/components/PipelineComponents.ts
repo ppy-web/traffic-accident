@@ -1,4 +1,5 @@
 import type { TrafficView } from '../views/TrafficView';
+import { WeatherFx } from '../effects/WeatherFx';
 import { NightLights } from '../effects/NightLights';
 import { CombatView } from '../views/CombatView';
 import * as THREE from 'three';
@@ -139,6 +140,7 @@ export class PresenterComponent extends Component {
   private hudTimer = 0;
   private readonly guides = new THREE.Group();
   private readonly combat = new CombatView();
+  private readonly weatherFx = new WeatherFx();
   private readonly lights = new NightLights();
   private readonly effects = new CollisionEffects();
   private readonly speedFx = new SpeedFx();
@@ -161,7 +163,8 @@ export class PresenterComponent extends Component {
         line.position.set(side * HIGHWAY_SPEC.laneWidth / 2, 0.035, -23);
         this.guides.add(line);
       }
-      this.viewer.scene.add(this.lights.root, this.combat.root, this.guides, this.effects.root, this.speedFx.streaks);
+      this.ctx.carView.root.add(this.weatherFx.windshield);
+      this.viewer.scene.add(this.weatherFx.rain, this.lights.root, this.combat.root, this.guides, this.effects.root, this.speedFx.streaks);
       this.guidesAdded = true;
     }
     const lane = Math.max(0, Math.min(2, Math.floor((state.pose.position.x - HIGHWAY_SPEC.medianWidth / 2) / HIGHWAY_SPEC.laneWidth)));
@@ -214,6 +217,10 @@ export class PresenterComponent extends Component {
     );
     const viewRange = 325 + Math.max(0, Math.min(1, (speedKmh - 120) / 129)) * 155;
     const weather = weatherAt(state.mode === 'arcade' && !state.demo ? state.distanceMeters : 0);
+    const shelter = this.ctx.roadView.inInterchange ? 0 : tunnelCover(playerS);
+    this.weatherFx.update(this.ctx.carView, this.ctx.cameraRig.inside && !this.ctx.cameraRig.crossingRoof,
+      playerS, signalTime, speedKmh, showroom ? 0 : weather.rain * (1 - shelter),
+      this.ctx.quality.preset.tier, screen.reducedMotion);
     this.ctx.roadView.setWeather(weather);
     this.lights.update(this.ctx.carView.root, state.originOffsetZ, showroom ? 0 : weather.night,
       weather.rain, this.ctx.quality.preset.tier !== 'Q0');
