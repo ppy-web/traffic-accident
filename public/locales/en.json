@@ -511,5 +511,6 @@
   "judgeItem-juggernaut": "Shield",
   "pitDone": "Repaired · Restocked",
   "pitRepair": "Repairing · Hold lane",
-  "pitApproach": "↗ Pit {meters} m · ≤120 km/h"
+  "pitApproach": "↗ Pit {meters} m · ≤120 km/h",
+  "rainWarning": "Rain ahead · grip drops to 88%"
 }

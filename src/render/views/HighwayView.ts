@@ -62,6 +62,13 @@ export class HighwayView {
     this.mirrorRoad.layers.set(4);
   }
 
+  setWeather({ dusk, night, rain }: import('../../core/world/WeatherTimeline').Weather): void {
+    this.terrain.setLight(dusk, night);
+    this.asphalt.roughness = 0.855 - 0.56 * rain;
+    this.asphalt.normalScale.setScalar(0.43 - 0.26 * rain);
+    this.asphalt.color.setRGB(1 - 0.5 * rain, 1 - 0.29 * rain, 1);
+  }
+
   update(playerZ: number, origin: number, speedKmh = 80, distance: number | null = null): void {
     const current = Math.floor((origin-playerZ)/chunkLength);
     const speedFactor = THREE.MathUtils.clamp((speedKmh - 120) / 129, 0, 1);

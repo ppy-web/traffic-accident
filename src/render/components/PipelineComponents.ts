@@ -1,4 +1,5 @@
 import type { TrafficView } from '../views/TrafficView';
+import { NightLights } from '../effects/NightLights';
 import { CombatView } from '../views/CombatView';
 import * as THREE from 'three';
 import { Component } from '@xviewer.js/core';
@@ -15,6 +16,7 @@ import type { Simulation, SimReadonlyState } from '../../core/Simulation';
 import type { InputSystem, UnifiedInputFrame } from '../../platform/input/InputSystem';
 import type { GamepadHaptics } from '../../platform/input/GamepadHaptics';
 import type { GamepadUiNavigator } from '../../platform/input/GamepadUiNavigator';
+import { weatherAt, type Weather } from '../../core/world/WeatherTimeline';
 import type { CameraRig } from '../camera/CameraRig';
 import type { MirrorSystem } from '../mirrors/MirrorSystem';
 import type { QualityManager } from '../quality/QualityManager';
@@ -33,7 +35,7 @@ export interface PipelineContext {
   mirrors: MirrorSystem;
   quality: QualityManager;
   uiStore: UIStore;
-  updateLighting: (s: number, speedKmh: number, exposureBoost?: number) => void;
+  updateLighting: (s: number, speedKmh: number, exposureBoost: number, weather: Weather, time: number) => void;
   latestInput: UnifiedInputFrame;
   latestSimState: SimReadonlyState;
   executionOrderLog: string[];
@@ -137,6 +139,7 @@ export class PresenterComponent extends Component {
   private hudTimer = 0;
   private readonly guides = new THREE.Group();
   private readonly combat = new CombatView();
+  private readonly lights = new NightLights();
   private readonly effects = new CollisionEffects();
   private readonly speedFx = new SpeedFx();
   private guidesAdded = false;
@@ -158,7 +161,7 @@ export class PresenterComponent extends Component {
         line.position.set(side * HIGHWAY_SPEC.laneWidth / 2, 0.035, -23);
         this.guides.add(line);
       }
-      this.viewer.scene.add(this.combat.root, this.guides, this.effects.root, this.speedFx.streaks);
+      this.viewer.scene.add(this.lights.root, this.combat.root, this.guides, this.effects.root, this.speedFx.streaks);
       this.guidesAdded = true;
     }
     const lane = Math.max(0, Math.min(2, Math.floor((state.pose.position.x - HIGHWAY_SPEC.medianWidth / 2) / HIGHWAY_SPEC.laneWidth)));
@@ -210,10 +213,15 @@ export class PresenterComponent extends Component {
       activeDrive,
     );
     const viewRange = 325 + Math.max(0, Math.min(1, (speedKmh - 120) / 129)) * 155;
+    const weather = weatherAt(state.mode === 'arcade' && !state.demo ? state.distanceMeters : 0);
+    this.ctx.roadView.setWeather(weather);
+    this.lights.update(this.ctx.carView.root, state.originOffsetZ, showroom ? 0 : weather.night,
+      weather.rain, this.ctx.quality.preset.tier !== 'Q0');
     this.ctx.trafficView.update(state.traffic, state.originOffsetZ, state.alpha,
-      playerS, state.cargo, viewRange, signalTime, screen.reducedMotion, state.roadHazards);
+      playerS, state.cargo, viewRange, signalTime, screen.reducedMotion, state.roadHazards, weather.night);
 
-    this.ctx.updateLighting(state.originOffsetZ - this.ctx.carView.root.position.z, speedKmh, exposureBoost);
+    this.ctx.updateLighting(state.originOffsetZ - this.ctx.carView.root.position.z, speedKmh, exposureBoost,
+      weather, screen.reducedMotion ? 0 : state.simTime);
 
     // 采集真实帧耗时与 P95，并以 10 Hz 节流推送非车速 HUD 数据
     const perf = this.ctx.quality.recordFrame(dt);

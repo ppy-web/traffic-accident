@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { weatherAt } from '../../core/world/WeatherTimeline';
+import { stageSky, skyFactors } from './StageSky';
 import { makeDaylight } from './Daylight';
 
 const CORE_TEXTURES = ['day-sky','country-light','asphalt','asphalt-normal','embankment','roadside-trees'] as const;
@@ -61,11 +63,12 @@ export function skyHaze(material: THREE.Material, map?: THREE.Texture): void {
   material.onBeforeCompile = (shader, renderer) => {
     base(shader,renderer);
     shader.uniforms.horizon = {value:map};
+    shader.uniforms.skyBlend = { value: skyFactors(map) };
     shader.vertexShader = 'varying vec3 toHorizon;\n' + shader.vertexShader.replace('#include <fog_vertex>',`
       #include <fog_vertex>
       toHorizon = (modelMatrix*vec4(transformed,1.)).xyz - cameraPosition;
     `);
-    shader.fragmentShader = 'uniform sampler2D horizon; varying vec3 toHorizon;\n' +
+    shader.fragmentShader = 'uniform vec4 skyBlend; uniform sampler2D horizon; varying vec3 toHorizon;\n' +
       shader.fragmentShader.replace('#include <fog_fragment>',`
         #include <fog_fragment>
         #if defined(USE_FOG) && !defined(FOG_EXP2)
@@ -73,37 +76,20 @@ export function skyHaze(material: THREE.Material, map?: THREE.Texture): void {
             vec3 ray = normalize(toHorizon);
             vec2 uvSky = vec2(.5+atan(ray.z,ray.x)*.15915494,asin(ray.y)*.63661977);
             vec3 sky = linearToOutputTexel(textureLod(horizon,uvSky,1.)).rgb;
-            gl_FragColor.rgb += (sky-fogColor)*fogFactor*smoothstep(.45,1.,vFogDepth/fogFar);
+            gl_FragColor.rgb += (sky-fogColor)*(1.-skyBlend.x-skyBlend.y)*fogFactor*smoothstep(.45,1.,vFogDepth/fogFar);
           }
         #endif
       `);
   };
 }
 
-/** 大图仅绘制天空，用小图做 PMREM，避免为每个相机生成高分辨率立方贴图。 */
-function dome(map: THREE.Texture): THREE.Mesh {
-  const sphere = new THREE.SphereGeometry(95,48,16);
-  const uv = sphere.getAttribute('uv');
-  for (let i=0;i<uv.count;i++) uv.setXY(i,1-uv.getX(i),Math.max(0,2*uv.getY(i)-1));
-  map.wrapS = THREE.RepeatWrapping;
-  const sky = new THREE.Mesh(sphere,new THREE.MeshBasicMaterial({
-    side: THREE.BackSide, depthWrite:false, fog:false, toneMapped:false, map,
-  }));
-  sky.frustumCulled = false;
-  sky.renderOrder = -10;
-  sky.onBeforeRender = (_renderer,_scene,camera) => sky.matrixWorld.copyPosition(camera.matrixWorld);
-  return sky;
-}
-
 export function daylight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, maps: Landscape) {
   const lightMap = maps['country-light'] ?? makeDaylight();
   lightMap.mapping = THREE.EquirectangularReflectionMapping;
-  if (maps['day-sky']) {
-    scene.background = new THREE.Color(haze);
-    scene.add(dome(maps['day-sky']));
-  } else {
-    scene.background = lightMap;
-  }
+  const skyMap = maps['day-sky'] ?? lightMap;
+  const blend = skyFactors(skyMap);
+  scene.background = new THREE.Color(haze);
+  scene.add(stageSky(skyMap, !!maps['day-sky']));
   const fog = new THREE.Fog(haze, 53, HIGHWAY_FOG_END);
   scene.fog = fog;
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -124,10 +110,26 @@ export function daylight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, maps
   scene.add(ambient,sun,sun.target);
 
   // 从原全景最亮像素取得方位与仰角。将光源投影按阴影纹素吸附，减少前进时的锯齿闪动。
-  const offset = new THREE.Vector3(38.2,48,27.8);
-  const right = new THREE.Vector3(offset.z,0,-offset.x).normalize();
-  const up = new THREE.Vector3().crossVectors(offset,right).normalize();
-  function update(position: THREE.Vector3, cover: number, s: number, speedKmh = 80, maxFar = HIGHWAY_FOG_MAX) {
+  const offset = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3();
+  const colors = (day: number, dusk: number, night: number, aurora: number) =>
+    [day, dusk, night, aurora].map(c => new THREE.Color(c));
+  const fogColors = colors(haze, 0xffaa6c, 0x415c87, 0x326c76);
+  const sunColors = colors(0xfff0dc, 0xffac63, 0x93bbff, 0x84ebff);
+  const skyColors = colors(0xe3efff, 0xffd6c4, 0x7bafff, 0x7dd6ff);
+  const groundColors = colors(0xb7a898, 0xd09470, 0x786cb6, 0xa983c9);
+  function update(position: THREE.Vector3, cover: number, s: number, speedKmh = 80, maxFar = HIGHWAY_FOG_MAX,
+    weather = weatherAt(0), time = 0) {
+    const { dusk, night, aurora } = weather;
+    blend.set(dusk, night, aurora, time);
+    const mix = (target: THREE.Color, palette: THREE.Color[]) => target.copy(palette[0]!)
+      .lerp(palette[1]!, dusk + night).lerp(palette[2]!, night).lerp(palette[3]!, aurora);
+    mix(fog.color, fogColors);
+    mix(sun.color, sunColors);
+    mix(ambient.color, skyColors);
+    mix(ambient.groundColor, groundColors);
+    offset.set(38.2 - 26*dusk,48 - 39*dusk,27.8 - 86.8*dusk - 57*night).setLength(67);
+    right.set(offset.z,0,-offset.x).normalize();
+    up.crossVectors(offset,right).normalize();
     const center = sun.target.position.set(position.x,0,position.z-11);
     const unit = size/shadow.mapSize.width;
     for (const axis of [right,up]) {
@@ -137,9 +139,9 @@ export function daylight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, maps
     sun.position.copy(center).add(offset);
     sun.target.updateMatrixWorld();
     shadow.intensity = renderer.shadowMap.autoUpdate ? 1-cover : 0;
-    sun.intensity = 3.15 * (1-cover*0.86);
-    ambient.intensity = 0.91 + cover*(0.11+0.12*Math.cos(s*Math.PI/5));
-    scene.environmentIntensity = 1.12 * (1-cover*0.57);
+    sun.intensity = (3.15 - 0.44*dusk - 2.46*night) * (1-cover*0.86);
+    ambient.intensity = 0.91 + 0.24*dusk - 0.09*night + cover*(0.11+0.12*Math.cos(s*Math.PI/5));
+    scene.environmentIntensity = (1.12 - 0.43*dusk - 0.92*night) * (1-cover*0.57);
     const speedFactor = THREE.MathUtils.clamp((speedKmh - 120) / 129, 0, 1);
     const targetFar = Math.min(maxFar, HIGHWAY_FOG_END + speedFactor * (HIGHWAY_FOG_MAX - HIGHWAY_FOG_END));
     fog.far = THREE.MathUtils.lerp(fog.far, targetFar, 0.12);

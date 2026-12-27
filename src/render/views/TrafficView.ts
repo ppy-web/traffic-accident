@@ -29,15 +29,15 @@ function contactShadows() {
 }
 
 /** 透明灯晕单独批绘，在小屏和雾里也可看清前车开始制动。 */
-function brakeLights() {
+function lampGlow(front = false) {
   const image = document.createElement('canvas');
   image.width = image.height = 64;
   const ctx = image.getContext('2d')!;
   const glow = ctx.createRadialGradient(32,32,0,32,32,32);
-  glow.addColorStop(0,'#ffbb88');
-  glow.addColorStop(0.27,'#ff2811ee');
-  glow.addColorStop(0.49,'#ff140066');
-  glow.addColorStop(1,'#ff130000');
+  glow.addColorStop(0,front ? '#ffffff' : '#ffbb88');
+  glow.addColorStop(0.27,front ? '#b8eeffee' : '#ff2811ee');
+  glow.addColorStop(0.49,front ? '#61bcff55' : '#ff140066');
+  glow.addColorStop(1,front ? '#3b8cff00' : '#ff130000');
   ctx.fillStyle = glow;
   ctx.fillRect(0,0,64,64);
   const lights = new THREE.InstancedMesh(new THREE.PlaneGeometry(1,0.55),
@@ -95,14 +95,15 @@ export class TrafficView {
   private readonly patrolLights = new PoliceLights();
   private readonly batches: THREE.InstancedMesh[];
   private readonly dummy = new THREE.Object3D();
-  private readonly glow = brakeLights();
+  private readonly glow = lampGlow();
+  private readonly headlights = lampGlow(true);
   private readonly shadows = contactShadows();
   private readonly shadow = new THREE.Object3D();
   private readonly lamp = new THREE.Object3D();
   private readonly color = new THREE.Color();
 
   constructor() {
-    this.root.add(this.models.root, this.extras.root, this.hazards.root, this.glow, this.shadows, this.patrolLights.root);
+    this.root.add(this.models.root, this.extras.root, this.hazards.root, this.glow, this.headlights, this.shadows, this.patrolLights.root);
     const w = TRAFFIC_WIDTH / 2;
     const z = TRAFFIC_LENGTH / 2;
     const paint = mergeGeometries([
@@ -149,12 +150,12 @@ export class TrafficView {
   }
 
   update(cars: readonly TrafficCar[], origin: number, alpha: number, playerS: number, cargo: CargoPose | null,
-    viewRange = 325, simTime = 0, reducedMotion = false, roadHazards: readonly RoadHazard[] = []): void {
+    viewRange = 325, simTime = 0, reducedMotion = false, roadHazards: readonly RoadHazard[] = [], night = 0): void {
     this.models.begin(cargo, origin);
     this.hazards.update(roadHazards, origin, playerS, simTime, reducedMotion);
     this.patrolLights.root.visible = false;
     this.extras.begin();
-    this.glow.count = 0;
+    this.glow.count = this.headlights.count = 0;
     this.shadows.count = 0;
     const blinkOn = Math.floor(simTime * 3.2) % 2 === 0;
     if (cargo) {
@@ -187,16 +188,19 @@ export class TrafficView {
         this.shadow.updateMatrix();
         this.shadows.setMatrixAt(this.shadows.count++, this.shadow.matrix);
       }
-      if (car.braking && car.direction > 0 && !car.wrongWay && !car.smashed && Math.abs(car.s - playerS) < 105 && this.glow.count + 2 <= capacity * 2) {
+      const front = car.direction < 0 || car.wrongWay;
+      const glow = front ? this.headlights : this.glow;
+      const braking = car.braking && !front;
+      if ((braking || night > .01) && !car.smashed && Math.abs(car.s - playerS) < 105 && glow.count + 2 <= capacity * 2) {
         const gap = car.s - playerS;
-        this.lamp.rotation.y = car.yaw;
-        const size = 1 + Math.max(0,gap - 12) * 0.009;
+        this.lamp.rotation.y = car.yaw + (front ? Math.PI : 0);
+        const size = (braking ? 1 + night * .45 : night * (front ? 1.2 : .78)) * (1 + Math.max(0,gap - 12) * 0.009);
         this.lamp.scale.set(size,size,1);
         for (const side of [-1,1]) {
           this.lamp.position.set((wid * 0.34) * side, Math.min(1.0, hei * 0.54),
-            len / 2 + 0.13).applyQuaternion(this.dummy.quaternion).add(this.dummy.position);
+            (front ? -1 : 1) * (len / 2 + 0.13)).applyQuaternion(this.dummy.quaternion).add(this.dummy.position);
           this.lamp.updateMatrix();
-          this.glow.setMatrixAt(this.glow.count++,this.lamp.matrix);
+          glow.setMatrixAt(glow.count++,this.lamp.matrix);
         }
       }
       // 渲染双闪、逆行远光、倒车白灯等高辨识信号
@@ -230,7 +234,7 @@ export class TrafficView {
       i++;
     }
     this.extras.commit();
-    this.glow.instanceMatrix.needsUpdate = true;
+    this.glow.instanceMatrix.needsUpdate = this.headlights.instanceMatrix.needsUpdate = true;
     this.shadows.instanceMatrix.needsUpdate = true;
     for (const batch of this.batches) {
       batch.count = i;

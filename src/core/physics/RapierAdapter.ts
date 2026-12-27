@@ -259,7 +259,7 @@ export class RapierAdapter implements PhysicsAdapter {
     this.controls.triggerRearImpact(dir, closingSpeedMs);
   }
 
-  setVehicleControls(input: ControlInput, dt: number): void {
+  setVehicleControls(input: ControlInput, dt: number, roadGrip = 1): void {
     if (!this.vehicle || !this.chassisBody || !this.spec) return;
 
     const spec = this.spec;
@@ -307,7 +307,7 @@ export class RapierAdapter implements PhysicsAdapter {
 
     // 根据爆胎/侧滑动态调整四轮抓地力，结束后恢复车型标称抓地（独立于碰撞车损）
     for (let i = 0; i < 4; i++) {
-      let slip = spec.frictionSlip;
+      let slip = spec.frictionSlip * roadGrip;
       let sideStiff = spec.sideFrictionStiffness;
       if (blowoutActive) {
         const isBlownSide = blowoutSide < 0 ? (i === 0 || i === 2) : (i === 1 || i === 3);

@@ -411,10 +411,10 @@ async function bootstrap(): Promise<void> {
       mirrors,
       quality,
       uiStore,
-      updateLighting: (s, speedKmh, exposureBoost = 0) => {
+      updateLighting: (s, speedKmh, exposureBoost, weather, time) => {
         const cover = roadView.inInterchange ? 0 : tunnelCover(s);
         const maxFar = Math.min(quality.preset.farClip * 0.85, 460);
-        light.update(carView.root.position, cover, s, speedKmh, maxFar);
+        light.update(carView.root.position, cover, s, speedKmh, maxFar, weather, time);
         if (viewer) viewer.renderer.toneMappingExposure = Math.max(0.32, Math.min(2.15, 1.05 + exposureBoost));
         carView.setReflections(cover, s);
       },

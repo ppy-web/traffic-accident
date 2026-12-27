@@ -511,5 +511,6 @@
   "judgeItem-juggernaut": "金钟罩",
   "pitDone": "快修完成 · 已补给",
   "pitRepair": "快修中 · 保持车道",
-  "pitApproach": "↗ 快修 {meters} m · ≤120 km/h"
+  "pitApproach": "↗ 快修 {meters} m · ≤120 km/h",
+  "rainWarning": "雨夜路滑 · 抓地力降至 88%"
 }

@@ -1,3 +1,4 @@
+import { weatherAt } from './world/WeatherTimeline';
 import { nearestPit, serviceStep } from './world/PitStopTimeline';
 import { CombatSystem, type CombatState, type PursuitState, emptyCombatState } from './combat/CombatSystem';
 import { EMPTY_POLICE_ALERT, PoliceEnforcement, POLICE_ARREST_BANNER_SEC, POLICE_ARREST_DELAY_SEC, POLICE_WANTED_SEC } from './enforcement/PoliceEnforcement';
@@ -522,7 +523,7 @@ export class Simulation {
     const activeInput = this.police.status === 'arrested'
       ? { throttle: 0, brake: this.spec.fragileBrakes ? 0 : 0.75, steer: 0 }
       : this.input;
-    this.physics.setVehicleControls(activeInput, h);
+    this.physics.setVehicleControls(activeInput, h, judging ? weatherAt(this.distanceMeters).grip : 1);
     this.physics.step(h);
 
     const activeIncidents = this.scheduler.activeIncidents;

@@ -55,7 +55,7 @@ export interface PhysicsAdapter {
   readCargo(origin: number): CargoPose | null;
   removeCargo(): void;
   cruise(speedMs: number): void;
-  setVehicleControls(input: ControlInput, dt: number): void;
+  setVehicleControls(input: ControlInput, dt: number, roadGrip?: number): void;
   /** D 险情：碾压钉子触发延时爆胎 */
   triggerNailPuncture(side: -1 | 1, delaySec?: number): void;
   /** K 险情：碾压香蕉皮/积水/积雪触发侧滑失控 */

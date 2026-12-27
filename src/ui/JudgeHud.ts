@@ -101,6 +101,8 @@ export class JudgeHud {
       notice(this.ramp, label, pit.elapsed);
     } else if (s.rampMeters) {
       notice(this.ramp, this.i18n.t('rampOn', { meters: Math.ceil(80 - s.rampMeters) }), s.rampMeters / 80);
+    } else if (meters >= 20000 && meters < 20400) {
+      notice(this.ramp, this.i18n.t('rainWarning'), (meters - 20000) / 400);
     } else if (remaining <= 2000) {
       notice(this.ramp, '↗ ' + this.i18n.t('rampCountdown', { meters: Math.ceil(remaining) }), 1 - remaining / 2000);
     } else {

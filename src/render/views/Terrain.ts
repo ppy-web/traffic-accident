@@ -156,6 +156,11 @@ export class Terrain {
     skyHaze(this.leaves,maps['day-sky']);
   }
 
+  setLight(dusk: number, night: number): void {
+    this.leaves.color.setRGB(1 - .89 * night, 1 - .31 * dusk - .83 * night, 1 - .5 * dusk - .45 * night);
+    this.mirrorFields.material.color.setRGB(.13 - .11 * night, .17 - .136 * night, .06 + .02 * night);
+  }
+
   build(key: number, interchange = false): {group: THREE.Group; forest: THREE.Mesh} {
     const result = new THREE.Group();
     const canopies: Canopy[] = [];
