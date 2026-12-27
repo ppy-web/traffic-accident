@@ -522,5 +522,12 @@
   "mission-capture": "Clean arrest",
   "mission-near": "Close passes",
   "mission-intercept": "Hit suspects with items",
-  "missionDone": "Mission clear · +0.3× bonus"
+  "missionDone": "Mission clear · +0.3× bonus",
+  "vehicleMinivan": "Minivan",
+  "vehicleHint_minivan": "Mountain van · {speed} km/h · Drift pass bonus",
+  "bonusDriftPass": "Drift pass",
+  "personaTofuRunTitle": "Tofu Express",
+  "personaTofuRunNote": "The van slid sideways. The tofu stayed put.",
+  "personaExpressCargoTitle": "Fast Freight",
+  "personaExpressCargoNote": "The cargo is on its way. Everyone else got a view of your taillights."
 }

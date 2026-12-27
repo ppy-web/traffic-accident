@@ -15,6 +15,8 @@ const avoided = (...types: ScenarioType[]): Incident[] => types.map((type, i) =>
   contact: null, outcome: 'avoided', damageAtStart: 0, damageDelta: 0,
 }));
 const cases: [PersonaId, Partial<Input>][] = [
+  ['tofuRun', { vehicle: 'minivan', driftPassCount: 1 }],
+  ['expressCargo', { vehicle: 'minivan', nearMissCount: 2 }],
   ['eagleEye', { validHitCount: 3 }],
   ['ironJudge', { captureCount: 2 }],
   ['bountyHunter', { captureCount: 1, validHitCount: 5 }],

@@ -92,7 +92,7 @@ export interface ControlInput {
   sirenActive?: boolean;
 }
 
-export type PlayerVehicle = 'sedan-v1' | 'police' | 'su7' | 'v800';
+export type PlayerVehicle = 'sedan-v1' | 'police' | 'su7' | 'v800' | 'minivan';
 
 export interface VehicleSpec {
   id: PlayerVehicle;
@@ -120,6 +120,7 @@ export interface VehicleSpec {
   fragileBrakes?: boolean;
   maxSpeedKmh: number;
   modelUrl: string;
+  cabOffset?: Vec3;
   cockpitCameraOffset: Vec3;
   chaseCameraOffset: Vec3;
 }

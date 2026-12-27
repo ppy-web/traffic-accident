@@ -78,7 +78,7 @@ export class SedanDisplays {
     label('km/h', 166, 158, 23, dim);
     const gear = 1 + [38, 76, 118, 162, 208].filter(limit => speed > limit).length;
     label(reversing ? 'R' : vehicle === 'su7' ? 'D' : 'D' + gear, 86, 85, 34, reversing ? gold : speed >= 200 ? '#ff8b60' : white);
-    const badge = { 'sedan-v1': 'G2', police: 'POLICE', v800: 'V800', su7: 'SU7' }[vehicle];
+    const badge = { 'sedan-v1': 'G2', police: 'POLICE', v800: 'V800', su7: 'SU7', minivan: 'TOFU' }[vehicle];
     label(badge, 535, 97, badge.length > 4 ? 21 : 28, brakeFailed ? '#ff645a' : vehicle === 'su7' ? '#66e4ff' : '#7accad');
 
     if (brakeFailed) {

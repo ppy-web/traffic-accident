@@ -522,5 +522,12 @@
   "mission-capture": "无伤逮捕",
   "mission-near": "高速擦肩",
   "mission-intercept": "道具命中通缉车",
-  "missionDone": "悬赏完成 · 结算倍率 +0.3×"
+  "missionDone": "悬赏完成 · 结算倍率 +0.3×",
+  "vehicleMinivan": "面包车",
+  "vehicleHint_minivan": "秋名山面包车 · {speed} km/h · 漂移超车加分",
+  "bonusDriftPass": "漂移超车",
+  "personaTofuRunTitle": "秋名山送豆腐",
+  "personaTofuRunNote": "车尾甩过去了，豆腐还在原位。",
+  "personaExpressCargoTitle": "拉货也超车",
+  "personaExpressCargoNote": "货还没送到，隔壁车道已经签收了你的尾灯。"
 }

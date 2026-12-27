@@ -252,7 +252,7 @@ export class RapierAdapter implements PhysicsAdapter {
   }
 
   triggerSkid(kind: SlipperyKind, dir: -1 | 1, durationSec = 2.8): void {
-    this.controls.triggerSkid(kind, dir, durationSec);
+    this.controls.triggerSkid(kind, dir, durationSec * (this.spec?.id === 'minivan' ? .57 : 1));
   }
 
   triggerRearImpact(dir: -1 | 1, closingSpeedMs: number): void {
@@ -303,12 +303,15 @@ export class RapierAdapter implements PhysicsAdapter {
     const blend = 1 - Math.exp(-steerRate * Math.max(dt, 1 / 240));
     this.currentSteerAngle += (targetSteer - this.currentSteerAngle) * blend;
 
+    // 面包车压弯时仅稍降后轮侧向刚度，松方向时立即回正，险情侧滑期间仍可反打。
+    const drift = spec.id === 'minivan' && !skidFactor && !blowoutActive
+      ? clamp((speedKmh - 65) / 45, 0, 1) * Math.abs(steer) : 0;
     this.currentBraking = brake > 0.05;
 
     // 根据爆胎/侧滑动态调整四轮抓地力，结束后恢复车型标称抓地（独立于碰撞车损）
     for (let i = 0; i < 4; i++) {
       let slip = spec.frictionSlip * roadGrip;
-      let sideStiff = spec.sideFrictionStiffness;
+      let sideStiff = spec.sideFrictionStiffness * (i < 2 ? 1 : 1 - .21 * drift);
       if (blowoutActive) {
         const isBlownSide = blowoutSide < 0 ? (i === 0 || i === 2) : (i === 1 || i === 3);
         if (isBlownSide) {
@@ -319,7 +322,7 @@ export class RapierAdapter implements PhysicsAdapter {
       if (skidFactor > 0) {
         const rearDrop = skidKind === 'banana' ? 0.74 : skidKind === 'snow' ? 0.66 : 0.62;
         const frontDrop = skidKind === 'banana' ? 0.45 : 0.42;
-        const drop = i < 2 ? frontDrop : rearDrop;
+        const drop = (i < 2 ? frontDrop : rearDrop) * (spec.id === 'minivan' ? .65 : 1);
         slip *= 1 - drop * skidFactor;
         sideStiff *= 1 - Math.min(0.8, (drop + 0.08) * skidFactor);
       }

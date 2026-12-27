@@ -64,7 +64,7 @@ try {
 
   await page.goto(server.resolvedUrls.local[0] + '?seed=7&mode=arcade');
   await visible('#btn-start');
-  assert.equal(await page.locator('[data-vehicle]').count(), 4);
+  assert.equal(await page.locator('[data-vehicle]').count(), 5);
   await click('[data-vehicle=su7]');
   await page.reload();
   await visible('[data-vehicle=su7][aria-pressed=true]');

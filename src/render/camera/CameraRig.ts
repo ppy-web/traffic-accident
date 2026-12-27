@@ -117,7 +117,7 @@ export class CameraRig {
     const demo = this.demo;
     const reverse = this.reverse * (reducedMotion ? .72 : 1);
     const angle = demo * (portrait ? 0.205 : 0.54);
-    const van = spec.id === 'v800';
+    const van = spec.id === 'v800' || spec.id === 'minivan';
     const extraRoom = van ? (portrait ? 1.58 : 2.84) : (spec.chassisSize.length - 4.4) * 1.22;
     const radius = THREE.MathUtils.lerp(spec.chaseCameraOffset.z + speedRatio * 1.15 + hyperRatio * 0.55 + reverse * 2.6,
       (portrait ? 8.52 : 8.12) + extraRoom, demo) +

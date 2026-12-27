@@ -33,6 +33,10 @@ export function driverSeatTransform(
     const yGround = 1.33 - MILK_FROG_HEIGHT * scale;
     return { position: [-0.365, yGround + 0.006 - rideHeight(spec), -0.09], scale };
   }
+  if (vehicle === 'minivan') {
+    const scale = .43;
+    return { position: [-.365, 1.71 - MILK_FROG_HEIGHT * scale - rideHeight(spec), -.83], scale };
+  }
   if (vehicle === 'v800') {
     const scale = 0.46;
     const yGround = 1.78 - MILK_FROG_HEIGHT * scale;
@@ -228,8 +232,10 @@ export class CarView {
     low.root.visible = reduced;
   }
 
+  private readonly shiftedEye = new THREE.Vector3();
   get cockpitEye(): THREE.Vector3 | undefined {
-    return this.mode === 'glb' ? this.rigs[0]?.eye : undefined;
+    const eye = this.mode === 'glb' ? this.rigs[0]?.eye : undefined;
+    return eye && this.shiftedEye.copy(eye).add(this.glbWrapper.position);
   }
 
   setVehicle(id: PlayerVehicle): void {
@@ -238,7 +244,10 @@ export class CarView {
     for (const apply of this.policePaint) apply(id === 'police');
     if (this.body) this.root.remove(this.body.root);
     this.body = undefined;
-    if (id === 'su7' || id === 'v800') {
+    const offset = this.spec.cabOffset;
+    this.glbWrapper.position.set(offset?.x ?? 0, offset?.y ?? 0, offset?.z ?? 0);
+    this.cockpitRig.position.copy(this.glbWrapper.position);
+    if (id !== 'sedan-v1' && id !== 'police') {
       const key = id + (this.reduced ? '-low' : '-high');
       this.body = this.bodies.get(key) ?? new PlayerBody(PLAYER_VEHICLES[id], this.bodyDamage, this.reduced);
       this.bodies.set(key, this.body);
@@ -263,6 +272,7 @@ export class CarView {
     this.bobble.root.visible = isCockpit && !inTransit;
     if (this.mode === 'glb') this.bobble.root.position.copy(this.dashboardMount);
     else this.bobble.root.position.set(0.11, 0.386, -0.94);
+    this.bobble.root.position.add(this.glbWrapper.position);
     this.driverRig.visible = !inTransit && !isCockpit;
     this.patrolLights.root.visible = this.vehicle === 'police' && !isCockpit && !inTransit;
     this.patrolLights.root.position.y = this.mode === 'glb' ? .625 : .755;
