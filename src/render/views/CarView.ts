@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GLTFAsset, Viewer } from '@xviewer.js/core';
 import { DashboardBobblehead } from './DashboardBobblehead';
-import { SedanRig } from './SedanRig';
+import { cabinFinish, SedanRig } from './SedanRig';
+import { RoadLight } from './Landscape';
 import { bindPolicePaint, PoliceLights } from './PoliceCar';
 import { CockpitDriverHands } from './CockpitDriverHands';
 import { MilkFrogMesh } from './MilkFrogMesh';
@@ -11,10 +13,101 @@ import { plateTexture, SedanDisplays } from './SedanDisplays';
 import type { ModelMode } from '../../app/UIStore';
 import { BodyDamage } from '../effects/BodyDamage';
 import type { Damage, SimReadonlyState } from '../../core/Simulation';
-import type { PlayerVehicle, VehiclePose } from '../../core/types';
+import type { PlayerVehicle, VehiclePose, VehicleSpec } from '../../core/types';
 import { PLAYER_VEHICLES } from '../../core/PlayerVehicles';
 
 export const MILK_FROG_HEIGHT = 2.408;
+
+/** 外视角只有司机整体摆动，同材质的手指、脚趾和眼睛可在安装时合批。 */
+function seatedDriver(): THREE.Group {
+  const source = new MilkFrogMesh();
+  source.updateMatrixWorld();
+  const groups = new Map<THREE.Material,THREE.BufferGeometry[]>();
+  source.traverse(node => {
+    if (!(node instanceof THREE.Mesh)) return;
+    const parts = groups.get(node.material) ?? [];
+    const geo = node.geometry.clone().applyMatrix4(node.matrixWorld);
+    if (!node.material.map) geo.deleteAttribute('uv');
+    parts.push(geo);
+    groups.set(node.material,parts);
+  });
+  const driver = new THREE.Group();
+  for (const [material,parts] of groups) {
+    driver.add(new THREE.Mesh(parts.length>1 ? mergeGeometries(parts) : parts[0],material));
+  }
+  return driver;
+}
+
+/** 在真实轮距和轴距处压出接地暗核。画布沿 Z 轴由车头到车尾。 */
+function contactMap(spec: VehicleSpec): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 192;
+  canvas.height = 384;
+  const g = canvas.getContext('2d')!;
+  const {width,length} = spec.chassisSize;
+  const w = width+.88,l = length+.98;
+  g.setTransform(canvas.width/w,0,0,canvas.height/l,canvas.width/2,canvas.height/2);
+  for (const [blur,inset,strength] of [[11,.06,.46],[5,.18,.82]] as const) {
+    g.filter = 'blur('+blur+'px)';
+    g.fillStyle = 'rgba(0,0,0,'+strength+')';
+    g.beginPath();
+    g.roundRect(-width/2+inset,-length/2+inset,width-2*inset,length-2*inset,.34);
+    g.fill();
+  }
+  g.filter = 'none';
+  const rear = (spec.axleCenterZ ?? 0)+spec.wheelBaseHalf;
+  const axles = [rear-2*spec.wheelBaseHalf,rear];
+  if (spec.id==='heavy-truck') axles.push(rear+1.08);
+  for (const axle of axles) for (const side of [-1,1]) {
+    g.save();
+    g.translate(side*spec.wheelTrackHalf,axle);
+    g.scale(1,1.35);
+    const core = g.createRadialGradient(0,0,.07,0,0,.31);
+    core.addColorStop(0,'#000');
+    core.addColorStop(.42,'#000b');
+    core.addColorStop(1,'#0000');
+    g.fillStyle = core;
+    g.fillRect(-.32,-.32,.64,.64);
+    g.restore();
+  }
+  return new THREE.CanvasTexture(canvas);
+}
+
+/** 用四条边围出风挡，中央完全不绘制。边缘反射强度随观察角变化。 */
+function windshieldEdge(light: RoadLight) {
+  const geo = new THREE.PlaneGeometry(1.62,.76,12,8).translate(0,.38,0);
+  const index: number[] = [];
+  for (let y=0;y<8;y++) for (let x=0;x<12;x++) {
+    if (x>0 && x<11 && y>0 && y<7) continue;
+    const i = y*13+x;
+    index.push(i,i+13,i+1,i+13,i+14,i+1);
+  }
+  geo.setIndex(index);
+  const edge = new THREE.Mesh(geo,new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,
+    uniforms:{night:light.night},
+    vertexShader:`
+      varying float edge;
+      void main(){
+        vec4 eye = modelViewMatrix*vec4(position,1.);
+        float grazing = 1.-abs(dot(normalize(eye.xyz),normalize(normalMatrix*normal)));
+        vec2 border = abs(uv-.5);
+        edge = step(.499,max(border.x,border.y))*(.04+.21*grazing*grazing);
+        gl_Position = projectionMatrix*eye;
+      }`,
+    fragmentShader:`
+      varying float edge;
+      uniform float night;
+      void main(){
+        gl_FragColor = vec4(mix(vec3(.52,.71,.79),vec3(.22,.46,.61),night),edge*edge*8.);
+      }`,
+  }));
+  edge.name = 'WindshieldEdge';
+  edge.rotation.x = .49;
+  edge.renderOrder = 2;
+  edge.visible = false;
+  return edge;
+}
 
 export interface DriverSeatTransform {
   position: [number, number, number];
@@ -62,13 +155,17 @@ export function driverSeatTransform(
 export class CarView {
   readonly root = new THREE.Group();
   private readonly contact = new THREE.Group();
+  private readonly contactMaps = new Map<PlayerVehicle,THREE.CanvasTexture>();
+  private readonly shade = new THREE.MeshBasicMaterial({transparent:true,depthWrite:false});
+  private readonly edge: THREE.Mesh;
+  private showEdge = true;
   private readonly glbWrapper = new THREE.Group();
   private readonly fallbackGroup = new THREE.Group();
   private readonly bobble = new DashboardBobblehead();
   private readonly dashboardMount = new THREE.Vector3();
   private readonly cockpitRig = new THREE.Group();
   private readonly driverRig = new THREE.Group();
-  private readonly driverFrog = new MilkFrogMesh();
+  private readonly driverFrog = seatedDriver();
   private readonly fallbackWheels: THREE.Group[] = [];
   private readonly bodyDamage: BodyDamage;
   private readonly displays = new SedanDisplays();
@@ -103,8 +200,15 @@ export class CarView {
   private readonly tmpPrevQuat = new THREE.Quaternion();
   private readonly tmpNextQuat = new THREE.Quaternion();
 
-  constructor(trees?: THREE.Texture) {
+  constructor(trees?: THREE.Texture,private readonly light = new RoadLight()) {
+    // 两块近距仪表共用一张频繁变化的 Canvas，避免每次数字更新都重建完整 mip 链。
+    const screen = this.displays.material.map!;
+    screen.generateMipmaps = false;
+    screen.minFilter = THREE.LinearFilter;
+    screen.anisotropy = 1;
     this.bodyDamage = new BodyDamage(this.root,trees);
+    this.edge = windshieldEdge(light);
+    this.root.add(this.edge);
     this.root.name = 'PlayerCarRoot';
     this.root.add(this.glbWrapper);
     this.root.add(this.fallbackGroup);
@@ -135,35 +239,28 @@ export class CarView {
     this.redrawGauge(80);
 
     // 近地接触阴影在关闭动态阴影的移动档仍可见。
-    const mask = document.createElement('canvas');
-    mask.width = 192;
-    mask.height = 384;
-    const pen = mask.getContext('2d')!;
-    const image = pen.createImageData(mask.width,mask.height);
-    for (let y=0;y<mask.height;y++) {
-      for (let x=0;x<mask.width;x++) {
-        const dx = Math.abs(x/64-1.5), dz = Math.abs(y/64-3);
-        const distance = Math.hypot(Math.max(0,dx-0.53),Math.max(0,dz-1.69));
-        const shade = 1-THREE.MathUtils.smoothstep(distance,0.13,0.86);
-        const wheel = Math.hypot((dx-0.79)*1.45,dz-1.32);
-        const tire = 1-THREE.MathUtils.smoothstep(wheel,0.1,0.42);
-        image.data[(y*mask.width+x)*4+3] = Math.min(247,shade*190+tire*100);
-      }
-    }
-    pen.putImageData(image,0,0);
-    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(3, 6),
-      new THREE.MeshBasicMaterial({ map:new THREE.CanvasTexture(mask), transparent:true, depthWrite:false }));
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1,1),this.shade);
     shadow.rotation.x = -Math.PI / 2;
     shadow.name = 'ContactShadow';
+    this.contact.name = 'PlayerContact';
     this.contact.add(shadow);
     this.root.add(this.contact);
+    this.alignContact();
 
     this.buildFallbackSedan();
-    this.bodyDamage.bind(this.fallbackGroup,this.root);
+    this.bodyDamage.bind(this.fallbackGroup,this.root,rideHeight(this.spec));
     this.policePaint.push(bindPolicePaint(this.fallbackGroup, .731));
     this.buildCockpitInterior();
     this.positionDriver();
     this.setMode('fallback');
+  }
+
+  private alignContact(): void {
+    const {width,length} = this.spec.chassisSize;
+    const texture = this.contactMaps.get(this.vehicle) ?? contactMap(this.spec);
+    this.contactMaps.set(this.vehicle,texture);
+    this.shade.map = texture;
+    this.contact.scale.set(width+.88,1,length+.98);
   }
 
   private positionDriver(): void {
@@ -201,8 +298,9 @@ export class CarView {
   }
 
   private addModel(template: THREE.Object3D): THREE.Group {
-    const rig = new SedanRig(template,this.glbWrapper,this.bodyDamage,this.displays,this.plate);
+    const rig = new SedanRig(template,this.glbWrapper,this.bodyDamage,this.displays,this.plate,this.light);
     const paint = bindPolicePaint(rig.root, 0);
+    this.light.reflect(rig.root);
     const plates: THREE.MeshStandardMaterial[] = [];
     rig.root.traverse(mesh => {
       if (mesh instanceof THREE.Mesh && mesh.material.name === 'Plate') plates.push(mesh.material);
@@ -242,6 +340,17 @@ export class CarView {
     return eye && this.shiftedEye.copy(eye).add(this.glbWrapper.position);
   }
 
+  private getBody(id: PlayerVehicle,reduced: boolean): PlayerBody {
+    const key = id+(reduced ? '-low' : '-high');
+    let body = this.bodies.get(key);
+    if (!body) {
+      body = new PlayerBody(PLAYER_VEHICLES[id],this.bodyDamage,reduced);
+      this.light.reflect(body.root);
+      this.bodies.set(key,body);
+    }
+    return body;
+  }
+
   setVehicle(id: PlayerVehicle): void {
     if (this.vehicle === id && (!this.body || this.body.reduced === this.reduced)) return;
     this.vehicle = id;
@@ -252,13 +361,10 @@ export class CarView {
     this.glbWrapper.position.set(offset?.x ?? 0, offset?.y ?? 0, offset?.z ?? 0);
     this.cockpitRig.position.copy(this.glbWrapper.position);
     if (id !== 'sedan-v1' && id !== 'police') {
-      const key = id + (this.reduced ? '-low' : '-high');
-      this.body = this.bodies.get(key) ?? new PlayerBody(PLAYER_VEHICLES[id], this.bodyDamage, this.reduced);
-      this.bodies.set(key, this.body);
+      this.body = this.getBody(id,this.reduced);
       this.root.add(this.body.root);
     }
-    const size = this.spec.chassisSize;
-    this.contact.scale.set(size.width / 1.8, 1, size.length / 4.4);
+    this.alignContact();
     this.positionDriver();
     this.setCameraPerspective(this.inside);
   }
@@ -277,6 +383,11 @@ export class CarView {
     if (this.mode === 'glb') this.bobble.root.position.copy(this.dashboardMount);
     else this.bobble.root.position.set(0.11, 0.386, -0.94);
     this.bobble.root.position.add(this.glbWrapper.position);
+    this.edge.visible = this.showEdge && isCockpit && !inTransit;
+    if (this.edge.visible) {
+      const eye = this.cockpitEye ?? this.spec.cockpitCameraOffset;
+      this.edge.position.set(0,eye.y-(this.mode==='glb' ? .24 : .32),eye.z-1.16);
+    }
     this.driverRig.visible = !inTransit && !isCockpit;
     this.patrolLights.root.visible = this.vehicle === 'police' && !isCockpit && !inTransit;
     this.patrolLights.root.position.y = this.mode === 'glb' ? .625 : .755;
@@ -289,6 +400,21 @@ export class CarView {
     this.bodyDamage.setView(isCockpit && !inTransit,this.mode === 'glb');
   }
 
+  /** 轻量版与全精度车型使用同一组材质程序；展台双灯和海报也要各自预编译。 */
+  prepareBodies(renderer: THREE.WebGLRenderer,camera: THREE.Camera,scene: THREE.Scene): void {
+    for (const id of ['su7','v800','heavy-truck','minivan'] as const) {
+      renderer.compile(this.getBody(id,true).root,camera,scene);
+    }
+    try {
+      for (const apply of this.policePaint) apply(true);
+      renderer.compile(this.root,camera,scene);
+      for (const apply of this.policePaint) apply(false);
+      renderer.compile(this.root,camera,scene);
+    } finally {
+      for (const apply of this.policePaint) apply(this.vehicle==='police');
+    }
+  }
+
   /** 在加载遮罩下提交一次座舱绘制。部分显卡要到第一次 draw 才完成程序链接。 */
   warmCockpit(viewer: Viewer): void {
     const renderer = viewer.renderer;
@@ -296,6 +422,7 @@ export class CarView {
     const clipped = renderer.getScissorTest();
     const wasCockpit = this.inside;
     try {
+      this.prepareBodies(renderer,viewer.camera,viewer.scene);
       this.setCameraPerspective(true);
       renderer.setScissor(0, 0, 2, 2);
       renderer.setScissorTest(true);
@@ -307,10 +434,18 @@ export class CarView {
     }
   }
 
-  setReflections(cover: number, s: number): void {
+  setReflections(cover: number,s: number,glass: boolean,reducedMotion: boolean,studio: boolean): void {
+    this.showEdge = glass;
+    this.bodyDamage.studio.value = studio;
+    const light = this.light;
+    this.bodyDamage.weather.value.set(light.dusk.value,light.night.value,light.aurora.value,
+      reducedMotion || !glass ? 0 : light.rain.value);
     this.bodyDamage.cover.value = cover;
     // 把浮动坐标还原到树带和灯具的公共周期，避免移动物理原点时高光跳动。
-    this.bodyDamage.origin.value = (s+this.root.position.z)%50;
+    this.bodyDamage.origin.value = (s+this.root.position.z)%200;
+    const rise = this.root.position.y-rideHeight(this.spec);
+    this.shade.opacity = studio ? .91 : (.94-.31*cover)*(1-THREE.MathUtils.smoothstep(rise,.05,1.75));
+    for (const rig of this.rigs) if (rig.root.visible && this.glbWrapper.visible) rig.setLights();
   }
 
   syncDamage(damage: Damage): void {
@@ -539,15 +674,8 @@ export class CarView {
   }
 
   private buildCockpitInterior(): void {
-    const dashMat = new THREE.MeshStandardMaterial({
-      color: 0x1b2229,
-      roughness: 0.78,
-      metalness: 0.12,
-    });
-    const pillarMat = new THREE.MeshStandardMaterial({
-      color: 0x151b21,
-      roughness: 0.85,
-    });
+    const dashMat = cabinFinish(this.light,0x252c34);
+    const pillarMat = cabinFinish(this.light,0x1e252e);
 
     // 石墨色仪表台
     const dash = new THREE.Mesh(new RoundedBoxGeometry(1.84, 0.42, 0.71, 3, 0.065), dashMat);

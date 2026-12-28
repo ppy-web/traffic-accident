@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH, getForwardLaneCenterX } from '../../core/world/HighwayConfig';
 import type { Biome } from '../../core/world/BiomeTimeline';
+import { SeededRandom } from '../../core/rng/SeededRandom';
+import { RoadLight, roadShadows } from './Landscape';
+import { RoadProjection } from './Pavement';
 import { StaticBatch } from './StaticBatch';
 
 const length = HIGHWAY_SPEC.chunkLength;
@@ -10,14 +13,58 @@ const axis = getForwardLaneCenterX(1);
 const steel = 0xb3b5ae;
 const frame = 0x788483;
 
+let steelGrain: THREE.DataTexture | undefined;
+
+/** 拉丝沿行车方向延展，斑驳和板材折痕由同一份小图过滤，远端不闪烁。 */
+function galvanized(): THREE.DataTexture {
+  if (steelGrain) return steelGrain;
+  const size = 128,pixels = new Uint8Array(size*size);
+  const rng = new SeededRandom(268);
+  for (let y=0;y<size;y++) {
+    const brush = rng.range(-27,27);
+    for (let x=0;x<size;x++) {
+      const age = 13*Math.sin(2*Math.PI*x/size+Math.sin(4*Math.PI*y/size));
+      pixels[y*size+x] = 126+brush+age+rng.range(-30,30);
+    }
+  }
+  steelGrain = new THREE.DataTexture(pixels,size,size,THREE.RedFormat);
+  steelGrain.wrapS = steelGrain.wrapT = THREE.RepeatWrapping;
+  steelGrain.generateMipmaps = true;
+  steelGrain.minFilter = THREE.LinearMipmapLinearFilter;
+  steelGrain.magFilter = THREE.LinearFilter;
+  steelGrain.needsUpdate = true;
+  return steelGrain;
+}
+
 /** 同一截面沿道路连续拉伸。正反面共用压弯的波形板，折边朝向路面。 */
-export function barriers(outer: 'all' | 'skipRight' | 'onlyRight' = 'all'): THREE.Group {
+export function barriers(outer: 'all' | 'skipRight' | 'onlyRight' = 'all', splitMirrors = false, light?: RoadLight): THREE.Group {
   const group = new THREE.Group();
   const main = new StaticBatch(), posts = new StaticBatch(), studs = new StaticBatch();
   const metal = new THREE.MeshStandardMaterial({
-    metalness:0.42,roughness:0.48,vertexColors:true,side:THREE.DoubleSide,
+    metalness:.54,roughness:.43,vertexColors:true,
   });
+  metal.customProgramCacheKey = () => 'galvanized-rail-v3-'+!!light;
+  metal.onBeforeCompile = shader => {
+    if (light) light.staticLighting(shader,'steel');
+    else roadShadows(shader);
+    shader.uniforms.steelGrain = {value:galvanized()};
+    shader.vertexShader = 'varying vec2 railUv;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      railUv = vec2(position.z*.125,position.y*1.55);
+    `);
+    shader.fragmentShader = 'uniform sampler2D steelGrain; varying vec2 railUv;\n'+
+      shader.fragmentShader.replace('#include <color_fragment>',`
+        #include <color_fragment>
+        float patina = texture2D(steelGrain,railUv).r-.5;
+        diffuseColor.rgb *= 1.+patina*.52;
+      `).replace('#include <roughnessmap_fragment>',`
+        #include <roughnessmap_fragment>
+        roughnessFactor -= patina*.46;
+      `);
+  };
   const base = new THREE.MeshLambertMaterial({vertexColors:true});
+  base.customProgramCacheKey = () => 'barrier-shadow-v2-'+!!light;
+  base.onBeforeCompile = shader => light ? light.staticLighting(shader,'stone') : roadShadows(shader);
   const reflect = new THREE.MeshBasicMaterial({vertexColors:true});
   // 填料止于路缘石内侧，再向石内埋入 1 cm，避免同位置的外立面在行驶时闪烁。
   const curbWidth = 0.19;
@@ -43,6 +90,8 @@ export function barriers(outer: 'all' | 'skipRight' | 'onlyRight' = 'all'): THRE
         const a = x+dir*profile[i-1]!, b = x+dir*profile[i]!;
         const tint = new THREE.Color(i === 1 || i === profile.length-1 ? 0x69716f : steel);
         main.quad([a,y0,-length/2],[a,y0,length/2],[b,y0+0.036,length/2],[b,y0+0.036,-length/2],tint);
+        // 仅薄板需要内外两面。分别给出真实法线，其余封闭箱体保持背面剔除。
+        main.quad([a,y0,length/2],[a,y0,-length/2],[b,y0+0.036,-length/2],[b,y0+0.036,length/2],tint);
       }
       for (let j=0;j<length/4;j++) {
         const z = -length/2+j*4+2;
@@ -64,15 +113,37 @@ export function barriers(outer: 'all' | 'skipRight' | 'onlyRight' = 'all'): THRE
   for (let j=0;outer !== 'onlyRight' && j<length/1.6;j++) {
     const z = -length/2+(j+0.5)*1.6;
     posts.box(0x395047,0,0.47,z,0.09,0.76,0.12);
-    posts.box(0x1e5c45,0,1.195,z,0.49,0.85,0.053,-0.29);
-    posts.box(0x3e7658,0,1.595,z,0.495,0.053,0.06,-0.29);
+    posts.box(0x36584a,0,1.195,z,0.49,0.85,0.053,-0.29);
+    posts.box(0x698170,0,1.595,z,0.495,0.053,0.06,-0.29);
   }
-  const rails = main.mesh(metal);
+  const rails = main.mesh(metal,splitMirrors ? 3 : 0);
   rails.receiveShadow = true;
   const supports = posts.mesh(base,3);
+  // 与绿板顶棱共用原批次，按实际高度把泥尘渐变烘入顶点色。
+  const {position,color} = supports.geometry.attributes;
+  const grime = new THREE.Color(0x4b4838), tint = new THREE.Color();
+  for (let i=0;i<position!.count;i++) {
+    if (Math.abs(position!.getX(i))>.32) continue;
+    const y = position!.getY(i);
+    const dust = 1-THREE.MathUtils.smoothstep(y,.72,1.52);
+    tint.fromBufferAttribute(color!,i).lerp(grime,.58*dust).multiplyScalar(1.07-.38*dust);
+    color!.setXYZ(i,tint.r,tint.g,tint.b);
+  }
   supports.receiveShadow = true;
   supports.castShadow = true;
   group.add(rails,supports,studs.mesh(reflect,3));
+  if (!splitMirrors) return group;
+  // 三面小镜只需连续的分隔带和外侧轮廓，省去波形折边、立柱、道钉和 PBR。
+  const silhouette = new StaticBatch();
+  if (outer !== 'onlyRight') {
+    silhouette.box(0x65736e,0,.44,0,2*mid,.8,length);
+    silhouette.box(0x486359,0,1.16,0,.23,.78,length);
+  }
+  for (const side of [-1,1]) {
+    if (side > 0 ? outer === 'skipRight' : outer === 'onlyRight') continue;
+    silhouette.box(steel,side*(edge+.08),.65,0,.17,.36,length);
+  }
+  group.add(silhouette.mesh(base,4));
   return group;
 }
 
@@ -129,7 +200,39 @@ function board(biome: Biome): THREE.Texture {
   return map;
 }
 
-export function overheadSigns(): Record<Biome,THREE.Group> {
+function signFace(biome: Biome,light: RoadLight,projection: RoadProjection): THREE.MeshLambertMaterial {
+  const mat = new THREE.MeshLambertMaterial({map:board(biome)});
+  mat.customProgramCacheKey = () => 'retroreflective-sign-v1';
+  mat.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms,{
+      carPos:projection.carPos,carDir:projection.carDir,uNight:light.night,uDusk:light.dusk,
+    });
+    shader.vertexShader = 'varying vec3 signPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      signPoint = (modelMatrix*vec4(position,1.)).xyz;
+    `);
+    shader.fragmentShader = `
+      varying vec3 signPoint;
+      uniform vec3 carPos, carDir;
+      uniform float uNight,uDusk;
+    `+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      vec3 delta = signPoint-carPos;
+      float ahead = dot(delta,carDir);
+      float crossRoad = abs(dot(delta.xz,vec2(-carDir.z,carDir.x)));
+      float cone = (1.-smoothstep(.50,1.,crossRoad/max(1.,2.3+.21*ahead)))*
+        smoothstep(1.2,4.2,ahead/max(delta.y,1.))*(1.-smoothstep(58.,122.,ahead));
+      // 只让白色反光膜响应灯束，绿色底板和红色盾牌保持漫反射。
+      float film = smoothstep(.26,.68,min(diffuseColor.r,diffuseColor.g));
+      outgoingLight *= 1.-.16*uDusk;
+      outgoingLight += diffuseColor.rgb*(.055+.15*cone)*uNight;
+      outgoingLight += vec3(.86,.96,1.)*film*cone*(1.24*uNight+.53*uDusk);
+      #include <opaque_fragment>
+    `);
+  };
+  return mat;
+}
+
+export function overheadSigns(light = new RoadLight(),projection = new RoadProjection()): Record<Biome,THREE.Group> {
   const frameParts = new StaticBatch();
   const column = new THREE.CylinderGeometry(0.18,0.225,8.25,12);
   for (const x of [0.54,edge+0.83]) {
@@ -151,7 +254,7 @@ export function overheadSigns(): Record<Biome,THREE.Group> {
   const panel = new THREE.PlaneGeometry(11.25,2.82);
   const make = (biome: Biome) => {
     const group = new THREE.Group();
-    const face = new THREE.Mesh(panel,new THREE.MeshBasicMaterial({map:board(biome),toneMapped:false}));
+    const face = new THREE.Mesh(panel,signFace(biome,light,projection));
     face.position.set(axis,7.12,0.545);
     face.layers.set(3);
     group.add(support.clone(),face);
@@ -161,7 +264,7 @@ export function overheadSigns(): Record<Biome,THREE.Group> {
 }
 
 /** 四张 3:1 宽幅海报共用全跨门架。画面以两根立柱为中心，覆盖行车道和应急车道。 */
-export function overheadBillboards(textures: readonly THREE.Texture[]): THREE.Group[] {
+export function overheadBillboards(textures: readonly THREE.Texture[], light?: RoadLight): THREE.Group[] {
   if (!textures.length) return [];
   const left = 0.54, right = edge + 0.83;
   const centerX = (left + right) / 2, width = right - left, height = width / 3;
@@ -188,6 +291,7 @@ export function overheadBillboards(textures: readonly THREE.Texture[]): THREE.Gr
     const group = new THREE.Group();
     group.name = `BillboardPoster-${index}`;
     const face = new THREE.Mesh(panel,new THREE.MeshBasicMaterial({map,toneMapped:false}));
+    if (light) face.material.color = light.posterTint;
     face.name = 'BillboardArtwork';
     face.position.set(centerX,centerY,0.54);
     face.layers.set(3);

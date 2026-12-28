@@ -19,6 +19,46 @@ const PAINT = [0x9caeba, 0x2e4758, 0xb64132, 0xe2e5e4, 0x264663, 0x404649, 0xb3a
 const PAINT_NO_DEFAULT = [0x9caeba, 0xb64132, 0xe2e5e4, 0x404649, 0xb3a390, 0x5c6b73];
 const capacity = 56;
 
+/** 同一帧的尾灯和后轮都从插值后的车身取样，不再单独插值或用上一帧推算。 */
+interface RoadContact {
+  id: number; x: number; z: number; sin: number; cos: number;
+  wheelX: number; wheelZ: number; lampX: number; rear: number;
+  speed: number; braking: boolean; shelter: number; fade: number;
+}
+
+export class RoadContacts {
+  readonly items: RoadContact[] = [];
+  count = 0;
+  private readonly back = new THREE.Vector3();
+
+  add(id: number,root: THREE.Object3D,speed: number,braking: boolean,shelter: number,
+    wheelX: number,wheelZ: number,lampX: number,rear: number,fade = 1): void {
+    const axis = this.back.set(0,0,1).applyQuaternion(root.quaternion);
+    axis.y = 0;
+    if (axis.lengthSq()<.5) return;
+    axis.normalize();
+    let contact = this.items[this.count];
+    if (!contact) {
+      contact = { id,x:0,z:0,sin:0,cos:1,speed,braking,shelter,wheelX,wheelZ,lampX,rear,fade };
+      this.items.push(contact);
+    }
+    this.count++;
+    contact.id = id;
+    contact.x = root.position.x;
+    contact.z = root.position.z;
+    contact.sin = axis.x;
+    contact.cos = axis.z;
+    contact.speed = speed;
+    contact.braking = braking;
+    contact.shelter = shelter;
+    contact.wheelX = wheelX;
+    contact.wheelZ = wheelZ;
+    contact.lampX = lampX;
+    contact.rear = rear;
+    contact.fade = fade;
+  }
+}
+
 interface VisibleCarEntry {
   car: TrafficCar;
   ds: number;
@@ -108,17 +148,19 @@ function detail(geo: THREE.BufferGeometry, color: number): THREE.BufferGeometry 
   return geo;
 }
 
-/** 车漆、固定细节与刹车灯各用一个实例批次，主镜头和后视镜共享。 */
+/** 主视图四种表面共享一份姿态。镜中把全部轿车（含高模和警车）归成两批。 */
 export class TrafficView {
   readonly root = new THREE.Group();
   readonly models = new TrafficModels();
   readonly candidates = new NpcCandidateMeshes();
   private readonly extras = new ExtraTrafficMeshes();
   private readonly hazards = new RoadHazardView();
-  private drift?: THREE.Group;
-  private freight?: THREE.Group;
+  private readonly drift = driftBoss();
+  private readonly freight = freightBoss();
   private readonly patrolLights = new PoliceLights();
   private readonly batches: THREE.InstancedMesh[];
+  private readonly mirrorPaint: THREE.InstancedMesh;
+  private readonly mirrorParts: THREE.InstancedMesh;
   private readonly dummy = new THREE.Object3D();
   private readonly glow = lampGlow();
   private readonly headlights = lampGlow(true);
@@ -129,10 +171,25 @@ export class TrafficView {
   private readonly visibleCars: VisibleCarEntry[] = [];
   private readonly sedanDetailCandidates: DetailCandidate[] = [];
   private readonly truckDetailCandidates: DetailCandidate[] = [];
+  readonly contacts = new RoadContacts();
 
   constructor() {
+    this.candidates.warm();
+    this.drift.visible = this.freight.visible = false;
+    // 信号灯和候选车尾灯第一次点亮前就带上颜色缓冲，避免切换实例颜色宏。
+    for (const root of [this.candidates.root,this.extras.root]) {
+      for (const node of root.children) {
+        if (node instanceof THREE.InstancedMesh && node.material instanceof THREE.MeshBasicMaterial &&
+            !node.material.map && !node.material.vertexColors) {
+          node.setColorAt(0,this.color);
+          node.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+        }
+      }
+    }
     this.root.add(
       this.models.root,
+      this.drift,
+      this.freight,
       this.candidates.root,
       this.extras.root,
       this.hazards.root,
@@ -148,9 +205,11 @@ export class TrafficView {
         [-0.94, w, 0.18, 0.89], [1.34, w, 0.18, 0.95], [1.94, 0.89, 0.2, 0.94], [z, 0.78, 0.25, 0.86]]),
       shell([[-0.46, 0.66, 1.34, 1.39], [0.2, 0.72, 1.36, 1.43], [0.84, 0.68, 1.31, 1.39]]),
     ]);
-    const parts = [
+    const gloss = [
       detail(shell([[-1.31, 0.79, 0.81, 0.86], [-0.4, 0.71, 0.85, 1.39],
         [0.9, 0.72, 0.86, 1.38], [1.7, 0.8, 0.88, 0.96]]), 0x1a2936),
+    ];
+    const matte = [
       detail(new THREE.BoxGeometry(0.46, 0.13, 0.037).translate(0, 0.55, z), 0x235298),
       detail(new THREE.BoxGeometry(1.57, 0.12, 0.054).translate(0, 0.24, z - 0.02), 0x202632),
       detail(new THREE.BoxGeometry(0.46, 0.13, 0.033).translate(0, 0.37, -z - 0.024), 0x235298),
@@ -162,25 +221,49 @@ export class TrafficView {
       for (const axle of [-1, 1]) {
         const tire = new THREE.CylinderGeometry(0.33, 0.33, 0.23, 12).rotateZ(Math.PI / 2);
         const rim = new THREE.CylinderGeometry(0.21, 0.21, 0.24, 10).rotateZ(Math.PI / 2);
-        parts.push(detail(tire.translate(side * 0.81, 0.34, axle * 1.41), 0x15181c),
-          detail(rim.translate(side * 0.81, 0.34, axle * 1.41), 0x869098));
+        matte.push(detail(tire.translate(side * 0.81, 0.34, axle * 1.41), 0x15181c));
+        gloss.push(detail(rim.translate(side * 0.81, 0.34, axle * 1.41), 0x869098));
       }
-      parts.push(detail(new THREE.BoxGeometry(0.39, 0.089, 0.069).rotateY(-side * 0.27)
+      gloss.push(detail(new THREE.BoxGeometry(0.39, 0.089, 0.069).rotateY(-side * 0.27)
         .translate(side * 0.56, 0.614, -z + 0.013), 0xe6f7ff),
-      detail(new THREE.BoxGeometry(0.06, 0.5, 0.115).translate(side * 0.721, 1.1, 0.22), 0x22272b),
+        detail(new THREE.BoxGeometry(.56,.024,.03).translate(side*.28,.552,-z-.012),0xa4aeb3));
+      matte.push(detail(new THREE.BoxGeometry(0.06, 0.5, 0.115).translate(side * 0.721, 1.1, 0.22), 0x22272b),
       detail(new THREE.BoxGeometry(0.09, 0.095, 0.93).rotateX(0.52)
         .translate(side * 0.715, 1.128, 1.248), 0x42474b),
       detail(new THREE.BoxGeometry(0.21, 0.1, 0.14).translate(side * 0.93, 1, -0.65), 0x20262c));
       lamps.push(new THREE.BoxGeometry(0.49, 0.095, 0.08).rotateY(side * 0.22).translate(side * 0.554, 0.738, z - 0.022));
     }
     this.batches = [
-      new THREE.InstancedMesh(paint, new THREE.MeshStandardMaterial({ metalness: 0.38, roughness: 0.33 }), capacity),
-      new THREE.InstancedMesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true }), capacity),
+      new THREE.InstancedMesh(paint, new THREE.MeshStandardMaterial({
+        metalness:.52, roughness:.24, envMapIntensity:1.35,
+      }), capacity),
+      new THREE.InstancedMesh(mergeGeometries(gloss), new THREE.MeshStandardMaterial({
+        vertexColors:true, roughness:.14, metalness:.56, envMapIntensity:1.35,
+      }), capacity),
       new THREE.InstancedMesh(mergeGeometries(lamps), new THREE.MeshBasicMaterial(), capacity),
+      new THREE.InstancedMesh(mergeGeometries(matte), new THREE.MeshStandardMaterial({
+        vertexColors:true, roughness:.84, metalness:.12,
+      }), capacity),
     ];
     for (const batch of this.batches) {
+      batch.layers.set(3);
+      batch.instanceMatrix = this.batches[0]!.instanceMatrix;
+    }
+    this.mirrorPaint = new THREE.InstancedMesh(paint,new THREE.MeshLambertMaterial(),capacity);
+    this.mirrorParts = new THREE.InstancedMesh(
+      mergeGeometries([...matte,...gloss,...lamps.map(geo => detail(geo,0x981717))]),
+      new THREE.MeshLambertMaterial({vertexColors:true}),capacity);
+    this.mirrorPaint.layers.set(4);
+    this.mirrorParts.layers.set(4);
+    this.mirrorParts.instanceMatrix = this.mirrorPaint.instanceMatrix;
+    // 在预热之前分配实例颜色，避免首次可见时切换 USE_INSTANCING_COLOR。
+    this.batches[0]!.setColorAt(0,this.color);
+    this.batches[2]!.setColorAt(0,this.color);
+    this.mirrorPaint.setColorAt(0,this.color);
+    for (const batch of [...this.batches,this.mirrorPaint,this.mirrorParts]) {
       batch.frustumCulled = false;
       batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      batch.instanceColor?.setUsage(THREE.DynamicDrawUsage);
       batch.visible = false;
       batch.count = 0;
       this.root.add(batch);
@@ -189,6 +272,20 @@ export class TrafficView {
 
   setShadowsEnabled(enabled: boolean): void {
     this.extras.setShadowsEnabled(enabled);
+  }
+
+  private addSedan(paint: number,braking: boolean,high: boolean): void {
+    this.dummy.updateMatrix();
+    const mirror = this.mirrorPaint;
+    if (mirror.count<capacity) {
+      mirror.setMatrixAt(mirror.count,this.dummy.matrix);
+      mirror.setColorAt(mirror.count++,this.color.setHex(paint));
+    }
+    const body = this.batches[0]!;
+    if (high || body.count>=capacity) return;
+    body.setMatrixAt(body.count,this.dummy.matrix);
+    body.setColorAt(body.count,this.color.setHex(paint));
+    this.batches[2]!.setColorAt(body.count++,this.color.setHex(braking ? 0xff3030 : 0x97171c));
   }
 
   update(
@@ -204,12 +301,13 @@ export class TrafficView {
     night = 0,
     playerVehicle: PlayerVehicle = 'sedan-v1',
     reversing = false,
+    shelterAt?: (s: number) => number,
   ): void {
+    this.contacts.count = 0;
     this.models.begin(cargo, origin);
     this.candidates.begin();
     this.hazards.update(roadHazards, origin, playerS, simTime, reducedMotion);
-    if (this.drift) this.drift.visible = false;
-    if (this.freight) this.freight.visible = false;
+    this.drift.visible = this.freight.visible = false;
     this.patrolLights.root.visible = false;
     this.extras.begin();
     this.glow.count = this.headlights.count = 0;
@@ -279,7 +377,7 @@ export class TrafficView {
     const sedanPalette = playerVehicle === 'sedan-v1' ? PAINT_NO_DEFAULT : PAINT;
 
     // 第二阶段：统一写入各实例化批次与近景高模
-    let i = 0;
+    this.mirrorPaint.count = this.batches[0]!.count = 0;
     for (let vIdx = 0; vIdx < visibleCount; vIdx++) {
       const { car, ds, kind, candidate } = this.visibleCars[vIdx]!;
       const absDs = Math.abs(ds);
@@ -306,12 +404,24 @@ export class TrafficView {
         this.shadows.setMatrixAt(this.shadows.count++, this.shadow.matrix);
       }
 
-      const front = car.direction < 0 || car.wrongWay;
+      const oncoming = car.direction < 0 || !!car.wrongWay;
+      const shelter = shelterAt && absDs<glowRange ? shelterAt(origin-this.dummy.position.z) : 0;
+      if (!oncoming && !car.smashed && !car.reversing && liftY<.12 && ds>0 && ds<65 && shelterAt) {
+        if (night>0 || shelter>0) {
+          this.contacts.add(car.id,this.dummy,Math.abs(car.speed)*3.6,car.braking,shelter,
+            wid*.425,len*.33,wid*(metrics?.tailXRatio ?? .34),len*.5,
+            1-THREE.MathUtils.smoothstep(ds,52,65));
+        }
+      }
+      // 同向后车在三面镜里露出的是车头。复用已有两批灯，不额外绘制一组镜面光晕。
+      const front = ds>=0 ? oncoming : !oncoming;
+      const illumination = Math.max(night,shelter*.68);
       const glow = front ? this.headlights : this.glow;
       const braking = car.braking && !front;
-      if ((braking || night > 0.01) && !car.smashed && absDs < glowRange && glow.count + 2 <= capacity * 2) {
+      if ((braking || illumination > 0.01) && !car.smashed && absDs < glowRange && glow.count + 2 <= capacity * 2) {
         this.lamp.rotation.y = car.yaw + (front ? Math.PI : 0);
-        const size = (braking ? 1 + night * 0.45 : night * (front ? 1.2 : 0.78)) * (1 + Math.max(0, ds - 12) * 0.009);
+        const size = (braking ? 1 + illumination*.45 : illumination*(front ? 1.2 : .78)) *
+          (1 + Math.max(0,absDs-12)*.009);
         this.lamp.scale.set(size, size, 1);
         const lampY = metrics ? metrics.tailY : Math.min(1.0, hei * 0.54);
         const lampXRatio = metrics ? metrics.tailXRatio : 0.34;
@@ -335,14 +445,12 @@ export class TrafficView {
       }
 
       if (car.boss === 'drift') {
-        if (!this.drift) this.root.add(this.drift = driftBoss());
         this.drift.visible = true;
         this.drift.position.copy(this.dummy.position);
         this.drift.quaternion.copy(this.dummy.quaternion);
         continue;
       }
       if (car.boss === 'freight') {
-        if (!this.freight) this.root.add(this.freight = freightBoss());
         this.freight.visible = true;
         this.freight.position.copy(this.dummy.position);
         this.freight.quaternion.copy(this.dummy.quaternion);
@@ -364,13 +472,7 @@ export class TrafficView {
         bar.position.set(0, roofY, 0).applyQuaternion(this.dummy.quaternion).add(this.dummy.position);
         bar.quaternion.copy(this.dummy.quaternion);
         this.patrolLights.update(simTime, reducedMotion, absDs, true, !!car.smashed || (car.knockTimer ?? 0) > 0);
-        if (usedDetail) continue;
-        if (i >= capacity) continue;
-        this.dummy.updateMatrix();
-        for (const batch of this.batches) batch.setMatrixAt(i, this.dummy.matrix);
-        this.batches[0]!.setColorAt(i, this.color.setHex(0xf3f7ff));
-        this.batches[2]!.setColorAt(i, this.color.setHex(car.braking ? 0xff3030 : 0x97171c));
-        i++;
+        this.addSedan(0xf3f7ff,car.braking,usedDetail);
         continue;
       }
 
@@ -386,13 +488,7 @@ export class TrafficView {
       }
 
       const paint = sedanPalette[car.id % sedanPalette.length]!;
-      if (this.models.showSedan(car, this.dummy, paint, origin)) continue;
-      if (i >= capacity) continue;
-      this.dummy.updateMatrix();
-      for (const batch of this.batches) batch.setMatrixAt(i, this.dummy.matrix);
-      this.batches[0]!.setColorAt(i, this.color.setHex(paint));
-      this.batches[2]!.setColorAt(i, this.color.setHex(car.braking ? 0xff3030 : 0x97171c));
-      i++;
+      this.addSedan(paint,car.braking,this.models.showSedan(car,this.dummy,paint,origin));
     }
 
     this.models.commit();
@@ -408,13 +504,16 @@ export class TrafficView {
     this.shadows.visible = this.shadows.count > 0;
     if (this.shadows.count > 0) this.shadows.instanceMatrix.needsUpdate = true;
 
+    const body = this.batches[0]!;
     for (const batch of this.batches) {
-      batch.count = i;
-      batch.visible = i > 0;
-      if (i > 0) {
-        batch.instanceMatrix.needsUpdate = true;
-        if (batch.instanceColor) batch.instanceColor.needsUpdate = true;
-      }
+      batch.count = body.count;
+      batch.visible = body.count>0;
+      if (batch.visible && batch.instanceColor) batch.instanceColor.needsUpdate = true;
     }
+    if (body.visible) body.instanceMatrix.needsUpdate = true;
+    const mirror = this.mirrorPaint;
+    this.mirrorParts.count = mirror.count;
+    this.mirrorParts.visible = mirror.visible = mirror.count>0;
+    if (mirror.visible) mirror.instanceMatrix.needsUpdate = mirror.instanceColor!.needsUpdate = true;
   }
 }

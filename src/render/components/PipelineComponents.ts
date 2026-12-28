@@ -9,7 +9,6 @@ import type { DriveSession } from '../../app/DriveSession';
 import { CollisionEffects } from '../effects/CollisionEffects';
 import { SpeedFx } from '../effects/SpeedFx';
 import { Showroom } from '../views/Showroom';
-import { tunnelCover } from '../views/Scenery';
 import { exitCoast } from '../views/ExitRamp';
 import { vehicleLength } from '../../core/traffic/TrafficSystem';
 import { HIGHWAY_SPEC } from '../../core/world/HighwayConfig';
@@ -36,7 +35,7 @@ export interface PipelineContext {
   mirrors: MirrorSystem;
   quality: QualityManager;
   uiStore: UIStore;
-  updateLighting: (s: number, speedKmh: number, exposureBoost: number, weather: Weather, time: number) => void;
+  updateLighting: (s: number, speedKmh: number, exposureBoost: number, weather: Weather, time: number, showroom: boolean) => void;
   latestInput: UnifiedInputFrame;
   latestSimState: SimReadonlyState;
   executionOrderLog: string[];
@@ -144,11 +143,30 @@ export class PresenterComponent extends Component {
   private readonly lights = new NightLights();
   private readonly effects = new CollisionEffects();
   private readonly speedFx = new SpeedFx();
-  private guidesAdded = false;
 
   constructor(ctx: PipelineContext) {
     super();
     this.ctx = ctx;
+  }
+
+  /** 在首帧前挂载，夜间粒子、挡风玻璃和灯光随场景一起编译。 */
+  prepare(scene: THREE.Scene,renderer: THREE.WebGLRenderer): void {
+    this.speedFx.prepare(renderer);
+    for (const side of [-1, 1]) {
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(0.10, 45), new THREE.MeshBasicMaterial({ color: 0x70d7ff, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }));
+      line.rotation.x = -Math.PI / 2;
+      line.position.set(side * HIGHWAY_SPEC.laneWidth / 2, 0.035, -23);
+      line.layers.set(3);
+      this.guides.add(line);
+    }
+    this.ctx.carView.root.add(this.weatherFx.windshield);
+    // 第一次碰撞才写入实例颜色的碎片也要预编译 USE_INSTANCING_COLOR 变体。
+    for (const mesh of this.effects.root.children) {
+      if (mesh instanceof THREE.InstancedMesh && mesh.material instanceof THREE.MeshStandardMaterial &&
+          !mesh.instanceColor) mesh.setColorAt(0,new THREE.Color());
+    }
+    this.weatherFx.rain.layers.set(3);
+    scene.add(this.weatherFx.rain, this.weatherFx.spray, this.lights.root, this.combat.root, this.guides, this.effects.root, this.speedFx.streaks);
   }
 
   update(dt: number): void {
@@ -156,17 +174,6 @@ export class PresenterComponent extends Component {
       this.ctx.executionOrderLog.push('Presenter(30)');
     }
     const state = this.ctx.latestSimState;
-    if (!this.guidesAdded) {
-      for (const side of [-1, 1]) {
-        const line = new THREE.Mesh(new THREE.PlaneGeometry(0.10, 45), new THREE.MeshBasicMaterial({ color: 0x70d7ff, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }));
-        line.rotation.x = -Math.PI / 2;
-        line.position.set(side * HIGHWAY_SPEC.laneWidth / 2, 0.035, -23);
-        this.guides.add(line);
-      }
-      this.ctx.carView.root.add(this.weatherFx.windshield);
-      this.viewer.scene.add(this.weatherFx.rain, this.lights.root, this.combat.root, this.guides, this.effects.root, this.speedFx.streaks);
-      this.guidesAdded = true;
-    }
     const lane = Math.max(0, Math.min(2, Math.floor((state.pose.position.x - HIGHWAY_SPEC.medianWidth / 2) / HIGHWAY_SPEC.laneWidth)));
     this.guides.position.set(HIGHWAY_SPEC.medianWidth / 2 + (lane + 0.5) * HIGHWAY_SPEC.laneWidth, 0, state.pose.position.z);
     this.guides.visible = this.ctx.uiStore.snapshot.laneAssist && !this.ctx.uiStore.snapshot.home && !this.ctx.uiStore.snapshot.result;
@@ -206,24 +213,23 @@ export class PresenterComponent extends Component {
     const carZ = this.ctx.carView.root.position.z;
     this.ctx.roadView.update(carZ, state.originOffsetZ, speedKmh,
       state.mode === 'arcade' && !state.demo ? state.distanceMeters + state.pose.position.z - carZ : null);
+    const { shelterAt } = this.ctx.roadView;
     const activeDrive = !screen.home && !screen.paused && !screen.highlight && (!screen.result || screen.replay);
     const { exposureBoost, darkAdapt, glareAdapt } = this.speedFx.update(
       dt,
       state,
       this.ctx.carView.root,
       this.ctx.quality.preset.tier,
-      this.ctx.roadView.inInterchange ? 0 : tunnelCover(playerS),
+      shelterAt(playerS),
       activeDrive,
     );
     const viewRange = 325 + Math.max(0, Math.min(1, (speedKmh - 120) / 129)) * 155;
     const weather = weatherAt(state.mode === 'arcade' && !state.demo ? state.distanceMeters : 0);
-    const shelter = this.ctx.roadView.inInterchange ? 0 : tunnelCover(playerS);
-    this.weatherFx.update(this.ctx.carView, this.ctx.cameraRig.inside && !this.ctx.cameraRig.crossingRoof,
-      playerS, signalTime, speedKmh, showroom ? 0 : weather.rain * (1 - shelter),
-      this.ctx.quality.preset.tier, screen.reducedMotion);
-    this.ctx.roadView.setWeather(weather);
-    this.lights.update(this.ctx.carView.root, state.originOffsetZ, showroom ? 0 : weather.night,
-      weather.rain, this.ctx.quality.preset.tier !== 'Q0');
+    const car = this.ctx.carView;
+    const carS = state.originOffsetZ-carZ;
+    const shelter = shelterAt(carS);
+    const tier = this.ctx.quality.preset.tier;
+    this.ctx.roadView.setWeather(weather,car.root,state.originOffsetZ,tier !== 'Q0');
     this.ctx.trafficView.update(
       state.traffic,
       state.originOffsetZ,
@@ -237,10 +243,23 @@ export class PresenterComponent extends Component {
       weather.night,
       state.vehicle,
       !!state.pose.reversing,
+      shelterAt,
     );
+    const contacts = this.ctx.trafficView.contacts;
+    const spec = car.spec;
+    if (!state.flipped && !state.pose.reversing && car.root.position.y<spec.chassisSize.height+.82) {
+      contacts.add(-1,car.root,speedKmh,state.pose.braking,shelter,spec.wheelTrackHalf,
+        (spec.axleCenterZ ?? 0)+spec.wheelBaseHalf+(state.vehicle==='heavy-truck' ? 1.08 : 0),
+        spec.chassisSize.width*.345,spec.chassisSize.length*.5);
+    }
+    this.weatherFx.update(car, this.ctx.cameraRig.inside && !this.ctx.cameraRig.crossingRoof,
+      carS, signalTime, speedKmh, showroom ? 0 : weather.rain*(1-shelter),tier,screen.reducedMotion);
+    this.weatherFx.updateSpray(contacts,signalTime,showroom ? 0 : weather.rain,tier,screen.reducedMotion);
+    this.lights.update(this.ctx.roadView.projection,state.originOffsetZ,weather.night,weather.rain,
+      shelter,contacts,shelterAt,showroom,screen.reducedMotion);
 
-    this.ctx.updateLighting(state.originOffsetZ - this.ctx.carView.root.position.z, speedKmh, exposureBoost,
-      weather, screen.reducedMotion ? 0 : state.simTime);
+    this.ctx.updateLighting(carS, speedKmh, showroom ? 0 : exposureBoost,
+      showroom ? weatherAt(0) : weather, state.simTime, showroom);
 
     // 采集真实帧耗时与 P95，并以 10 Hz 节流推送非车速 HUD 数据
     const perf = this.ctx.quality.recordFrame(dt);
@@ -412,6 +431,10 @@ export class MirrorComponent extends Component {
   private readonly showroom = new Showroom();
   private readonly ctx: PipelineContext;
   private wasMirrorsVisible = false;
+
+  prepare(scene: THREE.Scene,renderer: THREE.WebGLRenderer): void {
+    this.showroom.prepare(renderer,this.ctx.carView,scene.environment);
+  }
 
   captureCar(): HTMLCanvasElement {
     const { result, highlight, replay, practiceOriginal } = this.ctx.uiStore.snapshot;

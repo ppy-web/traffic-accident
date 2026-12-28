@@ -1,6 +1,60 @@
 import * as THREE from 'three';
 import { SeededRandom } from '../../core/rng/SeededRandom';
 
+/**
+ * 一遍写出三张小全景图，仰角、太阳和极光带与 StageSky 一致。
+ * 共用每列的方位与光幕相位，避免在内层逐像素计算三角函数。
+ */
+export function makeStageMaps(): THREE.DataTexture[] {
+  const w = 256, h = 128;
+  const { smoothstep } = THREE.MathUtils;
+  const dusk = new Uint8ClampedArray(w*h*4);
+  const night = new Uint8ClampedArray(dusk.length);
+  const aurora = new Uint8ClampedArray(dusk.length);
+  const sun = new Float32Array(w), ribbon = new Float32Array(w), folds = new Float32Array(w);
+  for (let x=0;x<w;x++) {
+    const a = ((x+.5)/w-.25)*Math.PI*2;
+    const wave = a*4+Math.sin(7*a)*.57;
+    sun[x] = Math.cos(a-.202);
+    ribbon[x] = .22+.086*Math.sin(wave)+.037*Math.sin(10*a);
+    folds[x] = .82+.1*Math.cos(47*wave)+.08*Math.sin(93*a);
+  }
+  for (let y=0;y<h;y++) {
+    const angle = ((y+.5)/h-.5)*Math.PI;
+    const altitude = Math.sin(angle), radius = Math.cos(angle);
+    const ground = 1-smoothstep(altitude,-.055,.012);
+    const low = (1-ground)*(1-smoothstep(altitude,.015,.46));
+    const high = 1-low-ground;
+    for (let x=0;x<w;x++) {
+      const p = (y*w+x)*4;
+      const disk = Math.max(0,1-(1-sun[x]!)*5-(altitude-.093)**2*7);
+      const glow = disk*disk*radius*(1-ground);
+      dusk[p] = 87*ground+241*low+97*high+89*glow;
+      dusk[p+1] = 65*ground+144*low+73*high+92*glow;
+      dusk[p+2] = 62*ground+94*low+137*high+78*glow;
+      night[p] = 25*ground+67*low+17*high;
+      night[p+1] = 31*ground+89*low+31*high;
+      night[p+2] = 44*ground+126*low+58*high;
+      const band = altitude-ribbon[x]!;
+      const curtain = folds[x]!*smoothstep(band,-.05,.02)*(1-smoothstep(band,.02,.31));
+      const violet = smoothstep(band,0,.21);
+      aurora[p] = 24*ground+45*low+16*high+curtain*(12+123*violet);
+      aurora[p+1] = 39*ground+104*low+32*high+curtain*(147-148*violet);
+      aurora[p+2] = 47*ground+113*low+65*high+curtain*(77+78*violet);
+      dusk[p+3] = night[p+3] = aurora[p+3] = 255;
+    }
+  }
+  return [dusk,night,aurora].map(pixels => {
+    const map = new THREE.DataTexture(new Uint8Array(pixels.buffer),w,h);
+    map.mapping = THREE.EquirectangularReflectionMapping;
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.minFilter = map.magFilter = THREE.LinearFilter;
+    map.wrapS = THREE.RepeatWrapping;
+    map.needsUpdate = true;
+    return map;
+  });
+}
+
 /** 生成一张经纬图供主镜、后视镜和车漆反射共用。只在启动时生成一次。 */
 export function makeDaylight(): THREE.DataTexture {
   const width = 1024, height = 512;

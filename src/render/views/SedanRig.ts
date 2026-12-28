@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { DEFAULT_SEDAN_SPEC, type VehiclePose } from '../../core/types';
-import type { BodyDamage } from '../effects/BodyDamage';
+import { surfaceGrain, type BodyDamage } from '../effects/BodyDamage';
+import type { RoadLight } from './Landscape';
 import { CockpitDriverHands } from './CockpitDriverHands';
 import type { SedanDisplays } from './SedanDisplays';
 
@@ -8,6 +9,51 @@ import type { SedanDisplays } from './SedanDisplays';
 const wheelNames = ['Wheel_FL','Wheel_FR','Wheel_RL','Wheel_RR'];
 const groundOffset = 0.731;
 const {wheelRadius,chassisSize} = DEFAULT_SEDAN_SPEC;
+
+/** 保留原车表皮颜色。仪表台、门板和方向盘用同一套局部皮纹，不依赖模型是否有 UV。 */
+export function cabinFinish(light: RoadLight,color: THREE.ColorRepresentation,map?: THREE.Texture | null) {
+  const mat = new THREE.MeshBasicMaterial({color,map:map ?? null});
+  mat.customProgramCacheKey = () => 'cabin-leather-v1';
+  mat.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms,{
+      leather:{value:surfaceGrain()},cabinNight:light.night,cabinDusk:light.dusk,
+      cabinSun:light.sunDir,cabinCover:light.cover,
+    });
+    const varyings = 'varying vec2 leatherUv; varying vec3 cabinNormal,cabinPoint;\n';
+    shader.vertexShader = varyings+shader.vertexShader.replace('#include <project_vertex>',`
+      #include <project_vertex>
+      leatherUv = (position.xy+position.z*vec2(.59,-.77))*7.;
+      cabinPoint = mvPosition.xyz;
+      cabinNormal = normalMatrix*normal;
+    `);
+    shader.fragmentShader = varyings+`
+      uniform sampler2D leather;
+      uniform float cabinNight, cabinDusk, cabinCover;
+      uniform vec3 cabinSun;
+    `+shader.fragmentShader.replace('#include <color_fragment>',`
+      #include <color_fragment>
+      vec3 finish = texture2D(leather,leatherUv).rgb;
+      vec3 n = normalize(cabinNormal+vec3((finish.rg-.5)*.40,0.));
+      vec3 v = -normalize(cabinPoint);
+      vec3 l = mat3(viewMatrix)*cabinSun;
+      float soft = .5+.5*dot(n,l);
+      float sheen = max(0.,dot(n,normalize(v+l)));
+      float rough = finish.b;
+      float rim = 1.-abs(dot(n,v));
+      float daylight = (1.-.81*cabinNight)*(1.-.72*cabinCover);
+      vec3 tint = mix(vec3(.79,.88,1.),vec3(1.,.62,.40),cabinDusk);
+      vec3 base = diffuseColor.rgb*(.85+.25*rough)+vec3(.009,.012,.016);
+      // 屏幕在驾驶位视线下方。距离衰减使外视角不受近距离反照影响。
+      vec3 lcd = (cabinPoint-vec3(.02,-.22,-.58))*vec3(2.5,3.6,3.1);
+      float bounce = 1.-smoothstep(.15,1.20,length(lcd));
+      vec3 reflected = tint*daylight*(.20+.45*soft);
+      reflected += vec3(.13,.17,.24)+vec3(.25,.31,.41)*rim*rim;
+      diffuseColor.rgb = base*reflected+tint*(.016+.047*daylight)*pow(sheen,10.)*(1.-rough);
+      diffuseColor.rgb += vec3(.013,.029,.042)*bounce*(1.30-.55*rough);
+    `);
+  };
+  return mat;
+}
 
 export function sedanWheels(model: THREE.Object3D): THREE.Object3D[] {
   return wheelNames.map(name => {
@@ -49,6 +95,7 @@ export class SedanRig {
   private readonly steeringWheelRestPos = new THREE.Vector3();
   readonly driverHands: CockpitDriverHands;
   private lastWheelAngle = 0;
+  private braking = false;
   private readonly lamps: THREE.MeshStandardMaterial[] = [];
   private readonly windows: THREE.Mesh[] = [];
   private readonly scale: number;
@@ -60,7 +107,7 @@ export class SedanRig {
   private readonly restingHub: number;
 
   constructor(template: THREE.Object3D, car: THREE.Group, damage: BodyDamage,
-    displays: SedanDisplays, plate: THREE.Texture) {
+    displays: SedanDisplays, plate: THREE.Texture, private readonly light: RoadLight) {
     const model = template.clone();
     this.wheels = sedanWheels(model);
     this.calipers = wheelNames.map(id=>model.getObjectByName(id.replace('Wheel_','BrakePad_')));
@@ -82,8 +129,17 @@ export class SedanRig {
       const mat = node.material.clone();
       node.material = mat;
       node.receiveShadow = true;
-      node.castShadow = ['Coachwork','Moulding','Carbon','Details'].includes(name);
+      // 胎面和胎壁决定投影轮廓。内部辐条与刹车盘仅保留主视图的全精度几何。
+      node.castShadow = ['Coachwork','Moulding','Carbon','Tread_Sport','Sidewall'].includes(name);
       switch (name) {
+        case 'Trim':
+        case 'Skin':
+        case 'Upholstery':
+          node.material = cabinFinish(light,mat.color,mat.map);
+          node.material.name = name;
+          node.material.side = mat.side;
+          node.material.vertexColors = mat.vertexColors;
+          break;
         case 'Coachwork':
           mat.color.setRGB(0.185,0.267,0.352);
           mat.roughness = 0.205;
@@ -199,14 +255,19 @@ export class SedanRig {
     this.lastWheelAngle = wheelAngle;
     this.steeringWheel.rotation.z = -wheelAngle;
     if (this.driverHands.root.visible) this.driverHands.setWheelAngle(wheelAngle);
+    this.braking = curr.braking;
+  }
+
+  setLights(): void {
+    const running = Math.max(this.light.night.value,this.light.cover.value,.47*this.light.dusk.value);
     for (const mat of this.lamps) {
       switch (mat.name) {
-        case 'Stop_lamp': mat.emissiveIntensity = curr.braking ? 8 : 0; break;
+        case 'Stop_lamp': mat.emissiveIntensity = this.braking ? 8 : 0; break;
         case 'Lens_Smoke':
           mat.emissive.setHex(0xf20900);
-          mat.emissiveIntensity = curr.braking ? 1.22 : 0.035;
+          mat.emissiveIntensity = this.braking ? 1.32 : .035+.42*running;
           break;
-        default: mat.emissiveIntensity = curr.braking ? 5.2 : 0.41;
+        default: mat.emissiveIntensity = this.braking ? 5.2 : .41+1.1*running;
       }
     }
   }

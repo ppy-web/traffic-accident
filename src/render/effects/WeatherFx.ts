@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import { SeededRandom } from '../../core/rng/SeededRandom';
 import { StaticBatch } from '../views/StaticBatch';
 import type { CarView } from '../views/CarView';
+import type { RoadContacts } from '../views/TrafficView';
 
 const density = { Q0: 0, Q1: 450, Q2: 1050, Q3: 1700 };
+const puffsPerWheel = { Q0:0, Q1:2, Q2:4, Q3:6 };
 const sweep = 1.31;
 const cycle = Math.PI * 2;
 
@@ -41,42 +43,58 @@ function rainfall() {
   drops.frustumCulled = false;
   return drops;
 }
-
-/** 与雨刮同一块倾斜风挡。根据极角算出刮片上一次扫过水珠的时刻，跳转无需历史纹理。 */
+/** 雨珠在倾斜玻璃上的位置和两支雨刮经过它的相位都是常量。
+ *  启动时烘进同一批小片，仅对水珠覆盖的像素着色，回放直接从时间计算干湿。 */
 function wetGlass() {
-  return new THREE.Mesh(new THREE.PlaneGeometry(1.55, .73).translate(0, .365, 0),
-    new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false,
-      uniforms: { motion: { value: new THREE.Vector3() } },
-      vertexShader: `
-        varying vec2 glass;
-        void main(){glass=position.xy; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `
-        uniform vec3 motion;
-        varying vec2 glass;
-        float hash(vec2 p){return fract(sin(dot(p,vec2(71.3,139.1)))*5018.1);}
-        float age(vec2 p){
-          float r=length(p);
-          float a=atan(p.y,-p.x);
-          if(r<.10 || r>.65 || a>.06+${sweep})return 1.;
-          float t=acos(clamp(1.-2.*(a-.06)/${sweep},-1.,1.))/6.283185;
-          return smoothstep(.01,.29,min(fract(motion.x-t),fract(motion.x+t)));
-        }
-        void main(){
-          vec2 sz=vec2(54.,48.);
-          vec2 cell=floor(glass*sz);
-          float seed=hash(cell);
-          if(seed > motion.z)discard;
-          vec2 center=(cell+.24+.52*vec2(hash(cell+.5),hash(cell-5.)))/sz;
-          vec2 d=(glass-center)*sz;
-          float r=length(d)/(.07+.21*hash(cell+25.));
-          if(r>=1.)discard;
-          float trail=min(age(center-vec2(-.03,0.)),age(center-vec2(.655,0.)));
-          float glint=smoothstep(.5,.88,r)*(.56+.44*sign(d.y));
-          vec3 tint=mix(vec3(.013,.064,.16),vec3(.73,.91,1.),glint);
-          gl_FragColor=vec4(tint,motion.y*trail*(1.-smoothstep(.84,1.,r)));
-        }`,
-    }));
+  const rng = new SeededRandom(413);
+  const beads: number[] = [], phases: number[] = [];
+  const crossing = (x: number, y: number) => {
+    const r = Math.hypot(x,y), angle = Math.atan2(y,-x);
+    if (r<.10 || r>.65 || angle<.06 || angle>.06+sweep) return -1;
+    return Math.acos(1-2*(angle-.06)/sweep)/cycle;
+  };
+  for (let i=-42;i<42;i++) for (let j=0;j<35;j++) {
+    const seed = rng.next();
+    if (seed>.55) continue;
+    const x = (i+rng.range(.26,.74))/54, y = (j+rng.range(.26,.74))/48;
+    beads.push(x,y,rng.range(.07,.26),seed);
+    phases.push(crossing(x+.03,y),crossing(x-.655,y));
+  }
+  const quad = new THREE.PlaneGeometry(1,1);
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.setIndex(quad.index);
+  geo.setAttribute('position',quad.getAttribute('position'));
+  geo.setAttribute('bead',new THREE.InstancedBufferAttribute(new Float32Array(beads),4));
+  geo.setAttribute('crossing',new THREE.InstancedBufferAttribute(new Float32Array(phases),2));
+  geo.instanceCount = beads.length/4;
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0,.365,0),.87);
+  return new THREE.Mesh(geo,new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,
+    uniforms:{motion:{value:new THREE.Vector3()}},
+    vertexShader:`
+      attribute vec4 bead;
+      attribute vec2 crossing;
+      uniform vec3 motion;
+      varying vec3 drop;
+      float age(float t) {
+        return t<0. ? 1. : smoothstep(.01,.29,min(fract(motion.x-t),fract(motion.x+t)));
+      }
+      void main() {
+        float wet = min(age(crossing.x),age(crossing.y));
+        drop = vec3(position.xy*2.,motion.y*wet);
+        vec2 xy = bead.xy + drop.xy*bead.z/vec2(54.,48.);
+        gl_Position = bead.w>motion.z || wet==0. ? vec4(2.,2.,2.,1.) :
+          projectionMatrix*modelViewMatrix*vec4(xy,0.,1.);
+      }`,
+    fragmentShader:`
+      varying vec3 drop;
+      void main() {
+        float r = length(drop.xy);
+        float glint = smoothstep(.5,.88,r)*(.56+.44*sign(drop.y));
+        vec3 tint = mix(vec3(.013,.064,.16),vec3(.73,.91,1.),glint);
+        gl_FragColor = vec4(tint,drop.z*(1.-smoothstep(.84,1.,r)));
+      }`,
+  }));
 }
 
 function wiper() {
@@ -87,8 +105,42 @@ function wiper() {
   return b.mesh(new THREE.MeshBasicMaterial({ vertexColors: true }));
 }
 
+/** 一批面向相机的软粒子，矩阵存中心和尺寸。实例 Alpha 存入独立属性以便插值淡出。 */
+function tireSpray() {
+  const capacity = 64*2*puffsPerWheel.Q3;
+  const geometry = new THREE.PlaneGeometry(1,1);
+  geometry.setAttribute('mist',new THREE.InstancedBufferAttribute(new Float32Array(capacity),1)
+    .setUsage(THREE.DynamicDrawUsage));
+  const mesh = new THREE.InstancedMesh(geometry,new THREE.ShaderMaterial({
+    transparent:true, depthWrite:false,
+    vertexShader:`
+      attribute float mist;
+      varying vec3 veil;
+      void main() {
+        vec4 center = modelViewMatrix * instanceMatrix[3];
+        center.xy += position.xy*vec2(instanceMatrix[0].x,instanceMatrix[1].y);
+        veil = vec3(uv*2.-1.,mist*smoothstep(.45,1.7,-center.z));
+        gl_Position = projectionMatrix*center;
+      }`,
+    fragmentShader:`
+      varying vec3 veil;
+      void main() {
+        float fog = max(0.,1.-dot(veil.xy,veil.xy));
+        gl_FragColor = vec4(.66,.75,.83,fog*fog*veil.z);
+      }`,
+  }),capacity);
+  mesh.name = 'TireSpray';
+  mesh.layers.set(3);
+  mesh.frustumCulled = false;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.visible = false;
+  return mesh;
+}
+
 export class WeatherFx {
   readonly rain = rainfall();
+  readonly spray = tireSpray();
+  private readonly matrix = new THREE.Matrix4();
   readonly windshield = new THREE.Group();
   private readonly glass = wetGlass();
   private readonly blades = [wiper(), wiper()];
@@ -99,6 +151,41 @@ export class WeatherFx {
     this.windshield.add(this.glass, ...this.blades);
     this.windshield.rotation.x = .49;
     this.glass.renderOrder = 3;
+  }
+
+  /** 使用记录的仿真时刻和车号求粒龄，拖动回放时无需维护或重建历史粒子池。 */
+  updateSpray(contacts: RoadContacts,time: number,rain: number,tier: keyof typeof density,reduced: boolean): void {
+    const mesh = this.spray;
+    const n = puffsPerWheel[tier];
+    mesh.count = 0;
+    mesh.visible = false;
+    if (reduced || !n || rain<=.01) return;
+    const mist = mesh.geometry.getAttribute('mist');
+    for (let i=0;i<contacts.count;i++) {
+      const c = contacts.items[i]!;
+      if (c.speed<=50 || c.shelter>=1) continue;
+      const speed = THREE.MathUtils.smoothstep(c.speed,50,126);
+      const strength = (.69+.39*speed)*rain*c.fade*(1-c.shelter)*Math.min(1,(c.speed-50)*.1)/n;
+      for (const sign of [-1,1]) {
+        for (let j=0;j<n;j++) {
+          const seed = c.id*.731+sign*.16+j/n;
+          const age = THREE.MathUtils.euclideanModulo(time*2.55+seed,1);
+          const spread = age*(.58+.67*speed);
+          const x = sign*(c.wheelX+spread*(.26+.19*Math.sin(seed*127)));
+          const z = c.wheelZ+.22+age*(2.8+speed*2.7);
+          const h = .24+spread*(.65+.23*Math.sin(seed*53));
+          this.matrix.makeScale(.36+1.24*spread,h,1).setPosition(
+            c.x+c.cos*x+c.sin*z,.04+h*.43,c.z-c.sin*x+c.cos*z);
+          mist.setX(mesh.count,strength*Math.min(1,age*8)*(1-age*age));
+          mesh.setMatrixAt(mesh.count++,this.matrix);
+        }
+      }
+    }
+    if (mesh.count>0) {
+      mesh.visible = true;
+      mesh.instanceMatrix.needsUpdate = true;
+      mist.needsUpdate = true;
+    }
   }
 
   update(car: CarView, inside: boolean, s: number, t: number, speed: number,

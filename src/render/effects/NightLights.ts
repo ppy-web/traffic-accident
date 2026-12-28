@@ -1,12 +1,85 @@
 import * as THREE from 'three';
-import { tunnelCoverAt } from '../../core/world/BiomeTimeline';
 import { StaticBatch } from '../views/StaticBatch';
+import type { RoadContacts } from '../views/TrafficView';
+import type { RoadProjection } from '../views/Pavement';
+
+/** 贴着路面的双尾灯反射，局部 Y 由灯座向车后衰减。每辆车只更新两份实例数据。 */
+function tailReflections() {
+  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),
+    new THREE.ShaderMaterial({
+      transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+      vertexShader:`
+        varying vec3 band;
+        void main() {
+          band = vec3(uv.x*2.-1.,1.-uv.y,instanceColor.r);
+          gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position,1.);
+        }`,
+      fragmentShader:`
+        varying vec3 band;
+        void main() {
+          float y = band.y;
+          float r = abs(band.x)*(.72+.56*y);
+          float glow = (1.-smoothstep(.0,1.,r))*.35+.65*(1.-smoothstep(.0,.48,r));
+          float broken = .79+.12*sin(y*71.)+.09*sin(y*133.+band.x*4.);
+          float energy = smoothstep(.0,.10,y)*(1.-smoothstep(.06,.99,y))*glow*broken;
+          gl_FragColor = vec4(1.,.063,.021,energy*band.z);
+        }`,
+    }),128);
+  mesh.setColorAt(0,new THREE.Color());
+  mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.layers.set(3);
+  mesh.frustumCulled = false;
+  mesh.name = 'TailReflections';
+  return mesh;
+}
+
+/** 高杆灯和隧道灯共用一个批次。将灯管两端投影到视平面，光雾随透视缩短。 */
+function lampHalos() {
+  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),
+    new THREE.ShaderMaterial({
+      transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+      vertexShader:`
+        varying vec3 capsule, radiance;
+        void main() {
+          vec4 eye = modelViewMatrix*instanceMatrix[3];
+          // 对角线分别存灯管沿道路横、纵向的半长及柔光半径。
+          float r = instanceMatrix[1].y;
+          vec3 axis = mat3(modelViewMatrix)*vec3(instanceMatrix[0].x,0.,instanceMatrix[2].z);
+          vec2 d = axis.xy+axis.z*eye.xy/max(.1,-eye.z);
+          float len = length(d);
+          vec2 dir = len>.0001 ? d/len : vec2(1.,0.);
+          vec2 o = (uv*2.-1.)*vec2(r+len,r);
+          eye.xy += dir*o.x+vec2(-dir.y,dir.x)*o.y;
+          capsule = vec3(o,len)/r;
+          radiance = instanceColor*smoothstep(.6,3.,-eye.z)*(1.-smoothstep(110.,200.,-eye.z));
+          gl_Position = projectionMatrix*eye;
+        }`,
+      fragmentShader:`
+        varying vec3 capsule, radiance;
+        void main() {
+          vec2 p = vec2(max(0.,abs(capsule.x)-capsule.z),capsule.y);
+          float r = dot(p,p);
+          float soft = max(0.,1.-r);
+          gl_FragColor = vec4(radiance,soft*soft*(.24+.76/(1.+r*36.)));
+        }`,
+    }),144);
+  mesh.name = 'LampHalos';
+  mesh.layers.set(3);
+  mesh.frustumCulled = false;
+  mesh.setColorAt(0,new THREE.Color());
+  mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  return mesh;
+}
 
 /** 用地面光斑代替多盏实时点光源，开关夜景无需重编整场景的材质。 */
 export class NightLights {
   readonly root = new THREE.Group();
-  private readonly direction = new THREE.Vector3();
   private readonly matrix = new THREE.Matrix4();
+  private readonly intensity = new THREE.Color();
+  private readonly tails = tailReflections();
+  private readonly halos = lampHalos();
   private readonly lamps: THREE.InstancedMesh;
   private readonly pools: THREE.InstancedMesh;
   private readonly beam = new THREE.Mesh(new THREE.PlaneGeometry(20, 56).rotateX(-Math.PI / 2),
@@ -23,7 +96,7 @@ export class NightLights {
           float d = v.y;
           float x = (abs(v.x-.5)*20. - .72 - 1.65*d) / (1.15 + 6.*d);
           float energy = exp(-1.75*x*x) * smoothstep(.0,.056,d) * (1.-smoothstep(.12,.97,d));
-          gl_FragColor = vec4(.62,.82,1.,.31*energy*amount);
+          gl_FragColor = vec4(.79,.88,1.,.235*energy*amount);
         }`,
     }));
 
@@ -35,7 +108,7 @@ export class NightLights {
       batch.box(0xd4f8ff, side*2.85, 8.3, 0, 1, .15, .36);
     }
     this.lamps = new THREE.InstancedMesh(batch.geometry(),
-      new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), 12);
+      new THREE.MeshBasicMaterial({ vertexColors:true,toneMapped:false,transparent:true }), 12);
     const pool = new THREE.ShaderMaterial({
       depthWrite: false, transparent: true, blending: THREE.AdditiveBlending,
       uniforms: { amount: { value: 0 } },
@@ -51,34 +124,92 @@ export class NightLights {
     });
     this.pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(20, 32).rotateX(-Math.PI / 2), pool, 24);
     this.lamps.frustumCulled = this.pools.frustumCulled = false;
-    this.root.add(this.beam, this.lamps, this.pools);
+    this.beam.layers.set(3);
+    this.pools.layers.set(3);
+    this.root.add(this.beam, this.lamps, this.pools, this.tails,this.halos);
   }
 
-  update(car: THREE.Object3D, origin: number, night: number, rain: number, detail: boolean): void {
-    this.root.visible = night > .01;
+  private halo(x: number,z: number,tube: boolean): void {
+    const mesh = this.halos;
+    this.matrix.makeScale(tube ? 0 : .52,tube ? .92 : 1.68,tube ? 1.6 : 0);
+    this.matrix.setPosition(x,tube ? 6.49 : 8.29,z);
+    mesh.setColorAt(mesh.count,this.intensity);
+    mesh.setMatrixAt(mesh.count++,this.matrix);
+  }
+
+  private updateTails(contacts: RoadContacts,rain: number): void {
+    const mesh = this.tails;
+    mesh.count = 0;
+    for (let i=0;i<contacts.count && mesh.count+2<=mesh.instanceMatrix.count;i++) {
+      const c = contacts.items[i]!;
+      const amount = c.fade*(rain*(1-c.shelter)+c.shelter*.36);
+      if (amount<.005) continue;
+      const length = (c.braking ? 5.2 : 2.8)*(.63+.37*amount);
+      const width = c.braking ? 1.14 : .85;
+      this.intensity.setRGB(amount*(c.braking ? .85 : .34),0,0);
+      for (const side of [-1,1]) {
+        const x = side*c.lampX, z = c.rear+length*.5-.16;
+        this.matrix.set(
+          width*c.cos,0,length*c.sin,c.x+c.cos*x+c.sin*z,
+          0,1,0,.023,
+          -width*c.sin,0,length*c.cos,c.z-c.sin*x+c.cos*z,
+          0,0,0,1);
+        mesh.setColorAt(mesh.count,this.intensity);
+        mesh.setMatrixAt(mesh.count++,this.matrix);
+      }
+    }
+    mesh.visible = mesh.count>0;
+    if (mesh.visible) mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = true;
+  }
+
+  update(projection: RoadProjection, origin: number, night: number, rain: number, shelter: number,
+    contacts: RoadContacts, shelterAt: (s: number) => number, showroom: boolean, reduced: boolean): void {
+    this.root.visible = !showroom;
     if (!this.root.visible) return;
-    const dir = this.direction.set(0, 0, -1).applyQuaternion(car.quaternion);
-    dir.y = 0;
-    dir.normalize();
-    this.beam.position.copy(car.position).addScaledVector(dir, 30).y = .031;
+    this.updateTails(contacts,rain);
+    const dir = projection.carDir.value, position = projection.carPos.value;
+    const amount = Math.max(night,shelter*.78);
+    this.beam.visible = amount>.01;
+    this.beam.position.copy(position).addScaledVector(dir, 30).y = .031;
     this.beam.rotation.y = Math.atan2(-dir.x, -dir.z);
-    this.beam.material.uniforms.amount!.value = night;
-    this.lamps.visible = detail && night > .35;
+    this.beam.material.uniforms.amount!.value = amount;
+    const halos = this.halos;
+    halos.count = 0;
+    const glow = projection.lamps.value>0 && !reduced;
+    const playerS = origin-position.z;
+    if (glow) {
+      this.intensity.setRGB(.30,.221,.126);
+      const first = Math.floor(playerS/10)*10-35;
+      const side = position.x<0 ? -1 : 1;
+      for (let s=first;s<playerS+200;s+=10) {
+        if (shelterAt(s)<.5) continue;
+        this.halo(side*3.7,origin-s,true);
+        this.halo(side*13.1,origin-s,true);
+      }
+    }
+    this.lamps.visible = projection.lamps.value>0 && night>.002;
+    (this.lamps.material as THREE.Material).opacity = THREE.MathUtils.smoothstep(night,.002,.35);
     this.pools.visible = this.lamps.visible;
-    if (!this.lamps.visible) return;
-    (this.pools.material as THREE.ShaderMaterial).uniforms.amount!.value = night * .06 + rain * .1;
+    (this.pools.material as THREE.ShaderMaterial).uniforms.amount!.value = night * .052 + rain * .06;
     this.lamps.count = this.pools.count = 0;
-    const start = Math.floor((origin - car.position.z) / 40) * 40;
-    for (let i = -3; i < 9; i++) {
+    const start = Math.floor(playerS / 40) * 40;
+    this.intensity.setRGB(.23,.43,.59).multiplyScalar(night);
+    for (let i = -3; this.lamps.visible && i < 9; i++) {
       const s = start + 40 * i + 15;
-      if (tunnelCoverAt(s) > .01) continue;
+      if (shelterAt(s) > .01) continue;
       const z = origin - s;
       this.lamps.setMatrixAt(this.lamps.count++, this.matrix.makeTranslation(0, 0, z));
       if (i > 4) continue;
+      if (glow) {
+        this.halo(-2.85,z,false);
+        this.halo(2.85,z,false);
+      }
       for (const x of [-4.5, 4.5]) {
         this.pools.setMatrixAt(this.pools.count++, this.matrix.makeTranslation(x, .028, z));
       }
     }
-    this.lamps.instanceMatrix.needsUpdate = this.pools.instanceMatrix.needsUpdate = true;
+    if (this.lamps.visible) this.lamps.instanceMatrix.needsUpdate = this.pools.instanceMatrix.needsUpdate = true;
+    halos.visible = halos.count>0;
+    if (halos.visible) halos.instanceMatrix.needsUpdate = halos.instanceColor!.needsUpdate = true;
   }
 }

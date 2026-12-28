@@ -1,10 +1,27 @@
 import * as THREE from 'three';
 import { SeededRandom } from '../../core/rng/SeededRandom';
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../../core/world/HighwayConfig';
-import type { Landscape } from './Landscape';
+import { RoadLight, type Landscape } from './Landscape';
 
 const periods = 13;
 const {laneWidth,medianWidth,lanesPerDirection,chunkLength} = HIGHWAY_SPEC;
+
+/** 三个周期 36 / 40 / 10 m 和积水噪声均能整除 3600 m，只传相位以保持浮点精度。 */
+export class RoadProjection {
+  readonly originZ = { value:0 };
+  readonly carPos = { value:new THREE.Vector3() };
+  readonly carDir = { value:new THREE.Vector3(0,0,-1) };
+  readonly lamps = { value:1 };
+
+  update(root: THREE.Object3D,origin: number,lamps: boolean): void {
+    this.originZ.value = origin%3600;
+    this.carPos.value.copy(root.position);
+    const dir = this.carDir.value.set(0,0,-1).applyQuaternion(root.quaternion);
+    dir.y = 0;
+    dir.normalize();
+    this.lamps.value = Number(lamps);
+  }
+}
 
 /** 标线单独铺满横断面，纵向每块正好 13 个周期。虚实交界和石料纹理使用独立的采样尺度。 */
 function markings(): THREE.CanvasTexture {
@@ -15,11 +32,23 @@ function markings(): THREE.CanvasTexture {
   const unit = canvas.width/TOTAL_ROAD_WIDTH;
   const center = canvas.width/2;
   const rng = new SeededRandom(377);
+  const wear = new SeededRandom(846);
   const inner = medianWidth/2;
   const shoulder = inner+lanesPerDirection*laneWidth;
   const stripe = (x: number, w: number, color: string, dashed = false) => {
     g.fillStyle = color;
     g.fillRect(x-w/2,dashed ? 126 : 0,w,dashed ? 400 : canvas.height);
+  };
+  // 保留标线中心的识别度，断边和骨料露底只写入启动时的贴图。
+  const paint = (x: number,w: number,color: string,dashed = false) => {
+    stripe(x,w,color,dashed);
+    const start = dashed ? 126 : 0, end = dashed ? 526 : canvas.height;
+    for (let j=0;j<(end-start)*.53;j++) {
+      const chip = wear.next()<.62;
+      const dx = chip ? (wear.next()<.5 ? -1 : 1)*.47 : wear.range(-.45,.45);
+      g.fillStyle = chip ? '#42454766' : '#4a4b4c45';
+      g.fillRect(x+dx*w-.5,wear.range(start,end),wear.range(.28,1.7),wear.range(.5,chip?4.6:2));
+    }
   };
   const gradient = (x: number,w: number,a: string,b: string,c: string) => {
     const fill = g.createLinearGradient(x-w/2,0,x+w/2,0);
@@ -49,15 +78,24 @@ function markings(): THREE.CanvasTexture {
       gradient(at(m),unit*2.2,'#443d3300','#181b20ab','#443d3300');
       gradient(at(m),unit*0.6,'#181b2000','#0e1319ac','#181b2000');
     }
-    stripe(at(inner+0.21),unit*0.16,'#efb638');
+    paint(at(inner+0.21),unit*0.16,'#efb638');
     for (let lane=1;lane<lanesPerDirection;lane++) {
       const x = at(inner+lane*laneWidth);
       stripe(x+unit*0.105,2.4,'#25272860');
-      stripe(x,unit*0.155,'#e9e8e2',true);
+      paint(x,unit*0.155,'#e9e8e2',true);
     }
-    stripe(at(shoulder),unit*0.17,'#e3e2dc');
+    paint(at(shoulder),unit*0.17,'#e3e2dc');
     stripe(at(shoulder+0.135),unit*0.027,'#414141');
-    stripe(at(TOTAL_ROAD_WIDTH/2-0.15),unit*0.115,'#d4d2c8');
+    paint(at(TOTAL_ROAD_WIDTH/2-0.15),unit*0.115,'#d4d2c8');
+    // 不透明路面不使用混合，空闲 Alpha 存横向车辙权重，标线从同一采样的红通道提取。
+    g.globalCompositeOperation = 'destination-out';
+    for (let lane=0;lane<lanesPerDirection;lane++) {
+      const x = at(inner+(lane+.5)*laneWidth);
+      for (const offset of [-.84,.84]) {
+        gradient(x+unit*offset,1.42*unit,'#0000','#000a','#0000');
+      }
+    }
+    g.globalCompositeOperation = 'source-over';
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -67,27 +105,111 @@ function markings(): THREE.CanvasTexture {
   return tex;
 }
 
-export function pavement(maps: Landscape): THREE.MeshStandardMaterial {
+/** 把灯座投影到相机与路面片元的连线上。道路纵向用灯具的绝对里程布相位。 */
+const streaks = /* glsl */ `
+  float reflectionStrip(vec2 p, float lampX, float phase, float spacing, float grain, float pool) {
+    float dz = cameraPosition.z-p.y;
+    float ahead = mod(sign(dz)*phase+spacing*.12,spacing)-spacing*.12;
+    float t = clamp(abs(dz)/max(.2,abs(dz)+ahead),0.,1.);
+    float crossDist = p.x-mix(cameraPosition.x,lampX,t);
+    float width = (.14+.19*t+.12*grain)*(1.-.28*pool);
+    float u = crossDist/width;
+    float lengthMask = smoothstep(-.12,.08,ahead/spacing)*(1.-smoothstep(.35,.88,ahead/spacing));
+    float glint = 1./(1.+u*u);
+    return glint*glint*lengthMask*smoothstep(.5,4.,abs(dz));
+  }
+`;
+
+export function pavement(maps: Landscape, light = new RoadLight(), projection = new RoadProjection()): THREE.MeshStandardMaterial {
   const normalMap = maps['asphalt-normal'] ?? null;
   normalMap?.repeat.set(10,5*periods);
   const mat = new THREE.MeshStandardMaterial({
-    map:markings(), vertexColors:true, roughness:0.855, normalMap, normalScale:new THREE.Vector2(0.43,0.43),
+    map:markings(), vertexColors:true, roughness:.91, normalMap, normalScale:new THREE.Vector2(.43,.43),
   });
   const aggregate = maps.asphalt;
-  if (aggregate) {
-    // 同一张实拍沥青分两层取样。一层的粒径接近物理尺寸，另一层缓慢改变纵向明暗。
-    mat.onBeforeCompile = shader => {
-      shader.uniforms.aggregate = {value:aggregate};
-      shader.fragmentShader = 'uniform sampler2D aggregate;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
-        #include <map_fragment>
+  mat.customProgramCacheKey = () => 'pavement-v7-'+!!aggregate;
+  mat.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms,{
+      aggregate:{value:aggregate},uRain:light.rain,uNight:light.night,uDusk:light.dusk,uAurora:light.aurora,
+      uOriginZ:projection.originZ,uCarPos:projection.carPos,uCarDir:projection.carDir,uLamps:projection.lamps,
+    });
+    shader.vertexShader = 'attribute float shelter; varying vec3 roadway;\n'+
+      shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        roadway = vec3((modelMatrix*vec4(position,1.)).xz,shelter);
+      `);
+    shader.fragmentShader = `
+      varying vec3 roadway;
+      uniform sampler2D aggregate;
+      uniform float uRain, uNight, uDusk, uAurora, uOriginZ, uLamps;
+      uniform vec3 uCarPos, uCarDir;
+      ${streaks}
+    `+shader.fragmentShader.replace('#include <map_fragment>',`
+      #include <map_fragment>
+      vec2 pRoad = roadway.xy;
+      float s = uOriginZ-pRoad.y;
+      float tunnel = roadway.z;
+      float marking = smoothstep(.20,.66,sampledDiffuseColor.r);
+      float track = clamp(1.5*(1.-sampledDiffuseColor.a),0.,1.);
+      float wet = uRain*(1.-.85*tunnel);
+      float pool = 0.;
+      float grain = .5;
+      ${aggregate ? `
         float stones = texture2D(aggregate,vMapUv*vec2(10.,5.)).r;
         float patches = texture2D(aggregate,vMapUv*vec2(2.44,16./13.)).g;
-        float marking = smoothstep(0.22,0.66,diffuseColor.r);
-        float variation = clamp((stones-.11)*4.3+(patches-.11)*1.92,-.57,.85);
-        diffuseColor.rgb *= 1.+variation*(1.-marking*.62);
-      `);
-    };
-  }
+        grain = clamp(.5+6.2*(stones-.11)+3.*(patches-.11),0.,1.);
+        diffuseColor.rgb *= 1.+(grain-.5)*(.69-.43*marking);
+        if (wet>.001) {
+          // 固定 mip 从同一张骨料图提取米级凹陷与更小的水洼边缘，避免随镜头缩放改变形状。
+          vec2 pos = vec2(pRoad.x,s);
+          float basin = textureLod(aggregate,pos*vec2(.061,.025),5.).r;
+          float ripple = textureLod(aggregate,pos*vec2(.24,.125),4.).g;
+          pool = smoothstep(.109,.122,basin*.68+ripple*.32+track*.008)*(1.-.62*marking);
+        }
+      ` : 'pool = .32*track;'}
+      float aa = max(.016,fwidth(s));
+      float joint = 1.-smoothstep(.009,.024+aa,abs(mod(s+18.,36.)-18.));
+      diffuseColor.rgb *= 1.-joint*.37*min(1.,.049/aa);
+      diffuseColor.rgb *= 1.-wet*(.22+.29*pool)*(1.-.72*marking);
+    `).replace('#include <roughnessmap_fragment>',`
+      #include <roughnessmap_fragment>
+      float dry = mix(.91-.33*track,.42,marking);
+      float damp = mix(.51-.105*track-.065*marking,.075+.038*grain,pool);
+      roughnessFactor = mix(dry,damp,wet);
+    `).replace('#include <normal_fragment_maps>',`
+      #ifdef USE_NORMALMAP_TANGENTSPACE
+        // 路面始终水平，切线恒为 +X，副切线为 -Z，无需每片元重建 TBN。
+        vec2 grit = texture2D(normalMap,vNormalMapUv).xy*2.-1.;
+        grit *= normalScale*(1.-wet*(.40+.58*pool))*(1.-.44*marking);
+        normal = normalize(mat3(viewMatrix)*vec3(grit.x,1.,-grit.y));
+      #endif
+    `).replace('#include <opaque_fragment>',`
+      float headlights = max(tunnel,uNight+.37*uDusk);
+      if (headlights>.001 && marking>.01) {
+        vec2 r = pRoad-uCarPos.xz;
+        float ahead = dot(r,uCarDir.xz);
+        float across = abs(dot(r,vec2(-uCarDir.z,uCarDir.x)));
+        float beam = (1.-smoothstep(.48,1.,across/max(1.,1.45+.235*ahead))) *
+          smoothstep(1.,5.,ahead)*(1.-smoothstep(22.,80.,ahead));
+        outgoingLight += sampledDiffuseColor.rgb*marking*beam*headlights*vec3(.66,.77,.89);
+      }
+      if (wet>.001 || tunnel>.001) {
+        float side = sign(pRoad.x);
+        float intensity = (.32+grain*grain*1.17)*(.24+.76*pool);
+        if (tunnel<1. && uLamps>.5) {
+          float line = reflectionStrip(pRoad,side*2.85,15.-s,40.,grain,pool);
+          outgoingLight += mix(vec3(.42,.71,1.),vec3(.30,1.,.84),uAurora)*line*intensity*wet*(1.-tunnel);
+        }
+        if (tunnel>.001) {
+          float rail = side*(abs(pRoad.x)<8.4 ? 3.7 : 13.1);
+          float line = reflectionStrip(pRoad,rail,5.-s,10.,grain,pool);
+          outgoingLight += vec3(1.,.73,.42)*line*tunnel*(.035+uRain*intensity*.41);
+        }
+      }
+      #include <opaque_fragment>
+    `);
+    light.staticLighting(shader,'asphalt');
+  };
   return mat;
 }
 
@@ -98,6 +220,7 @@ export function roadSurface(section: 'open'|'bridge'|'tunnel', portal?: 'entranc
   road.rotateX(-Math.PI/2);
   const p = road.getAttribute('position');
   const colors = new THREE.BufferAttribute(new Float32Array(3*p.count),3);
+  const shelter = new THREE.BufferAttribute(new Float32Array(p.count),1);
   for (let i=0;i<p.count;i++) {
     const x = Math.abs(p.getX(i)), z = p.getZ(i);
     let k = 1, pool = 0;
@@ -108,11 +231,13 @@ export function roadSurface(section: 'open'|'bridge'|'tunnel', portal?: 'entranc
       const shade = portal === 'entrance' ? 1-THREE.MathUtils.smoothstep(z,half-14,half)
         : portal === 'exit' ? THREE.MathUtils.smoothstep(z,-half,-half+14) : 1;
       const light = (1-Math.cos(z*Math.PI/5))*0.5;
+      shelter.setX(i,shade);
       pool = light * shade * (0.3+0.7*Math.cos((x-3.5)*Math.PI/9.5)**2);
       k = 1-shade*0.31;
     }
     colors.setXYZ(i,k+pool*0.61,k+pool*0.52,k+pool*0.29);
   }
   road.setAttribute('color',colors);
+  road.setAttribute('shelter',shelter);
   return road;
 }

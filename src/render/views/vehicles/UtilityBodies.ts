@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SeededRandom } from '../../../core/rng/SeededRandom';
 import { Coachwork, badge, clearcoatFinish, finish, v } from './Coachwork';
 
 const sides = [-1, 1];
@@ -116,12 +117,73 @@ export function minivan(reduced: boolean, npc = false) {
   return b;
 }
 
+let truckMaps: { twill: THREE.DataTexture; enamel: THREE.CanvasTexture } | undefined;
+
+/** 共用纹理，不把擦痕和斜纹拆成额外几何。简模 NPC 沿用顶点色合批。 */
+function truckFinishes() {
+  if (truckMaps) return truckMaps;
+  const size = 256, pixels = new Uint8Array(size*size*4);
+  const rng = new SeededRandom(8731);
+  const turn = 2*Math.PI/size;
+  for (let y=0;y<size;y++) {
+    const v = y*turn;
+    const slack = 1.4*Math.sin(2*v)+.39*Math.cos(5*v);
+    for (let x=0;x<size;x++) {
+      const u = x*turn;
+      const fold = Math.sin(6*u+slack)+.53*Math.sin(11*u-3*v+slack);
+      const thread = (x+y)%4<2 ? (x%2)*2-1 : (y%2)*2-1;
+      const grain = 191+24*fold+17*thread+13*Math.sin(32*(u+v))+rng.range(-6,6);
+      const p = 4*(y*size+x);
+      pixels[p] = pixels[p+1] = pixels[p+2] = Math.min(255,grain);
+      pixels[p+3] = 255;
+    }
+  }
+  const twill = new THREE.DataTexture(pixels,size,size);
+  twill.wrapS = twill.wrapT = THREE.RepeatWrapping;
+  twill.repeat.set(2,1);
+  twill.magFilter = THREE.LinearFilter;
+  twill.minFilter = THREE.LinearMipmapLinearFilter;
+  twill.generateMipmaps = true;
+  twill.needsUpdate = true;
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const g = canvas.getContext('2d')!;
+  const coat = g.createLinearGradient(0,0,0,256);
+  coat.addColorStop(0,'#ccbfac');
+  coat.addColorStop(.13,'#fffdf8');
+  coat.addColorStop(.78,'#f3efe9');
+  coat.addColorStop(1,'#bda787');
+  g.fillStyle = coat;
+  g.fillRect(0,0,512,256);
+  for (let i=0;i<570;i++) {
+    const x = rng.range(0,512),y = rng.next()**2*256;
+    g.fillStyle = i%4 ? '#52443c38' : '#fffef2a6';
+    g.fillRect(x,i%2 ? y : 256-y,rng.range(.5,9),rng.range(.3,1.6));
+    if (i%6===0) {
+      g.fillStyle = '#63462712';
+      g.fillRect(x,y,rng.range(.4,2.2),rng.range(8,86));
+    }
+  }
+  const enamel = new THREE.CanvasTexture(canvas);
+  enamel.colorSpace = THREE.SRGBColorSpace;
+  return truckMaps = { twill,enamel };
+}
+
 /** 工程自卸车，独立驾驶室、带加强筋的翻斗和收紧的防尘篷布。 */
 export function dumpTruck(reduced: boolean, npc = false) {
   const b = new Coachwork(reduced, npc ? 0.45 : undefined);
   const orange = clearcoatFinish(0xe85f18, .48, .3, .72, .16, 'Coachwork');
   const yellow = clearcoatFinish(0xffb11c, .41, .34, .61, .14, 'Coachwork');
-  const canvas = finish(0x185952, .02, .94);
+  const canvas = finish(0x21655a, .02, .91);
+  if (!npc) {
+    const maps = truckFinishes();
+    canvas.map = canvas.bumpMap = maps.twill;
+    canvas.bumpScale = .0016;
+    yellow.map = maps.enamel;
+    yellow.clearcoat = .39;
+    yellow.clearcoatRoughness = .24;
+  }
   const glass = glazing();
   const { tail, backup } = lamps();
   b.box(trim, v(0,.845,0), v(1.428,.57,7.33), .067);

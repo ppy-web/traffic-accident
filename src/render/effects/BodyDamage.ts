@@ -3,10 +3,52 @@ import { paintReflections } from './PaintReflections';
 import { SeededRandom } from '../../core/rng/SeededRandom';
 import type { Damage } from '../../core/model';
 
+let grain: THREE.DataTexture | undefined;
+/** 128² 循环皮纹。RG 存微法线，B 存粗糙度，A 的独立随机样本供近景金属漆共用。 */
+export function surfaceGrain(): THREE.DataTexture {
+  if (grain) return grain;
+  const size = 128, cells = 32;
+  const rng = new SeededRandom(697);
+  const points = new Float32Array(cells*cells*2);
+  for (let i=0;i<points.length;i++) points[i] = rng.range(.08,.92);
+  const h = new Float32Array(size*size);
+  const pixels = new Uint8Array(size*size*4);
+  for (let y=0;y<size;y++) for (let x=0;x<size;x++) {
+    const u = x*cells/size,v = y*cells/size;
+    let first = 10, second = 10;
+    for (let j=Math.floor(v)-1;j<=Math.floor(v)+1;j++) {
+      for (let i=Math.floor(u)-1;i<=Math.floor(u)+1;i++) {
+        const k = 2*((j+cells)%cells*cells+(i+cells)%cells);
+        const d = (i+points[k]!-u)**2+(j+points[k+1]!-v)**2;
+        if (d<first) { second = first; first = d; }
+        else if (d<second) second = d;
+      }
+    }
+    h[y*size+x] = .76*THREE.MathUtils.smoothstep(second-first,0,.45)+.24*rng.next();
+  }
+  const height = (x: number,y: number) => h[(y+size)%size*size+(x+size)%size]!;
+  for (let y=0;y<size;y++) for (let x=0;x<size;x++) {
+    const i = 4*(y*size+x);
+    pixels[i] = 128+62*(height(x-1,y)-height(x+1,y));
+    pixels[i+1] = 128+62*(height(x,y-1)-height(x,y+1));
+    pixels[i+2] = 219-61*height(x,y);
+    pixels[i+3] = 256*rng.next();
+  }
+  grain = new THREE.DataTexture(pixels,size,size);
+  grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
+  grain.generateMipmaps = true;
+  grain.magFilter = THREE.LinearFilter;
+  grain.minFilter = THREE.LinearMipmapLinearFilter;
+  grain.needsUpdate = true;
+  return grain;
+}
+
 /** 按车身坐标投影漆面磨痕，玻璃裂纹与浅凹陷。原始顶点及碰撞体保持不变。 */
 export class BodyDamage {
   readonly cover = {value:0};
   readonly origin = {value:0};
+  readonly weather = {value:new THREE.Vector4()};
+  readonly studio = {value:false};
   private readonly wear = new THREE.Vector4(0,0,0,0);
   private readonly marks = damageTexture(false);
   private readonly cracks = damageTexture(true);
@@ -31,7 +73,7 @@ export class BodyDamage {
     }
   }
 
-  bind(group: THREE.Group, root: THREE.Group): void {
+  bind(group: THREE.Group, root: THREE.Group, ground = -group.position.y): void {
     root.updateWorldMatrix(true,true);
     const inv = root.matrixWorld.clone().invert();
     group.traverse(node => {
@@ -46,14 +88,17 @@ export class BodyDamage {
       node.material = mat;
       const toCar = new THREE.Matrix4().multiplyMatrices(inv,node.matrixWorld);
       const fromCar = new THREE.Matrix3().setFromMatrix4(toCar).invert();
-      const shiny = !!this.trees && (glass || mat.name === 'Coachwork');
-      mat.customProgramCacheKey = () => shiny ? 'gloss-wear' : 'wear';
+      const paint = mat.name === 'Coachwork';
+      const shiny = !!this.trees && (glass || paint);
+      const key = 'body-wear-v2-'+Number(shiny)+'-'+Number(paint);
+      mat.customProgramCacheKey = () => key;
       mat.onBeforeCompile = shader => {
         shader.uniforms.wear = { value: this.wear };
         shader.uniforms.toCar = { value: toCar };
         shader.uniforms.fromCar = { value: fromCar };
         shader.uniforms.scars = { value: glass ? this.cracks : this.marks };
         shader.uniforms.isWindow = { value: Number(glass) };
+        shader.uniforms.groundOffset = { value:ground };
         shader.vertexShader = `
           uniform vec4 wear;
           uniform mat4 toCar;
@@ -62,6 +107,7 @@ export class BodyDamage {
         ` + shader.vertexShader.replace('#include <begin_vertex>', `
           #include <begin_vertex>
           bodyPoint = (toCar * vec4(position,1.)).xyz;
+          if (any(greaterThan(wear,vec4(0.)))) {
           vec3 p = bodyPoint;
           float endWear = p.z < 0. ? wear.x : wear.y;
           float sideWear = p.x < 0. ? wear.z : wear.w;
@@ -72,37 +118,57 @@ export class BodyDamage {
             .062*crown*endWear*smoothstep(.08,.31,p.y),
             -sign(p.z) * endWear * smoothstep(1.32,2.25,abs(p.z)) * .22) * fold;
           transformed += fromCar * dent;
+          }
         `);
         shader.fragmentShader = `
           uniform vec4 wear;
           uniform sampler2D scars;
-          uniform float isWindow;
+          uniform float isWindow, groundOffset;
           varying vec3 bodyPoint;
         ` + shader.fragmentShader.replace('#include <color_fragment>', `
           #include <color_fragment>
           vec3 p = bodyPoint;
+          float dust = (1.-isWindow)*(1.-smoothstep(.0,.32,p.y+groundOffset));
+          diffuseColor.rgb *= 1.-.38*dust;
+          float amount = 0., scar = 0.;
+          if (any(greaterThan(wear,vec4(0.)))) {
           float endWear = p.z < 0. ? wear.x : wear.y;
           float sideWear = p.x < 0. ? wear.z : wear.w;
           float onEnd = smoothstep(1.18 - isWindow * .94,1.88 - isWindow * 1.1,abs(p.z)) * endWear;
           float onSide = smoothstep(.5,.86,abs(p.x)) * (1. - smoothstep(.9,1.7,abs(p.z))) * sideWear;
-          float amount = max(onEnd,onSide);
+          amount = max(onEnd,onSide);
           float horizontal = onEnd > onSide ? p.x : p.z;
           vec2 uvMark = vec2(horizontal*.44+.50,p.y*.98+.61);
           uvMark.y = mix(uvMark.y,p.y*.92+.12*abs(p.z)+.21,isWindow);
           vec4 mark = texture2D(scars,uvMark);
-          float scar = mark.a * smoothstep(0.,.62,amount);
+          scar = mark.a * smoothstep(0.,.62,amount);
           diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.032,.035,.04),amount*.29);
           diffuseColor.rgb = mix(diffuseColor.rgb,mark.rgb,scar);
           diffuseColor.a = max(diffuseColor.a,isWindow*scar);
+          }
         `).replace('#include <roughnessmap_fragment>',`
           #include <roughnessmap_fragment>
-          roughnessFactor = mix(roughnessFactor,.82,scar*.87);
+          roughnessFactor = mix(min(1.,roughnessFactor+.16*dust),.82,scar*.87);
         `);
+        if (paint) {
+          shader.uniforms.finishGrain = {value:surfaceGrain()};
+          shader.fragmentShader = 'uniform sampler2D finishGrain;\n'+
+            shader.fragmentShader.replace('#include <opaque_fragment>',`
+              // 车身局部坐标固定颗粒。Mipmap 会先滤掉亚像素闪点，远景再平滑淡出。
+              vec2 grainUv = vec2(p.x+.59*p.z,p.y-.83*p.z)*1.27;
+              float grain = texture2D(finishGrain,grainUv).a;
+              float flake = smoothstep(.68,.99,grain)*(1.-smoothstep(3.,10.,length(vViewPosition)));
+              outgoingLight += (outgoingLight+.035)*(.19*flake*(1.-scar)*(1.-dust));
+              #include <opaque_fragment>
+            `);
+        }
         if (shiny) {
           shader.uniforms.treeStrip = {value:this.trees};
           shader.uniforms.cover = this.cover;
           shader.uniforms.originZ = this.origin;
-          shader.fragmentShader = 'uniform sampler2D treeStrip; uniform float cover; uniform float originZ;\n'+
+          shader.uniforms.paintWeather = this.weather;
+          shader.uniforms.studio = this.studio;
+          shader.fragmentShader = 'uniform sampler2D treeStrip; uniform float cover, originZ; uniform vec4 paintWeather; uniform bool studio;\n'+
             shader.fragmentShader.replace('#include <opaque_fragment>',paintReflections+'\n#include <opaque_fragment>');
         }
       };

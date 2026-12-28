@@ -36,6 +36,14 @@ export class MirrorSystem {
   private readonly blitScene = new THREE.Scene();
   private readonly blitCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly blitMaterial: THREE.ShaderMaterial;
+  // 补给箱按需创建，启动时场景里还没有线段。保留一次预编译用的引用，覆盖主画面和线性镜面。
+  private readonly outline = new THREE.LineSegments(
+    // Three 将 position 属性是否存在计入程序键，必须与 EdgesGeometry 一致。
+    new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute([0,0,0,1,0,0],3)),
+    new THREE.LineBasicMaterial({ toneMapped: false }),
+  );
+  private readonly rects = [new THREE.Vector4(),new THREE.Vector4(),new THREE.Vector4()];
+  private readonly viewport = new THREE.Vector2();
   readonly sideFeed: THREE.ShaderMaterial;
 
   private slots: MirrorSlots = { left: null, center: null, right: null };
@@ -67,20 +75,26 @@ export class MirrorSystem {
 
     this.blitMaterial = new THREE.ShaderMaterial({
       uniforms: {
-        tMirror: { value: null },
-        size: {value:new THREE.Vector2()},
+        centerMap: { value:null }, leftMap: { value:null }, rightMap: { value:null },
+        rects: { value:this.rects }, viewport: { value:this.viewport },
       },
       vertexShader: /* glsl */ `
-        varying vec2 vUv;
+        uniform vec4 rects[3];
+        uniform vec2 viewport;
+        varying vec2 vUv, size;
+        flat varying int slot;
         void main() {
+          slot = gl_InstanceID;
+          vec4 rect = rects[gl_InstanceID];
+          size = rect.zw;
           vUv = uv;
-          gl_Position = vec4(position.xy, 0.0, 1.0);
+          gl_Position = vec4((rect.xy + uv*size)*2./viewport-1.,0.,1.);
         }
       `,
       fragmentShader: /* glsl */ `
-        uniform sampler2D tMirror;
-        uniform vec2 size;
-        varying vec2 vUv;
+        uniform sampler2D centerMap, leftMap, rightMap;
+        varying vec2 vUv, size;
+        flat varying int slot;
         void main() {
           // 光学镜面水平翻转：确保后车在左/右镜与中央镜中的左右相对位置与真实驾驶一致
           vec2 p = vUv*2.-1.;
@@ -88,7 +102,8 @@ export class MirrorSystem {
           if (length(max(corner,0.))>10.) discard;
           float r = dot(p,p);
           vec2 mirroredUv = .5 + vec2(-p.x,p.y)*(.49+.005*r);
-          vec4 col = texture2D(tMirror, mirroredUv);
+          vec4 col = slot == 0 ? texture2D(centerMap,mirroredUv) :
+            slot == 1 ? texture2D(leftMap,mirroredUv) : texture2D(rightMap,mirroredUv);
           gl_FragColor = vec4(col.rgb*vec3(.93,.98,1.)*(1.-.105*r), 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -98,7 +113,8 @@ export class MirrorSystem {
       depthWrite: false,
     });
 
-    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.blitMaterial);
+    const quad = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), this.blitMaterial, 3);
+    quad.frustumCulled = false;
     this.blitScene.add(quad);
 
     const makeChannel = (
@@ -109,7 +125,9 @@ export class MirrorSystem {
       localPos: THREE.Vector3,
       localLookAt: THREE.Vector3,
     ): MirrorChannel => {
-      const cam = new THREE.PerspectiveCamera(fov, width / height, 0.25, initialQuality.farClip * 0.65);
+      const cam = new THREE.PerspectiveCamera(fov, width / height, 0.25, Math.min(325,initialQuality.farClip * 0.65));
+      // 0 为共享主体，3 仅主摄像机，4 为后视镜专用替身。始终保留三路真实车流。
+      cam.layers.set(0);
       cam.layers.enable(4);
       const rt = viewer.createRenderTarget(width, height, false, false, 0, false, true);
       return { key, camera: cam, target: rt, localPos, localLookAt };
@@ -142,6 +160,9 @@ export class MirrorSystem {
         new THREE.Vector3(7.65, 0.17, 22),
       ),
     ];
+    this.blitMaterial.uniforms.centerMap!.value = this.channels[0]!.target.texture;
+    this.blitMaterial.uniforms.leftMap!.value = this.channels[1]!.target.texture;
+    this.blitMaterial.uniforms.rightMap!.value = this.channels[2]!.target.texture;
     // 车门上的实体镜面采样对应侧镜。共用现有离屏目标，避免额外两次场景绘制。
     this.sideFeed = new THREE.ShaderMaterial({
       uniforms: {
@@ -212,27 +233,41 @@ export class MirrorSystem {
         height: r.height,
       };
     }
+    this.viewport.set(cRect.width,cRect.height);
+    this.channels.forEach((channel,i) => {
+      const r = this.slotRects[channel.key];
+      const rect = this.rects[i]!;
+      if (!r || r.width<4 || r.height<4) rect.set(0,0,0,0);
+      else rect.set(Math.floor(r.left-cRect.left),Math.floor(cRect.bottom-r.bottom),
+        Math.ceil(r.width),Math.ceil(r.height));
+    });
     this.rectsDirty = false;
   }
 
-  /** 镜面使用线性离屏目标。加载期间先用中央镜绘制车模，三面镜共用这批材质程序。 */
-  prepareTraffic(models: THREE.Object3D): void {
+  /** 主画布与线性离屏目标各预热一次。compile 会访问隐藏的材质，也会忽略层过滤，
+   * 因此只收集镜面需要的对象引用，避免为车内饰和近景高模编译离屏变体。 */
+  prepare(carRoot: THREE.Object3D): void {
     const { renderer, scene } = this.viewer;
     const mirror = this.channels[0]!;
     const previous = renderer.getRenderTarget();
-    const hidden = models.children.filter(model => !model.visible);
-    const updateShadows = renderer.shadowMap.autoUpdate;
+    renderer.compile(scene,this.viewer.camera);
+    renderer.compile(this.outline,this.viewer.camera,scene);
+    renderer.compile(this.blitScene,this.blitCamera);
+    const feed = new THREE.Group();
+    feed.children.push(this.outline);
+    for (const root of scene.children) {
+      if (root === carRoot) continue;
+      root.traverse(node => {
+        if (!node.layers.test(mirror.camera.layers)) return;
+        if (node instanceof THREE.Mesh || node instanceof THREE.Line ||
+            node instanceof THREE.Sprite || node instanceof THREE.Points) feed.children.push(node);
+      });
+    }
     try {
-      for (const model of hidden) model.visible = true;
-      mirror.camera.position.set(0, 2, 14);
-      mirror.camera.lookAt(0, 1, 0);
-      renderer.shadowMap.autoUpdate = false;
       renderer.setRenderTarget(mirror.target);
-      renderer.render(scene, mirror.camera);
+      renderer.compile(feed,mirror.camera,scene);
     } finally {
       renderer.setRenderTarget(previous);
-      renderer.shadowMap.autoUpdate = updateShadows;
-      for (const model of hidden) model.visible = false;
     }
   }
 
@@ -267,13 +302,35 @@ export class MirrorSystem {
     this.frameCounter++;
     const wasCarVisible = carRoot.visible;
 
-    // 1. 离屏更新三面镜 RenderTarget（临时隐藏自车壳避免挡住镜面视野）
+    // 主镜头已经更新整棵场景树，三个独立相机只需要各自的新矩阵。
+    const scene = this.viewer.scene;
+    const updateWorld = scene.matrixWorldAutoUpdate;
+    const previous = renderer.getRenderTarget();
+    scene.matrixWorldAutoUpdate = false;
     carRoot.visible = false;
     const prevShadowAuto = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;
 
-    for (let i = 0; i < this.channels.length; i++) {
-      const ch = this.channels[i]!;
+    try {
+      this.updateTargets(renderer,carRoot);
+    } finally {
+      scene.matrixWorldAutoUpdate = updateWorld;
+      renderer.shadowMap.autoUpdate = prevShadowAuto;
+      carRoot.visible = wasCarVisible;
+      renderer.setRenderTarget(previous);
+    }
+    // 三个独立光学机位共用一次合成，顶点阶段映射至 CSS 槽位，省去逐镜切视口与裁剪。
+    const prevAutoClear = renderer.autoClear;
+    try {
+      renderer.autoClear = false;
+      renderer.render(this.blitScene,this.blitCamera);
+    } finally {
+      renderer.autoClear = prevAutoClear;
+    }
+  }
+
+  private updateTargets(renderer: THREE.WebGLRenderer, carRoot: THREE.Object3D): void {
+    for (const ch of this.channels) {
       const rect = this.slotRects[ch.key];
       if (!rect || rect.width < 4 || rect.height < 4) continue;
 
@@ -298,39 +355,10 @@ export class MirrorSystem {
         ch.camera.lookAt(this.tmpWorldLook);
 
         renderer.setRenderTarget(ch.target);
-        renderer.clear();
+        if (!renderer.autoClear) renderer.clear();
         renderer.render(this.viewer.scene, ch.camera);
       }
     }
-
-    renderer.shadowMap.autoUpdate = prevShadowAuto;
-    carRoot.visible = wasCarVisible;
-
-    // 2. 将三面镜翻转后按缓存矩形坐标绘制到主画布顶层
-    renderer.setRenderTarget(null);
-    const prevAutoClear = renderer.autoClear;
-    renderer.autoClear = false;
-    renderer.setScissorTest(true);
-
-    for (const ch of this.channels) {
-      const rect = this.slotRects[ch.key];
-      if (!rect || rect.width < 4 || rect.height < 4) continue;
-
-      const vx = Math.floor(rect.left - canvasRect.left);
-      const vy = Math.floor(canvasRect.height - (rect.bottom - canvasRect.top));
-      const vw = Math.ceil(rect.width);
-      const vh = Math.ceil(rect.height);
-
-      renderer.setViewport(vx, vy, vw, vh);
-      renderer.setScissor(vx, vy, vw, vh);
-      this.blitMaterial.uniforms.tMirror!.value = ch.target.texture;
-      this.blitMaterial.uniforms.size!.value.set(vw,vh);
-      renderer.render(this.blitScene, this.blitCamera);
-    }
-
-    renderer.setScissorTest(false);
-    renderer.setViewport(0, 0, canvasRect.width, canvasRect.height);
-    renderer.autoClear = prevAutoClear;
   }
 
   dispose(): void {
@@ -343,7 +371,12 @@ export class MirrorSystem {
     for (const ch of this.channels) {
       ch.target.dispose();
     }
+    const quad = this.blitScene.children[0] as THREE.InstancedMesh;
+    quad.geometry.dispose();
+    quad.dispose();
     this.blitMaterial.dispose();
+    this.outline.geometry.dispose();
+    this.outline.material.dispose();
     this.sideFeed.dispose();
   }
 }

@@ -4,7 +4,7 @@ import { BIOME_LENGTH, BIOMES, TUNNEL_CENTER_PHASE, TUNNEL_HALF_LENGTH, biomeAt,
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../../core/world/HighwayConfig';
 import { billboardOffset, bridgeAt, farmlandAt, tunnelAt } from './Scenery';
 import { StaticBatch } from './StaticBatch';
-import { skyHaze, type Landscape } from './Landscape';
+import { RoadLight, skyHaze, type Landscape } from './Landscape';
 
 const {chunkLength} = HIGHWAY_SPEC;
 const cycle = BIOME_LENGTH*BIOMES.length;
@@ -109,9 +109,64 @@ function slope(key: number,textured: boolean, trees: Canopy[], interchange: bool
 
 // 图集中的独立边界和树干位置，以源图左上角为原点。边缘留出透明采样区。
 const species = [
-  [78,4,801,510,426],[1030,3,1249,513,1140],
+  [78,4,801,510,426],[1032,3,1247,513,1140],
   [161,518,687,1019,432],[818,516,1495,1020,1150],
 ] as const;
+
+/** 局部横坐标、高度和树干相位与图集 UV 分离，风相位不受换原点和镜头影响。 */
+class FoliageBatch extends StaticBatch {
+  private readonly crowns: number[] = [];
+
+  strip(x: number,y: number,z: number,dx: number,dz: number,h: number,id: number,
+    low: number,high: number,inset: number,base: THREE.Color,crown: THREE.Color): void {
+    const [left,top,right,bottom,stem] = species[id]!;
+    const l = left+(right-left)*inset, r = right-(right-left)*inset;
+    const x0 = x+dx*(l-stem), x1 = x+dx*(r-stem);
+    const z0 = z+dz*(l-stem), z1 = z+dz*(r-stem);
+    const y0 = y+h*low, y1 = y+h*high;
+    this.quad([x0,y0,z0],[x1,y0,z1],[x1,y1,z1],[x0,y1,z0],
+      base.clone().lerp(crown,low),base.clone().lerp(crown,high),
+      l/1536,1-(bottom-low*(bottom-top))/1024,r/1536,1-(bottom-high*(bottom-top))/1024);
+    const phase = x*1.28+z*.73, edge = 1-2*inset;
+    this.crowns.push(-edge,low,phase,edge,low,phase,edge,high,phase,-edge,high,phase);
+  }
+
+  override geometry(): THREE.BufferGeometry {
+    const geometry = super.geometry();
+    geometry.setAttribute('canopy',new THREE.Float32BufferAttribute(this.crowns,3));
+    return geometry;
+  }
+}
+
+/** 交叉片不能直接用平面法线。用冠层坐标估计圆冠方向，半球光和包裹漫反射都在顶点算。 */
+function shadeLeaves(mat: THREE.Material, light: RoadLight, depth = false): void {
+  mat.customProgramCacheKey = () => depth ? 'canopy-wind-depth-v1' : 'canopy-wrap-v1';
+  mat.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms,{
+      uTime:light.time, uWind:light.wind, uSunDir:light.sunDir, uSun:light.sunlight,
+      uSky:light.skylight, uEarth:light.ground, uDusk:light.dusk, uNight:light.night,
+    });
+    shader.vertexShader = `
+      attribute vec3 canopy;
+      uniform float uTime, uWind, uDusk, uNight;
+      uniform vec3 uSunDir, uSun, uSky, uEarth;
+    `+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      float tip = canopy.y*canopy.y;
+      transformed.x += tip*uWind*sin(uTime*1.37+canopy.z);
+      ${depth ? '' : `
+        vec3 eye = normalize(cameraPosition - (modelMatrix*vec4(position,1.)).xyz);
+        vec3 softN = normalize(vec3(normal.z,0.,-normal.x)*canopy.x
+                              +vec3(0.,canopy.y*1.32-.38,0.)+eye*.68);
+        float wrap = clamp((dot(softN,uSunDir)+.56)/1.56,0.,1.);
+        float back = max(0.,dot(-eye,uSunDir));
+        vec3 hemi = mix(uEarth,uSky,.38+.62*canopy.y);
+        vec3 rim = vec3(1.,.76,.39)*back*back*tip*(.6+uDusk);
+        vColor.rgb *= (hemi*.96 + uSun*(.23+wrap*.84+rim)) * (1.-uNight*.43);
+      `}
+    `);
+  };
+}
 
 function fallbackTrees(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -143,21 +198,26 @@ export class Terrain {
   );
   private readonly grass: THREE.MeshLambertMaterial;
   private readonly leaves: THREE.MeshBasicMaterial;
+  private readonly treeDepth: THREE.MeshDepthMaterial;
 
-  constructor(maps: Landscape) {
+  constructor(maps: Landscape, light = new RoadLight()) {
     this.mirrorFields.layers.set(4);
     this.mirrorFields.position.y = -0.25;
     this.grass = new THREE.MeshLambertMaterial({map:maps.embankment ?? null,vertexColors:true});
     this.leaves = new THREE.MeshBasicMaterial({
       map:maps['roadside-trees'] ?? fallbackTrees(),vertexColors:true,side:THREE.DoubleSide,
-      alphaTest:0.32,toneMapped:false,
+      alphaTest:0.32,toneMapped:true,
     });
-    skyHaze(this.grass,maps['day-sky']);
-    skyHaze(this.leaves,maps['day-sky']);
+    this.treeDepth = new THREE.MeshDepthMaterial({
+      map:this.leaves.map,alphaTest:this.leaves.alphaTest,side:THREE.DoubleSide,depthPacking:THREE.RGBADepthPacking,
+    });
+    shadeLeaves(this.leaves,light);
+    shadeLeaves(this.treeDepth,light,true);
+    skyHaze(this.grass,maps['day-sky'],light);
+    skyHaze(this.leaves,maps['day-sky'],light);
   }
 
-  setLight(dusk: number, night: number): void {
-    this.leaves.color.setRGB(1 - .89 * night, 1 - .31 * dusk - .83 * night, 1 - .5 * dusk - .45 * night);
+  setLight(night: number): void {
     this.mirrorFields.material.color.setRGB(.13 - .11 * night, .17 - .136 * night, .06 + .02 * night);
   }
 
@@ -169,9 +229,10 @@ export class Terrain {
     if (covered) {
       const cover = new THREE.Mesh(tunnelHill(key),this.grass);
       cover.receiveShadow = true;
+      cover.renderOrder = 3;
       result.add(cover);
     }
-    const near = new StaticBatch(), far = new StaticBatch();
+    const near = new FoliageBatch(), shrubs = new FoliageBatch(), far = new FoliageBatch();
     const rng = new SeededRandom(2314+key*911);
     const rand = (a: number,b: number) => rng.range(a,b);
     const midpoint = (key+0.5)*chunkLength;
@@ -180,7 +241,7 @@ export class Terrain {
     const tree = (x: number,z: number,h: number,id: number,close: boolean,bush = false) => {
       if (interchange && x > 0 && x < 58) return;
       if (posterZ !== null && x > 0 && abs(z-posterZ) < 12) x = Math.max(x,26);
-      const [left,top,right,bottom,stem] = species[id]!;
+      const [,top,,bottom] = species[id]!;
       const ground = terrainHeight(x,midpoint-z);
       const baseY = covered ? Math.max(rockHeight(x,midpoint-z),ground) : ground;
       if (close && !bush && baseY===ground) canopies.push({x,z,radius:2.8+0.29*h});
@@ -189,15 +250,16 @@ export class Terrain {
       const base = new THREE.Color(0x858d87).multiplyScalar(rand(0.55,1.16));
       const crown = new THREE.Color(rng.pick([0xdeeced,0xe6fdfa,0xe1edff,0xf9f6ed])!)
         .multiplyScalar(rand(0.66,1.05));
-      const batch = close ? near : far;
+      const batch = bush ? shrubs : close ? near : far;
       // 两片冠层绕同一根枝干交叉。第二片从冠下缘开始，避免出现并排树干。
       const leaf = (a: number, cut: number) => {
         const dx = cos(a)*scale, dz = sin(a)*scale;
-        const l = left-stem,r = right-stem;
-        const low = y+h*cut,high = y+h;
-        batch.quad([x+dx*l,low,z+dz*l],[x+dx*r,low,z+dz*r],
-          [x+dx*r,high,z+dz*r],[x+dx*l,high,z+dz*l],base,crown,
-          left/1536,1-(bottom-cut*(bottom-top))/1024,right/1536,1-top/1024);
+        // 图集下方 10% 只剩树干，顶部 20% 两侧透明。矮灌木埋入土坡的下沿不送入光栅化。
+        const strip = (low: number,high: number,inset: number) =>
+          batch.strip(x,y,z,dx,dz,h,id,low,high,inset,base,crown);
+        if (cut===0 && !bush) strip(0,.1,.35);
+        strip(Math.max(bush ? .26 : .1,cut),.8,0);
+        strip(.8,1,id === 1 ? .1 : .15);
       };
       const angle = Math.sign(x)*rand(0.42,0.89);
       leaf(angle,0);
@@ -229,13 +291,21 @@ export class Terrain {
     }
     const earth = new THREE.Mesh(slope(key,!!this.grass.map,canopies,interchange),this.grass);
     earth.receiveShadow = true;
+    earth.renderOrder = 3;
     earth.layers.set(3);
     result.add(earth,this.mirrorFields.clone());
     const trees = near.mesh(this.leaves);
+    trees.renderOrder = 4;
     trees.castShadow = true;
+    trees.customDepthMaterial = this.treeDepth;
+    const bushes = shrubs.mesh(this.leaves,3);
+    bushes.name = 'shrubs';
+    bushes.renderOrder = 4;
+    bushes.castShadow = false;
     const forest = far.mesh(this.leaves,3);
     forest.name = 'forest';
-    result.add(trees,forest);
+    forest.renderOrder = 5;
+    result.add(trees,bushes,forest);
     return {group:result,forest};
   }
 }

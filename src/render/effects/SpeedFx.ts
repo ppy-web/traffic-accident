@@ -21,24 +21,26 @@ export class SpeedFx {
   private readonly passedIds = new Map<number, number>();
   private kickX = 0;
   private jointImpulse = 0;
-  private lastJointIndex = -1;
   private prevTunnelCover = 0;
   private tunnelDark = 0;
   private tunnelFlash = 0;
   private lastPlayerS = NaN;
+  private lastTime = NaN;
   private phase = 0;
 
   // 单通道后处理资源（仅 Q2+ 按需初始化，在 MirrorComponent 之前执行）
   private fbTex: THREE.FramebufferTexture | null = null;
   private fbW = 0;
   private fbH = 0;
-  private postScene: THREE.Scene | null = null;
-  private postCam: THREE.OrthographicCamera | null = null;
-  private postMat: THREE.ShaderMaterial | null = null;
+  private readonly postScene = new THREE.Scene();
+  private readonly postCam = new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+  private readonly postMat = radialBlur();
+  private readonly quad = new THREE.Mesh(new THREE.PlaneGeometry(2,2),this.postMat);
   private readonly copyOrigin = new THREE.Vector2(0, 0);
   private readonly drawSize = new THREE.Vector2();
 
   constructor() {
+    this.postScene.add(this.quad);
     const geo = new THREE.BoxGeometry(0.022, 0.022, 1);
     const mat = new THREE.MeshBasicMaterial({
       color: 0xeef8ff,
@@ -65,6 +67,11 @@ export class SpeedFx {
     }
   }
 
+  /** 启动只编译程序，真正进入高速时再按当前分辨率分配拷贝纹理。 */
+  prepare(renderer: THREE.WebGLRenderer): void {
+    renderer.compile(this.postScene,this.postCam);
+  }
+
   /** 返回当前归一化高速强度（105→249 km/h）与极速段强度（165→249 km/h） */
   intensity(speedKmh: number): { s01: number; high01: number } {
     const scale = this.reducedMotion ? 0.25 : 1;
@@ -85,20 +92,23 @@ export class SpeedFx {
     const speedKmh = state.pose.speedKmh;
     const { s01 } = this.intensity(speedKmh);
     const d = Math.min(dt, 0.05);
-    this.phase += d * (1 + s01 * 2.8);
-
-    // 1. 伸缩缝“咯噔”感（每 36 米一次轻微垂向脉冲）
-    const playerS = state.originOffsetZ - state.pose.position.z;
-    const jointIndex = Math.floor(playerS / 36);
-    if (activeDrive && speedKmh > 95 && this.lastJointIndex >= 0 && jointIndex > this.lastJointIndex) {
-      this.jointImpulse = Math.min(1, 0.35 + s01 * 0.65);
-    }
-    this.lastJointIndex = jointIndex;
-    this.jointImpulse *= Math.exp(-18 * d);
+    const playerS = state.originOffsetZ-state.pose.position.z;
+    const jumped = Number.isNaN(this.lastPlayerS) || Math.abs(playerS-this.lastPlayerS)>35 ||
+      state.simTime<this.lastTime || state.simTime-this.lastTime>.4;
+    this.lastTime = state.simTime;
+    // 与沥青横缝共用绝对坐标。回拖和浮动原点平移不累加抖动相位。
+    this.phase = state.simTime + playerS*.039;
+    const driven = state.originOffsetZ-carRoot.position.z;
+    const sinceJoint = THREE.MathUtils.euclideanModulo(driven,36);
+    this.jointImpulse = activeDrive && !this.reducedMotion && speedKmh>95 && !state.pose.reversing
+      ? (.35+.65*s01)*Math.exp(-18*sinceJoint*3.6/speedKmh) : 0;
 
     // 2. 擦肩超车侧向气流推力
-    this.kickX *= Math.exp(-11 * d);
-    if (activeDrive && speedKmh >= 110) {
+    if (jumped || !activeDrive || this.reducedMotion) {
+      this.kickX = 0;
+      this.passedIds.clear();
+    } else this.kickX *= Math.exp(-11*d);
+    if (activeDrive && !jumped && !this.reducedMotion && speedKmh >= 110) {
       for (const car of state.traffic) {
         const ds = car.s - playerS;
         const dx = car.x - state.pose.position.x;
@@ -118,11 +128,10 @@ export class SpeedFx {
     // 3. I 险情与隧道明暗视觉适应（全画质档均可见）：
     //    - 进隧道瞬间：眼睛刚从刺眼阳光切进昏暗灯光，短暂暗适应后慢慢恢复
     //    - 出隧道瞬间：刚冲出隧道被强光闪眼，随后视野慢慢恢复清晰
-    const jumped = Number.isNaN(this.lastPlayerS) || Math.abs(playerS - this.lastPlayerS) > 35;
     if (activeDrive) {
       if (jumped && state.replay) {
         // 回放拖动直接跳转时，按距洞口距离还原暗适应/强光闪眼程度
-        const tunnel = nextTunnelBounds(playerS);
+        const tunnel = nextTunnelBounds(playerS-78);
         const intoTunnel = playerS - tunnel.enterS;
         const outOfTunnel = playerS - tunnel.exitS;
         this.tunnelDark = intoTunnel >= -4 && intoTunnel <= 62
@@ -131,7 +140,9 @@ export class SpeedFx {
         this.tunnelFlash = outOfTunnel >= -4 && outOfTunnel <= 78
           ? Math.max(0, 1 - Math.max(0, outOfTunnel) / 78) * 0.92
           : 0;
-      } else if (!jumped) {
+      } else if (jumped) {
+        this.tunnelDark = this.tunnelFlash = 0;
+      } else {
         if (this.prevTunnelCover < 0.32 && tunnelCover >= 0.32) {
           this.tunnelDark = 1.0;
           this.tunnelFlash = 0;
@@ -194,25 +205,24 @@ export class SpeedFx {
     tireBlowout = false,
     blowoutSide: -1 | 1 = 1,
   ): void {
-    if (!activeDrive) return;
+    if (!activeDrive || this.reducedMotion) return;
     const { s01, high01 } = this.intensity(speedKmh);
-    const scale = this.reducedMotion ? 0.2 : 1;
 
     // 伸缩缝垂向“咯噔”
     if (this.jointImpulse > 0.01) {
-      camera.translateY(Math.sin(this.jointImpulse * Math.PI) * 0.016 * scale);
+      camera.translateY(Math.sin(this.jointImpulse * Math.PI) * 0.016);
     }
 
     // 超车侧向气流推力
     if (Math.abs(this.kickX) > 0.01) {
-      camera.translateX(this.kickX * 0.038 * scale);
-      camera.rotateZ(-this.kickX * 0.0055 * scale);
+      camera.translateX(this.kickX * 0.038);
+      camera.rotateZ(-this.kickX * 0.0055);
     }
 
     // D 险情：爆胎后的瘪胎重拍颠簸与车身歪斜感
     if (tireBlowout && speedKmh > 15) {
       const thumpT = this.phase * 14;
-      const amp = Math.min(1, speedKmh / 100) * scale;
+      const amp = Math.min(1, speedKmh / 100);
       camera.translateY(Math.sin(thumpT) * 0.022 * amp);
       camera.translateX(Math.cos(thumpT * 0.5) * 0.014 * amp);
       camera.rotateZ((-blowoutSide * 0.018 + Math.sin(thumpT) * 0.009) * amp);
@@ -252,99 +262,92 @@ export class SpeedFx {
       this.fbH = h;
     }
 
-    if (!this.postScene || !this.postCam || !this.postMat) {
-      this.postScene = new THREE.Scene();
-      this.postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-      this.postMat = new THREE.ShaderMaterial({
-        depthTest: false,
-        depthWrite: false,
-        uniforms: {
-          tDiffuse: { value: this.fbTex },
-          uStrength: { value: 0 },
-          uChroma: { value: 0 },
-          uVignette: { value: 0 },
-          uTime: { value: 0 },
-        },
-        vertexShader: `
-          varying vec2 vUv;
-          void main() {
-            vUv = uv;
-            gl_Position = vec4(position.xy, 0.0, 1.0);
-          }
-        `,
-        fragmentShader: `
-          uniform sampler2D tDiffuse;
-          uniform float uStrength;
-          uniform float uChroma;
-          uniform float uVignette;
-          uniform float uTime;
-          varying vec2 vUv;
-
-          void main() {
-            vec2 center = vec2(0.5, 0.46);
-            vec2 delta = vUv - center;
-            float dist = length(delta);
-            // 中央清晰区保留视野，外围按径向拉伸模糊
-            float edge = smoothstep(0.24, 0.88, dist);
-            vec2 stepVec = delta * (uStrength * edge * 0.026);
-
-            vec3 col = texture2D(tDiffuse, vUv).rgb * 0.28;
-            col += texture2D(tDiffuse, vUv - stepVec * 0.4).rgb * 0.22;
-            col += texture2D(tDiffuse, vUv - stepVec * 0.85).rgb * 0.18;
-            col += texture2D(tDiffuse, vUv - stepVec * 1.35).rgb * 0.14;
-            col += texture2D(tDiffuse, vUv - stepVec * 1.95).rgb * 0.10;
-            col += texture2D(tDiffuse, vUv - stepVec * 2.65).rgb * 0.08;
-
-            // 极速段边缘微色差
-            if (uChroma > 0.001 && edge > 0.15) {
-              vec2 cOff = delta * (uChroma * edge * 0.009);
-              float r = texture2D(tDiffuse, vUv + cOff).r;
-              float b = texture2D(tDiffuse, vUv - cOff).b;
-              col.r = mix(col.r, r, 0.55);
-              col.b = mix(col.b, b, 0.55);
-            }
-
-            // 屏幕外缘柔和速度线丝纹
-            float angle = atan(delta.y, delta.x);
-            float rays = pow(abs(sin(angle * 38.0 + sin(uTime * 14.0) * 1.6)), 18.0);
-            col += vec3(0.85, 0.94, 1.0) * rays * smoothstep(0.52, 0.92, dist) * uStrength * 0.16;
-
-            // 柔和暗角聚焦前方道路
-            float vig = 1.0 - smoothstep(0.42, 1.02, dist) * uVignette;
-            gl_FragColor = vec4(col * vig, 1.0);
-          }
-        `,
-      });
-      this.postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.postMat));
-    }
-
     this.postMat.uniforms.tDiffuse!.value = this.fbTex;
+    this.postMat.uniforms.uSix!.value = qualityTier === 'Q3';
     this.postMat.uniforms.uStrength!.value = blurAmt * (qualityTier === 'Q3' ? 1.0 : 0.72);
     this.postMat.uniforms.uChroma!.value = THREE.MathUtils.clamp((speedKmh - 180) / 69, 0, 1);
     this.postMat.uniforms.uVignette!.value = blurAmt * 0.24;
-    this.postMat.uniforms.uTime!.value = this.phase;
+    this.postMat.uniforms.uRays!.value = Math.sin(this.phase*14)*1.6;
 
     renderer.copyFramebufferToTexture(this.fbTex, this.copyOrigin);
     const prevAutoClear = renderer.autoClear;
-    renderer.autoClear = false;
-    renderer.render(this.postScene, this.postCam);
-    renderer.autoClear = prevAutoClear;
+    try {
+      renderer.autoClear = false;
+      renderer.render(this.postScene, this.postCam);
+    } finally {
+      renderer.autoClear = prevAutoClear;
+    }
   }
 
   reset(): void {
     this.passedIds.clear();
     this.kickX = 0;
     this.jointImpulse = 0;
-    this.lastJointIndex = -1;
     this.tunnelDark = 0;
     this.tunnelFlash = 0;
-    this.lastPlayerS = NaN;
+    this.lastPlayerS = this.lastTime = NaN;
+    this.phase = this.prevTunnelCover = 0;
   }
 
   dispose(): void {
     this.fbTex?.dispose();
     this.fbTex = null;
-    this.postMat?.dispose();
-    this.postMat = null;
+    this.postMat.dispose();
+    this.quad.geometry.dispose();
   }
+}
+
+/** 中央区域只需原图。Q2 复用四个样本的红蓝通道，切档仅改变 uniform。 */
+function radialBlur(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    depthTest:false,depthWrite:false,
+    uniforms:{
+      tDiffuse:{value:null}, uStrength:{value:0}, uChroma:{value:0},
+      uVignette:{value:0}, uRays:{value:0}, uSix:{value:false},
+    },
+    vertexShader:`
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = vec4(position.xy,0.,1.);
+      }`,
+    fragmentShader:`
+      uniform sampler2D tDiffuse;
+      uniform float uStrength,uChroma,uVignette,uRays;
+      uniform bool uSix;
+      varying vec2 vUv;
+      void main() {
+        vec2 delta = vUv-vec2(.5,.46);
+        float dist = length(delta);
+        vec3 base = texture2D(tDiffuse,vUv).rgb;
+        if (dist<=.24) {
+          gl_FragColor = vec4(base,1.);
+          return;
+        }
+        float edge = smoothstep(.24,.88,dist);
+        vec2 stepVec = delta*(uStrength*edge*.026);
+        vec3 a = texture2D(tDiffuse,vUv-stepVec*.4).rgb;
+        vec3 b = texture2D(tDiffuse,vUv-stepVec*.85).rgb;
+        vec3 c = texture2D(tDiffuse,vUv-stepVec*1.35).rgb;
+        vec3 col = base*.28+a*.22+b*.18+c*.14;
+        if (uSix) {
+          col += texture2D(tDiffuse,vUv-stepVec*1.95).rgb*.10;
+          col += texture2D(tDiffuse,vUv-stepVec*2.65).rgb*.08;
+          if (uChroma>.001 && edge>.15) {
+            vec2 cOff = delta*(uChroma*edge*.009);
+            col.r = mix(col.r,texture2D(tDiffuse,vUv+cOff).r,.55);
+            col.b = mix(col.b,texture2D(tDiffuse,vUv-cOff).b,.55);
+          }
+        } else {
+          col /= .82;
+          col.rb = mix(col.rb,vec2(base.r,b.b),.47*uChroma*edge);
+        }
+        if (dist>.52) {
+          float rays = pow(abs(sin(atan(delta.y,delta.x)*38.+uRays)),18.);
+          col += vec3(.85,.94,1.)*rays*smoothstep(.52,.92,dist)*uStrength*.16;
+        }
+        float vig = 1.-smoothstep(.42,1.02,dist)*uVignette;
+        gl_FragColor = vec4(col*vig,1.);
+      }`,
+  });
 }

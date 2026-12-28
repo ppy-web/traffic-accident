@@ -33,7 +33,6 @@ import { MirrorSystem } from './render/mirrors/MirrorSystem';
 import { QUALITY_PRESETS, QualityManager } from './render/quality/QualityManager';
 import { CarView } from './render/views/CarView';
 import { daylight, loadBillboards, loadLandscape } from './render/views/Landscape';
-import { tunnelCover } from './render/views/Scenery';
 import { HighwayView } from './render/views/HighwayView';
 import { GameHud } from './ui/GameHud';
 import { PerfOverlay } from './ui/PerfOverlay';
@@ -264,10 +263,9 @@ async function bootstrap(): Promise<void> {
     uiStore.patch({ loadingProgress: 0.62, loadingStatus: 'loadStep2' });
     // 车内仪表与道路贴图也需要 Canvas。初始化失败时沿用双语重试界面。
     const maps = await landscape;
-    const carView = new CarView(maps['roadside-trees']);
     const roadView = new HighwayView(maps);
+    const carView = new CarView(maps['roadside-trees'],roadView.light);
     const trafficView = new TrafficView();
-    trafficView.candidates.warm();
     const canvas = document.getElementById('canvas') as HTMLCanvasElement;
     // WebGL 上下文创建后不能切换 MSAA。小屏按最高档的像素数估算，限制平板显存开销。
     const maxPixels = window.innerWidth * window.innerHeight *
@@ -296,8 +294,16 @@ async function bootstrap(): Promise<void> {
     viewer.camera.layers.enable(3);
 
     // 4. 日间光照与相机方向一致的天空、环境反射
-    const light = daylight(viewer.scene,viewer.renderer,maps);
+    const light = daylight(viewer.scene,viewer.renderer,maps,roadView.light);
     const sunLight = light.sun;
+
+    // 与车模并行异步加载。大图提前上传，避免在高速驶近首块广告牌时阻塞绘制。
+    const readyViewer = viewer;
+    void loadBillboards(id => assets.getEntry(id)?.path).then(list => {
+      if (viewer !== readyViewer || !list.length) return;
+      for (const map of list) readyViewer.renderer.initTexture(map);
+      roadView.setBillboards(list);
+    });
 
     // 5. 加载站内 Draco 压缩写实车模（失败自动降级本地简模，不阻塞开玩）
     uiStore.patch({ loadingProgress: 0.82, loadingStatus: 'loadStep1' });
@@ -307,7 +313,7 @@ async function bootstrap(): Promise<void> {
     const [glbLoaded, trafficLoaded] = await Promise.all([
       carView.loadGlbModel(viewer, sedanEntry?.path ?? './assets/models/player-sedan-draco.glb'),
       trafficView.models.load(viewer, truckEntry?.path ?? './assets/models/traffic-truck-mobile.glb',
-        assets.getEntry('traffic-sedan')?.path ?? './assets/models/traffic-sedan.glb'),
+        assets.getEntry('traffic-sedan')?.path ?? './assets/models/traffic-sedan.glb',roadView.light),
     ]);
     let lightModelPromise: Promise<void> | null = null;
     const ensureLightModel = () => {
@@ -315,6 +321,7 @@ async function bootstrap(): Promise<void> {
       lightModelPromise = viewer.resources.load<GLTFAsset>({ url: mobileUrl })
         .then(asset => {
           carView.addLightModel(asset.scene);
+          roadView.light.reflect(carView.root);
           carView.setDetail(quality.preset.tier === 'Q1' || quality.preset.tier === 'Q0');
         })
         .catch(() => { lightModelPromise = null; });
@@ -349,9 +356,9 @@ async function bootstrap(): Promise<void> {
     });
 
     quality.applyToViewer(viewer);
+    roadView.light.reflect(carView.root);
+    roadView.light.reflect(trafficView.root);
     viewer.scene.add(trafficView.root);
-    void viewer.compiler.add(trafficView.candidates.root).catch(error => console.warn('[Candidate precompile]', error));
-    mirrors.prepareTraffic(trafficView.models.root);
 
     // 7. 对齐首帧姿态并按 architecture.md §3.2 的固定顺序挂载 xviewer 组件
     const initialState = activeSim.getReadonlyState();
@@ -360,9 +367,10 @@ async function bootstrap(): Promise<void> {
     if (viewer.camera instanceof THREE.PerspectiveCamera) {
       cameraRig.snap(carView.root, viewer.camera, activeSim.spec);
     }
-    carView.warmCockpit(viewer);
     viewer.scene.add(roadView.root);
-    roadView.update(carView.root.position.z, 0);
+    roadView.prepare(carView.root.position.z);
+    // compile 只遍历表面材质。把路段一起放进预热绘制，覆盖树冠的自定义深度材质。
+    trafficView.models.warm(viewer.renderer, () => carView.warmCockpit(readyViewer));
 
     input.attach(window);
     gamepadNav.attach(window);
@@ -423,12 +431,12 @@ async function bootstrap(): Promise<void> {
       mirrors,
       quality,
       uiStore,
-      updateLighting: (s, speedKmh, exposureBoost, weather, time) => {
-        const cover = roadView.inInterchange ? 0 : tunnelCover(s);
+      updateLighting: (s, speedKmh, exposureBoost, weather, time, showroom) => {
+        const cover = showroom ? 0 : roadView.shelterAt(s);
         const maxFar = Math.min(quality.preset.farClip * 0.85, 460);
-        light.update(carView.root.position, cover, s, speedKmh, maxFar, weather, time);
+        light.update(carView.root.position, cover, s, speedKmh, maxFar, weather, time, uiStore.snapshot.reducedMotion);
         if (viewer) viewer.renderer.toneMappingExposure = Math.max(0.32, Math.min(2.15, 1.05 + exposureBoost));
-        carView.setReflections(cover, s);
+        carView.setReflections(cover,s,quality.preset.tier!=='Q0',uiStore.snapshot.reducedMotion,showroom);
       },
       latestInput: {
         controls: { throttle: 0, brake: 0, steer: 0 },
@@ -449,10 +457,13 @@ async function bootstrap(): Promise<void> {
 
     viewer.add(new InputComponent(ctx));
     viewer.add(new SimulationComponent(ctx));
-    viewer.add(new PresenterComponent(ctx));
+    const presenter = new PresenterComponent(ctx);
+    mirrorComponent = new MirrorComponent(ctx);
+    mirrorComponent.prepare(viewer.scene,viewer.renderer);
+    presenter.prepare(viewer.scene,viewer.renderer);
+    viewer.add(presenter);
     viewer.add(new CameraRigComponent(ctx));
     viewer.add(new SpeedPostComponent(ctx));
-    mirrorComponent = new MirrorComponent(ctx);
     viewer.add(mirrorComponent);
     const adjustQuality = (direction: -1 | 1) => {
       const screen = uiStore.snapshot;
@@ -473,13 +484,10 @@ async function bootstrap(): Promise<void> {
       const { installBenchmark } = await import('../tests/e2e/benchmarkDriver');
       installBenchmark(ctx, viewer);
     }
+    mirrors.prepare(carView.root);
     viewer.start();
     perfOverlay?.setBootMs(performance.now());
     uiStore.patch({ loading: false, loadingProgress: 1, loadingStatus: 'loadReady' });
-    // 首屏完成后再后台拉取跨路海报贴图，避免 ~1 MB 非首屏大图阻塞进入首页
-    void loadBillboards(id => assets.getEntry(id)?.path).then(list => {
-      if (list.length) roadView.setBillboards(list);
-    });
 
     // 暴露轻量调试句柄供自动化验收检查组件执行顺序、快照与画质指标
     if (import.meta.env.DEV) window.__M0_DEBUG__ = {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { vehicleGlass } from './vehicleGlass';
+import type { RoadLight } from './Landscape';
 import { bindPolicePaint } from './PoliceCar';
 import { fitSedan, rollWheel, sedanWheels } from './SedanRig';
 import { plateTexture } from './SedanDisplays';
@@ -123,7 +124,28 @@ function truckLampGeometry(): THREE.BufferGeometry {
   ]);
 }
 
-/** 合并静态 GLB 货车中同材质的多个子网格，显著降低单车 Draw Call 且保持外观完全一致。 */
+/** 货车大量螺栓、轮圈和钢梁只有颜色与粗糙度不同，将常量搬入顶点，保留原始法线和几何。 */
+function packedFinish(side: THREE.Side): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({side,vertexColors:true});
+  mat.customProgramCacheKey = () => 'truck-finish-v1';
+  mat.onBeforeCompile = shader => {
+    shader.vertexShader = 'attribute vec2 finishRM; varying vec2 truckRM;\n'+
+      shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntruckRM = finishRM;');
+    shader.fragmentShader = 'varying vec2 truckRM;\n'+shader.fragmentShader
+      .replace('#include <roughnessmap_fragment>','float roughnessFactor = truckRM.x;')
+      .replace('#include <metalnessmap_fragment>','float metalnessFactor = truckRM.y;');
+  };
+  return mat;
+}
+
+function packable(mat: THREE.Material): mat is THREE.MeshStandardMaterial {
+  return mat instanceof THREE.MeshStandardMaterial && !(mat instanceof THREE.MeshPhysicalMaterial) &&
+    !mat.transparent && !mat.vertexColors && !mat.map && !mat.normalMap && !mat.roughnessMap &&
+    !mat.metalnessMap && !mat.emissiveMap && !mat.aoMap && !mat.bumpMap &&
+    mat.emissive.getHex()===0 && mat.name!=='Lamp_Red';
+}
+
+/** 贴图、玻璃、车灯和投影属性不同的部件仍保留各自的材质。 */
 function compactStaticMeshes(root: THREE.Group): void {
   root.updateWorldMatrix(true, true);
   const invRoot = root.matrixWorld.clone().invert();
@@ -131,6 +153,7 @@ function compactStaticMeshes(root: THREE.Group): void {
     material: THREE.Material;
     castShadow: boolean;
     receiveShadow: boolean;
+    packed: boolean;
     meshes: THREE.Mesh[];
   }>();
 
@@ -139,12 +162,15 @@ function compactStaticMeshes(root: THREE.Group): void {
     if (!(node instanceof THREE.Mesh) || Array.isArray(node.material)) return;
     localMat.multiplyMatrices(invRoot, node.matrixWorld);
     if (localMat.determinant() < 0) return;
+    const packed = packable(node.material);
     const attrs = Object.keys(node.geometry.attributes).sort().join(',');
     const indexed = node.geometry.index ? 'I' : 'N';
-    const key = `${node.material.uuid}|${Number(node.castShadow)}${Number(node.receiveShadow)}|${indexed}|${attrs}`;
+    const id = packed ? 'solid-'+node.material.side : node.material.uuid+'-'+attrs;
+    const key = `${id}|${Number(node.castShadow)}${Number(node.receiveShadow)}|${indexed}`;
     let bucket = buckets.get(key);
     if (!bucket) {
       bucket = {
+        packed,
         material: node.material,
         castShadow: node.castShadow,
         receiveShadow: node.receiveShadow,
@@ -162,12 +188,27 @@ function compactStaticMeshes(root: THREE.Group): void {
       const geo = mesh.geometry.clone();
       localMat.multiplyMatrices(invRoot, mesh.matrixWorld);
       geo.applyMatrix4(localMat);
+      if (bucket.packed) {
+        const mat = mesh.material as THREE.MeshStandardMaterial;
+        for (const key of Object.keys(geo.attributes)) {
+          if (key!=='position' && key!=='normal') geo.deleteAttribute(key);
+        }
+        const n = geo.getAttribute('position').count;
+        const color = new THREE.BufferAttribute(new Float32Array(n*3),3);
+        const rm = new THREE.BufferAttribute(new Float32Array(n*2),2);
+        for (let i=0;i<n;i++) {
+          color.setXYZ(i,mat.color.r,mat.color.g,mat.color.b);
+          rm.setXY(i,mat.roughness,mat.metalness);
+        }
+        geo.setAttribute('color',color);
+        geo.setAttribute('finishRM',rm);
+      }
       clones.push(geo);
     }
     const merged = mergeGeometries(clones);
     for (const geo of clones) geo.dispose();
     if (!merged) continue;
-    const combined = new THREE.Mesh(merged, bucket.material);
+    const combined = new THREE.Mesh(merged,bucket.packed ? packedFinish(bucket.material.side) : bucket.material);
     combined.castShadow = bucket.castShadow;
     combined.receiveShadow = bucket.receiveShadow;
     root.add(combined);
@@ -200,8 +241,15 @@ function detailCar(template: THREE.Object3D, truck: boolean, decal?: THREE.Textu
   const lamps: THREE.MeshStandardMaterial[] = [];
   root.traverse(node => {
     if (!(node instanceof THREE.Mesh) || !(node.material instanceof THREE.MeshStandardMaterial)) return;
-    if (node.material instanceof THREE.MeshPhysicalMaterial && node.material.transmission > 0) node.material = vehicleGlass();
     const name = node.material.name;
+    if (name === 'Glass' || name === 'Glass_Dark' ||
+      (node.material instanceof THREE.MeshPhysicalMaterial && node.material.transmission > 0)) {
+      const glass = vehicleGlass();
+      glass.roughness = .125;
+      glass.envMapIntensity = 1.46;
+      glass.opacity = name === 'Glass_Dark' ? .89 : truck ? .62 : .76;
+      node.material = glass;
+    }
     const light = truck ? name === 'Lamp_Red' : name === 'LED_Red';
     const body = !truck && name === 'Coachwork';
     if (body || name === 'Paint_Red' || name === 'Alu') {
@@ -215,6 +263,9 @@ function detailCar(template: THREE.Object3D, truck: boolean, decal?: THREE.Textu
         lamps.push(mat);
       } else {
         mat.map = null;
+        mat.roughness = .24;
+        mat.metalness = .52;
+        mat.envMapIntensity = 1.35;
         paint.push(mat);
       }
       node.material = mat;
@@ -223,10 +274,6 @@ function detailCar(template: THREE.Object3D, truck: boolean, decal?: THREE.Textu
       plate = new THREE.MeshStandardMaterial({ map: decal });
       node.material = plate;
     }
-    if (!truck && name === 'Glass') {
-      node.material = vehicleGlass();
-      node.material.opacity = 0.94;
-    }
     if (!truck && name === 'Lens_Red') {
       node.material = node.material.clone();
       node.material.opacity = 0.42;
@@ -234,7 +281,7 @@ function detailCar(template: THREE.Object3D, truck: boolean, decal?: THREE.Textu
     }
   });
   if (truck) {
-    // 将静态货车按同材质合批，降低近景单车 Draw Call
+    // 合并静态部件，保留可单独控制的刹车灯。
     compactStaticMeshes(root);
     lamps.length = 0;
     root.traverse(node => {
@@ -243,6 +290,8 @@ function detailCar(template: THREE.Object3D, truck: boolean, decal?: THREE.Textu
       }
     });
   }
+  // 按材质合并会创建新网格，分层必须在合并之后执行。
+  root.traverse(node => { if (node instanceof THREE.Mesh) node.layers.set(3); });
   return { root, paint, lamps, plate, wheels: truck ? [] : sedanWheels(model) };
 }
 
@@ -278,7 +327,7 @@ export class TrafficModels {
     const loadGeo = crateGeo.clone().translate(0, 1.84, 3.22);
     this.truckBodies = new THREE.InstancedMesh(
       simplifiedTruckGeometry(),
-      new THREE.MeshStandardMaterial({ vertexColors: true }),
+      new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.55, metalness:.22 }),
       MAX_TRUCKS,
     );
     this.truckLoads = new THREE.InstancedMesh(loadGeo, crateMat, MAX_TRUCKS);
@@ -287,6 +336,8 @@ export class TrafficModels {
       new THREE.MeshBasicMaterial({ toneMapped: false }),
       MAX_TRUCKS,
     );
+    this.truckLamps.setColorAt(0,this.color);
+    this.truckLamps.instanceColor!.setUsage(THREE.DynamicDrawUsage);
     for (const batch of [this.truckBodies, this.truckLoads, this.truckLamps]) {
       batch.frustumCulled = false;
       batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -296,10 +347,13 @@ export class TrafficModels {
     this.root.add(this.crate, this.truckBodies, this.truckLoads, this.truckLamps);
   }
 
-  async load(viewer: Viewer, truckUrl: string, carUrl: string): Promise<boolean> {
+  async load(viewer: Viewer, truckUrl: string, carUrl: string, light?: RoadLight): Promise<boolean> {
     const [truck, car] = await Promise.allSettled([truckUrl, carUrl].map(url => viewer.resources.load<GLTFAsset>({ url })));
     if (truck?.status === 'fulfilled') {
       const model = detailCar(truck.value.scene, true);
+      const proxy = new THREE.Mesh(this.truckBodies.geometry,this.truckBodies.material);
+      proxy.layers.set(4);
+      model.root.add(proxy);
       model.root.visible = false;
       this.root.add(model.root);
       this.truck = model;
@@ -322,8 +376,32 @@ export class TrafficModels {
     }
     // 近车、尾灯与货箱可能在险情中首次进入主相机。提前上传贴图并提交编译，
     // 不等待可选的着色器预热完成，也不因预热失败丢弃已经加载的模型。
+    light?.reflect(this.root);
     void viewer.compiler.add(this.root).catch(error => console.warn('[Traffic precompile]', error));
     return !!this.truck && this.sedans.length > 0;
+  }
+
+  /** 和座舱共用启动时的小裁剪窗口，在此上传近车几何和所有可替换车牌。 */
+  warm(renderer: THREE.WebGLRenderer, draw: () => void): void {
+    for (const plate of this.plates) renderer.initTexture(plate);
+    const hidden: THREE.Object3D[] = [];
+    const culled: THREE.Mesh[] = [];
+    try {
+      for (const model of [this.truck,this.patrol,this.sedans[0]]) {
+        if (!model) continue;
+        if (!model.root.visible) hidden.push(model.root);
+        model.root.visible = true;
+        model.root.traverse(node => {
+          if (!(node instanceof THREE.Mesh) || !node.frustumCulled) return;
+          culled.push(node);
+          node.frustumCulled = false;
+        });
+      }
+      draw();
+    } finally {
+      for (const mesh of culled) mesh.frustumCulled = true;
+      for (const root of hidden) root.visible = false;
+    }
   }
 
   begin(cargo: CargoPose | null, origin: number): void {

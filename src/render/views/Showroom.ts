@@ -20,27 +20,29 @@ export class Showroom {
   private readonly normal = new THREE.Vector3();
 
   constructor() {
-    const key = new THREE.DirectionalLight(0xfff4e2,3.2);
-    key.position.set(-2,6,4);
-    const rim = new THREE.DirectionalLight(0xb8dfff,4.1);
-    rim.position.set(3,3,-5);
+    const key = new THREE.DirectionalLight(0xffefd9,3.35);
+    key.position.set(-3.4,5.2,4);
+    const rim = new THREE.DirectionalLight(0xb9deff,3.7);
+    rim.position.set(3,2.1,-5);
     const floorMap = document.createElement('canvas');
     floorMap.width = floorMap.height = 256;
     const ctx = floorMap.getContext('2d')!;
     const glow = ctx.createRadialGradient(128,128,0,128,128,127);
-    glow.addColorStop(0,'#677d8a');
-    glow.addColorStop(0.48,'#344858');
-    glow.addColorStop(0.78,'#1a2b3733');
+    glow.addColorStop(0,'#536471');
+    glow.addColorStop(.38,'#485d6b');
+    glow.addColorStop(.6,'#293b4bc9');
+    glow.addColorStop(.85,'#19283626');
     glow.addColorStop(1,'#10191f00');
     ctx.fillStyle = glow;
     ctx.fillRect(0,0,256,256);
     const map = new THREE.CanvasTexture(floorMap);
     map.colorSpace = THREE.SRGBColorSpace;
-    const floor = this.floor = new THREE.Mesh(new THREE.PlaneGeometry(7.1,5.0),
+    const floor = this.floor = new THREE.Mesh(new THREE.PlaneGeometry(8.6,7.1),
       new THREE.MeshBasicMaterial({map,transparent:true,toneMapped:false,depthWrite:false}));
     floor.rotation.x = -Math.PI / 2;
     floor.renderOrder = -1;
-    this.scene.add(key,rim,new THREE.HemisphereLight(0xe6f2ff,0x9baeb9,1.4),floor);
+    this.scene.environmentIntensity = .94;
+    this.scene.add(key,rim,new THREE.HemisphereLight(0xd8eaff,0xab9885,1.14),floor);
     let dragX = 0;
     this.slot.addEventListener('pointerdown', e => {
       if (e.target instanceof Element && e.target.closest('button')) return;
@@ -62,6 +64,22 @@ export class Showroom {
       const delta = (e as CustomEvent<number>).detail;
       if (Number.isFinite(delta)) this.angle += delta;
     });
+  }
+
+  /** 展台光源数量与行驶场景不同。预编译时不绘制，导出的多重采样缓冲仍只在保存时分配。 */
+  prepare(renderer: THREE.WebGLRenderer, car: CarView, environment: THREE.Texture | null): void {
+    this.scene.environment = environment;
+    renderer.compile(this.scene,this.camera);
+    car.prepareBodies(renderer,this.camera,this.scene);
+    const target = new THREE.WebGLRenderTarget(1,1,{colorSpace:THREE.SRGBColorSpace,depthBuffer:false});
+    const previous = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(target);
+      car.prepareBodies(renderer,this.camera,this.scene);
+    } finally {
+      renderer.setRenderTarget(previous);
+      target.dispose();
+    }
   }
 
   /** 仅在保存时离屏重绘。独立的高清缓冲避免默认画布被浏览器清空或受手机分辨率限制。 */
@@ -131,6 +149,13 @@ export class Showroom {
       this.model = car.root.clone();
       this.model.visible = true;
       this.model.position.set(0,rideHeight(car.spec),0);
+      this.floor.scale.setScalar(car.spec.chassisSize.length/4.4);
+      // 撞击可能留下侧倾和腾空的姿态。展台另设水平地面，保留与海报共用的轮下阴影。
+      const contact = this.model.getObjectByName('PlayerContact');
+      if (contact) {
+        contact.quaternion.identity();
+        contact.position.y = .012-this.model.position.y;
+      }
       this.scene.add(this.model);
       this.scene.environment = environment;
       const d = result.damage;
