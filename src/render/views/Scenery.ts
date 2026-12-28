@@ -1,15 +1,23 @@
 import * as THREE from 'three';
 import { SeededRandom } from '../../core/rng/SeededRandom';
-import { biomeAt, TUNNEL_CHUNK_COUNT, TUNNEL_CHUNK_KEY, tunnelCoverAt } from '../../core/world/BiomeTimeline';
+import { BIOME_CYCLE_LENGTH, biomeAt, TUNNEL_CHUNK_COUNT, TUNNEL_CHUNK_KEY, tunnelCoverAt } from '../../core/world/BiomeTimeline';
 import { HIGHWAY_SPEC } from '../../core/world/HighwayConfig';
 import { RoadLight, skyHaze } from './Landscape';
 import { StaticBatch } from './StaticBatch';
-import { cabinetDoor, overpass, tunnel } from './Crossings';
+import { BRIDGE_HALF_DEPTH, cabinetDoor, overpass, tunnel } from './Crossings';
 
 const length = HIGHWAY_SPEC.chunkLength;
 const tunnelKey = TUNNEL_CHUNK_KEY;
 export const tunnelAt = (key: number) => key >= tunnelKey && key < tunnelKey + TUNNEL_CHUNK_COUNT;
 export const bridgeAt = (key: number) => key === 4 || key === 10;
+
+/** 跨线桥预留的净空按绝对里程计算，倒车、换原点或改道时保持同一盏灯的高度。 */
+export function bridgeClearanceAt(s: number): boolean {
+  const phase = THREE.MathUtils.euclideanModulo(s,BIOME_CYCLE_LENGTH);
+  const key = Math.floor(phase/length);
+  return bridgeAt(key) && Math.abs(phase-(key+.5)*length) <= BRIDGE_HALF_DEPTH+.18;
+}
+
 export const farmlandAt = (key: number) => key === 1 || key === 2;
 /** 广告门架避开跨线桥，同时供道路两侧的树木预留净空。 */
 export const billboardOffset = (key: number) => key === 1 ? 0 : key === 4 ? 65 : key === 10 ? -65 : null;

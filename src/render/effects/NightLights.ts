@@ -1,7 +1,11 @@
 import * as THREE from 'three';
+import { bridgeClearanceAt } from '../views/Scenery';
 import { StaticBatch } from '../views/StaticBatch';
 import type { RoadContacts } from '../views/TrafficView';
 import type { RoadProjection } from '../views/Pavement';
+
+const LAMP_HEIGHT = 8.3;
+const UNDERPASS_HEIGHT = 6.3;
 
 /** 贴着路面的双尾灯反射，局部 Y 由灯座向车后衰减。每辆车只更新两份实例数据。 */
 function tailReflections() {
@@ -82,13 +86,18 @@ export class NightLights {
   private readonly halos = lampHalos();
   private readonly lamps: THREE.InstancedMesh;
   private readonly pools: THREE.InstancedMesh;
-  private readonly beam = new THREE.Mesh(new THREE.PlaneGeometry(20, 56).rotateX(-Math.PI / 2),
+  private readonly beam = new THREE.Mesh(new THREE.PlaneGeometry(20,56,1,2).rotateX(-Math.PI / 2),
     new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       uniforms: { amount: { value: 0 } },
       vertexShader: `
         varying vec2 v;
-        void main(){ v = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`,
+        void main(){
+          // 近端只保留光束中心两侧 3.2 m，裁掉的最大亮度不足 0.04/255。
+          float width = mix(.32,1.,min(1.,uv.y*2.));
+          v = vec2((uv.x-.5)*width+.5,uv.y);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position.x*width,position.yz,1.);
+        }`,
       fragmentShader: `
         varying vec2 v;
         uniform float amount;
@@ -104,8 +113,8 @@ export class NightLights {
     const batch = new StaticBatch();
     batch.box(0x465575, 0, 3.83, 0, .12, 7.66, .12);
     for (const side of [-1, 1]) {
-      batch.beam(0x65718c, [0,7.6,0], [side*2.5,8.3,0], .15);
-      batch.box(0xd4f8ff, side*2.85, 8.3, 0, 1, .15, .36);
+      batch.beam(0x65718c, [0,7.6,0], [side*2.5,LAMP_HEIGHT,0], .15);
+      batch.box(0xd4f8ff, side*2.85, LAMP_HEIGHT, 0, 1, .15, .36);
     }
     this.lamps = new THREE.InstancedMesh(batch.geometry(),
       new THREE.MeshBasicMaterial({ vertexColors:true,toneMapped:false,transparent:true }), 12);
@@ -114,25 +123,30 @@ export class NightLights {
       uniforms: { amount: { value: 0 } },
       vertexShader: `
         varying vec2 v;
-        void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
+        void main(){v=position.xz;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
       fragmentShader: `
         varying vec2 v; uniform float amount;
         void main(){
-          vec2 p=(v-.5)*2.;
-          gl_FragColor=vec4(.28,.65,1.,amount*pow(max(0.,1.-dot(p,p)),2.));
+          float falloff = max(0.,1.-dot(v,v));
+          gl_FragColor=vec4(.28,.65,1.,amount*falloff*falloff);
         }`,
     });
-    this.pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(20, 32).rotateX(-Math.PI / 2), pool, 24);
+    // 单位圆外切八边形覆盖完整的光斑，减少近景透明混合的无效片元。
+    const footprint = new THREE.CircleGeometry(1/Math.cos(Math.PI/8),8,Math.PI/8);
+    this.pools = new THREE.InstancedMesh(footprint.rotateX(-Math.PI/2), pool, 24);
+    this.lamps.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.pools.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.lamps.frustumCulled = this.pools.frustumCulled = false;
     this.beam.layers.set(3);
     this.pools.layers.set(3);
     this.root.add(this.beam, this.lamps, this.pools, this.tails,this.halos);
   }
 
-  private halo(x: number,z: number,tube: boolean): void {
+  private halo(x: number,y: number,z: number,tube: boolean): void {
     const mesh = this.halos;
-    this.matrix.makeScale(tube ? 0 : .52,tube ? .92 : 1.68,tube ? 1.6 : 0);
-    this.matrix.setPosition(x,tube ? 6.49 : 8.29,z);
+    const radius = tube ? .92 : y === UNDERPASS_HEIGHT ? .8 : 1.68;
+    this.matrix.makeScale(tube ? 0 : .52,radius,tube ? 1.6 : 0);
+    this.matrix.setPosition(x,y-.01,z);
     mesh.setColorAt(mesh.count,this.intensity);
     mesh.setMatrixAt(mesh.count++,this.matrix);
   }
@@ -183,8 +197,8 @@ export class NightLights {
       const side = position.x<0 ? -1 : 1;
       for (let s=first;s<playerS+200;s+=10) {
         if (shelterAt(s)<.5) continue;
-        this.halo(side*3.7,origin-s,true);
-        this.halo(side*13.1,origin-s,true);
+        this.halo(side*3.7,6.5,origin-s,true);
+        this.halo(side*13.1,6.5,origin-s,true);
       }
     }
     this.lamps.visible = projection.lamps.value>0 && night>.002;
@@ -198,14 +212,17 @@ export class NightLights {
       const s = start + 40 * i + 15;
       if (shelterAt(s) > .01) continue;
       const z = origin - s;
-      this.lamps.setMatrixAt(this.lamps.count++, this.matrix.makeTranslation(0, 0, z));
+      // 梁底 7.17 m。只缩短桥下灯杆，横向灯距和湿路反射的纵向相位保持不变。
+      const y = bridgeClearanceAt(s) ? UNDERPASS_HEIGHT : LAMP_HEIGHT;
+      this.lamps.setMatrixAt(this.lamps.count++, this.matrix.makeScale(1,y/LAMP_HEIGHT,1).setPosition(0,0,z));
       if (i > 4) continue;
       if (glow) {
-        this.halo(-2.85,z,false);
-        this.halo(2.85,z,false);
+        this.halo(-2.85,y,z,false);
+        this.halo(2.85,y,z,false);
       }
+      this.matrix.makeScale(10,1,16);
       for (const x of [-4.5, 4.5]) {
-        this.pools.setMatrixAt(this.pools.count++, this.matrix.makeTranslation(x, .028, z));
+        this.pools.setMatrixAt(this.pools.count++, this.matrix.setPosition(x,.028,z));
       }
     }
     if (this.lamps.visible) this.lamps.instanceMatrix.needsUpdate = this.pools.instanceMatrix.needsUpdate = true;

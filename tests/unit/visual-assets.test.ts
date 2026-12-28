@@ -13,8 +13,11 @@ import { MilkFrogMesh } from '../../src/render/views/MilkFrogMesh';
 import { rideHeight } from '../../src/render/views/vehicles/PlayerBody';
 import { fitSedan, rollWheel, sedanWheels } from '../../src/render/views/SedanRig';
 import { barriers, overheadBillboards } from '../../src/render/views/RoadFurniture';
-import { roadSurface } from '../../src/render/views/Pavement';
-import { billboardOffset, tunnelAt, tunnelCover } from '../../src/render/views/Scenery';
+import { RoadProjection, roadSurface } from '../../src/render/views/Pavement';
+import { BRIDGE_HALF_DEPTH } from '../../src/render/views/Crossings';
+import { billboardOffset, bridgeClearanceAt, tunnelAt, tunnelCover } from '../../src/render/views/Scenery';
+import { NightLights } from '../../src/render/effects/NightLights';
+import { RoadContacts } from '../../src/render/views/TrafficView';
 import { billboardVariant } from '../../src/render/views/HighwayView';
 import { terrainHeight } from '../../src/render/views/Terrain';
 
@@ -197,6 +200,69 @@ describe('道路流式分段', () => {
     expect(tunnelCover(980)).toBe(0);
     expect(tunnelCover(1000)).toBeGreaterThan(0);
     expect(tunnelCover(1000)).toBeCloseTo(tunnelCover(2000));
+  });
+
+  it('跨线桥下按绝对里程缩短路灯并收紧光晕，换原点和负里程保持同一灯高', () => {
+    for (const s of [895, 2095, 3295, -305, 900 + BRIDGE_HALF_DEPTH + 0.17]) {
+      expect(bridgeClearanceAt(s)).toBe(true);
+    }
+    for (const s of [855, 935, 2055, 2135, 900 + BRIDGE_HALF_DEPTH + 0.25]) {
+      expect(bridgeClearanceAt(s)).toBe(false);
+    }
+
+    const lights = new NightLights();
+    const projection = new RoadProjection();
+    const contacts = new RoadContacts();
+    const car = new THREE.Object3D();
+    const lamps = lights.root.children[1] as THREE.InstancedMesh;
+    const pools = lights.root.children[2] as THREE.InstancedMesh;
+    const halos = lights.root.getObjectByName('LampHalos') as THREE.InstancedMesh;
+    const m = new THREE.Matrix4();
+
+    for (const [playerS, origin, expectedUnder] of [
+      [860, 0, 895],
+      [2060, 2000, 2095],
+      [-340, -2000, -305],
+    ] as const) {
+      car.position.set(6.825, 0, origin - playerS);
+      projection.update(car, origin, true);
+      lights.update(projection, origin, 1, 1, 0, contacts, () => 0, false, false);
+
+      let checkedUnder = false;
+      for (let i = 0; i < lamps.count; i++) {
+        lamps.getMatrixAt(i, m);
+        const z = m.elements[14]!;
+        const s = origin - z;
+        const height = 8.3 * m.elements[5]!;
+        const under = bridgeClearanceAt(s);
+        expect(height).toBeCloseTo(under ? 6.3 : 8.3, 4);
+        if (Math.abs(s - expectedUnder) < 1e-4) {
+          checkedUnder = true;
+          const matchingHalos: Array<[number, number]> = [];
+          for (let j = 0; j < halos.count; j++) {
+            halos.getMatrixAt(j, m);
+            if (Math.abs(m.elements[14]! - z) < 1e-4) {
+              matchingHalos.push([m.elements[13]!, m.elements[5]!]);
+            }
+          }
+          expect(matchingHalos).toHaveLength(2);
+          for (const [cy, radius] of matchingHalos) {
+            expect(cy + 0.01).toBeCloseTo(6.3, 4);
+            expect(cy + radius).toBeLessThan(7.17);
+          }
+
+          const matchingPools: Array<[number, number, number]> = [];
+          for (let j = 0; j < pools.count; j++) {
+            pools.getMatrixAt(j, m);
+            if (Math.abs(m.elements[14]! - z) < 1e-4) {
+              matchingPools.push([m.elements[12]!, m.elements[0]!, m.elements[10]!]);
+            }
+          }
+          expect(matchingPools).toEqual([[-4.5, 10, 16], [4.5, 10, 16]]);
+        }
+      }
+      expect(checkedUnder).toBe(true);
+    }
   });
 });
 

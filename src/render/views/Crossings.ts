@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { HIGHWAY_SPEC, getForwardLaneCenterX } from '../../core/world/HighwayConfig';
 import { StaticBatch } from './StaticBatch';
 
+export const BRIDGE_HALF_DEPTH = 7.35;
+
 /** 预制箱梁、支座、检修栏杆和上方的隔离网。 */
 export function overpass(structure: StaticBatch, fittings: StaticBatch): void {
   const pier = new THREE.CylinderGeometry(0.89,0.84,7.4,12);
@@ -19,7 +21,7 @@ export function overpass(structure: StaticBatch, fittings: StaticBatch): void {
     structure.box(0x95958f,0,7.67,z,155,1,1.86);
     fittings.box(0x757773,0,7.25,z,155,0.12,1.92);
   }
-  structure.box(0xafa99e,0,8.32,0,155,0.4,14.7);
+  structure.box(0xafa99e,0,8.32,0,155,0.4,2*BRIDGE_HALF_DEPTH);
   for (const side of [-1,1]) {
     const z = side*7.19;
     structure.box(0xbdb9b0,0,8.97,z,155,0.95,0.32);
