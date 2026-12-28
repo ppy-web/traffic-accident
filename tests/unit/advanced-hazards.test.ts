@@ -217,6 +217,109 @@ describe('E / D / K / F / I / J / L · 全部剩余 7 项险情完整闭环', ()
     expect(tunnelAccidentSite(3300, 30)?.s).toBe(3456);
   });
 
+  it('I · SpeedFx 回放暂停、倒拖与换原点下隧道曝光和擦肩侧推保持一致，且尊重互通遮挡', () => {
+    const fx = new SpeedFx();
+    const carRoot = new THREE.Object3D();
+    const sample = (
+      s: number,
+      t: number,
+      dt: number,
+      opts: {
+        origin?: number;
+        speed?: number;
+        distance?: number;
+        nearCar?: boolean;
+        reduced?: boolean;
+        mode?: 'arcade' | 'classic';
+        active?: boolean;
+      } = {},
+    ) => {
+      const origin = opts.origin ?? 0;
+      const speed = opts.speed ?? 120;
+      const distance = opts.distance ?? s;
+      const mode = opts.mode ?? 'arcade';
+      const active = opts.active ?? true;
+      fx.reducedMotion = opts.reduced ?? false;
+      carRoot.position.set(6.825, 0, origin - s);
+      const state = {
+        simTime: t,
+        originOffsetZ: origin,
+        distanceMeters: distance,
+        mode,
+        demo: false,
+        replay: true,
+        pose: {
+          speedKmh: speed,
+          forwardSpeedMs: speed / 3.6,
+          position: { x: 6.825, y: 0.5, z: origin - s },
+          reversing: false,
+        },
+        traffic: opts.nearCar
+          ? [{ id: 22, s: s + 0.5, x: 9.0, kind: 'sedan', speed: 21, direction: 1 }]
+          : [],
+      } as unknown as SimReadonlyState;
+      const adapt = fx.update(dt, state, carRoot, 'Q3', tunnelCoverAt(s), active);
+      const cam = new THREE.PerspectiveCamera();
+      fx.applyCameraMotion(cam, speed, active);
+      return {
+        ...adapt,
+        camX: cam.position.x,
+        camY: cam.position.y,
+        camRotZ: cam.rotation.z,
+      };
+    };
+
+    try {
+      const checkStable = (
+        s: number,
+        opts: Parameters<typeof sample>[3] = {},
+      ) => {
+        fx.reset();
+        const first = sample(s, 7, 0.05, opts);
+        const next = sample(s, 7, 1 / 60, opts);
+        for (let i = 0; i < 60; i++) sample(s, 7, 1 / 30, opts);
+        const held = sample(s, 7, 1 / 60, opts);
+        const shifted = sample(s, 7, 1 / 60, { ...opts, origin: 2000 });
+        sample(s + 240, 11, 0.02, opts);
+        const rewound = sample(s, 7, 1 / 20, opts);
+        for (const frame of [next, held, shifted, rewound]) {
+          expect(frame.darkAdapt).toBeCloseTo(first.darkAdapt, 6);
+          expect(frame.glareAdapt).toBeCloseTo(first.glareAdapt, 6);
+          expect(frame.exposureBoost).toBeCloseTo(first.exposureBoost, 6);
+          expect(frame.camX).toBeCloseTo(first.camX, 6);
+          expect(frame.camY).toBeCloseTo(first.camY, 6);
+          expect(frame.camRotZ).toBeCloseTo(first.camRotZ, 6);
+        }
+        return first;
+      };
+
+      const enter = checkStable(1008);
+      expect(enter.darkAdapt).toBeGreaterThan(0.65);
+
+      const exit = checkStable(2030, { distance: 31800 });
+      expect(exit.glareAdapt).toBeGreaterThan(0.4);
+
+      const blocked = checkStable(2030, { distance: 10530, mode: 'arcade' });
+      expect(blocked.glareAdapt).toBe(0);
+
+      const classicExit = checkStable(2020, { distance: 10520, mode: 'classic' });
+      expect(classicExit.glareAdapt).toBeGreaterThan(0.5);
+
+      const reduced = checkStable(2020, { distance: 10520, mode: 'classic', reduced: true });
+      expect(reduced.glareAdapt).toBeCloseTo(classicExit.glareAdapt * 0.35, 6);
+      expect(reduced.camX).toBe(0);
+
+      const pass = checkStable(2150, { speed: 185, nearCar: true });
+      const clear = checkStable(2150, { speed: 185, nearCar: false });
+      expect(pass.camX).toBeLessThan(clear.camX - 0.01);
+
+      const inactive = checkStable(2010, { active: false });
+      expect(inactive.glareAdapt).toBe(0);
+    } finally {
+      fx.dispose();
+    }
+  });
+
   it('I · 隧道明暗适应（进洞黑洞暗适应 + 出洞强光闪眼慢慢恢复）与隧道事故车', async () => {
     // 1. 隧道坐标真源与 SpeedFx 进洞暗适应/出洞强光闪眼曲线校验
     const tunnel = nextTunnelBounds(0);

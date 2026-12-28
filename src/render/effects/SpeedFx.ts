@@ -2,8 +2,14 @@ import * as THREE from 'three';
 import type { SimReadonlyState } from '../../core/Simulation';
 import { vehicleLength } from '../../core/traffic/TrafficSystem';
 import { nextTunnelBounds } from '../../core/world/BiomeTimeline';
+import { tunnelBlockedByInterchange } from '../../core/world/StageTimeline';
 
 const STREAK_COUNT = 34;
+
+/** 回放可能暂停、倒拖或跨帧，按距洞口的距离还原同一帧的亮度。 */
+function replayAdaptation(distance: number, range: number): number {
+  return THREE.MathUtils.smoothstep(distance,-4,0)*(1-THREE.MathUtils.clamp(distance/range,0,1));
+}
 
 /**
  * 高速速度感特效系统（F2 + F5）：
@@ -104,22 +110,25 @@ export class SpeedFx {
       ? (.35+.65*s01)*Math.exp(-18*sinceJoint*3.6/speedKmh) : 0;
 
     // 2. 擦肩超车侧向气流推力
-    if (jumped || !activeDrive || this.reducedMotion) {
+    if (state.replay || jumped || !activeDrive || this.reducedMotion) {
       this.kickX = 0;
       this.passedIds.clear();
     } else this.kickX *= Math.exp(-11*d);
-    if (activeDrive && !jumped && !this.reducedMotion && speedKmh >= 110) {
+    if (activeDrive && (state.replay || !jumped) && !this.reducedMotion && speedKmh >= 110) {
       for (const car of state.traffic) {
         const ds = car.s - playerS;
         const dx = car.x - state.pose.position.x;
         const halfLen = vehicleLength(car) * 0.5 + 2.4;
         if (Math.abs(ds) < halfLen && Math.abs(dx) < 3.5 && Math.abs(dx) > 1.2) {
-          const prev = this.passedIds.get(car.id) ?? -99;
-          if (state.simTime - prev > 1.8) {
+          const push = (dx > 0 ? -1 : 1) * (0.45 + s01 * 0.55);
+          if (state.replay) {
+            // 由两车重叠程度重建侧推，避免在暂停后的下一渲染帧再次触发。
+            this.kickX += push * (1-THREE.MathUtils.smoothstep(Math.abs(ds),0,halfLen));
+          } else if (state.simTime - (this.passedIds.get(car.id) ?? -99) > 1.8) {
             this.passedIds.set(car.id, state.simTime);
-            const pushDir = dx > 0 ? -1 : 1;
-            this.kickX = THREE.MathUtils.clamp(this.kickX + pushDir * (0.45 + s01 * 0.55), -1, 1);
+            this.kickX += push;
           }
+          this.kickX = THREE.MathUtils.clamp(this.kickX,-1,1);
         }
       }
       if (this.passedIds.size > 48) this.passedIds.clear();
@@ -128,40 +137,33 @@ export class SpeedFx {
     // 3. I 险情与隧道明暗视觉适应（全画质档均可见）：
     //    - 进隧道瞬间：眼睛刚从刺眼阳光切进昏暗灯光，短暂暗适应后慢慢恢复
     //    - 出隧道瞬间：刚冲出隧道被强光闪眼，随后视野慢慢恢复清晰
-    if (activeDrive) {
-      if (jumped && state.replay) {
-        // 回放拖动直接跳转时，按距洞口距离还原暗适应/强光闪眼程度
-        const tunnel = nextTunnelBounds(playerS-78);
-        const intoTunnel = playerS - tunnel.enterS;
-        const outOfTunnel = playerS - tunnel.exitS;
-        this.tunnelDark = intoTunnel >= -4 && intoTunnel <= 62
-          ? Math.max(0, 1 - Math.max(0, intoTunnel) / 62) * 0.9
-          : 0;
-        this.tunnelFlash = outOfTunnel >= -4 && outOfTunnel <= 78
-          ? Math.max(0, 1 - Math.max(0, outOfTunnel) / 78) * 0.92
-          : 0;
-      } else if (jumped) {
-        this.tunnelDark = this.tunnelFlash = 0;
-      } else {
-        if (this.prevTunnelCover < 0.32 && tunnelCover >= 0.32) {
-          this.tunnelDark = 1.0;
-          this.tunnelFlash = 0;
-        } else if (this.prevTunnelCover > 0.55 && tunnelCover <= 0.55) {
-          this.tunnelFlash = 1.0;
-          this.tunnelDark = 0;
-        }
-      }
+    if (!activeDrive) {
+      this.tunnelDark = this.tunnelFlash = 0;
+    } else if (state.replay) {
+      const tunnel = nextTunnelBounds(playerS-78);
+      // 与 HighwayView 一致，互通或服务区占用的路段没有真实洞口。
+      const blocked = state.mode === 'arcade' && !state.demo &&
+        tunnelBlockedByInterchange(state.distanceMeters + tunnel.centerS - playerS);
+      this.tunnelDark = blocked ? 0 : .9*replayAdaptation(playerS-tunnel.enterS,62);
+      this.tunnelFlash = blocked ? 0 : .92*replayAdaptation(playerS-tunnel.exitS,78);
     } else {
-      this.tunnelDark = 0;
-      this.tunnelFlash = 0;
+      if (jumped) {
+        this.tunnelDark = this.tunnelFlash = 0;
+      } else if (this.prevTunnelCover < 0.32 && tunnelCover >= 0.32) {
+        this.tunnelDark = 1.0;
+        this.tunnelFlash = 0;
+      } else if (this.prevTunnelCover > 0.55 && tunnelCover <= 0.55) {
+        this.tunnelFlash = 1.0;
+        this.tunnelDark = 0;
+      }
+      // 正常驾驶仍按实际经过的时间恢复，停车时也能逐渐适应。
+      this.tunnelDark *= Math.exp(-0.92 * d);
+      this.tunnelFlash *= Math.exp(-0.82 * d);
+      if (this.tunnelDark < 0.01) this.tunnelDark = 0;
+      if (this.tunnelFlash < 0.01) this.tunnelFlash = 0;
     }
     this.prevTunnelCover = tunnelCover;
     this.lastPlayerS = playerS;
-    // 慢慢恢复：约 2.5–3.2 秒平滑褪去
-    this.tunnelDark *= Math.exp(-0.92 * d);
-    this.tunnelFlash *= Math.exp(-0.82 * d);
-    if (this.tunnelDark < 0.01) this.tunnelDark = 0;
-    if (this.tunnelFlash < 0.01) this.tunnelFlash = 0;
 
     const adaptScale = this.reducedMotion ? 0.35 : 1;
     const darkAdapt = this.tunnelDark * adaptScale;
