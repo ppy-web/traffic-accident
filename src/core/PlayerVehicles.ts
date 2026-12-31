@@ -36,6 +36,7 @@ export const PLAYER_VEHICLES: Record<PlayerVehicle, VehicleSpec> = {
   'heavy-truck': {
     ...DEFAULT_SEDAN_SPEC,
     id: 'heavy-truck',
+    modelUrl: './assets/models/player-howo.glb',
     chassisSize: { width: 2.4, height: 1.22, length: 7.74 },
     wheelTrackHalf: 1.025,
     wheelBaseHalf: 2.32,

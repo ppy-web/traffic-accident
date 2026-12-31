@@ -39,11 +39,12 @@ function lettering(b: Coachwork, words: string, size: number, x: number, y: numb
     plane.translate(x,y,z));
 }
 
-let truckMaps: { twill: THREE.DataTexture; enamel: THREE.CanvasTexture } | undefined;
+let twillMap: THREE.DataTexture | undefined;
+let enamelMap: THREE.CanvasTexture | undefined;
 
 /** 共用纹理，不把擦痕和斜纹拆成额外几何。简模 NPC 沿用顶点色合批。 */
-function truckFinishes() {
-  if (truckMaps) return truckMaps;
+export function truckTwill(): THREE.DataTexture {
+  if (twillMap) return twillMap;
   const size = 256, pixels = new Uint8Array(size*size*4);
   const rng = new SeededRandom(8731);
   const turn = 2*Math.PI/size;
@@ -67,6 +68,12 @@ function truckFinishes() {
   twill.minFilter = THREE.LinearMipmapLinearFilter;
   twill.generateMipmaps = true;
   twill.needsUpdate = true;
+  return twillMap = twill;
+}
+
+function truckEnamel(): THREE.CanvasTexture {
+  if (enamelMap) return enamelMap;
+  const rng = new SeededRandom(8731);
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 256;
@@ -89,22 +96,20 @@ function truckFinishes() {
   }
   const enamel = new THREE.CanvasTexture(canvas);
   enamel.colorSpace = THREE.SRGBColorSpace;
-  return truckMaps = { twill,enamel };
+  return enamelMap = enamel;
 }
 
-/** 工程自卸车，独立驾驶室、带加强筋的翻斗和收紧的防尘篷布。 */
+/** HOWO 的车流和加载降级版，保留三层格栅、橙色加强筋翻斗和尾门警示牌。 */
 export function dumpTruck(reduced: boolean, npc = false) {
   const b = new Coachwork(reduced, npc ? 0.45 : undefined);
-  const orange = clearcoatFinish(0xe85f18, .48, .3, .72, .16, 'Coachwork');
-  const yellow = clearcoatFinish(0xffb11c, .41, .34, .61, .14, 'Coachwork');
+  const orange = clearcoatFinish(0xf46721, .32, .28, .48, .12, 'Coachwork');
+  const bed = orange.clone();
+  const yellow = finish(0xffb922, .12, .29);
   const canvas = finish(0x21655a, .02, .91);
   if (!npc) {
-    const maps = truckFinishes();
-    canvas.map = canvas.bumpMap = maps.twill;
+    canvas.map = canvas.bumpMap = truckTwill();
     canvas.bumpScale = .0016;
-    yellow.map = maps.enamel;
-    yellow.clearcoat = .39;
-    yellow.clearcoatRoughness = .24;
+    bed.map = truckEnamel();
   }
   const glass = glazing();
   const { tail, backup } = lamps();
@@ -115,14 +120,18 @@ export function dumpTruck(reduced: boolean, npc = false) {
   b.box(glass, v(0,2.386,-3.73), v(2.144,1.083,.067), .026, new THREE.Euler(.115,0,0));
   b.box(rubber, v(0,2.956,-3.76), v(2.329,.114,.243), .032);
   b.box(trim, v(0,1.714,-2.69), v(2.107,.464,1.99), .081);
-  b.box(trim, v(0,.71,-3.59), v(2.325,.675,.5), .083);
-  b.box(rubber, v(0,1.123,-3.802), v(1.494,.913,.079), .037);
-  for (let i = 0; i < 7; i++) b.box(steel, v(0,.776+.129*i,-3.847), v(1.4,.037,.042));
+  b.box(orange, v(0,.71,-3.59), v(2.325,.675,.5), .083);
+  b.box(rubber, v(0,1.265,-3.802), v(1.632,.75,.079), .037);
+  for (let i = 0; i < 3; i++) b.box(orange, v(0,1.02+.22*i,-3.847), v(1.46+.16*i,.112,.042));
+  b.box(steel, v(0,1.296,-3.873), v(.212,.212,.02), 0, new THREE.Euler(0,0,Math.PI/4));
+  b.box(rubber, v(0,.65,-3.831), v(1,.219,.036));
   b.box(trim, v(0,1.234,1.22), v(2.35,.272,5.221), .04);
-  b.box(yellow, v(0,2.039,1.257), v(2.215,1.457,4.98), .054);
+  b.box(bed, v(0,2.039,1.257), v(2.215,1.457,4.98), .054);
+  b.box(yellow, v(0,2.36,3.748), v(1.9,.402,.014));
   b.box(canvas, v(0,2.774,1.22), v(2.296,.44,5.093), .202);
   for (let i = 0; i < 4; i++) b.box(rubber, v(0,2.997,-.672 + i*1.286), v(2.142,.027,.07), .01);
-  b.box(orange, v(0,2.97,-1.31), v(2.32,.604,.086), .025);
+  b.box(orange, v(0,2.97,-1.31), v(2.32,.698,.086), .025);
+  b.box(orange, v(0,3.311,-1.62), v(2.33,.104,1.04), .018);
   b.box(trim, v(0,.505,3.791), v(2.321,.187,.15), .031);
   b.box(steel, v(0,.503,3.869), v(2.219,.105,.012));
   for (let i = -5; i <= 5; i++) b.box(lens, v(i*.201,.503,3.882), v(.113,.108,.019));
@@ -132,14 +141,15 @@ export function dumpTruck(reduced: boolean, npc = false) {
     b.box(orange, v(x,2.354,-3.713), v(.136,1.256,.138), .044, new THREE.Euler(.115,0,0));
     b.box(orange, v(x,2.387,-1.795), v(.126,1.162,.361), .048);
     b.box(orange, v(side*1.01,.914,-1.707), v(.322,.346,.35), .05);
-    b.box(amber, v(x*.854,1.282,-3.798), v(.336,.155,.08), .039);
-    b.box(headlight, v(x*.839,.854,-3.842), v(.356,.267,.073), .028);
+    b.box(amber, v(x*.971,.81,-3.841), v(.089,.188,.08), .024);
+    b.box(headlight, v(x*.783,.81,-3.842), v(.328,.188,.073), .028);
+    b.box(headlight, v(x*.846,.553,-3.842), v(.177,.07,.073), .017);
     b.box(amber, v(x*.69,3.247,-3.109), v(.154,.084,.128), .034);
     b.box(trim, v(side*1.309,2.338,-3.576), v(.193,.531,.177), .063);
     b.box(steel, v(side*1.309,2.338,-3.491), v(.151,.503,.02), .009);
     b.tube(trim, [v(x,2.84,-3.577), v(side*1.308,2.701,-3.577), v(side*1.31,2.46,-3.577)], .03);
     b.box(steel, v(x*.917,.802,-.471), v(.316,.553,1.328), .107);
-    b.box(steel, v(x,1.056,.601), v(.125,.071,1.591));
+    for (const h of [.53,.864]) b.box(lens, v(x,h,.155), v(.075,.089,2.39));
     b.box(trim, v(x*.911,1.072,2.675), v(.432,.072,2.23));
     b.box(rubber, v(x*.89,.69,3.734), v(.39,.89,.039));
     for (let i = 0; i < 8; i++) {
@@ -147,7 +157,7 @@ export function dumpTruck(reduced: boolean, npc = false) {
       b.box(orange, v(1.15*side,2.049,z), v(.088,1.349,.089), .021);
       b.box(i%2 ? steel : lens, v(1.18*side,1.414,z), v(.033,.106,.684));
     }
-    for (const y of [1.414,2.689]) b.box(orange, v(x, y, 1.251), v(.134,.124,5.122), .026);
+    for (const y of [1.414,2.041,2.689]) b.box(orange, v(x, y, 1.251), v(.134,.124,5.122), .026);
     b.box(trim, v(x*.779,.914,3.765), v(.577,.254,.117), .036);
     b.box(tail, v(x*.785,.927,3.834), v(.293,.172,.04), .013);
     b.box(amber, v(x*.976,.927,3.834), v(.121,.172,.04), .013);

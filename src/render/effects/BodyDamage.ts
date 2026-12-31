@@ -95,8 +95,10 @@ export class BodyDamage {
       const accentTintable = mat.name === 'Accent';
       const tintable = ((mat.name === 'Coachwork' || mat.name === 'Spoiler') && ![0xffedc2, 0xffb11c, 0xc8baa2].includes(mat.color.getHex())) || accentTintable;
       const tintAll = (tintable && root.name === 'V800') || accentTintable;
+      // HOWO 的原色在材质上，顶点色只存接触阴影。换漆后依然保留压筋的明暗。
+      const shadedPaint = tintable && root.name === 'HEAVY-TRUCK';
       const shiny = !!this.trees && (glass || paint);
-      const key = 'body-wear-v3-'+Number(shiny)+'-'+Number(paint)+'-'+Number(tintable)+'-'+Number(tintAll);
+      const key = 'body-wear-v3-'+Number(shiny)+'-'+Number(paint)+'-'+Number(tintable)+'-'+Number(tintAll)+'-'+Number(shadedPaint);
       mat.customProgramCacheKey = () => key;
       mat.onBeforeCompile = shader => {
         shader.uniforms.wear = { value: this.wear };
@@ -134,8 +136,9 @@ export class BodyDamage {
           uniform float isWindow, groundOffset;
           varying vec3 bodyPoint;
         ` + shader.fragmentShader.replace('#include <color_fragment>', `
+          ${shadedPaint ? 'if (garagePaint.r >= 0.) diffuseColor.rgb = garagePaint;' : ''}
           #include <color_fragment>
-          ${tintable ? (tintAll ? `
+          ${tintable && !shadedPaint ? (tintAll ? `
           if (garagePaint.r >= 0.) {
             diffuseColor.rgb = garagePaint;
           }` : `

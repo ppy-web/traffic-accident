@@ -11,6 +11,29 @@ npm ci --prefix scripts/art
 
 ## 车辆
 
+### HOWO 7
+
+豪沃 7 重卡的平头驾驶室、三道格栅、双层后视镜、货斗压筋和双后桥参考
+[CFAO 的 HOWO 7 系列公开样本第 1 页](https://cfao.co.zm/wp-content/uploads/2023/brochure/2023-07-26-HOWO-7-SERIES-TIPPER-%28FINAL%29.pdf#page=1)
+上方的 6×4 自卸车。橙色车漆、绿篷布、警示牌和虚构牌照沿用游戏中的工程车设定。
+网格、笔画和材质由 `scripts/art/howo/` 生成，构建时无需下载实车照片或第三方网格。
+
+Blender 5.3 使用米制坐标，车头朝 +Y，导出后朝 −Z。保留 `heavy-truck` 的 7.74 × 2.40 m 底盘和半径 0.51 m 的轮胎，
+按游戏轴距调整比例。前轮每侧单胎，后两轴每侧双胎。第三轴的 `Wheel_TL/TR` 比 `Wheel_RL/RR` 后移 1.08 m，
+使用同侧悬挂采样。驾驶室外观、静态举升机构和底盘为游戏近似，第一人称视角继续使用项目共用座舱。
+
+从仓库根目录运行下列命令。第一条在 `output/HOWO/studio/` 生成可编辑工程和各机位 PNG。
+在机位名前加 `draft` 可输出至 `output/HOWO/draft/` 快速检查。游戏使用后两条 Blender 命令导出的 Draco GLB。
+车漆材质用灰度顶点色保留凹槽阴影，篷布 UV 在游戏中采样程序化斜纹。车流和加载失败时使用简化几何。
+
+```sh
+blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-howo.py -- front rear side nose chase
+blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-howo.py -- game
+blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-howo.py -- mobile
+node scripts/art/render-garage.mjs --howo
+npm run sync:manifest
+```
+
 ### 新一代小米 SU7 Max
 
 玩家车采用 [2026 款 Max 的外观](https://www.xiaomiev.com/su7)，选用卡布里蓝、21 英寸双层锻造梅花轮毂和红色卡钳。外观包含车顶激光雷达、前格栅雷达、每侧四颗透镜的水滴大灯、带三道回纹的光环尾灯和可收回尾翼。灯组、车标、分缝和轮毂均由网格构成。座舱、车底、传感器内部和尾翼行程是外观近似。

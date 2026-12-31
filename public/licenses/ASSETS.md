@@ -20,6 +20,8 @@
 |---|---|---|---|---|---|---|
 | `player-sedan` | `public/assets/models/player-sedan-draco.glb` | 见资源清单 | 轩逸·经典外观参考，Blender 参数化建模 | 本项目 | 项目自制网格 | 见第 5 节 |
 | `player-sedan-mobile` | `public/assets/models/player-sedan-mobile.glb` | 见资源清单 | 同上，移动端精简版 | 本项目 | 项目自制网格 | 见第 5 节 |
+| `player-howo` | `public/assets/models/player-howo.glb` | 见资源清单 | [HOWO 7 6×4 样本](https://cfao.co.zm/wp-content/uploads/2023/brochure/2023-07-26-HOWO-7-SERIES-TIPPER-%28FINAL%29.pdf#page=1)仅作外观参考，Blender 参数化建模 | 本项目 | 项目自制网格 | 不含样本图片 |
+| `player-howo-mobile` | `public/assets/models/player-howo-mobile.glb` | 见资源清单 | 同上，移动端精简版 | 本项目 | 项目自制网格 | 同上 |
 | `traffic-sedan` | `public/assets/models/traffic-sedan.glb` | 63,136 B | [Executive Sedan](https://vinish.dev/free-3d-models/realistic-cars) | vinish.dev（Vinish Kapoor） | CC BY 4.0 | 保留第 5 节署名与修改说明 |
 | `traffic-truck` | `public/assets/models/traffic-truck-draco.glb` | 869 KB（869,328 B，自原 5.89 MB 压缩） | https://vinish.dev/free-3d-models/trucks（原文件 `flatbed-truck.glb`，*Flatbed Truck / Dropside 6x4*） | vinish.dev（Vinish Kapoor，原创无商标通用货车模型）；由本项目经 `gltf-transform` 进行去重、WebP（≤ 1024）与 Draco 压缩优化 | CC-BY-4.0 | 需保留作者与 CC-BY-4.0 声明并注明已修改：`“Flatbed Truck” by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0` |
 | `traffic-truck-mobile` | `public/assets/models/traffic-truck-mobile.glb` | 296 KB（295,872 B） | 同上，基于原 `flatbed-truck.glb` 裁剪不可见内饰/紧固件、分材质减面至 15,907 面并经 WebP（≤ 512）与 Draco 压缩 | vinish.dev（Vinish Kapoor）；由本项目生成移动端 LOD | CC-BY-4.0 | 保留同上署名、许可与已修改声明 |

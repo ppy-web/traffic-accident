@@ -26,6 +26,7 @@ const fixture = {
         position:mirrorComponent.showroom.model?.position.toArray(),
         zoom:mirrorComponent.showroom.zoom,
         wing:mirrorComponent.showroom.model?.getObjectByName('Spoiler')?.rotation.x,
+        tandem:mirrorComponent.showroom.model?.getObjectByName('Wheel_TL')?.position.z,
       });
       viewer.start();`);
   },
@@ -189,6 +190,8 @@ try {
   await click('[data-car="heavy-truck"]');
   await frame();
   assert.equal((await view()).damage,0);
+  assert.equal((await view()).tandem,3.25);
+  await shot('howo');
   await page.keyboard.press('Escape');
   await frame();
   assert.deepEqual((await snap()).result,wreck);

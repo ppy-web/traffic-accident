@@ -141,11 +141,13 @@ export function buildLowCandidateGeometry(model: NpcCandidateModel): THREE.Buffe
       for (const z of [-1.86, 1.7]) parts.push(...lowWheel(0.409, 0.25, s * 0.84, z, 0xe4e2dc));
     }
   } else {
-    // heavy-truck（橙黄工程渣土自卸重卡）
+    // HOWO 7，保留同色货斗和黄色尾门警示牌。
     parts.push(
-      lowBox(2.34, 2.1, 2.38, 0xe85f18, 0, 2.02, -2.56),
+      lowBox(2.34, 2.1, 2.38, 0xf46721, 0, 2.02, -2.56),
       lowBox(2.36, 0.92, 1.9, 0x182b39, 0, 2.38, -2.86),
-      lowBox(2.26, 1.52, 5.05, 0xffb11c, 0, 2.04, 1.24),
+      lowBox(2.26, 1.52, 5.05, 0xf46721, 0, 2.04, 1.24),
+      lowBox(1.9, 0.4, 0.04, 0xffb922, 0, 2.35, 3.77),
+      lowBox(2.33, 0.14, 1.04, 0xf46721, 0, 3.31, -1.62),
       lowBox(2.3, 0.36, 5.1, 0x185952, 0, 2.86, 1.24),
       lowBox(2.32, 0.2, 0.12, 0xc52d26, 0, 0.52, 3.84),
     );

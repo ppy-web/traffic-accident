@@ -18,6 +18,7 @@ output/qa/
 output/SU7/
 output/Sylphy/
 output/V800/
+output/HOWO/
 *.blend[0-9]*
 output/critical-distance-v1.zip
 output/highway-judge-v2.zip

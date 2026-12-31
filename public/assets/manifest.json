@@ -44,7 +44,7 @@
       "group": "critical",
       "critical": true,
       "licenseId": "project-internal",
-      "bytes": 28841
+      "bytes": 28849
     },
     {
       "id": "locale-en",
@@ -53,7 +53,7 @@
       "group": "critical",
       "critical": true,
       "licenseId": "project-internal",
-      "bytes": 27826
+      "bytes": 27837
     },
     {
       "id": "player-sedan",
@@ -110,6 +110,24 @@
       "critical": false,
       "licenseId": "project-internal",
       "bytes": 83088
+    },
+    {
+      "id": "player-howo",
+      "path": "./assets/models/player-howo.glb",
+      "type": "gltf",
+      "group": "firstDrive",
+      "critical": false,
+      "licenseId": "project-internal",
+      "bytes": 196680
+    },
+    {
+      "id": "player-howo-mobile",
+      "path": "./assets/models/player-howo-mobile.glb",
+      "type": "gltf",
+      "group": "firstDrive",
+      "critical": false,
+      "licenseId": "project-internal",
+      "bytes": 113348
     },
     {
       "id": "v800-koi",
@@ -723,7 +741,7 @@
       "group": "deferred",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 11996
+      "bytes": 13694
     }
   ]
 }

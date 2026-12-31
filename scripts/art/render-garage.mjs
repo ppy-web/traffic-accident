@@ -12,13 +12,17 @@ const server = await createServer({
         return code.replace('viewer.start();', `
           window.thumbnail = () => {
             const bay = mirrorComponent.showroom;
+            const truck = carView.spec.id === 'heavy-truck';
+            if (truck) bay.elevation = .24;
             const image = bay.capture(viewer.renderer, carView, bay.last);
             const canvas = document.createElement('canvas');
             canvas.width = 340;
             canvas.height = 160;
             const c = canvas.getContext('2d');
             c.imageSmoothingQuality = 'high';
-            c.drawImage(image,0,110,1080,508,0,0,340,160);
+            // 低一些的机位让高车头和车轮完整落在缩略图内。
+            if (truck) c.drawImage(image,0,105,1080,540,10,0,320,160);
+            else c.drawImage(image,0,110,1080,508,0,0,340,160);
             return canvas.toDataURL('image/webp',.91).split(',')[1];
           };
           viewer.start();`);
@@ -47,6 +51,7 @@ try {
   for (const button of await page.locator('#garage-cars button').all()) {
     const id = await button.getAttribute('data-car');
     if (process.argv.includes('--sedan') && id !== 'sedan-v1') continue;
+    if (process.argv.includes('--howo') && id !== 'heavy-truck') continue;
     await button.click();
     await capture(id);
     if (id === 'sedan-v1') {

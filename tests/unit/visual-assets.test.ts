@@ -53,6 +53,58 @@ function triangles(model: Model): number {
 }
 
 describe('车模导出与实际挂点', () => {
+  it.each(['player-howo', 'player-howo-mobile'])('%s 的双后桥各有独立轮心，共用同侧悬挂', name => {
+    const model = readModel(name);
+    const spec = PLAYER_VEHICLES['heavy-truck'];
+    expect(model.extensionsRequired).toContain('KHR_draco_mesh_compression');
+    expect(triangles(model)).toBeLessThan(name.endsWith('mobile') ? 40_000 : 110_000);
+    expect(model.nodes.map(node => node.name)).toEqual(expect.arrayContaining([
+      'Coachwork', 'Glass', 'Interior', 'Canvas', 'Led', 'Tail', 'Backup',
+    ]));
+    const primitive = (id: string) => model.meshes[model.nodes.find(n => n.name === id)!.mesh]!.primitives[0]!;
+    expect(primitive('Canvas').attributes.TEXCOORD_0).toBeDefined();
+    expect(primitive('Coachwork').attributes.COLOR_0).toBeDefined();
+    const rear = model.accessors[primitive('Wheel_RR').attributes.POSITION!]!;
+    expect(rear.min![0]).toBeLessThan(-.4); // 双胎一并挂到轮轴，各自绕轴心旋转。
+    expect(rear.max![1]).toBeCloseTo(spec.wheelRadius, 4);
+    expect(rear.min![1]).toBeCloseTo(-spec.wheelRadius, 4);
+    const template = new THREE.Group();
+    for (const node of model.nodes) {
+      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
+      mesh.name = node.name;
+      if (node.translation) mesh.position.fromArray(node.translation);
+      template.add(mesh);
+    }
+    const body = new BlenderBody('heavy-truck', template, { bind() {} }, new RoadLight());
+    const pose = { braking: true, reversing: false, wheels: [0, 1, 2, 3].map(i => ({
+      localPosition: { y: -.55 + .01*i }, steering: i < 2 ? .13 : 0, rotation: -.45*i,
+    })) } as VehiclePose;
+    body.update(pose, pose, 1);
+    const rearMeshes = new Set<number>();
+    for (const [index, label] of ['FL', 'FR', 'RL', 'RR', 'TL', 'TR'].entries()) {
+      const i = [0, 1, 2, 3, 2, 3][index]!;
+      const node = model.nodes.find(n => n.name === 'Wheel_' + label)!;
+      const mount = wheelCenter(spec, i, spec.suspensionRestLength - .073);
+      const hub = body.root.getObjectByName(node.name)!;
+      expect(hub.position.x).toBeCloseTo(mount.x, 5);
+      expect(hub.position.z).toBeCloseTo(mount.z + (index >= 4 ? 1.08 : 0), 5);
+      expect(node.translation![1]).toBeCloseTo(mount.y + rideHeight(spec), 5);
+      expect(hub.position.y).toBeCloseTo(pose.wheels[i]!.localPosition.y);
+      expect(hub.rotation.x).toBeCloseTo(pose.wheels[i]!.rotation);
+      expect(hub.rotation.y).toBeCloseTo(pose.wheels[i]!.steering);
+      expect(hub.scale.x).toBe(i % 2 ? 1 : -1);
+      if (i >= 2) rearMeshes.add(node.mesh);
+    }
+    expect(rearMeshes.size).toBe(1);
+    const lamp = (id: string) => (body.root.getObjectByName(id) as THREE.Mesh<THREE.BufferGeometry,
+      THREE.MeshStandardMaterial>).material.emissiveIntensity;
+    const braking = lamp('Tail');
+    expect(lamp('Backup')).toBe(0);
+    body.update(pose, { ...pose, braking: false, reversing: true }, 1);
+    expect(lamp('Tail')).toBeLessThan(braking);
+    expect(lamp('Backup')).toBeGreaterThan(0);
+  });
+
   it.each(['player-su7', 'player-su7-mobile'])('%s 对齐新一代 SU7 Max 的前后配、底盘挂点和主动尾翼', name => {
     const model = readModel(name);
     const spec = PLAYER_VEHICLES.su7;

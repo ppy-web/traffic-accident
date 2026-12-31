@@ -5,10 +5,11 @@ import type { BodyDamage } from '../../effects/BodyDamage';
 import type { RoadLight } from '../Landscape';
 import { sedanWheels } from '../SedanRig';
 import { rideHeight } from './PlayerBody';
+import { truckTwill } from './UtilityBodies';
 
-export type BlenderVehicle = 'su7' | 'v800';
+export type BlenderVehicle = 'su7' | 'v800' | 'heavy-truck';
 
-/** 车模以地面为原点，四轮挂到物理底盘，灯组、车损、玻璃和可动尾翼分别驱动。 */
+/** 车模以地面为原点，车轮挂到物理底盘，灯组、车损、玻璃和可动尾翼分别驱动。 */
 export class BlenderBody {
   readonly root = new THREE.Group();
   private readonly wheels: THREE.Object3D[];
@@ -35,12 +36,20 @@ export class BlenderBody {
     this.root.name = id.toUpperCase();
     this.root.add(shell);
     this.wheels = sedanWheels(shell);
+    if (id === 'heavy-truck') {
+      for (const name of ['Wheel_TL', 'Wheel_TR']) {
+        const hub = shell.getObjectByName(name);
+        if (!hub) throw new Error('Missing heavy-truck hub ' + name);
+        this.wheels.push(hub);
+      }
+    }
     this.wheels.forEach((wheel, i) => {
       // Blender 导出的镜像可能包含额外的 180° 旋转，统一为局部 X 轴镜像。
       wheel.quaternion.identity();
       wheel.scale.set(i % 2 ? 1 : -1, 1, 1);
       wheel.position.y += shell.position.y;
       this.root.add(wheel);
+      if (id === 'heavy-truck') return; // 鼓刹和双胎随各自轮心转动。
       const caliper = shell.getObjectByName(wheel.name.replace('Wheel_', 'Caliper_'));
       if (!caliper) throw new Error('Missing ' + id + ' caliper for ' + wheel.name);
       caliper.quaternion.identity();
@@ -59,10 +68,18 @@ export class BlenderBody {
     }
     glass.material = glass.material.clone();
     glass.material.transparent = true;
-    glass.material.opacity = id === 'v800' ? .64 : .68;
+    glass.material.opacity = id === 'heavy-truck' ? .41 : id === 'v800' ? .64 : .68;
     glass.material.depthWrite = false;
     glass.material.forceSinglePass = true;
     glass.castShadow = false;
+    if (id === 'heavy-truck') {
+      const cover = shell.getObjectByName('Canvas');
+      if (cover instanceof THREE.Mesh && cover.material instanceof THREE.MeshStandardMaterial) {
+        cover.material = cover.material.clone();
+        cover.material.map = cover.material.bumpMap = truckTwill();
+        cover.material.bumpScale = .0016;
+      }
+    }
     if (id === 'su7') {
       const wing = shell.getObjectByName('Spoiler');
       if (!(wing instanceof THREE.Mesh)) {
@@ -111,9 +128,11 @@ export class BlenderBody {
   update(prev: VehiclePose, curr: VehiclePose, alpha: number, preview = false): void {
     const lerp = THREE.MathUtils.lerp;
     for (let i = 0; i < this.wheels.length; i++) {
-      const b = curr.wheels[i];
+      // 第三轴与同侧后轮共用悬挂采样，保留 GLB 中各自的转轴和前后间距。
+      const sample = i < 4 ? i : i - 2;
+      const b = curr.wheels[sample];
       if (!b) continue;
-      const a = prev.wheels[i] ?? b, hub = this.wheels[i]!;
+      const a = prev.wheels[sample] ?? b, hub = this.wheels[i]!;
       hub.position.y = lerp(a.localPosition.y, b.localPosition.y, alpha);
       const steer = lerp(a.steering, b.steering, alpha);
       hub.rotation.set(lerp(a.rotation, b.rotation, alpha), steer, 0, 'YXZ');

@@ -372,8 +372,7 @@ export class CarView {
     this.glbWrapper.position.set(offset?.x ?? 0, offset?.y ?? 0, offset?.z ?? 0);
     this.cockpitRig.position.copy(this.glbWrapper.position);
     if (id !== 'sedan-v1' && id !== 'police') {
-      if (id === 'su7' || id === 'v800') this.body = this.importedBodies.get(id);
-      this.body ??= this.getBody(id, this.reduced);
+      this.body = this.importedBodies.get(id) ?? this.getBody(id, this.reduced);
       this.root.add(this.body.root);
     }
     this.alignContact();
@@ -416,7 +415,7 @@ export class CarView {
   prepareBodies(renderer: THREE.WebGLRenderer,camera: THREE.Camera,scene: THREE.Scene): void {
     for (const body of this.importedBodies.values()) renderer.compile(body.root,camera,scene);
     for (const id of ['su7','v800','heavy-truck'] as const) {
-      if ((id === 'su7' || id === 'v800') && this.importedBodies.has(id)) continue;
+      if (this.importedBodies.has(id)) continue;
       renderer.compile(this.getBody(id,true).root,camera,scene);
     }
     try {
