@@ -77,7 +77,6 @@ const manifestPath = path.join(distDir, 'assets/manifest.json');
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 const notices = {
   'polyhaven-cc0': 'licenses/ASSETS.md',
-  'vinish-sport-sedan-cc-by-4': 'licenses/CC-BY-4.0.txt',
   'vinish-executive-sedan-cc-by-4': 'licenses/CC-BY-4.0.txt',
   'vinish-flatbed-truck-cc-by-4': 'licenses/CC-BY-4.0.txt',
   'ofl-1.1': 'assets/fonts/OFL.txt',

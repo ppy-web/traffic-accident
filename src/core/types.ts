@@ -135,10 +135,12 @@ export interface VehicleSpec {
 export const DEFAULT_SEDAN_SPEC: VehicleSpec = {
   id: 'sedan-v1',
   massKg: 1200,
-  chassisSize: { width: 1.8, height: 0.7, length: 4.4 },
-  wheelTrackHalf: 0.86,
-  wheelBaseHalf: 1.45,
-  wheelRadius: 0.34,
+  // 轩逸·经典，前后悬 908 / 1023 mm，轮胎 195/60 R16。
+  chassisSize: { width: 1.76, height: 0.7, length: 4.631 },
+  wheelTrackHalf: 0.77,
+  wheelBaseHalf: 1.35,
+  axleCenterZ: -0.0575,
+  wheelRadius: 0.3202,
   suspensionRestLength: 0.32,
   suspensionStiffness: 30,
   suspensionCompression: 4.4,

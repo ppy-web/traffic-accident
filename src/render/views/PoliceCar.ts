@@ -89,10 +89,13 @@ export function bindPolicePaint(group: THREE.Object3D, groundOffset: number): (a
           #include <color_fragment>
           vec3 q = patrolPoint;
           float h = clamp(q.y / 1.1, .01, .99) * .5;
-          vec2 decalUV = vec2(.5 - sign(q.x) * q.z / 4.55, .5 + h);
-          if (q.z > 1.93) decalUV = vec2(.25 + q.x * .25, h);
-          if (q.z < -1.0 && abs(q.x) < .71 && q.y > .53)
-            decalUV = vec2(.75 - .25*q.x, clamp((-q.z - 1.) / 2.5, .01, .49));
+          vec2 decalUV = vec2(.5 - sign(q.x) * q.z / 4.631, .5 + h);
+          if (q.z > 2.02) {
+            float edge = smoothstep(.53, .78, abs(q.x));
+            decalUV = vec2(.25 + q.x * .25, min(.49, h * (1. + .34*edge)));
+          }
+          if (q.z < -1.06 && abs(q.x) < .69 && q.y > .68)
+            decalUV = vec2(.75 - .25*q.x, clamp(.5 - (-q.z - 1.06) / 2.5, .01, .49));
           diffuseColor.rgb = texture2D(patrolDecal, decalUV).rgb;
         `);
     };

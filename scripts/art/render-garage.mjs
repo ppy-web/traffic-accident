@@ -46,6 +46,7 @@ try {
   };
   for (const button of await page.locator('#garage-cars button').all()) {
     const id = await button.getAttribute('data-car');
+    if (process.argv.includes('--sedan') && id !== 'sedan-v1') continue;
     await button.click();
     await capture(id);
     if (id === 'sedan-v1') {

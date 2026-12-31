@@ -4,11 +4,12 @@ import { surfaceGrain, type BodyDamage } from '../effects/BodyDamage';
 import type { RoadLight } from './Landscape';
 import { CockpitDriverHands } from './CockpitDriverHands';
 import type { SedanDisplays } from './SedanDisplays';
+import { rideHeight } from './vehicles/PlayerBody';
 
 // 对应 Rapier 前左、前右、后左、后右。GLB 车头朝 +Z，右轮绕 Y 转过半圈。
 const wheelNames = ['Wheel_FL','Wheel_FR','Wheel_RL','Wheel_RR'];
-const groundOffset = 0.731;
-const {wheelRadius,chassisSize} = DEFAULT_SEDAN_SPEC;
+const groundOffset = rideHeight(DEFAULT_SEDAN_SPEC);
+const {wheelRadius} = DEFAULT_SEDAN_SPEC;
 
 /** 保留原车表皮颜色。仪表台、门板和方向盘用同一套局部皮纹，不依赖模型是否有 UV。 */
 export function cabinFinish(light: RoadLight,color: THREE.ColorRepresentation,map?: THREE.Texture | null) {
@@ -98,7 +99,6 @@ export class SedanRig {
   private braking = false;
   private readonly lamps: THREE.MeshStandardMaterial[] = [];
   private readonly windows: THREE.Mesh[] = [];
-  private readonly scale: number;
   private readonly mirror: THREE.Mesh | undefined;
   private readonly exteriorMirror?: THREE.Material;
   private readonly illuminated: THREE.Material;
@@ -114,11 +114,12 @@ export class SedanRig {
     this.steeringWheel = model.getObjectByName('Steering_Wheel')!;
     if (!this.steeringWheel) throw new Error('Missing steering wheel');
     this.steeringWheelRestPos.copy(this.steeringWheel.position);
-    this.scale = fitSedan(model,chassisSize.length);
+    // 新主车以米为单位、原点在车身中央。不要把突出保险杠的牌照和车标计入轴距。
+    model.rotation.y = Math.PI;
     this.restingHub = this.wheels[0]!.position.y;
     this.root.add(model);
     this.root.position.y = -groundOffset;
-    this.eye.set(0.36,1.195,-0.274).applyQuaternion(model.quaternion).multiplyScalar(this.scale)
+    this.eye.set(0.365,1.21,-0.155).applyQuaternion(model.quaternion)
       .add(model.position).add(this.root.position);
 
     let mirror: THREE.Mesh | undefined;
@@ -130,7 +131,7 @@ export class SedanRig {
       node.material = mat;
       node.receiveShadow = true;
       // 胎面和胎壁决定投影轮廓。内部辐条与刹车盘仅保留主视图的全精度几何。
-      node.castShadow = ['Coachwork','Moulding','Carbon','Tread_Sport','Sidewall'].includes(name);
+      node.castShadow = ['Coachwork','Moulding','Rim'].includes(name);
       switch (name) {
         case 'Trim':
         case 'Skin':
@@ -141,10 +142,10 @@ export class SedanRig {
           node.material.vertexColors = mat.vertexColors;
           break;
         case 'Coachwork':
-          mat.color.setRGB(0.185,0.267,0.352);
-          mat.roughness = 0.205;
-          mat.metalness = 0.785;
-          mat.envMapIntensity = 1.3;
+          // 保留 GLB 的原厂白漆，改色和警用贴花由车损材质统一叠加。
+          mat.roughness = .245;
+          mat.metalness = .38;
+          mat.envMapIntensity = 1.05;
           if (mat instanceof THREE.MeshPhysicalMaterial) {
             mat.clearcoat = 0.96;
             mat.clearcoatRoughness = 0.075;
@@ -161,11 +162,11 @@ export class SedanRig {
           mat.side = THREE.FrontSide;
           this.windows.push(node);
           break;
-        case 'Lens_Smoke':
-          mat.opacity = 0.33;
-          mat.depthWrite = false;
-          mat.color.setHex(0x920611);
-          mat.roughness = 0.13;
+        case 'Projector':
+        case 'Reverse':
+          mat.emissive.setHex(name === 'Projector' ? 0xffe4b5 : 0xe1f6ff);
+          mat.emissiveIntensity = 0;
+          mat.toneMapped = false;
           break;
         case 'Lens':
           mat.opacity = 0.13;
@@ -213,7 +214,7 @@ export class SedanRig {
     // 车损绑定会隔离各零件的材质。之后再取引用，确保回放、降档和展台仍控制同一组灯。
     this.root.traverse(node => {
       if (node instanceof THREE.Mesh && node.material instanceof THREE.MeshStandardMaterial &&
-        ['LED_Red','Stop_lamp','Lens_Smoke'].includes(node.material.name)) this.lamps.push(node.material);
+        ['LED_Red','Stop_lamp','Projector','Reverse'].includes(node.material.name)) this.lamps.push(node.material);
     });
   }
 
@@ -248,7 +249,7 @@ export class SedanRig {
       const wheel = this.wheels[i]!;
       const height = lerp(from.localPosition.y,to.localPosition.y,alpha);
       // 将物理轮胎下沿投影到 1 cm 高的渲染路面，保留 GLB 自身轮径、轮距。
-      wheel.position.y = this.restingHub + (height + groundOffset + 0.01 - wheelRadius) / this.scale;
+      wheel.position.y = this.restingHub + height + groundOffset + 0.01 - wheelRadius;
       rollWheel(wheel,i,lerp(from.rotation,to.rotation,alpha),lerp(from.steering,to.steering,alpha),this.calipers[i]);
     }
     const wheelAngle = lerp(prev.steerAngle,curr.steerAngle,alpha) * 9;
@@ -256,6 +257,9 @@ export class SedanRig {
     this.steeringWheel.rotation.z = -wheelAngle;
     if (this.driverHands.root.visible) this.driverHands.setWheelAngle(wheelAngle);
     this.braking = curr.braking;
+    for (const mat of this.lamps) {
+      if (mat.name === 'Reverse') mat.emissiveIntensity = curr.reversing ? 3 : 0;
+    }
   }
 
   setLights(): void {
@@ -263,10 +267,8 @@ export class SedanRig {
     for (const mat of this.lamps) {
       switch (mat.name) {
         case 'Stop_lamp': mat.emissiveIntensity = this.braking ? 8 : 0; break;
-        case 'Lens_Smoke':
-          mat.emissive.setHex(0xf20900);
-          mat.emissiveIntensity = this.braking ? 1.32 : .035+.42*running;
-          break;
+        case 'Projector': mat.emissiveIntensity = 3.8*running; break;
+        case 'Reverse': break;
         default: mat.emissiveIntensity = this.braking ? 5.2 : .41+1.1*running;
       }
     }

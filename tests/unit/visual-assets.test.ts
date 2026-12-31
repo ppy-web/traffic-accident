@@ -255,7 +255,7 @@ describe('车模导出与实际挂点', () => {
   for (const name of ['player-sedan-draco','player-sedan-mobile','traffic-sedan']) {
     it(name+' 保留独立轮毂以及运行时贴图坐标', () => {
       const model = readModel(name);
-      expect(model.asset.copyright).toContain('CC BY 4.0');
+      if (name === 'traffic-sedan') expect(model.asset.copyright).toContain('CC BY 4.0');
       expect(model.extensionsRequired).toContain('KHR_draco_mesh_compression');
       const car = new THREE.Group();
       for (const n of model.nodes) {
@@ -271,6 +271,13 @@ describe('车模导出与实际挂点', () => {
       const parts = new Map(model.meshes.flatMap(mesh =>
         mesh.primitives.map(p=>[model.materials[p.material]!.name,p] as const)));
       if (player) {
+        for (const [i, wheel] of wheels.entries()) {
+          const hub = wheelCenter(DEFAULT_SEDAN_SPEC, i);
+          expect(wheel.position.x).toBeCloseTo(-hub.x, 4);
+          expect(wheel.position.z).toBeCloseTo(-hub.z, 4);
+          expect(wheel.position.y).toBeCloseTo(DEFAULT_SEDAN_SPEC.wheelRadius, 4);
+        }
+        for (const key of ['Reverse', 'Trim', 'Lens']) expect(parts.has(key)).toBe(true);
         expect(car.getObjectByName('Steering_Wheel')).toBeDefined();
         expect(parts.has('Stop_lamp')).toBe(true);
         expect(parts.has('Projector')).toBe(true);
@@ -302,8 +309,8 @@ describe('车模导出与实际挂点', () => {
     fitSedan(model,DEFAULT_SEDAN_SPEC.chassisSize.length);
     const box = new THREE.Box3().setFromObject(model,true);
     expect(box.min.y).toBeCloseTo(0);
-    expect(box.min.z).toBeCloseTo(-2.2);
-    expect(box.max.z).toBeCloseTo(2.2);
+    expect(box.min.z).toBeCloseTo(-2.3155);
+    expect(box.max.z).toBeCloseTo(2.3155);
     expect(box.getCenter(new THREE.Vector3()).x).toBeCloseTo(0);
     for (let i=0;i<4;i++) {
       const wheel = new THREE.Object3D();

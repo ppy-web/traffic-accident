@@ -18,9 +18,9 @@
 
 | 资源 ID | 本地路径 | 体积 | 原始来源 | 作者 / 版权方 | 许可 | 署名要求 |
 |---|---|---|---|---|---|---|
-| `player-sedan` | `public/assets/models/player-sedan-draco.glb` | 659,028 B | [Sport Sedan](https://vinish.dev/free-3d-models/realistic-cars) | vinish.dev（Vinish Kapoor） | CC BY 4.0 | 保留第 5 节署名与修改说明 |
-| `player-sedan-mobile` | `public/assets/models/player-sedan-mobile.glb` | 185,008 B | [Sport Sedan](https://vinish.dev/free-3d-models/realistic-cars) | vinish.dev（Vinish Kapoor） | CC BY 4.0 | 同上 |
-| `traffic-sedan` | `public/assets/models/traffic-sedan.glb` | 63,136 B | [Executive Sedan](https://vinish.dev/free-3d-models/realistic-cars) | vinish.dev（Vinish Kapoor） | CC BY 4.0 | 同上 |
+| `player-sedan` | `public/assets/models/player-sedan-draco.glb` | 见资源清单 | 轩逸·经典外观参考，Blender 参数化建模 | 本项目 | 项目自制网格 | 见第 5 节 |
+| `player-sedan-mobile` | `public/assets/models/player-sedan-mobile.glb` | 见资源清单 | 同上，移动端精简版 | 本项目 | 项目自制网格 | 见第 5 节 |
+| `traffic-sedan` | `public/assets/models/traffic-sedan.glb` | 63,136 B | [Executive Sedan](https://vinish.dev/free-3d-models/realistic-cars) | vinish.dev（Vinish Kapoor） | CC BY 4.0 | 保留第 5 节署名与修改说明 |
 | `traffic-truck` | `public/assets/models/traffic-truck-draco.glb` | 869 KB（869,328 B，自原 5.89 MB 压缩） | https://vinish.dev/free-3d-models/trucks（原文件 `flatbed-truck.glb`，*Flatbed Truck / Dropside 6x4*） | vinish.dev（Vinish Kapoor，原创无商标通用货车模型）；由本项目经 `gltf-transform` 进行去重、WebP（≤ 1024）与 Draco 压缩优化 | CC-BY-4.0 | 需保留作者与 CC-BY-4.0 声明并注明已修改：`“Flatbed Truck” by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0` |
 | `traffic-truck-mobile` | `public/assets/models/traffic-truck-mobile.glb` | 296 KB（295,872 B） | 同上，基于原 `flatbed-truck.glb` 裁剪不可见内饰/紧固件、分材质减面至 15,907 面并经 WebP（≤ 512）与 Draco 压缩 | vinish.dev（Vinish Kapoor）；由本项目生成移动端 LOD | CC-BY-4.0 | 保留同上署名、许可与已修改声明 |
 
@@ -36,7 +36,7 @@
 
 `public/assets/billboards/` 的 GX API、dsh-xiaomi-tts 和奶蛙集团海报以用户提供的素材为参考，由 OpenAI 图像生成工具制作，并转为适合游戏加载的 WebP；素材及其中品牌、角色的权利归相应权利人所有。
 
-车库列表的 `public/assets/garage/sedan-v1.webp` 和 `police.webp` 由上表的 Sport Sedan（Vinish Kapoor，vinish.dev，CC BY 4.0）在游戏内重新渲染，使用项目的车漆、警用涂装、灯光和驾驶员。其余五张缩略图取自本项目的车辆模型。
+车库列表的七张缩略图由项目车辆渲染。其中 `sedan-v1.webp` 和 `police.webp` 使用同一个玩家轿车模型和两种外观。
 
 ## 3. 字体资产
 
@@ -56,13 +56,13 @@
 
 ## 5. 车模署名与项目自制部分
 
-“Sport Sedan” by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0. Modified for Critical Distance with new trim, badges, plates, projector lenses, articulated brake calipers, brake lights, working dashboard and steering controls, adjusted materials, mesh simplification, WebP and Draco compression.
+玩家经典轿车由本项目通过 `scripts/art/build-sylphy.py` 生成，参考[东风日产轩逸·经典](https://www.dongfeng-nissan.com.cn/car/sylphy-classic)公开资料。外部参考照片未打包，车型名称及相关标识归各自权利人所有。警用外观为游戏设计。
 
 “Executive Sedan” by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0. Modified for traffic with simplified bodywork, removed interior, new plates, paint and lighting, mesh simplification and Draco compression.
 
 “Flatbed Truck” by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0. Modified for web delivery and in-game brake lights. See the [truck collection](https://vinish.dev/free-3d-models/trucks).
 
-三款车型的来源和修改说明见第 2 节。[CC BY 4.0 许可全文](CC-BY-4.0.txt) · [许可页面](https://creativecommons.org/licenses/by/4.0/)。
+第三方车流车型的来源和修改说明见第 2 节。[CC BY 4.0 许可全文](CC-BY-4.0.txt) · [许可页面](https://creativecommons.org/licenses/by/4.0/)。
 
 路面标线、路牌、护栏、地形、楼群、隧道、桥梁、仪表盘显示、备用简化车模、箱体、车损纹理与碎片由项目代码生成。界面图标、站点图标和两套文案随项目提供。
 

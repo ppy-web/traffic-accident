@@ -218,7 +218,7 @@ export class Showroom {
       if (preview) this.model.traverseVisible(o => {
         if (!(o instanceof THREE.Mesh) || !(o.material instanceof THREE.MeshStandardMaterial)) return;
         const name = o.material.name;
-        if (name === 'Led' || name === 'LED') {
+        if (name === 'Led' || name === 'LED' || name === 'Projector') {
           this.lamps.push({material:o.material,kind:'front',intensity:0});
         } else if (name === 'TailKoi') {
           this.lamps.push({material:o.material,kind:'koi',intensity:0});

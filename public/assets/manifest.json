@@ -62,8 +62,8 @@
       "group": "firstDrive",
       "critical": false,
       "fallback": "procedural-sedan",
-      "licenseId": "vinish-sport-sedan-cc-by-4",
-      "bytes": 659028
+      "licenseId": "project-internal",
+      "bytes": 243256
     },
     {
       "id": "player-sedan-mobile",
@@ -72,8 +72,8 @@
       "group": "firstDrive",
       "critical": false,
       "fallback": "procedural-sedan",
-      "licenseId": "vinish-sport-sedan-cc-by-4",
-      "bytes": 185008
+      "licenseId": "project-internal",
+      "bytes": 103196
     },
     {
       "id": "player-su7",
@@ -695,8 +695,8 @@
       "type": "texture",
       "group": "deferred",
       "critical": false,
-      "licenseId": "vinish-sport-sedan-cc-by-4",
-      "bytes": 10044
+      "licenseId": "project-internal",
+      "bytes": 11504
     },
     {
       "id": "garage-police",
@@ -704,8 +704,8 @@
       "type": "texture",
       "group": "deferred",
       "critical": false,
-      "licenseId": "vinish-sport-sedan-cc-by-4",
-      "bytes": 12234
+      "licenseId": "project-internal",
+      "bytes": 13312
     },
     {
       "id": "garage-su7",

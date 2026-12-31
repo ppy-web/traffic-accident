@@ -405,7 +405,7 @@ export class CarView {
     }
     this.driverRig.visible = !inTransit && !isCockpit && this.vehicle !== 'rally27';
     this.patrolLights.root.visible = this.vehicle === 'police' && !isCockpit && !inTransit;
-    this.patrolLights.root.position.y = this.mode === 'glb' ? .625 : .755;
+    this.patrolLights.root.position.y = this.mode === 'glb' ? 1.565-rideHeight(this.spec) : .755;
     this.cockpitRig.visible = !inTransit && isCockpit && this.mode === 'fallback';
     this.contact.visible = !isCockpit;
     if (this.body) this.body.root.visible = !inTransit && !isCockpit;
@@ -535,8 +535,10 @@ export class CarView {
     this.contact.quaternion.copy(this.root.quaternion).invert();
     this.contact.rotateY(this.root.rotation.y);
     if (this.vehicle === 'police') this.patrolLights.update(simTime, reducedMotion, 0, sirenActive, sirenActive);
-    this.reverseLamps.visible = !!curr.reversing && (this.vehicle === 'sedan-v1' || this.vehicle === 'police');
-    this.reverseLamps.position.z = this.mode === 'glb' ? 0 : .085;
+    // 轩逸 GLB 的倒车灯镶在尾灯内，只有备用模型需要外挂灯片。
+    this.reverseLamps.visible = this.mode === 'fallback' && !!curr.reversing &&
+      (this.vehicle === 'sedan-v1' || this.vehicle === 'police');
+    this.reverseLamps.position.z = .085;
     if (this.driverRig.visible) {
       if (reducedMotion) {
         this.driverFrog.position.set(0, 0, 0);

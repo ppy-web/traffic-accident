@@ -59,16 +59,30 @@ blender -b output/V800/V800.blend --python-exit-code 1 --python scripts/art/rend
 npm run sync:manifest
 ```
 
-### 其他车型
+### 轩逸·经典与警用涂装
 
-将 [Sport Sedan](https://models.vinish.dev/realistic-cars/sport-sedan.glb) 和 [Executive Sedan](https://models.vinish.dev/realistic-cars/executive-sedan.glb) 按原文件名放入 `assets-src/sedan/`，然后执行下列命令。
+以 [2026 款安心版](../../doc/sylphy-classic-reference.md) 为造型参考，使用 Blender 5.3 从 `scripts/art/sylphy/` 的截面、灯具和轮组参数建模，不依赖照片文件。第一条命令生成 `output/Sylphy/Sylphy-Classic.blend` 和五个角度的预览。游戏继续使用原有玩家轿车资源路径，警用模式在同一模型上切换涂装、警牌和独立灯架。
+
+```sh
+blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-sylphy.py -- front rear side nose back
+blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-sylphy.py -- game
+blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-sylphy.py -- mobile
+node scripts/art/render-garage.mjs --sedan
+npm run sync:manifest
+```
+
+建模以毫米计，车头位于纵向站点 0，向车尾增加，输出原点在车身中点正下方的地面。GLB 车头朝 +Z，进入游戏后由 `SedanRig` 绕 Y 轴转半圈。四轮共享网格，保留独立轮心、转向、卡钳和悬挂。两档均保留车牌、仪表、后视镜 UV 及灯组材质，移动档降低曲面采样并简化格栅与胎纹。
+
+### 车流轿车
+
+将 [Executive Sedan](https://models.vinish.dev/realistic-cars/executive-sedan.glb) 按原文件名放入 `assets-src/sedan/`，然后执行下列命令。
 
 ```sh
 node scripts/art/sedans.mjs
 npm run sync:manifest
 ```
 
-主车保留方向盘、四个独立轮组、四组卡钳、玻璃、前灯透镜、制动灯、车牌与仪表的独立材质或挂点。移动版根据法线误差简化车漆曲面，保留仪表和车牌的贴图坐标。车流用另一款车型，剔除不可见的驾驶舱结构。三份成品保留原始 glTF 署名。游戏内动态车损、车漆和屏幕由 `src/render/` 实现。
+车流轿车剔除不可见的驾驶舱结构并保留原始 glTF 署名。脚本只输出 `traffic-sedan.glb`。
 
 ### 车库缩略图
 
