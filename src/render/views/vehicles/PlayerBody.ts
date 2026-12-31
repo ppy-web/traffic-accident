@@ -38,7 +38,8 @@ class Body implements BodyDetailContext {
     this.parts = new Coachwork(reduced, npc ? 0.24 : undefined);
     this.mpv = spec.id === 'v800';
     const rows = this.mpv ? v800 : su7;
-    this.l = spec.chassisSize.length / 2;
+    // 程序化备用车与 NPC 沿用原始截面，不随新版 GLB 的碰撞长度缩短。
+    this.l = rows[rows.length - 1]![0]!;
     this.w = profile(rows, 1);
     this.belt = profile(rows, 2);
     this.deck = profile(rows, 3);
@@ -625,7 +626,10 @@ class Body implements BodyDetailContext {
 
 /** 为 NPC 车流构造轻量候选车型（含贴地车轮），保持与玩家车库同款外观轮廓与配色。 */
 export function buildNpcCandidateCoachwork(id: 'su7' | 'v800' | 'minivan' | 'heavy-truck'): Coachwork {
-  const spec = PLAYER_VEHICLES[id];
+  // 车流的简化曲面按 vehicleProfiles 中的独立轮拱生成。
+  const spec = id === 'su7'
+    ? { ...PLAYER_VEHICLES.su7, axleCenterZ: .16, wheelBaseHalf: 1.535, wheelTrackHalf: .827, wheelRadius: .382 }
+    : PLAYER_VEHICLES[id];
   const parts = id === 'heavy-truck'
     ? dumpTruck(true, true)
     : id === 'minivan'

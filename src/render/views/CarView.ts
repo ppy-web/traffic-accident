@@ -8,6 +8,7 @@ import { RoadLight } from './Landscape';
 import { bindPolicePaint, PoliceLights } from './PoliceCar';
 import { CockpitDriverHands } from './CockpitDriverHands';
 import { MilkFrogMesh } from './MilkFrogMesh';
+import { BlenderBody, type BlenderVehicle } from './vehicles/BlenderBody';
 import { PlayerBody, rideHeight } from './vehicles/PlayerBody';
 import { plateTexture, SedanDisplays } from './SedanDisplays';
 import type { ModelMode } from '../../app/UIStore';
@@ -60,7 +61,8 @@ function contactMap(spec: VehicleSpec): THREE.CanvasTexture {
   if (spec.id==='heavy-truck') axles.push(rear+1.08);
   for (const axle of axles) for (const side of [-1,1]) {
     g.save();
-    g.translate(side*spec.wheelTrackHalf,axle);
+    const halfTrack = axle < rear ? spec.wheelTrackHalf : spec.rearWheelTrackHalf ?? spec.wheelTrackHalf;
+    g.translate(side*halfTrack,axle);
     g.scale(1,1.35);
     const core = g.createRadialGradient(0,0,.07,0,0,.31);
     core.addColorStop(0,'#000');
@@ -176,7 +178,8 @@ export class CarView {
   private readonly policePaint: ((active: boolean) => void)[] = [];
   private vehicle: PlayerVehicle = 'sedan-v1';
   private readonly bodies = new Map<string, PlayerBody>();
-  private body?: PlayerBody;
+  private body?: PlayerBody | BlenderBody;
+  private readonly importedBodies = new Map<BlenderVehicle, BlenderBody>();
   private reduced = false;
   private readonly rigs: SedanRig[] = [];
   private inside = false;
@@ -297,6 +300,17 @@ export class CarView {
     }
   }
 
+  async loadBlenderModel(viewer: Viewer, id: BlenderVehicle, url: string): Promise<boolean> {
+    try {
+      const asset = await viewer.resources.load<GLTFAsset>({ url });
+      this.importedBodies.set(id, new BlenderBody(id, asset.scene, this.bodyDamage, this.light));
+      return true;
+    } catch (error) {
+      console.warn('[CarView] 车模加载失败，使用备用外观。', id, error);
+      return false;
+    }
+  }
+
   private addModel(template: THREE.Object3D): THREE.Group {
     const rig = new SedanRig(template,this.glbWrapper,this.bodyDamage,this.displays,this.plate,this.light);
     const paint = bindPolicePaint(rig.root, 0);
@@ -327,7 +341,7 @@ export class CarView {
 
   setDetail(reduced: boolean): void {
     this.reduced = reduced;
-    if (this.body && this.body.reduced !== reduced) this.setVehicle(this.vehicle);
+    if (this.body instanceof PlayerBody && this.body.reduced !== reduced) this.setVehicle(this.vehicle);
     const [high, low] = this.rigs;
     if (!high || !low) return;
     high.root.visible = !reduced;
@@ -352,7 +366,7 @@ export class CarView {
   }
 
   setVehicle(id: PlayerVehicle): void {
-    if (this.vehicle === id && (!this.body || this.body.reduced === this.reduced)) return;
+    if (this.vehicle === id && (!(this.body instanceof PlayerBody) || this.body.reduced === this.reduced)) return;
     this.vehicle = id;
     for (const apply of this.policePaint) apply(id === 'police');
     if (this.body) this.root.remove(this.body.root);
@@ -361,8 +375,9 @@ export class CarView {
     this.glbWrapper.position.set(offset?.x ?? 0, offset?.y ?? 0, offset?.z ?? 0);
     this.cockpitRig.position.copy(this.glbWrapper.position);
     if (id !== 'sedan-v1' && id !== 'police') {
-      this.body = this.getBody(id,this.reduced);
-      this.root.add(this.body.root);
+      if (id === 'rally27' || id === 'su7') this.body = this.importedBodies.get(id);
+      if (!this.body && id !== 'rally27') this.body = this.getBody(id,this.reduced);
+      if (this.body) this.root.add(this.body.root);
     }
     this.alignContact();
     this.positionDriver();
@@ -388,7 +403,7 @@ export class CarView {
       const eye = this.cockpitEye ?? this.spec.cockpitCameraOffset;
       this.edge.position.set(0,eye.y-(this.mode==='glb' ? .24 : .32),eye.z-1.16);
     }
-    this.driverRig.visible = !inTransit && !isCockpit;
+    this.driverRig.visible = !inTransit && !isCockpit && this.vehicle !== 'rally27';
     this.patrolLights.root.visible = this.vehicle === 'police' && !isCockpit && !inTransit;
     this.patrolLights.root.position.y = this.mode === 'glb' ? .625 : .755;
     this.cockpitRig.visible = !inTransit && isCockpit && this.mode === 'fallback';
@@ -402,7 +417,9 @@ export class CarView {
 
   /** 轻量版与全精度车型使用同一组材质程序；展台双灯和海报也要各自预编译。 */
   prepareBodies(renderer: THREE.WebGLRenderer,camera: THREE.Camera,scene: THREE.Scene): void {
+    for (const body of this.importedBodies.values()) renderer.compile(body.root,camera,scene);
     for (const id of ['su7','v800','heavy-truck','minivan'] as const) {
+      if (id === 'su7' && this.importedBodies.has(id)) continue;
       renderer.compile(this.getBody(id,true).root,camera,scene);
     }
     try {
@@ -488,6 +505,7 @@ export class CarView {
     simTime = 0,
     reducedMotion = false,
     sirenActive = true,
+    preview = false,
   ): void {
     this.tmpPrevPos.set(prev.position.x, prev.position.y, prev.position.z);
     this.tmpNextPos.set(curr.position.x, curr.position.y, curr.position.z);
@@ -516,7 +534,7 @@ export class CarView {
         this.driverFrog.position.y = Math.sin(simTime * (4.5 + Math.min(curr.speedKmh, 240) * 0.025)) * 0.015;
       }
     }
-    this.body?.update(prev, curr, alpha);
+    this.body?.update(prev, curr, alpha, preview);
     for (const rig of this.rigs) {
       if (rig.root.visible && this.glbWrapper.visible) rig.update(prev,curr,alpha);
     }

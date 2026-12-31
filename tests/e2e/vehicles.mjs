@@ -64,7 +64,25 @@ try {
 
   await page.goto(server.resolvedUrls.local[0] + '?seed=7&mode=arcade');
   await visible('#btn-start');
-  assert.equal(await page.locator('[data-vehicle]').count(), 6);
+  assert.equal(await page.locator('[data-vehicle]').count(), 7);
+  await click('[data-vehicle=rally27]');
+  await page.reload();
+  await visible('[data-vehicle=rally27][aria-pressed=true]');
+  assert.match(await text('#vehicle-info'), /240/);
+  assert.ok(await page.evaluate(() => window.__M0_DEBUG__.getSnapshot().glbLoaded));
+  await start('rally27');
+  assert.ok(await straight(3) > 85);
+  await shot('rally27');
+  for (const view of ['cockpit', 'chase']) {
+    await click('#btn-view');
+    await page.waitForFunction(mode => window.__M0_DEBUG__.getSnapshot().cameraMode === mode, view);
+  }
+  const rallySpeed = await straight(17);
+  assert.ok(rallySpeed > 239 && rallySpeed <= 240.01, String(rallySpeed));
+  await end();
+  await visible('#result-scored');
+  await shot('rally27-result');
+  await home();
   await click('[data-vehicle=su7]');
   await page.reload();
   await visible('[data-vehicle=su7][aria-pressed=true]');

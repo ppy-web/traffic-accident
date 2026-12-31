@@ -92,17 +92,20 @@ export interface ControlInput {
   sirenActive?: boolean;
 }
 
-export type PlayerVehicle = 'sedan-v1' | 'police' | 'su7' | 'v800' | 'minivan' | 'heavy-truck';
+export type PlayerVehicle = 'sedan-v1' | 'police' | 'su7' | 'v800' | 'minivan' | 'heavy-truck' | 'rally27';
 
 export interface VehicleSpec {
   id: PlayerVehicle;
   massKg: number;
   chassisSize: { width: number; height: number; length: number };
   wheelTrackHalf: number;
+  /** 异宽轮胎的后轴可独立指定，缺省时沿用前轴。 */
+  rearWheelTrackHalf?: number;
   wheelBaseHalf: number;
   /** 前后轴中点相对车身中心的纵向偏移，负值表示前悬较短。 */
   axleCenterZ?: number;
   wheelRadius: number;
+  rearWheelRadius?: number;
   suspensionRestLength: number;
   suspensionStiffness: number;
   suspensionCompression: number;

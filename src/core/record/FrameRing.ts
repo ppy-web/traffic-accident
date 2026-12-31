@@ -1,6 +1,7 @@
 import type { CombatSnapshot, CombatState } from '../combat/CombatSystem';
 import type { SchedulerSnapshot } from '../scenarios/ScenarioScheduler';
 import type { Damage } from '../model';
+import { wheelCenter } from '../PlayerVehicles';
 import type { DrivingHighlights } from '../scoring/DrivingHighlights';
 import type { PhysicsSnapshot } from '../physics/PhysicsAdapter';
 import { indexToKind, kindToIndex } from '../traffic/VehicleKinds';
@@ -116,11 +117,7 @@ function replayWheels(spec: VehicleSpec, steer: number, data: Float32Array, a: n
     const length = lerp(data[a + k + 1]!, data[b + k + 1]!, t);
     const suspensionLength = Number.isFinite(length) ? length : spec.suspensionRestLength;
     wheels.push({
-      localPosition: {
-        x: (i % 2 ? 1 : -1) * spec.wheelTrackHalf,
-        y: -spec.chassisSize.height * 0.22 - suspensionLength,
-        z: (spec.axleCenterZ ?? 0) + (i < 2 ? -1 : 1) * spec.wheelBaseHalf,
-      },
+      localPosition: wheelCenter(spec, i, suspensionLength),
       steering: i < 2 ? steer : 0,
       // 高速时相邻录像帧可相差超过半圈，按累计角度插值，不能取最短弧。
       rotation: lerp(data[a + k]!, data[b + k]!, t),

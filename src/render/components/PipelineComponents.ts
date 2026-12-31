@@ -183,7 +183,7 @@ export class PresenterComponent extends Component {
     const sirenLightsOn = screen.home || state.sirenActive || screen.policeSiren || state.policeAlert.status !== 'none';
     const coasting = screen.highlight && screen.result?.reason === 'exit';
     const pose = coasting ? exitCoast(state.pose, state.distanceMeters, this.ctx.session.highlightProgress,
-      this.ctx.sim.spec.wheelRadius) : state.pose;
+      this.ctx.sim.spec.wheelRadius, this.ctx.sim.spec.rearWheelRadius) : state.pose;
     this.ctx.carView.syncPose(
       coasting ? pose : state.prevPose,
       pose,
@@ -192,6 +192,7 @@ export class PresenterComponent extends Component {
       signalTime,
       screen.reducedMotion,
       sirenLightsOn,
+      screen.home,
     );
     const activeHorn = !screen.home && !screen.paused && !screen.result && !screen.replay && !screen.highlight &&
       this.ctx.latestInput.horn;
@@ -248,7 +249,7 @@ export class PresenterComponent extends Component {
     const contacts = this.ctx.trafficView.contacts;
     const spec = car.spec;
     if (!state.flipped && !state.pose.reversing && car.root.position.y<spec.chassisSize.height+.82) {
-      contacts.add(-1,car.root,speedKmh,state.pose.braking,shelter,spec.wheelTrackHalf,
+      contacts.add(-1,car.root,speedKmh,state.pose.braking,shelter,spec.rearWheelTrackHalf ?? spec.wheelTrackHalf,
         (spec.axleCenterZ ?? 0)+spec.wheelBaseHalf+(state.vehicle==='heavy-truck' ? 1.08 : 0),
         spec.chassisSize.width*.345,spec.chassisSize.length*.5);
     }

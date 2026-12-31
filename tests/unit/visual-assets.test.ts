@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SEDAN_SPEC } from '../../src/core/types';
-import { PLAYER_VEHICLES } from '../../src/core/PlayerVehicles';
+import { DEFAULT_SEDAN_SPEC, type VehiclePose } from '../../src/core/types';
+import { PLAYER_VEHICLES, wheelCenter, wheelRadiusAt } from '../../src/core/PlayerVehicles';
 import { VEHICLE_KIND_SPECS } from '../../src/core/traffic/VehicleKinds';
 import { BIOME_LENGTH, BIOMES } from '../../src/core/world/BiomeTimeline';
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../../src/core/world/HighwayConfig';
@@ -10,6 +10,8 @@ import { driverSeatTransform, MILK_FROG_HEIGHT } from '../../src/render/views/Ca
 import { DashboardBobblehead } from '../../src/render/views/DashboardBobblehead';
 import { CockpitDriverHands } from '../../src/render/views/CockpitDriverHands';
 import { MilkFrogMesh } from '../../src/render/views/MilkFrogMesh';
+import { BlenderBody } from '../../src/render/views/vehicles/BlenderBody';
+import { RoadLight } from '../../src/render/views/Landscape';
 import { rideHeight } from '../../src/render/views/vehicles/PlayerBody';
 import { fitSedan, rollWheel, sedanWheels } from '../../src/render/views/SedanRig';
 import { barriers, overheadBillboards } from '../../src/render/views/RoadFurniture';
@@ -50,6 +52,92 @@ function triangles(model: Model): number {
 }
 
 describe('车模导出与实际挂点', () => {
+  it('27 号赛车合批后保留涂装、独立灯组和物理轮心', () => {
+    const model = readModel('player-rally27');
+    const spec = PLAYER_VEHICLES.rally27;
+    expect(model.extensionsRequired).toContain('KHR_draco_mesh_compression');
+    expect(triangles(model)).toBeLessThan(20_000);
+    expect(model.nodes.map(n => n.name)).toEqual(expect.arrayContaining(['Coachwork', 'Tail', 'Backup', 'Led', 'Glass']));
+    for (const mesh of model.meshes) {
+      expect(mesh.primitives).toHaveLength(1);
+      expect(mesh.primitives[0]!.attributes.COLOR_0).toBeDefined();
+    }
+    const wheels = ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'].map(name => model.nodes.find(n => n.name === name)!);
+    expect(new Set(wheels.map(w => w.mesh)).size).toBe(1);
+    wheels.forEach((wheel, i) => {
+      const [x, y, z] = wheel.translation!;
+      expect(x).toBeCloseTo((i % 2 ? 1 : -1) * spec.wheelTrackHalf);
+      expect(y).toBeCloseTo(spec.wheelRadius);
+      expect(z).toBeCloseTo((i < 2 ? -1 : 1) * spec.wheelBaseHalf);
+    });
+  });
+
+  it.each(['player-su7', 'player-su7-mobile'])('%s 对齐新一代 SU7 Max 的前后配、底盘挂点和主动尾翼', name => {
+    const model = readModel(name);
+    const spec = PLAYER_VEHICLES.su7;
+    expect(model.extensionsRequired).toContain('KHR_draco_mesh_compression');
+    expect(triangles(model)).toBeLessThan(name.endsWith('mobile') ? 40_000 : 110_000);
+    expect(model.nodes.map(n => n.name)).toEqual(expect.arrayContaining([
+      'Coachwork', 'Interior', 'Glass', 'Led', 'Tail', 'Backup', 'Spoiler',
+    ]));
+    expect(spec.chassisSize).toMatchObject({ width: 1.963, length: 4.997 });
+    expect(2 * spec.wheelBaseHalf).toBeCloseTo(3, 5);
+    const wing = model.nodes.find(n => n.name === 'Spoiler')!;
+    expect(wing.translation![1]).toBeCloseTo(1.04, 5);
+    expect(wing.translation![2]).toBeCloseTo(2.22, 5);
+    const wheels = new Set<number>();
+    for (const [i, label] of ['FL', 'FR', 'RL', 'RR'].entries()) {
+      const hub = model.nodes.find(n => n.name === 'Wheel_' + label)!;
+      const caliper = model.nodes.find(n => n.name === 'Caliper_' + label)!;
+      wheels.add(hub.mesh);
+      expect(caliper.translation).toEqual(hub.translation);
+      const [x, y, z] = hub.translation!;
+      const mount = wheelCenter(spec, i, spec.suspensionRestLength - .073);
+      expect(x).toBeCloseTo((i % 2 ? 1 : -1) * (i < 2 ? .8465 : .841), 5);
+      expect(y).toBeCloseTo(i < 2 ? .35245 : .35945, 5);
+      expect(z).toBeCloseTo(i < 2 ? -1.5235 : 1.4765, 5);
+      expect(x).toBeCloseTo(mount.x, 5);
+      expect(y).toBeCloseTo(wheelRadiusAt(spec, i), 5);
+      expect(y).toBeCloseTo(mount.y + rideHeight(spec), 5);
+      expect(z).toBeCloseTo(mount.z, 5);
+    }
+    expect(wheels.size).toBe(2);
+    expect(model.meshes.every(m => m.primitives.length === 1 && m.primitives[0]!.attributes.COLOR_0 !== undefined)).toBe(true);
+  });
+
+  it('SU7 Max 低速时尾翼封住凹槽，制动加大倾角，卡钳只随悬挂和转向运动', () => {
+    const template = new THREE.Group();
+    for (const node of readModel('player-su7').nodes) {
+      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
+      mesh.name = node.name;
+      if (node.translation) mesh.position.fromArray(node.translation);
+      template.add(mesh);
+    }
+    const body = new BlenderBody('su7', template, { bind() {} }, new RoadLight());
+    const wing = body.root.getObjectByName('Spoiler')!;
+    const wheel = body.root.getObjectByName('Wheel_FL')!;
+    const caliper = body.root.getObjectByName('Caliper_FL')!;
+    const pose = { speedKmh: 130, braking: false, wheels: [
+      { localPosition: { y: -.35 }, steering: .18, rotation: -1.3 },
+    ] } as VehiclePose;
+    body.update(pose, pose, 1);
+    expect(wing.position.y).toBeCloseTo(1.185, 5);
+    expect(wing.rotation.x).toBeCloseTo(-.345, 5);
+    expect(caliper.position.toArray()).toEqual(wheel.position.toArray());
+    expect(caliper.scale.toArray()).toEqual([-1, 1, 1]);
+    expect(caliper.rotation.y).toBeCloseTo(.18);
+    expect(Math.abs(caliper.rotation.x)).toBe(0);
+    expect(wheel.rotation.x).toBeCloseTo(-1.3);
+    body.update(pose, { ...pose, braking: true }, 1);
+    expect(wing.rotation.x).toBeCloseTo(-.51, 5);
+    body.update(pose, { ...pose, speedKmh: 0 }, 1);
+    expect(wing.visible).toBe(true);
+    expect(wing.rotation.x).toBeCloseTo(0);
+    expect(wing.position.y).toBeCloseTo(1.04, 5);
+    body.update(pose, { ...pose, speedKmh: 0 }, 1, true);
+    expect(wing.position.y).toBeCloseTo(1.185, 5);
+  });
+
   for (const name of ['player-sedan-draco','player-sedan-mobile','traffic-sedan']) {
     it(name+' 保留独立轮毂以及运行时贴图坐标', () => {
       const model = readModel(name);

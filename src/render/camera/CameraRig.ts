@@ -141,8 +141,10 @@ export class CameraRig {
     // 演示使用后侧视角，接管后逐渐将视线移向前方路面。
     // 倒车时俯视车尾附近的路面，仍保持镜头和车辆朝向一致，便于反打方向。
     const ahead = THREE.MathUtils.lerp(14 + speedRatio * 5 + hyperRatio * 4 - reverse * 15.7,.5,demo);
+    // SU7 的车顶雷达在宽屏选车时需要留出按钮下方的间隙。
+    const demoRise = truck ? 1.17 : van ? .435 : spec.id === 'su7' && !portrait ? .127 : 0;
     this.chaseLook.set(-Math.sin(angle)*ahead,
-      THREE.MathUtils.lerp(truck ? -.65 : portrait ? -.76 : -.28, (portrait ? 1.35 : 1.08) + (truck ? 1.17 : van ? .435 : 0), demo),
+      THREE.MathUtils.lerp(truck ? -.65 : portrait ? -.76 : -.28, (portrait ? 1.35 : 1.08) + demoRise, demo),
       -Math.cos(angle)*ahead);
     this.chaseLook.applyQuaternion(carRoot.quaternion).add(carRoot.position);
 

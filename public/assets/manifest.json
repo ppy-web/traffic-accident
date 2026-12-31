@@ -44,7 +44,7 @@
       "group": "critical",
       "critical": true,
       "licenseId": "project-internal",
-      "bytes": 28273
+      "bytes": 28393
     },
     {
       "id": "locale-en",
@@ -53,7 +53,7 @@
       "group": "critical",
       "critical": true,
       "licenseId": "project-internal",
-      "bytes": 27260
+      "bytes": 27377
     },
     {
       "id": "player-sedan",
@@ -74,6 +74,33 @@
       "fallback": "procedural-sedan",
       "licenseId": "vinish-sport-sedan-cc-by-4",
       "bytes": 185008
+    },
+    {
+      "id": "player-su7",
+      "path": "./assets/models/player-su7.glb",
+      "type": "gltf",
+      "group": "firstDrive",
+      "critical": false,
+      "licenseId": "project-internal",
+      "bytes": 244360
+    },
+    {
+      "id": "player-su7-mobile",
+      "path": "./assets/models/player-su7-mobile.glb",
+      "type": "gltf",
+      "group": "firstDrive",
+      "critical": false,
+      "licenseId": "project-internal",
+      "bytes": 132984
+    },
+    {
+      "id": "player-rally27",
+      "path": "./assets/models/player-rally27.glb",
+      "type": "gltf",
+      "group": "firstDrive",
+      "critical": false,
+      "licenseId": "project-internal",
+      "bytes": 89852
     },
     {
       "id": "traffic-sedan",

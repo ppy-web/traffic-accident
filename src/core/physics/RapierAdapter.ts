@@ -1,5 +1,6 @@
 import { nearestPit, PIT_HALF, PIT_WIDTH, PIT_SERVICE_HALF } from '../world/PitStopTimeline';
 import { TRUCK_LENGTH, vehicleHeight, vehicleLength, vehicleWidth, type TrafficCar } from '../traffic/TrafficSystem';
+import { wheelCenter, wheelRadiusAt } from '../PlayerVehicles';
 import { CARGO_EDGE, type CargoPose } from '../types';
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../world/HighwayConfig';
 import {
@@ -216,24 +217,11 @@ export class RapierAdapter implements PhysicsAdapter {
     controller.indexUpAxis = 1;
     controller.setIndexForwardAxis = 2;
 
-    const wheelY = -spec.chassisSize.height * 0.22;
-    const x = spec.wheelTrackHalf;
-    const z = spec.wheelBaseHalf;
-
-    const center = spec.axleCenterZ ?? 0;
-    // 车轮顺序：0 前左, 1 前右, 2 后左, 3 后右。
-    const mountPoints: Vec3[] = [
-      { x: -x, y: wheelY, z: center - z },
-      { x: x, y: wheelY, z: center - z },
-      { x: -x, y: wheelY, z: center + z },
-      { x: x, y: wheelY, z: center + z },
-    ];
-
     const directionCs = { x: 0, y: -1, z: 0 };
     const axleCs = { x: -1, y: 0, z: 0 };
 
-    mountPoints.forEach((pt, idx) => {
-      controller.addWheel(pt, directionCs, axleCs, spec.suspensionRestLength, spec.wheelRadius);
+    for (let idx = 0; idx < 4; idx++) {
+      controller.addWheel(wheelCenter(spec, idx), directionCs, axleCs, spec.suspensionRestLength, wheelRadiusAt(spec, idx));
       controller.setWheelSuspensionStiffness(idx, spec.suspensionStiffness);
       controller.setWheelSuspensionCompression(idx, spec.suspensionCompression);
       controller.setWheelSuspensionRelaxation(idx, spec.suspensionRelaxation);
@@ -241,7 +229,7 @@ export class RapierAdapter implements PhysicsAdapter {
       controller.setWheelMaxSuspensionForce(idx, spec.maxSuspensionForce);
       controller.setWheelFrictionSlip(idx, spec.frictionSlip);
       controller.setWheelSideFrictionStiffness(idx, spec.sideFrictionStiffness);
-    });
+    }
 
     this.vehicle = controller;
     return controller;

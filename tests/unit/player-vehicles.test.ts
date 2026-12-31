@@ -96,6 +96,20 @@ describe('倒车、调头与逆行执法', () => {
     expect(pickArcadePersona(report).id).toBe('comeback');
   });
 
+  it('27 号拉力赛车可正常起步、转向、刹车和结算', async () => {
+    await start('rally27');
+    clearCenterLane();
+    const moving = drive(3, gas);
+    const speed = moving.pose.speedKmh;
+    expect(speed).toBeGreaterThan(45);
+    expect(moving.pose.wheels).toHaveLength(4);
+    expect(moving.pose.wheels.every(w => w.inContact)).toBe(true);
+    const turn = drive(.18, { ...gas, steer: .5 });
+    expect(Math.abs(turn.pose.wheels[0]!.steering)).toBeGreaterThan(.01);
+    expect(drive(.8, brake).pose.speedKmh).toBeLessThan(speed);
+    expect(sim.endDrive().vehicle).toBe('rally27');
+  });
+
   it('车头朝后挂 R 顺行不计逆行，逆行跨过浮动原点也要到 2 公里才逮捕', async () => {
     await start('su7');
     clearCenterLane();

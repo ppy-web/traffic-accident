@@ -67,7 +67,7 @@ try {
   const records = await get('cd_records_v1');
   await click('[data-vehicle=su7]');
   await click('#btn-daily');
-  assert.equal(await page.locator('[data-vehicle]:disabled').count(), 6);
+  assert.equal(await page.locator('[data-vehicle]:disabled').count(), 7);
   assert.equal((await today()).attempts, 0);
   assert.equal(await get('cd_daily_v1'), null);
   await click('#btn-item-sfx');

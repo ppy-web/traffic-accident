@@ -1,4 +1,4 @@
-import { DEFAULT_SEDAN_SPEC, type PlayerVehicle, type VehicleSpec } from './types';
+import { DEFAULT_SEDAN_SPEC, type PlayerVehicle, type Vec3, type VehicleSpec } from './types';
 
 // 仅用于游戏平衡。沿用轿车的四轮悬挂基准，按各车型的视觉轮心校准轴距和轮距。
 export const PLAYER_VEHICLES: Record<PlayerVehicle, VehicleSpec> = {
@@ -10,14 +10,37 @@ export const PLAYER_VEHICLES: Record<PlayerVehicle, VehicleSpec> = {
     maxBrakeForce: 125,
     maxSpeedKmh: 260,
   },
+  rally27: {
+    ...DEFAULT_SEDAN_SPEC,
+    id: 'rally27',
+    modelUrl: './assets/models/player-rally27.glb',
+    chassisSize: { width: 2.08, height: .74, length: 4.44 },
+    wheelBaseHalf: 1.24,
+    wheelTrackHalf: .865,
+    wheelRadius: .38,
+    massKg: 1120,
+    maxEngineForce: 7600,
+    maxBrakeForce: 145,
+    maxSpeedKmh: 240,
+    maxSteerRad: .47,
+    steeringResponse: 1.32,
+    highSpeedSteerScale: .94,
+    frictionSlip: 2.15,
+    sideFrictionStiffness: 1.77,
+    chaseCameraOffset: { x: 0, y: 2.53, z: 7.26 },
+  },
   su7: {
     ...DEFAULT_SEDAN_SPEC,
     id: 'su7',
-    chassisSize: { width: 1.96, height: 0.7, length: 5.42 },
-    wheelBaseHalf: 1.535,
-    axleCenterZ: 0.16,
-    wheelTrackHalf: 0.827,
-    wheelRadius: 0.382,
+    modelUrl: './assets/models/player-su7.glb',
+    // 2026 SU7 Max，前悬 975 mm，后悬 1022 mm，21 英寸前后配。
+    chassisSize: { width: 1.963, height: 0.7, length: 4.997 },
+    wheelBaseHalf: 1.5,
+    axleCenterZ: -.0235,
+    wheelTrackHalf: .8465,
+    rearWheelTrackHalf: .841,
+    wheelRadius: .35245,
+    rearWheelRadius: .35945,
     massKg: 1550,
     maxEngineForce: 10600,
     maxBrakeForce: 185,
@@ -89,6 +112,22 @@ export const PLAYER_VEHICLES: Record<PlayerVehicle, VehicleSpec> = {
     chaseCameraOffset: { x: 0, y: 2.82, z: 8.32 },
   },
 };
+
+/** 0、1 为前轮，2、3 为后轮。 */
+export function wheelRadiusAt(spec: VehicleSpec, i: number): number {
+  return i < 2 ? spec.wheelRadius : spec.rearWheelRadius ?? spec.wheelRadius;
+}
+
+/** 物理和回放共用轮心坐标。不同半径时补偿悬架挂点高度，让四个轮胎在同一平面接地。 */
+export function wheelCenter(spec: VehicleSpec, i: number, suspensionLength = 0): Vec3 {
+  const track = i < 2 ? spec.wheelTrackHalf : spec.rearWheelTrackHalf ?? spec.wheelTrackHalf;
+  const rise = wheelRadiusAt(spec, i) - spec.wheelRadius;
+  return {
+    x: (i % 2 ? 1 : -1) * track,
+    y: -spec.chassisSize.height * .22 + rise - suspensionLength,
+    z: (spec.axleCenterZ ?? 0) + (i < 2 ? -1 : 1) * spec.wheelBaseHalf,
+  };
+}
 
 export function isPlayerVehicle(value: unknown): value is PlayerVehicle {
   return typeof value === 'string' && Object.hasOwn(PLAYER_VEHICLES, value);

@@ -23,7 +23,8 @@ describe('每日挑战', () => {
         date.setMilliseconds(1000);
         expect(localDay(date)).not.toBe(day);
       }
-      expect([...cars].sort()).toEqual(Object.keys(PLAYER_VEHICLES).sort());
+      // 自由局新增车型不应重排已有日期的日赛用车。
+      expect([...cars].sort()).toEqual(['heavy-truck', 'minivan', 'police', 'sedan-v1', 'su7', 'v800']);
     }
   });
 

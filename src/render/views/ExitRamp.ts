@@ -183,7 +183,8 @@ export class ExitRamp {
 }
 
 /** 终局用封存帧做起点，沿匝道缓慢回正并减速，避免改动成绩、车损与录像。 */
-export function exitCoast(pose: VehiclePose, distance: number, progress: number, wheelRadius: number): VehiclePose {
+export function exitCoast(pose: VehiclePose, distance: number, progress: number, wheelRadius: number,
+  rearWheelRadius = wheelRadius): VehiclePose {
   const offset = distance - (rampAt(distance) ?? distance);
   const t = THREE.MathUtils.clamp(progress, 0, 1);
   const speed = pose.speedKmh / 3.6;
@@ -196,6 +197,7 @@ export function exitCoast(pose: VehiclePose, distance: number, progress: number,
   return { ...pose, rotation, position: { x, y: pose.position.y, z: pose.position.z - travel },
     speedKmh: (1 - t) * pose.speedKmh, forwardSpeedMs: (1 - t) * speed,
     braking: true, reversing: false, steerAngle: 0,
-    wheels: pose.wheels.map(w => ({ ...w, steering: 0, rotation: w.rotation - travel / wheelRadius })),
+    wheels: pose.wheels.map((w, i) => ({ ...w, steering: 0,
+      rotation: w.rotation - travel / (i < 2 ? wheelRadius : rearWheelRadius) })),
   };
 }

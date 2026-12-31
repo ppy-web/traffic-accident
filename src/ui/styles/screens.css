@@ -86,12 +86,12 @@ button.chamfer-box:active { transform: scale(.97); }
 }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #vehicle-picker {
-  width: min(92vw, 580px);
+  width: min(92vw, 680px);
   margin: clamp(10px, 2.5vh, 26px) auto clamp(9px, 1.8vh, 22px);
   background: linear-gradient(100deg, #0d2132ee, #172e42e0);
   clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
 }
-html.has-gamepad #vehicle-picker { width: min(94vw, 650px); }
+html.has-gamepad #vehicle-picker { width: min(94vw, 750px); }
 .vehicle-options { display: flex; align-items: stretch; }
 .vehicle-options button { flex: 1 0 auto; }
 .vehicle-options .pad-bumper {
@@ -110,8 +110,8 @@ html.has-gamepad #vehicle-picker { width: min(94vw, 650px); }
   white-space: nowrap;
 }
 @media (max-width: 540px) and (orientation: portrait) {
-  .vehicle-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .vehicle-options button { min-height: 32px; }
+  .vehicle-options { flex-wrap: wrap; }
+  .vehicle-options button { flex: 1 1 25%; min-height: 32px; }
   #btn-start { font-size: 16px; gap: 5px; }
   #btn-daily { gap: 5px; }
   #daily-result { font-size: 12px; }
@@ -289,8 +289,8 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 12px 24px; font
   .hero { top: 29%; }
   .hero .brand-slashes { display: none; }
   .hero h1 { font-size: 10.6vh; margin-top: 0; }
-  #vehicle-picker { margin: 1.8vh auto; width: min(90vw, 502px); }
-  .vehicle-options button { font-size: clamp(11px, 2.35vw, 14px); min-height: 36px; }
+  #vehicle-picker { margin: 1.8vh auto; width: min(94vw, 610px); }
+  .vehicle-options button { font-size: clamp(10px, 2.1vw, 14px); min-height: 36px; }
   #vehicle-info { font-size: 12px; padding: 4px; }
   #btn-start { height: 44px; }
   #home .lang, .home-top-left { top: max(2vh, env(safe-area-inset-top)); }

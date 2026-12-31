@@ -310,10 +310,13 @@ async function bootstrap(): Promise<void> {
     const sedanEntry = assets.getEntry(quality.isMobile ? 'player-sedan-mobile' : 'player-sedan');
     const truckEntry = assets.getEntry(quality.isMobile ? 'traffic-truck-mobile' : 'traffic-truck');
     const mobileUrl = assets.getEntry('player-sedan-mobile')?.path ?? './assets/models/player-sedan-mobile.glb';
-    const [glbLoaded, trafficLoaded] = await Promise.all([
+    const su7Entry = assets.getEntry(quality.isMobile ? 'player-su7-mobile' : 'player-su7');
+    const [glbLoaded, trafficLoaded, rallyLoaded, su7Loaded] = await Promise.all([
       carView.loadGlbModel(viewer, sedanEntry?.path ?? './assets/models/player-sedan-draco.glb'),
       trafficView.models.load(viewer, truckEntry?.path ?? './assets/models/traffic-truck-mobile.glb',
         assets.getEntry('traffic-sedan')?.path ?? './assets/models/traffic-sedan.glb',roadView.light),
+      carView.loadBlenderModel(viewer, 'rally27', assets.getEntry('player-rally27')?.path ?? PLAYER_VEHICLES.rally27.modelUrl),
+      carView.loadBlenderModel(viewer, 'su7', su7Entry?.path ?? PLAYER_VEHICLES.su7.modelUrl),
     ]);
     let lightModelPromise: Promise<void> | null = null;
     const ensureLightModel = () => {
@@ -327,7 +330,7 @@ async function bootstrap(): Promise<void> {
         .catch(() => { lightModelPromise = null; });
     };
     uiStore.patch({
-      glbLoaded: glbLoaded && trafficLoaded,
+      glbLoaded: glbLoaded && trafficLoaded && rallyLoaded && su7Loaded,
       modelMode: carView.currentMode,
     });
 
