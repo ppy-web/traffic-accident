@@ -16,7 +16,7 @@ const fixture = {
         sim.endDrive(reason);
       };
       window.garageView = () => ({
-        car:carView.spec.id, paint:carView.paint,
+        car:carView.spec.id, paint:carView.paint, accent:carView.accentPaint,
         damage:carView.bodyDamage.wear.x,
         displayed:mirrorComponent.showroom.model?.visible,
         angle:mirrorComponent.showroom.angle,
@@ -202,6 +202,38 @@ try {
   assert.ok(await page.isDisabled('#btn-garage'));
   await click('#btn-daily');
   assert.equal((await snap()).vehicle,'rally27');
+  await click('#btn-garage');
+  await click('[data-car="v800"]');
+  await frame();
+  assert.equal(await page.locator('#garage-paint button:not([hidden])').count(), 6);
+  assert.ok(await page.isHidden('[data-paint="pearl"]'));
+  assert.ok(await page.isHidden('[data-paint="police"]'));
+  const v800Checks = [
+    ['original', '', '', '曜日金棕（原厂）'],
+    ['v800_dawn', '#c5a670', '#171a20', '破晓金黑'],
+    ['v800_silver_red', '#5e1524', '#d8dfe8', '瑞雪银红'],
+    ['v800_ink_white', '#353b45', '#e6ebf0', '凌云墨白'],
+    ['v800_azure', '#79a8b0', '#e8efec', '云水天青'],
+    ['v800_starry_black', '#161a21', '#161a21', '星耀黑'],
+  ];
+  for (const [key, body, accent, label] of v800Checks) {
+    await click(`[data-paint="${key}"]`);
+    await frame();
+    const v = await view();
+    assert.equal(v.car, 'v800');
+    assert.equal(v.paint, body, key);
+    assert.equal(v.accent, accent, key);
+    assert.match(await page.innerText('#garage-paint-name'), new RegExp(label.replace(/[()（）]/g, '\\$&')));
+    await shot('v800-' + key);
+  }
+  await click('[data-paint="v800_azure"]');
+  await click('#garage-apply');
+  await page.reload({waitUntil:'commit'});
+  await page.locator('#btn-start').waitFor();
+  await frame();
+  assert.equal((await snap()).vehicle, 'v800');
+  assert.equal((await view()).paint, '#79a8b0');
+  assert.equal((await view()).accent, '#e8efec');
   await click('#btn-lang');
   await click('#btn-garage');
   await click('[data-car="sedan-v1"]');
@@ -218,6 +250,23 @@ try {
       });
     });
     assert.deepEqual(issues,[],width+'×'+height+' '+issues);
+  }
+  await click('[data-car="v800"]');
+  await page.locator('[data-paint="v800_azure"][aria-pressed=true]').waitFor();
+  for (const [width,height] of [[320,568],[568,320]]) {
+    await page.setViewportSize({width,height});
+    await frame();
+    const issues = await page.evaluate(() => {
+      const buttons = [...document.querySelectorAll('#garage-paint button:not([hidden])')];
+      if (buttons.length !== 6) return ['expected-6-swatches'];
+      return buttons
+        .filter(el => {
+          const b = el.getBoundingClientRect();
+          return b.left < -1 || b.right > innerWidth + 1 || b.bottom > innerHeight + 1 || b.top < -1 || b.height < 1;
+        })
+        .map(el => el.getAttribute('data-paint'));
+    });
+    assert.deepEqual(issues,[], 'v800 ' + width + '×' + height + ' ' + issues);
   }
   assert.deepEqual(errors,[]);
   console.log('Garage checks passed');

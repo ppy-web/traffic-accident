@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { finishColors, finishes, isFinishForVehicle, loadPaints, vehicleFinishes } from '../../src/app/Garage';
 import { DEFAULT_SEDAN_SPEC, type VehiclePose } from '../../src/core/types';
 import { PLAYER_VEHICLES, wheelCenter, wheelRadiusAt } from '../../src/core/PlayerVehicles';
 import { VEHICLE_KIND_SPECS } from '../../src/core/traffic/VehicleKinds';
@@ -136,6 +137,105 @@ describe('车模导出与实际挂点', () => {
     expect(wing.position.y).toBeCloseTo(1.04, 5);
     body.update(pose, { ...pose, speedKmh: 0 }, 1, true);
     expect(wing.position.y).toBeCloseTo(1.185, 5);
+  });
+
+  it.each(['player-v800', 'player-v800-mobile'])('%s 对齐尊界 V800 双色车身、四轮实例与卡钳挂点', name => {
+    const model = readModel(name);
+    const spec = PLAYER_VEHICLES.v800;
+    expect(model.extensionsRequired).toContain('KHR_draco_mesh_compression');
+    expect(triangles(model)).toBeLessThan(name.endsWith('mobile') ? 40_000 : 110_000);
+    expect(model.nodes.map(n => n.name)).toEqual(expect.arrayContaining([
+      'Coachwork', 'Accent', 'Interior', 'Glass', 'Led', 'Tail', 'Backup',
+    ]));
+    const wheels = new Set<number>();
+    const calipers = new Set<number>();
+    for (const [i, label] of ['FL', 'FR', 'RL', 'RR'].entries()) {
+      const hub = model.nodes.find(n => n.name === 'Wheel_' + label)!;
+      const caliper = model.nodes.find(n => n.name === 'Caliper_' + label)!;
+      wheels.add(hub.mesh);
+      calipers.add(caliper.mesh);
+      expect(caliper.translation).toEqual(hub.translation);
+      const [x, y, z] = hub.translation!;
+      const mount = wheelCenter(spec, i, spec.suspensionRestLength - .073);
+      expect(x).toBeCloseTo((i % 2 ? 1 : -1) * spec.wheelTrackHalf, 5);
+      expect(y).toBeCloseTo(spec.wheelRadius, 5);
+      expect(z).toBeCloseTo((i < 2 ? -1 : 1) * spec.wheelBaseHalf + (spec.axleCenterZ ?? 0), 5);
+      expect(x).toBeCloseTo(mount.x, 5);
+      expect(y).toBeCloseTo(wheelRadiusAt(spec, i), 5);
+      expect(y).toBeCloseTo(mount.y + rideHeight(spec), 5);
+      expect(z).toBeCloseTo(mount.z, 5);
+    }
+    expect(wheels.size).toBe(1);
+    expect(calipers.size).toBe(1);
+    expect(model.meshes.every(m => m.primitives.length === 1 && m.primitives[0]!.attributes.COLOR_0 !== undefined)).toBe(true);
+  });
+
+  it('尊界 V800 BlenderBody 独立驱动四轮、卡钳与灯组', () => {
+    const template = new THREE.Group();
+    for (const node of readModel('player-v800').nodes) {
+      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
+      mesh.name = node.name;
+      if (node.translation) mesh.position.fromArray(node.translation);
+      template.add(mesh);
+    }
+    const body = new BlenderBody('v800', template, { bind() {} }, new RoadLight());
+    expect(body.root.name).toBe('V800');
+    const wheel = body.root.getObjectByName('Wheel_FL')!;
+    const caliper = body.root.getObjectByName('Caliper_FL')!;
+    const pose = { speedKmh: 90, braking: true, reversing: false, wheels: [
+      { localPosition: { y: -.41 }, steering: .14, rotation: -.9 },
+    ] } as VehiclePose;
+    body.update(pose, pose, 1);
+    expect(caliper.position.toArray()).toEqual(wheel.position.toArray());
+    expect(caliper.scale.toArray()).toEqual([-1, 1, 1]);
+    expect(caliper.rotation.y).toBeCloseTo(.14);
+    expect(Math.abs(caliper.rotation.x)).toBe(0);
+    expect(wheel.rotation.x).toBeCloseTo(-.9);
+  });
+
+  it('尊界 V800 车漆限定为官方六款配色，双色通道隔离且双语词条齐全', () => {
+    const v800List = vehicleFinishes('v800');
+    expect(v800List).toEqual([
+      'original',
+      'v800_dawn',
+      'v800_silver_red',
+      'v800_ink_white',
+      'v800_azure',
+      'v800_starry_black',
+    ]);
+    expect(isFinishForVehicle('v800', 'ruby')).toBe(false);
+    expect(isFinishForVehicle('v800', 'police')).toBe(false);
+    expect(isFinishForVehicle('su7', 'v800_azure')).toBe(false);
+    expect(isFinishForVehicle('sedan-v1', 'v800_dawn')).toBe(false);
+    expect(isFinishForVehicle('sedan-v1', 'police')).toBe(true);
+    expect(isFinishForVehicle('su7', 'ruby')).toBe(true);
+
+    expect(finishColors('original')).toEqual({ body: '', accent: '' });
+    expect(finishColors('ruby')).toEqual({ body: '#d91b35', accent: '' });
+    expect(finishColors('v800_dawn')).toEqual({ body: '#c5a670', accent: '#171a20' });
+    expect(finishColors('v800_silver_red')).toEqual({ body: '#5e1524', accent: '#d8dfe8' });
+    expect(finishColors('v800_ink_white')).toEqual({ body: '#353b45', accent: '#e6ebf0' });
+    expect(finishColors('v800_azure')).toEqual({ body: '#79a8b0', accent: '#e8efec' });
+    expect(finishColors('v800_starry_black')).toEqual({ body: '#161a21', accent: '#161a21' });
+
+    const stored = JSON.stringify({
+      v800: 'ruby',
+      su7: 'v800_azure',
+      'sedan-v1': 'police',
+      minivan: 'cobalt',
+    });
+    vi.stubGlobal('localStorage', { getItem: () => stored });
+    try {
+      expect(loadPaints()).toEqual({ 'sedan-v1': 'police', minivan: 'cobalt' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const keys = [...Object.keys(finishes).map(k => 'paint_' + k), 'paint_v800_original'];
+    for (const file of ['zh-CN.json', 'en.json']) {
+      const dict = JSON.parse(readFileSync(new URL('../../public/locales/' + file, import.meta.url), 'utf8')) as Record<string, string>;
+      for (const key of keys) expect(dict[key], file + '.' + key).toBeTruthy();
+    }
   });
 
   for (const name of ['player-sedan-draco','player-sedan-mobile','traffic-sedan']) {

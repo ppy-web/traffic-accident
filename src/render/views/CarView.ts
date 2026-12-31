@@ -375,7 +375,7 @@ export class CarView {
     this.glbWrapper.position.set(offset?.x ?? 0, offset?.y ?? 0, offset?.z ?? 0);
     this.cockpitRig.position.copy(this.glbWrapper.position);
     if (id !== 'sedan-v1' && id !== 'police') {
-      if (id === 'rally27' || id === 'su7') this.body = this.importedBodies.get(id);
+      if (id === 'rally27' || id === 'su7' || id === 'v800') this.body = this.importedBodies.get(id);
       if (!this.body && id !== 'rally27') this.body = this.getBody(id,this.reduced);
       if (this.body) this.root.add(this.body.root);
     }
@@ -419,7 +419,7 @@ export class CarView {
   prepareBodies(renderer: THREE.WebGLRenderer,camera: THREE.Camera,scene: THREE.Scene): void {
     for (const body of this.importedBodies.values()) renderer.compile(body.root,camera,scene);
     for (const id of ['su7','v800','heavy-truck','minivan'] as const) {
-      if (id === 'su7' && this.importedBodies.has(id)) continue;
+      if ((id === 'su7' || id === 'v800') && this.importedBodies.has(id)) continue;
       renderer.compile(this.getBody(id,true).root,camera,scene);
     }
     try {
@@ -466,12 +466,19 @@ export class CarView {
   }
 
   private paint = '';
+  private accentPaint = '';
 
-  setPaint(hex: string): void {
-    if (this.paint === hex) return;
-    this.paint = hex;
-    if (hex) this.bodyDamage.finish.value.set(hex);
-    else this.bodyDamage.finish.value.setRGB(-1, -1, -1);
+  setPaint(hex: string, accentHex = ''): void {
+    if (this.paint !== hex) {
+      this.paint = hex;
+      if (hex) this.bodyDamage.finish.value.set(hex);
+      else this.bodyDamage.finish.value.setRGB(-1, -1, -1);
+    }
+    if (this.accentPaint !== accentHex) {
+      this.accentPaint = accentHex;
+      if (accentHex) this.bodyDamage.accentFinish.value.set(accentHex);
+      else this.bodyDamage.accentFinish.value.setRGB(-1, -1, -1);
+    }
   }
 
   syncDamage(damage: Damage): void {

@@ -49,7 +49,7 @@ class Body implements BodyDetailContext {
       ? clearcoatFinish(graphite, .52, .26, 1.0, .055, 'Coachwork')
       : clearcoatFinish(bayBlue, .44, .24, 1.0, .045, 'Coachwork');
     this.accent = this.mpv
-      ? clearcoatFinish(champagne, .46, .27, .74, .09, 'Coachwork')
+      ? clearcoatFinish(champagne, .46, .27, .74, .09, 'Accent')
       : this.paint;
     this.paint.envMapIntensity = this.mpv ? 1.32 : 1.42;
     this.accent.envMapIntensity = this.mpv ? .94 : 1.42;

@@ -99,6 +99,7 @@ export const PLAYER_VEHICLES: Record<PlayerVehicle, VehicleSpec> = {
   v800: {
     ...DEFAULT_SEDAN_SPEC,
     id: 'v800',
+    modelUrl: './assets/models/player-v800.glb',
     chassisSize: { width: 2, height: 0.92, length: 5.5 },
     wheelBaseHalf: 1.78,
     axleCenterZ: -0.08,

@@ -38,7 +38,9 @@ body:has(#garage[open]) :is(#home,#result-overlay,#gamepad-prompt-bar) { visibil
 .bay-spec,.bay-help,.bay-zoom { position:absolute; }
 .bay-spec { top:5%; left:var(--gutter); pointer-events:none; text-shadow:0 2px 10px #09131e; }
 #garage-name { font-size:clamp(22px,3vw,48px); line-height:1.2; font-style:italic; }
+#garage-speed,#garage-paint-name { display:block; }
 #garage-speed { font:italic 700 clamp(14px,1.4vw,22px) var(--font-display); color:var(--yellow); }
+#garage-paint-name { margin-top:2px; font-size:clamp(12px,1.15vw,15px); color:#e4f1f9cc; }
 .bay-help { bottom:4%; left:var(--gutter); font-size:13px; color:#e4f1f9; pointer-events:none; }
 .bay-zoom { bottom:4%; right:var(--gutter); gap:3px; }
 .bay-console { background:linear-gradient(130deg,#142531,#0b151d); padding:0 var(--gutter) max(16px,env(safe-area-inset-bottom)); }
@@ -53,6 +55,7 @@ body:has(#garage[open]) :is(#home,#result-overlay,#gamepad-prompt-bar) { visibil
 .bay-zoom button { background:#0b1925cc; min-width:42px; }
 #garage-plus,#garage-minus { font-size:20px; }
 #garage-paint { gap:6px; }
+#garage-paint button[hidden] { display:none; }
 #garage-paint button {
   position:relative; border-radius:50%; min-height:0; width:36px; height:36px; padding:3px;
   background:linear-gradient(145deg,#fff7,transparent 48%,#0003),var(--paint,conic-gradient(#ffb451,#20b8ac,#457cd3,#a8225a,#ffb451));
@@ -144,6 +147,7 @@ body:has(#garage[open]) :is(#home,#result-overlay,#gamepad-prompt-bar) { visibil
   #garage-drive { width:138px; }
   #garage-name { font-size:19px; }
   #garage-speed { font-size:13px; }
+  #garage-paint-name { font-size:11px; }
   .bay-return { padding:2px 6px; font-size:11px; }
   #btn-result-garage { min-height:28px; font-size:12px; }
 }

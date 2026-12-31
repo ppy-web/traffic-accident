@@ -1,4 +1,7 @@
-import { drivingProfile, finishes, garageModel, savePaints, type Finish, type GarageModel, type GaragePreview } from '../app/Garage';
+import {
+  drivingProfile, finishAccents, finishes, garageModel, isFinishForVehicle, savePaints, V800_ORIGINAL_SWATCH,
+  type Finish, type GarageModel, type GaragePreview,
+} from '../app/Garage';
 import { PLAYER_VEHICLES, type AppCommands, type PlayerVehicle, type UIStore } from '../app/UIStore';
 import type { I18n } from '../platform/i18n/I18n';
 import { vehicles } from '../platform/i18n/VehicleNames';
@@ -8,6 +11,14 @@ import './styles/garage.css';
 const ids = (Object.keys(vehicles) as PlayerVehicle[]).filter(id => id !== 'police');
 const colors = Object.keys(finishes) as Finish[];
 const lamps = ['off', 'running', 'full'] as const;
+
+function twoToneSwatch(top: string, bottom: string): string {
+  return `linear-gradient(180deg, ${top} 0 47%, #ffffff55 47% 51%, ${bottom} 51% 100%)`;
+}
+
+function paintI18nKey(color: Finish, vehicle: GarageModel): string {
+  return vehicle === 'v800' && color === 'original' ? 'paint_v800_original' : 'paint_' + color;
+}
 
 export class GarageScreen {
   private readonly dialog = element('garage') as HTMLDialogElement;
@@ -29,7 +40,11 @@ export class GarageScreen {
     for (const color of colors) {
       const button = document.createElement('button');
       button.dataset.paint = color;
-      button.style.setProperty('--paint', finishes[color]);
+      const accent = finishAccents[color];
+      const swatch = accent && accent !== finishes[color]
+        ? twoToneSwatch(accent, finishes[color])
+        : finishes[color];
+      button.style.setProperty('--paint', swatch);
       if (color === 'police') {
         const icon = document.createElement('img');
         icon.src = './assets/garage/police.webp';
@@ -88,7 +103,9 @@ export class GarageScreen {
     const s = this.store.snapshot;
     const vehicle = garageModel(id);
     if (s.garage?.vehicle !== vehicle) {
-      const finish = id === 'police' ? 'police' : s.paints?.[vehicle] ?? 'original';
+      const saved = s.paints?.[vehicle];
+      const finish = id === 'police' ? 'police'
+        : (saved && isFinishForVehicle(vehicle, saved) ? saved : 'original');
       this.store.patch({garage:{vehicle, finish, lamps:'running', special:false}});
     }
     this.render();
@@ -119,6 +136,7 @@ export class GarageScreen {
     const spec = PLAYER_VEHICLES[profile];
     element('garage-name').textContent = t(vehicles[profile]);
     element('garage-speed').textContent = t('garageTop') + '  ' + spec.maxSpeedKmh + ' km/h';
+    element('garage-paint-name').textContent = t('garagePaint') + ' · ' + t(paintI18nKey(finish, vehicle));
     element('garage-info').textContent = this.i18n.t('vehicleHint_'+profile,{speed:spec.maxSpeedKmh,sway:spec.swayAboveKmh ?? 0});
     element('garage-index').textContent = String(ids.indexOf(vehicle)+1).padStart(2,'0') + ' / ' + String(ids.length).padStart(2,'0');
     element('garage-plus').setAttribute('aria-label',t('garageZoomIn'));
@@ -135,9 +153,16 @@ export class GarageScreen {
       button.setAttribute('aria-pressed',String(id === vehicle));
     }
     for (const [color, button] of this.paints) {
-      button.title = t('paint_'+color);
+      button.hidden = !isFinishForVehicle(vehicle, color);
+      button.title = t(paintI18nKey(color, vehicle));
+      if (color === 'original') {
+        if (vehicle === 'v800') {
+          button.style.setProperty('--paint', twoToneSwatch(V800_ORIGINAL_SWATCH.top, V800_ORIGINAL_SWATCH.bottom));
+        } else {
+          button.style.removeProperty('--paint');
+        }
+      }
       if (color === 'police') {
-        button.hidden = vehicle !== 'sedan-v1';
         button.lastElementChild!.textContent = button.title;
       }
       button.setAttribute('aria-label',button.title);

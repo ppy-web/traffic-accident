@@ -50,6 +50,7 @@ export class BodyDamage {
   readonly weather = {value:new THREE.Vector4()};
   readonly studio = {value:false};
   readonly finish = {value: new THREE.Color(-1, -1, -1)};
+  readonly accentFinish = {value: new THREE.Color(-1, -1, -1)};
   private readonly wear = new THREE.Vector4(0,0,0,0);
   private readonly marks = damageTexture(false);
   private readonly cracks = damageTexture(true);
@@ -89,15 +90,17 @@ export class BodyDamage {
       node.material = mat;
       const toCar = new THREE.Matrix4().multiplyMatrices(inv,node.matrixWorld);
       const fromCar = new THREE.Matrix3().setFromMatrix4(toCar).invert();
-      const paint = mat.name === 'Coachwork' || mat.name === 'Spoiler';
-      // 保留双色车的副色、拉力车号码和尾翼的黑色支架。GLB 的原漆烘焙在顶点色中。
-      const tintable = paint && ![0xffedc2, 0xffb11c, 0xc8baa2].includes(mat.color.getHex());
+      const paint = mat.name === 'Coachwork' || mat.name === 'Accent' || mat.name === 'Spoiler';
+      // 双拼车副色（Accent）使用独立颜色通道，保留拉力车号码和尾翼黑色支架。GLB 原漆烘焙在顶点色中。
+      const accentTintable = mat.name === 'Accent';
+      const tintable = ((mat.name === 'Coachwork' || mat.name === 'Spoiler') && ![0xffedc2, 0xffb11c, 0xc8baa2].includes(mat.color.getHex())) || accentTintable;
+      const tintAll = (tintable && root.name === 'V800') || accentTintable;
       const shiny = !!this.trees && (glass || paint);
-      const key = 'body-wear-v3-'+Number(shiny)+'-'+Number(paint)+'-'+Number(tintable);
+      const key = 'body-wear-v3-'+Number(shiny)+'-'+Number(paint)+'-'+Number(tintable)+'-'+Number(tintAll);
       mat.customProgramCacheKey = () => key;
       mat.onBeforeCompile = shader => {
         shader.uniforms.wear = { value: this.wear };
-        if (tintable) shader.uniforms.garagePaint = this.finish;
+        if (tintable) shader.uniforms.garagePaint = accentTintable ? this.accentFinish : this.finish;
         shader.uniforms.toCar = { value: toCar };
         shader.uniforms.fromCar = { value: fromCar };
         shader.uniforms.scars = { value: glass ? this.cracks : this.marks };
@@ -132,7 +135,10 @@ export class BodyDamage {
           varying vec3 bodyPoint;
         ` + shader.fragmentShader.replace('#include <color_fragment>', `
           #include <color_fragment>
-          ${tintable ? `
+          ${tintable ? (tintAll ? `
+          if (garagePaint.r >= 0.) {
+            diffuseColor.rgb = garagePaint;
+          }` : `
           if (garagePaint.r >= 0.) {
             #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
               vec3 base = vColor.rgb;
@@ -141,7 +147,7 @@ export class BodyDamage {
               if (blue || yellow)
             #endif
             diffuseColor.rgb = garagePaint;
-          }` : ''}
+          }`) : ''}
           vec3 p = bodyPoint;
           float dust = (1.-isWindow)*(1.-smoothstep(.0,.32,p.y+groundOffset));
           diffuseColor.rgb *= 1.-.38*dust;

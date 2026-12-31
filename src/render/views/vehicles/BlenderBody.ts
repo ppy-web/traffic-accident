@@ -6,7 +6,7 @@ import type { RoadLight } from '../Landscape';
 import { sedanWheels } from '../SedanRig';
 import { rideHeight } from './PlayerBody';
 
-export type BlenderVehicle = 'rally27' | 'su7';
+export type BlenderVehicle = 'rally27' | 'su7' | 'v800';
 
 /** 车模以地面为原点，四轮挂到物理底盘，灯组、车损、玻璃和可动尾翼分别驱动。 */
 export class BlenderBody {
@@ -23,7 +23,7 @@ export class BlenderBody {
   constructor(id: BlenderVehicle, template: THREE.Group, damage: Pick<BodyDamage, 'bind'>, private readonly light: RoadLight) {
     const shell = template.clone();
     shell.position.y = .006 - rideHeight(PLAYER_VEHICLES[id]);
-    this.root.name = id === 'su7' ? 'SU7' : 'Rally27';
+    this.root.name = id === 'su7' ? 'SU7' : id === 'v800' ? 'V800' : 'Rally27';
     this.root.add(shell);
     this.wheels = sedanWheels(shell);
     this.wheels.forEach((wheel, i) => {
@@ -32,9 +32,9 @@ export class BlenderBody {
       wheel.scale.set(i % 2 ? 1 : -1, 1, 1);
       wheel.position.y += shell.position.y;
       this.root.add(wheel);
-      if (id === 'su7') {
+      if (id === 'su7' || id === 'v800') {
         const caliper = shell.getObjectByName(wheel.name.replace('Wheel_', 'Caliper_'));
-        if (!caliper) throw new Error('Missing SU7 caliper for ' + wheel.name);
+        if (!caliper) throw new Error('Missing ' + id + ' caliper for ' + wheel.name);
         caliper.quaternion.identity();
         caliper.scale.copy(wheel.scale);
         caliper.position.copy(wheel.position);
@@ -46,21 +46,26 @@ export class BlenderBody {
       if (!(o instanceof THREE.Mesh)) return;
       o.castShadow = o.receiveShadow = true;
     });
-    if (id === 'su7') {
+    if (id === 'su7' || id === 'v800') {
       const glass = shell.getObjectByName('Glass');
+      if (!(glass instanceof THREE.Mesh)) {
+        throw new Error('Missing ' + id + ' glass');
+      }
+      glass.material = glass.material.clone();
+      glass.material.transparent = true;
+      glass.material.opacity = id === 'v800' ? .64 : .68;
+      glass.material.depthWrite = false;
+      glass.material.forceSinglePass = true;
+      glass.castShadow = false;
+    }
+    if (id === 'su7') {
       const wing = shell.getObjectByName('Spoiler');
-      if (!(glass instanceof THREE.Mesh) || !(wing instanceof THREE.Mesh)) {
-        throw new Error('Missing SU7 roof or active spoiler');
+      if (!(wing instanceof THREE.Mesh)) {
+        throw new Error('Missing SU7 active spoiler');
       }
       // GLB 自带支点。收回时翼面正好封住尾箱内的凹槽。
       this.wing = wing;
       this.stowedY = wing.position.y;
-      glass.material = glass.material.clone();
-      glass.material.transparent = true;
-      glass.material.opacity = .68;
-      glass.material.depthWrite = false;
-      glass.material.forceSinglePass = true;
-      glass.castShadow = false;
     }
     damage.bind(shell, this.root);
     const lamp = (name: string, color: number) => {
@@ -74,7 +79,7 @@ export class BlenderBody {
     };
     this.tail = lamp('Tail', 0xff1020);
     this.backup = lamp('Backup', 0xe1f6ff);
-    this.headlights = lamp('Led', id === 'su7' ? 0xd8eeff : 0xffe7a9);
+    this.headlights = lamp('Led', id === 'su7' || id === 'v800' ? 0xd8eeff : 0xffe7a9);
     this.backup.emissiveIntensity = 0;
     light.reflect(this.root);
   }

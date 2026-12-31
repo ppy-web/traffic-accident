@@ -5,7 +5,7 @@ import { CombatView } from '../views/CombatView';
 import * as THREE from 'three';
 import { Component } from '@xviewer.js/core';
 import type { UIStore } from '../../app/UIStore';
-import { drivingProfile, finishes, hasShowroom, type GaragePreview } from '../../app/Garage';
+import { drivingProfile, finishColors, hasShowroom, type GaragePreview } from '../../app/Garage';
 import { emptyDamage } from '../../core/model';
 import { wheelCenter } from '../../core/PlayerVehicles';
 import type { VehiclePose } from '../../core/types';
@@ -189,7 +189,8 @@ export class PresenterComponent extends Component {
     const car = this.ctx.carView;
     car.setVehicle(preview ? drivingProfile(preview.vehicle, preview.finish) : state.vehicle);
     const finish = state.vehicle === 'police' ? 'police' : screen.paints?.[state.vehicle] ?? 'original';
-    car.setPaint(finishes[preview?.finish ?? finish]);
+    const paint = finishColors(preview?.finish ?? finish);
+    car.setPaint(paint.body, paint.accent);
     const sirenLightsOn = screen.home || state.sirenActive || screen.policeSiren || state.policeAlert.status !== 'none';
     const coasting = screen.highlight && screen.result?.reason === 'exit';
     const pose = coasting ? exitCoast(state.pose, state.distanceMeters, this.ctx.session.highlightProgress,
