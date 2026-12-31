@@ -1,12 +1,15 @@
 import * as THREE from 'three';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import type { Result } from '../../core/model';
 import type { GaragePreview } from '../../app/Garage';
 import { garageBay } from './GarageBay';
+import { GarageMechanic } from './GarageMechanic';
+import { doorDuration, openDriverDoor } from './GarageDoor';
+import type { CarView } from './CarView';
+import { rideHeight } from './vehicles/PlayerBody';
 
 const defaultElevation = THREE.MathUtils.degToRad(23);
 const defaultAngle = Math.PI - .91;
-import type { CarView } from './CarView';
-import { rideHeight } from './vehicles/PlayerBody';
 
 const anchors = {
   front: [0,0.05,-2.04], left: [-0.89,0.02,0], right: [0.89,0.02,0], rear: [0,0.08,2.01],
@@ -16,6 +19,8 @@ const anchors = {
 export class Showroom {
   private readonly scene = new THREE.Scene();
   private bay?: THREE.Group;
+  private mechanic?: GarageMechanic;
+  private door?: ReturnType<typeof openDriverDoor>;
   private readonly camera = new THREE.PerspectiveCamera(30,1,0.1,32);
   private readonly slot = document.getElementById('showroom')!;
   private readonly stage = document.getElementById('garage-stage')!;
@@ -185,27 +190,42 @@ export class Showroom {
   }
 
   reset(): void {
+    this.door?.close();
+    this.door = undefined;
+    if (this.mechanic) this.mechanic.visible = false;
     if (this.model) this.scene.remove(this.model);
     this.model = this.last = this.preview = undefined;
     this.lamps.length = 0;
   }
 
+  /** 首帧绘制完才开始下车计时并通知音效，避免首次着色器编译耗掉半段动作。 */
   render(renderer: THREE.WebGLRenderer, car: CarView, environment: THREE.Texture | null,
-    result: Result | null, preview?: GaragePreview, reduced = false): void {
-    if (!this.model || result !== (this.last ?? null) || preview !== this.preview) {
-      const changed = !this.model || this.preview?.vehicle !== preview?.vehicle || this.last !== (result ?? undefined);
+    result: Result | null, preview?: GaragePreview, reduced = false): boolean {
+    const changed = this.preview?.vehicle !== preview?.vehicle || this.last !== (result ?? undefined);
+    // 车漆、车灯和保养进度仅改材质，不必克隆整车和重新定位相机。
+    if (!this.model || changed || this.preview?.special !== preview?.special ||
+        (this.preview?.finish === 'police') !== (preview?.finish === 'police')) {
       this.reset();
       this.last = result ?? undefined;
-      this.preview = preview;
       if (!this.bay) {
         this.bay = garageBay();
         this.scene.add(this.bay);
       }
       car.setCameraPerspective(false);
-      this.model = car.root.clone();
+      // 车库隐藏座椅角色。结算展车要独立骨架，不能引用道路上另一位置的骨骼矩阵。
+      this.model = preview ? car.root.clone() : clone(car.root) as THREE.Group;
       this.model.visible = true;
       this.model.position.set(0,rideHeight(car.spec),0);
       this.model.quaternion.identity();
+      if (preview) {
+        if (!this.mechanic) {
+          this.mechanic = new GarageMechanic(car.frog);
+          this.scene.add(this.mechanic);
+        }
+        const seated = this.model.getObjectByName('MilkFrogDriverRig');
+        if (seated) this.mechanic.leaveSeat(seated);
+        this.mechanic.visible = true;
+      }
       this.bay.scale.setScalar(car.spec.chassisSize.length/4.4);
       // 撞击可能留下侧倾和腾空的姿态。展台另设水平地面，保留与海报共用的轮下阴影。
       const contact = this.model.getObjectByName('PlayerContact');
@@ -231,8 +251,21 @@ export class Showroom {
         this.entrance = performance.now();
       }
     }
-    const progress = reduced || this.reduceMotion.matches
-      ? 1 : THREE.MathUtils.smoothstep(performance.now()-this.entrance,0,600);
+    this.preview = preview;
+    const now = performance.now();
+    const still = reduced || this.reduceMotion.matches;
+    if (preview && this.mechanic) {
+      const age = (now-this.entrance)/1000;
+      if (preview.job || still || age >= doorDuration) {
+        this.door?.close();
+        this.door = undefined;
+      } else if (car.currentMode === 'glb') {
+        this.door ??= openDriverDoor(this.model,preview.vehicle);
+        this.door?.update(age);
+      }
+      this.mechanic.update(preview,car.spec,now,this.entrance,still,!!this.door);
+    }
+    const progress = still ? 1 : THREE.MathUtils.smoothstep(now-this.entrance,0,600);
     const angle = this.angle + .25*(1-progress);
     const rect = (preview ? this.stage : this.slot).getBoundingClientRect();
     const canvas = renderer.domElement.getBoundingClientRect();
@@ -276,5 +309,7 @@ export class Showroom {
       }
     }
     renderer.setClearColor(prev,alpha);
+    if (changed) this.entrance = performance.now();
+    return changed && !!preview && !preview.job && !still;
   }
 }

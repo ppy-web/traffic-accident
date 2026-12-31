@@ -76,8 +76,9 @@ def controls():
     def sw(x,h,d=0):
         return P(461-(h*.235)+d,-89+x,201+h)
     rim = [sw(38.2*cos(a),max(-34.8,38.6*sin(a))) for a in sequence(0,2*pi,lod(90,34,17))[:-1]]
-    tube("Nappa steering wheel",leather,rim,4.55,lod(13,6,4),True)
     block("Steering column",vent,(432,-89,192),(44,32,30),7,.24)
+    g.wheel_label = "SteeringWheel"
+    tube("Nappa steering wheel",leather,rim,4.55,lod(13,6,4),True)
     block("Steering hub",leather,(459,-89,201),(12,40,29),5.9,.24)
     for sign in [-1,1]:
         tube("Wheel spoke",leather,[sw(sign*x,y) for x,y in [(12,-3),(23,1),(37,1)]],4.57,lod(9,5,3))
@@ -87,6 +88,7 @@ def controls():
             block("Thumb controls",piano,(463,-89+sign*25,202),(6,14.5,12),2.5,.25)
             tube("Wheel roller",silver,[sw(sign*x,2,5.5) for x in (22,28)],1.42,9)
             tube("Metal spoke inlay",silver,[sw(sign*x,y,4.6) for x,y in [(34,-4),(19,-6),(6,-28)]],.69,7)
+    g.wheel_label = None
     # 16.1-inch central display and 7.1-inch driver binnacle.
     block("Centre display",vent,(421,0,217.4),(5.5,79,49),2.41,-.17)
     block("Driver display",piano,(407,-89,219),(10,42,17),3.96,-.12)

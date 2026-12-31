@@ -5,10 +5,13 @@ import { tunnelCoverAt } from '../../core/world/BiomeTimeline';
 import { nextExit } from '../../core/world/StageTimeline';
 import { BgmEngine } from './BgmEngine';
 import { loadAudio } from './loadAudio';
+import type { GarageCue } from '../../app/VehicleCare';
+import { HORN_IMPACT_SEC } from '../../app/DriverControls';
 
 const EFFECTS = [
   'engine', 'asphalt', 'dent', 'crash', 'metal', 'glass', 'blast', 'squeal', 'flyby',
   'airhorn', 'snap', 'blowout', 'splash', 'snow', 'slip', 'emp', 'rocket', 'capture', 'cheer', 'frog',
+  'garage-step', 'garage-paint', 'garage-repair', 'garage-wash',
 ] as const;
 
 const SPEECH = [
@@ -18,7 +21,7 @@ const SPEECH = [
 
 type Speech = typeof SPEECH[number];
 type CueName = typeof EFFECTS[number] | `${Speech}-${'zh' | 'en'}`;
-type CueGroup = 'item' | 'impact' | 'effect';
+type CueGroup = 'item' | 'garage' | 'impact' | 'effect';
 
 interface CueOptions {
   group?: CueGroup;
@@ -80,6 +83,11 @@ export class AudioEngine {
   private prevPlayerHorn = false;
   private hornHoldUntil = -Infinity;
   private lastSlapAt = -Infinity;
+  private pendingGarage?: {name: CueName; started: number};
+  private lastPit?: number;
+  private lastSlot?: number;
+  private inReverse = false;
+  private slowing = false;
 
   get isBgmEnabled(): boolean {
     return this.bgmEnabled;
@@ -87,6 +95,10 @@ export class AudioEngine {
 
   get isItemSfxEnabled(): boolean {
     return this.itemSfxEnabled;
+  }
+
+  get waitingForGesture(): boolean {
+    return this.ctx?.state === 'suspended';
   }
 
   setBgmEnabled(enabled: boolean): void {
@@ -140,13 +152,15 @@ export class AudioEngine {
     this.prevPlayerHorn = false;
     this.hornHoldUntil = -Infinity;
     this.lastSlapAt = -Infinity;
+    this.lastSlot = this.lastPit = undefined;
+    this.inReverse = this.slowing = false;
     this.mute();
   }
 
   private cue(
     name: CueName, volume: number, { group = 'effect', pan = 0, rate = 1, offset = 0 }: CueOptions = {},
   ): AudioBufferSourceNode | undefined {
-    const isItem = group === 'item';
+    const isItem = group === 'item' || group === 'garage';
     if (isItem && !this.itemSfxEnabled) return;
     const ctx = this.ctx;
     const bus = isItem ? this.itemBus : this.bus;
@@ -172,6 +186,39 @@ export class AudioEngine {
   }
 
   cheer(): void { this.cue('cheer', 0.82); }
+
+  garage(kind?: GarageCue): void {
+    this.stopCues('garage');
+    if (!kind || !this.itemSfxEnabled) return;
+    this.unlock();
+    if (!this.ctx) return;
+    const name: CueName = `garage-${kind}`;
+    this.pendingGarage = {name, started:performance.now()};
+    this.playPendingGarage();
+  }
+
+  // 音频解码与浏览器播放许可可能先后到达，只补播当前动作的剩余部分。
+  private playPendingGarage(): void {
+    if (!this.pendingGarage || this.ctx?.state !== 'running') return;
+    const {name,started} = this.pendingGarage;
+    const buffer = this.cues.get(name);
+    if (!buffer) return;
+    const offset = (performance.now()-started)/1000;
+    this.pendingGarage = undefined;
+    if (offset < buffer.duration) this.cue(name, .92, {group:'garage',offset});
+  }
+
+  feedback(kind: 'click' | 'back' | 'recover' | 'empty'): void {
+    if (this.ctx?.state !== 'running' || !this.itemBus || !this.itemSfxEnabled) return;
+    if (kind === 'recover') {
+      this.pulse(0, 96, 330, .12, .25, 0, this.itemBus);
+      this.cue('snap', .25, {group:'item',rate:1.4});
+    } else if (kind === 'empty') {
+      this.pulse(0, 165, 78, .1, .105, 0, this.itemBus);
+    } else {
+      this.pulse(0, kind === 'back' ? 490 : 880, 260, .066, .058, 0, this.itemBus);
+    }
+  }
 
   private clearVoice(): void {
     this.voiceNode = undefined;
@@ -234,9 +281,11 @@ export class AudioEngine {
     };
   }
 
-  stopCues(which: 'all' | 'items' | 'exceptImpacts' = 'all'): void {
+  stopCues(which: 'all' | 'items' | 'garage' | 'exceptImpacts' = 'all'): void {
+    this.pendingGarage = undefined;
     for (const [node, group] of this.playing) {
-      if (which === 'items' && group !== 'item') continue;
+      if (which === 'garage' && group !== 'garage') continue;
+      if (which === 'items' && group !== 'item' && group !== 'garage') continue;
       if (which === 'exceptImpacts' && group === 'impact') continue;
       node.stop();
       this.playing.delete(node);
@@ -246,6 +295,17 @@ export class AudioEngine {
 
   private judgeSounds(state: SimReadonlyState): void {
     const t = state.simTime;
+    const pit = state.combat?.pit?.servicedAt;
+    if (pit !== undefined && pit !== this.lastPit) {
+      this.lastPit = pit;
+      if (t-pit < .4) this.cue('garage-repair', .61, {group:'item',rate:1.65,offset:.3});
+    }
+    const slot = state.combat?.selected;
+    const autoSwitch = t - (state.combat?.lastLaunch?.at ?? -Infinity) < .25;
+    if (this.lastSlot !== undefined && slot !== this.lastSlot && !autoSwitch) {
+      this.feedback('click');
+    }
+    this.lastSlot = slot;
     const exit = nextExit(state.distanceMeters);
     if (exit && exit - state.distanceMeters <= 500 && !this.warnedIds.has('exit' + exit)) {
       this.warnedIds.add('exit' + exit);
@@ -329,6 +389,7 @@ export class AudioEngine {
         if (name === 'engine') this.engine = loop;
         else this.road = loop;
       } else this.cues.set(name, buffer);
+      if (this.pendingGarage?.name === name) this.playPendingGarage();
     }).catch(() => { /* 保留合成层和画面反馈 */ });
   }
 
@@ -343,6 +404,7 @@ export class AudioEngine {
 
   private build(ctx: AudioContext): void {
     this.ctx = ctx;
+    ctx.onstatechange = () => this.playPendingGarage();
     this.bus = ctx.createGain();
     this.bus.gain.value = 0.65;
     const compressor = ctx.createDynamicsCompressor();
@@ -540,13 +602,13 @@ export class AudioEngine {
   private playHornSlap(): void {
     const c = this.ctx;
     if (!c || !this.bus) return;
-    const t = c.currentTime;
+    const t = c.currentTime + HORN_IMPACT_SEC;
     const thump = this.makeVoice(this.bus, 'bandpass', 340, false);
     thump.filter.Q.value = 1.4;
     thump.gain.gain.setValueAtTime(0.32, t);
     thump.gain.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
     thump.source.stop(t + 0.09);
-    this.pulse(0, 128, 52, 0.28, 0.085);
+    this.pulse(0, 128, 52, 0.28, 0.085, HORN_IMPACT_SEC);
   }
 
   update(state: SimReadonlyState, warning: boolean, throttle: number, playerSiren = false, playerHorn = false): void {
@@ -571,6 +633,16 @@ export class AudioEngine {
       this.muted = false;
     }
     if (state.mode === 'arcade') this.judgeSounds(state);
+    if (this.inReverse !== !!state.pose.reversing) {
+      this.inReverse = !!state.pose.reversing;
+      if (this.itemSfxEnabled) this.pulse(0, this.inReverse ? 650 : 340,
+        this.inReverse ? 440 : 590, .09, .16, 0, this.itemBus);
+    }
+    if (this.slowing !== (state.slowRemaining > 0)) {
+      this.slowing = state.slowRemaining > 0;
+      if (this.itemSfxEnabled) this.pulse(0, this.slowing ? 415 : 80,
+        this.slowing ? 58 : 288, .09, .29, 0, this.itemBus);
+    }
     const speed = state.pose.speedKmh;
     const load = Math.min(1.6, speed / 130);
     const highLoad = Math.max(0, Math.min(1, (speed - 120) / 129));
@@ -687,7 +759,7 @@ export class AudioEngine {
       }
     }
 
-    // 玩家按喇叭（不同车型拥有专属双音和谐音高，按下瞬间触发手掌拍盘闷响并保底短促鸣笛）
+    // 不同车型有各自的双音，短按也会完整鸣笛。手掌闷响跟随拍盘触点。
     if (playerHorn && !this.prevPlayerHorn) {
       this.hornHoldUntil = Math.max(this.hornHoldUntil, t + 0.16);
       if (t - this.lastSlapAt >= 0.09) {
@@ -703,9 +775,8 @@ export class AudioEngine {
           ? [440, 554]
           : state.vehicle === 'v800'
             ? [311, 392]
-            : state.vehicle === 'police'
-              ? [370, 466]
-              : [400, 500];
+            : state.vehicle === 'heavy-truck' ? [196, 247]
+              : state.vehicle === 'police' ? [370, 466] : [400, 500];
         this.playerHorn.osc1.frequency.setTargetAtTime(f1, t, 0.01);
         this.playerHorn.osc2.frequency.setTargetAtTime(f2, t, 0.01);
         this.playerHorn.filter.frequency.setTargetAtTime(3.5 * f1, t, 0.018);

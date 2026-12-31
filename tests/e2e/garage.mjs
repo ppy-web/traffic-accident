@@ -18,6 +18,10 @@ const fixture = {
       window.garageView = () => ({
         car:carView.spec.id, paint:carView.paint, accent:carView.accentPaint,
         damage:carView.bodyDamage.wear.x,
+        dirt:carView.bodyDamage.grime.value,
+        mechanic:mirrorComponent.showroom.mechanic?.visible,
+        clip:mirrorComponent.showroom.mechanic?.action?.getClip().name,
+        seated:mirrorComponent.showroom.model?.getObjectByName('MilkFrogDriverRig')?.visible,
         displayed:mirrorComponent.showroom.model?.visible,
         angle:mirrorComponent.showroom.angle,
         elevation:mirrorComponent.showroom.elevation,
@@ -74,6 +78,8 @@ try {
     const v = await view();
     assert.equal(v.car,await button.getAttribute('data-car'));
     assert.ok(v.displayed);
+    assert.equal(v.mechanic,true);
+    assert.equal(v.seated,false);
     assert.equal((await snap()).vehicle,'sedan-v1');
     assert.equal(await page.isVisible('[data-paint="police"]'),v.car === 'sedan-v1');
   }
@@ -152,6 +158,8 @@ try {
   await click('#garage-reset');
   assert.equal((await view()).zoom, 1);
   await click('[data-paint="su7_lavender_purple"]');
+  await frame();
+  assert.equal((await view()).clip,'Spray');
   const lavender = await page.locator('[data-paint="su7_lavender_purple"]').evaluate(el => el.style.getPropertyValue('--paint'));
   assert.match(lavender, /^#[0-9a-f]{6}$/);
   assert.equal(await page.innerText('#garage-paint-name'), '车漆 · 薰衣草紫');
@@ -232,6 +240,23 @@ try {
   assert.ok(await page.isHidden('#pin-front'));
   assert.ok((await view()).damage > 0);
   await click('#btn-result-garage');
+  await frame();
+  const damaged = await view();
+  assert.ok(damaged.damage > 0 && damaged.dirt > .2);
+  await click('#garage-repair');
+  await frame();
+  assert.equal((await view()).clip,'Wrench');
+  await shot('repair');
+  await page.waitForFunction(() => window.garageView().clip === 'Idle');
+  assert.equal((await view()).damage,0);
+  assert.equal((await view()).dirt,damaged.dirt);
+  await click('#garage-wash');
+  await frame();
+  assert.equal((await view()).clip,'Wash');
+  await shot('wash');
+  await page.waitForFunction(() => window.garageView().clip === 'Idle');
+  assert.equal((await view()).dirt,0);
+  assert.deepEqual((await snap()).result,wreck);
   await click('[data-car="heavy-truck"]');
   await frame();
   assert.equal((await view()).damage,0);
@@ -296,7 +321,8 @@ try {
     await frame();
     const issues = await page.evaluate(() => {
       const selectors = ['#garage-stage','#garage-drive','#garage-apply','#garage-index','#garage-lamps',
-        '#garage-special','#garage-paint','[data-paint="police"]','#garage-back','#garage-cars [aria-pressed=true]'];
+        '#garage-special','#garage-paint','[data-paint="police"]','#garage-back','#garage-cars [aria-pressed=true]',
+        '#garage-repair','#garage-wash','#garage-wear','#garage-dirt'];
       return selectors.filter(sel => {
         const b = document.querySelector(sel).getBoundingClientRect();
         return b.left < -1 || b.right > innerWidth + 1 || b.bottom > innerHeight+1 || b.top < -1 || b.height < 1;

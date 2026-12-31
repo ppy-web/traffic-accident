@@ -132,6 +132,23 @@ npm run sync:manifest
 
 车流轿车剔除不可见的驾驶舱结构并保留原始 glTF 署名。脚本只输出 `traffic-sedan.glb`。
 
+### 奶蛙骨骼与车库动作
+
+参考[黄色梨形生物四视图](../../ui/car/黄色梨形生物四视图.png)，使用 Blender 5.3 在独立后台进程生成。站立身高 2.408 个单位，足底在地面，游戏中按车型缩放。
+
+```sh
+blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-milkfrog.py
+npm run sync:manifest
+```
+
+正式运行会生成 `output/MilkFrog/MilkFrog.blend`、四视图 `MilkFrog.png` 与游戏资源 `public/assets/models/milk-frog.glb`。命令末尾添加 `-- draft` 可只输出 `output/MilkFrog/proof.*`，不会替换游戏模型。
+
+`milkfrog/shape.py` 生成身体、眼睛和蒙皮权重。`milkfrog/rig.py` 生成 19 根骨骼和每秒 24 帧的 `Idle`、`Exit`、`Step`、`Spray`、`Wrench`、`Wash` 动作。工具跟随 `Palm_L`，修改动作长度时要同步调整 `src/app/VehicleCare.ts` 中的帧数和工具声。车外驾驶员使用独立骨架，根据各车轮圈和拍喇叭的位置实时计算肩、肘、腕姿态，第一人称沿用近景手部模型。
+
+车库沿各车门缝切分原车合批网格，在驾驶侧铰链处旋转门板和玻璃，关门后恢复原几何体。更新车体时检查 `GarageDoor.ts` 里的门框尺寸和材质名。`Exit` 从车内座位起步，第 22 帧触地，货车的腾空时间更长。简化车模使用 `Step`，减弱动效时直接进入待命姿势。
+
+SU7、V800 和豪沃的两档外观 GLB 保留 `SteeringWheel` 节点，轩逸保留 `Steering_Wheel`。方向盘原点位于轮圈中心，转向柱固定。改变座位或方向盘位置后同步校准 `src/app/DriverControls.ts`，用 `npm test -- tests/unit/milk-frog.test.ts tests/unit/visual-assets.test.ts` 检查握距和回位。
+
 ### 车库缩略图
 
 运行 `node scripts/art/render-garage.mjs`，再运行 `npm run sync:manifest`。脚本在临时 Vite 服务中打开 Chrome，复用游戏展台的透明海报渲染，将四款车型及轩逸警用涂装的五张 340 × 160 WebP 写入 `public/assets/garage/`。重制车辆后检查轮胎、车顶和尾翼是否完整入镜。

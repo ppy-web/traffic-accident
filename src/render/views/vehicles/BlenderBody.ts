@@ -4,6 +4,7 @@ import type { VehiclePose } from '../../../core/types';
 import type { BodyDamage } from '../../effects/BodyDamage';
 import type { RoadLight } from '../Landscape';
 import { sedanWheels } from '../SedanRig';
+import { driverRims, wheelAngle } from '../../../app/DriverControls';
 import { rideHeight } from './PlayerBody';
 import { truckTwill } from './UtilityBodies';
 
@@ -13,6 +14,9 @@ export type BlenderVehicle = 'su7' | 'v800' | 'heavy-truck';
 export class BlenderBody {
   readonly root = new THREE.Group();
   private readonly wheels: THREE.Object3D[];
+  private readonly steering?: THREE.Object3D;
+  private readonly steeringCenter = new THREE.Vector3();
+  private readonly steeringAxis = new THREE.Vector3();
   private readonly tail: THREE.MeshStandardMaterial;
   private readonly tailKoi?: THREE.MeshStandardMaterial;
   private readonly backup: THREE.MeshStandardMaterial;
@@ -35,6 +39,10 @@ export class BlenderBody {
     shell.position.y = .006 - rideHeight(PLAYER_VEHICLES[id]);
     this.root.name = id.toUpperCase();
     this.root.add(shell);
+    this.steering = shell.getObjectByName('SteeringWheel');
+    const { tilt } = driverRims[id];
+    this.steeringAxis.set(0,Math.sin(tilt),Math.cos(tilt));
+    if (this.steering) this.steeringCenter.copy(this.steering.position);
     this.wheels = sedanWheels(shell);
     if (id === 'heavy-truck') {
       for (const name of ['Wheel_TL', 'Wheel_TR']) {
@@ -125,8 +133,14 @@ export class BlenderBody {
     light.reflect(this.root);
   }
 
+  updateHorn(recoil: number): void {
+    this.steering?.position.copy(this.steeringCenter).addScaledVector(this.steeringAxis,-.008*recoil);
+  }
+
   update(prev: VehiclePose, curr: VehiclePose, alpha: number, preview = false): void {
     const lerp = THREE.MathUtils.lerp;
+    const angle = wheelAngle(lerp(prev.steerAngle,curr.steerAngle,alpha));
+    this.steering?.quaternion.setFromAxisAngle(this.steeringAxis,angle);
     for (let i = 0; i < this.wheels.length; i++) {
       // 第三轴与同侧后轮共用悬挂采样，保留 GLB 中各自的转轴和前后间距。
       const sample = i < 4 ? i : i - 2;

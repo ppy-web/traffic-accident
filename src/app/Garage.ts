@@ -77,6 +77,7 @@ export function drivingProfile(model: GarageModel, finish?: Finish): PlayerVehic
 }
 
 export interface GaragePreview {
+  job?: import('./VehicleCare').GarageJob;
   vehicle: GarageModel;
   finish: Finish;
   lamps: 'off' | 'running' | 'full';

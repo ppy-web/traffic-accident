@@ -1,4 +1,27 @@
 import * as THREE from 'three';
+import type { GLTFAsset } from '@xviewer.js/core';
+
+// 车库和驾驶员各有独立骨架。批量发射的道具只需同一 GLB 的静态网格。
+let restPose: THREE.Group | undefined;
+export function installFrog(asset: GLTFAsset): void {
+  const group = new THREE.Group();
+  asset.scene.updateMatrixWorld();
+  asset.scene.traverse(o => {
+    if (!(o instanceof THREE.SkinnedMesh)) return;
+    if (o.material instanceof THREE.MeshStandardMaterial) {
+      // 双侧车漆灯箱会把暖黄冲成米白，压低皮肤的环境反射。
+      o.material.envMapIntensity = .36;
+      o.material.side = THREE.FrontSide;
+      if (o.name === 'MilkFrogBody') o.material.color.setRGB(.93,.69,.48);
+    }
+    const mesh = new THREE.Mesh(o.geometry, o.material);
+    mesh.name = o.name;
+    mesh.applyMatrix4(o.matrixWorld);
+    group.add(mesh);
+  });
+  if (!group.children.length || !asset.scene.getObjectByName('Palm_L')) throw Error('Missing frog rig');
+  restPose = group;
+}
 
 const YELLOW_HEX = 0xf6c43e;
 const BROWN_HEX = 0x5b3e1d;
@@ -237,6 +260,10 @@ const mouthGeo = new THREE.CapsuleGeometry(0.009, 0.118, 4, 8).rotateZ(Math.PI /
 export class MilkFrogMesh extends THREE.Group {
   constructor() {
     super();
+    if (restPose) {
+      this.add(restPose.clone());
+      return;
+    }
 
     // 梨形主体（含无缝淡奶油肚皮贴图）
     const body = new THREE.Mesh(torsoGeo, getTorsoMaterial());

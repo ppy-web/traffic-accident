@@ -44,6 +44,10 @@ def export_glb(directory):
                 continue
             origin = centres[axle]
             instances = {kind+"_"+key: pos for key,pos in centres.items() if key[0]==axle[0]}
+        elif name == "SteeringWheel":
+            kind = "Interior"
+            origin = g.P(461,-89,201)
+            instances = {name:origin}
         else:
             origin = PIVOT if name=="Spoiler" else Vector()
             instances = {name:origin}
@@ -66,7 +70,7 @@ def export_glb(directory):
         for label, pos in instances.items():
             part = g.link(label,data,"09  /  Game export")
             part.location = pos
-            if pos.x<0:
+            if axle and pos.x<0:
                 part.scale.x = -1
             part.select_set(True)
         total += len(data.polygons)*len(instances)

@@ -10,7 +10,10 @@
 
 用 WASD 或方向键驾驶。刹停后长按刹车挂 R，踩油门回到前进挡，R 键可以复位。
 C 切换视角，E 按喇叭，警车按 H 可鸣笛让道。Esc 暂停，手动慢动作模式下按空格。
-M 开关音乐，N 开关道具音效。触屏可横竖屏驾驶，左手控制方向，右手加速和制动。
+M 开关音乐，N 开关道具、车库和交互音效。触屏可横竖屏驾驶，左手控制方向，右手加速和制动。
+手柄在驾驶时按 L3 鸣笛，Y 切换视角，R3 开关音乐，十字键下开关交互音效。
+首页或自由局结算页按 L3 进车库。LB / RB 换车，LT / RT 喷漆，X 修车，Y 洗车，B 返回。
+自由局损伤和污渍按车型保存在本机。保养完成自动保存，车漆需要确认。旧伤不影响新一局的耐久。
 道具栏有三格，Q 切换，F 使用。接近目标后用磁力拖网，后车逼近时用香蕉油污弹。
 连续逆行 2 公里会被逮捕，碰撞巡逻警车立即结束本局，金钟罩也无法豁免。
 首页可选轩逸经典、小米 SU7、尊界 V800 和豪沃 7 重卡。可在车库为轩逸换上警用涂装。车型表现均为游戏设定。
@@ -24,7 +27,10 @@ Serve the extracted directory over HTTP(S), including index.html and all subdire
 With Python 3 installed, use the command above and open http://127.0.0.1:4173/.
 Drive with WASD or the arrow keys. Hold the brake at a stop to reverse. Throttle returns you to drive.
 Use C for cameras, E for the horn, H for the police siren, Esc to pause, Space for manual slow motion.
-M toggles music. N toggles item sounds. On touchscreens steer on the left and use the pedals on the right.
+M toggles music. N toggles item, garage and menu sounds. On touchscreens steer on the left and use the pedals on the right.
+While driving, press L3 for the horn, Y for cameras, R3 for music and D-pad down for interaction sounds.
+From home or free play results, press L3 to open the garage. LB/RB change cars, LT/RT paint, X repairs, Y washes and B returns.
+Damage and dirt carry over as cosmetic wear in free play. Completed repairs and washes save automatically. Confirm to keep paint.
 Use Q to change slots and F to fire. The grapple net stops targets up ahead. Drop a banana slick behind you.
 Driving against traffic for 2 km or hitting a patrol car ends the run, even with the shield up.
 Choose the Sylphy Classic, SU7, V800 or dump truck. Select the police livery for the Sylphy in the garage. Vehicle traits are fictional.

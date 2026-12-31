@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { Component } from '@xviewer.js/core';
 import type { UIStore } from '../../app/UIStore';
 import { drivingProfile, finishColors, hasShowroom, type GaragePreview } from '../../app/Garage';
-import { emptyDamage } from '../../core/model';
+import { cleanCar, jobProgress, serviceCar } from '../../app/VehicleCare';
 import { wheelCenter } from '../../core/PlayerVehicles';
 import type { VehiclePose } from '../../core/types';
 import type { DriveSession } from '../../app/DriveSession';
@@ -49,6 +49,8 @@ export interface PipelineContext {
   onRecover: () => void;
   onToggleSiren: () => void;
   onToggleBgm?: () => void;
+  onEmptyItem?: () => void;
+  onGarageEntry?: () => void;
   onGamepadActivity?: () => void;
   session: DriveSession;
   effects?: CollisionEffects;
@@ -63,6 +65,7 @@ export class InputComponent extends Component {
   private readonly ctx: PipelineContext;
   private menuDialog: HTMLDialogElement | null = null;
   private timelineDialog: HTMLDialogElement | null = null;
+  private padActive = false;
 
   constructor(ctx: PipelineContext) {
     super();
@@ -82,14 +85,19 @@ export class InputComponent extends Component {
     this.ctx.latestInput = frame;
 
     const nav = this.ctx.input.latestGamepadNav;
-    if (nav.anyActivity) this.ctx.onGamepadActivity?.();
+    if (nav.anyActivity && !this.padActive) this.ctx.onGamepadActivity?.();
+    this.padActive = nav.anyActivity;
     this.ctx.gamepadNav?.update(nav, uiActive, dt);
 
     if (frame.actions.switchView) {
       this.ctx.onToggleView();
     }
     if (frame.actions.cycleItem) this.ctx.sim.cycleItem();
-    if (frame.actions.useItem) this.ctx.sim.useItem();
+    if (frame.actions.useItem) {
+      const combat = this.ctx.latestSimState.combat;
+      if (combat && !combat.slots[combat.selected]) this.ctx.onEmptyItem?.();
+      this.ctx.sim.useItem();
+    }
     if (frame.actions.slowmo) this.ctx.onSlowmo();
     if (frame.actions.recover) this.ctx.onRecover();
     if (frame.actions.siren) this.ctx.onToggleSiren();
@@ -141,7 +149,8 @@ export class PresenterComponent extends Component {
   order = 30;
   private readonly ctx: PipelineContext;
   private hudTimer = 0;
-  private readonly pristine = emptyDamage();
+  private readonly pristine = cleanCar();
+  private readonly appearance = cleanCar();
   private parked?: { preview: GaragePreview; pose: VehiclePose };
   private readonly guides = new THREE.Group();
   private readonly combat = new CombatView();
@@ -190,7 +199,9 @@ export class PresenterComponent extends Component {
     car.setVehicle(preview ? drivingProfile(preview.vehicle, preview.finish) : state.vehicle);
     const finish = state.vehicle === 'police' ? 'police' : screen.paints?.[state.vehicle] ?? 'original';
     const paint = finishColors(preview?.finish ?? finish);
-    car.setPaint(paint.body, paint.accent);
+    const job = preview?.job;
+    const progress = job ? THREE.MathUtils.smoothstep(jobProgress(job, performance.now()), .16, .84) : 1;
+    car.setPaint(paint.body, paint.accent, job?.kind === 'paint' ? job.from : undefined, progress);
     const sirenLightsOn = screen.home || state.sirenActive || screen.policeSiren || state.policeAlert.status !== 'none';
     const coasting = screen.highlight && screen.result?.reason === 'exit';
     const pose = coasting ? exitCoast(state.pose, state.distanceMeters, this.ctx.session.highlightProgress,
@@ -224,7 +235,10 @@ export class PresenterComponent extends Component {
       this.ctx.latestInput.horn;
     this.ctx.carView.updateHorn(activeHorn, dt, screen.reducedMotion);
     this.ctx.carView.reactToDrive(state, screen.reducedMotion);
-    car.syncDamage(preview ? this.pristine : state.damage);
+    let condition = preview ? screen.fleet[preview.vehicle] ?? this.pristine
+      : this.ctx.session.roadAppearance(state, this.appearance);
+    if (job && job.kind !== 'paint') condition = serviceCar(condition, job.kind, progress, this.appearance);
+    car.syncDamage(condition.damage, condition.dirt, preview ? condition.damage.front : state.damage.front);
     const showroom = !!preview || (!!screen.result && hasShowroom(screen.result) &&
       !screen.highlight && !screen.replay && !screen.practiceOriginal);
     this.ctx.carView.root.visible = this.ctx.roadView.root.visible = this.ctx.trafficView.root.visible = !showroom;
@@ -483,8 +497,9 @@ export class MirrorComponent extends Component {
     const s = this.ctx.uiStore.snapshot;
     if (s.garage || (s.result && hasShowroom(s.result) && !s.highlight && !s.replay && !s.practiceOriginal)) {
       this.wasMirrorsVisible = false;
-      this.showroom.render(this.viewer.renderer, this.ctx.carView, this.viewer.scene.environment,
+      const entered = this.showroom.render(this.viewer.renderer, this.ctx.carView, this.viewer.scene.environment,
         s.garage ? null : s.result, s.garage, s.reducedMotion);
+      if (entered) this.ctx.onGarageEntry?.();
       return;
     }
     if (!s.result && !s.practiceOriginal) this.showroom.reset();

@@ -3,6 +3,7 @@ import { DEFAULT_SEDAN_SPEC, type VehiclePose } from '../../core/types';
 import { surfaceGrain, type BodyDamage } from '../effects/BodyDamage';
 import type { RoadLight } from './Landscape';
 import { CockpitDriverHands } from './CockpitDriverHands';
+import { wheelAngle } from '../../app/DriverControls';
 import type { SedanDisplays } from './SedanDisplays';
 import { rideHeight } from './vehicles/PlayerBody';
 
@@ -229,9 +230,8 @@ export class SedanRig {
   }
 
   updateHorn(pressed: boolean, dt: number, reducedMotion = false): void {
-    const active = this.driverHands.root.visible && pressed;
-    this.driverHands.updateHorn(active, dt, reducedMotion);
-    const recoil = this.driverHands.root.visible ? this.driverHands.wheelRecoil : 0;
+    this.driverHands.updateHorn(pressed, dt, reducedMotion);
+    const recoil = this.driverHands.wheelRecoil;
     // 手掌砸中中央喇叭时，方向盘沿转向柱微幅下沉震动一下
     this.steeringWheel.position.set(
       this.steeringWheelRestPos.x,
@@ -252,10 +252,9 @@ export class SedanRig {
       wheel.position.y = this.restingHub + height + groundOffset + 0.01 - wheelRadius;
       rollWheel(wheel,i,lerp(from.rotation,to.rotation,alpha),lerp(from.steering,to.steering,alpha),this.calipers[i]);
     }
-    const wheelAngle = lerp(prev.steerAngle,curr.steerAngle,alpha) * 9;
-    this.lastWheelAngle = wheelAngle;
-    this.steeringWheel.rotation.z = -wheelAngle;
-    if (this.driverHands.root.visible) this.driverHands.setWheelAngle(wheelAngle);
+    this.lastWheelAngle = wheelAngle(lerp(prev.steerAngle,curr.steerAngle,alpha));
+    this.steeringWheel.rotation.z = -this.lastWheelAngle;
+    if (this.driverHands.root.visible) this.driverHands.setWheelAngle(this.lastWheelAngle);
     this.braking = curr.braking;
     for (const mat of this.lamps) {
       if (mat.name === 'Reverse') mat.emissiveIntensity = curr.reversing ? 3 : 0;

@@ -86,6 +86,10 @@ def build():
         if axle:
             origin = g.AXLES[axle]
             copies = {"Wheel_"+code: p for code, p in g.AXLES.items() if (code[0] == 'F') == (axle[0] == 'F')}
+        elif label == "SteeringWheel":
+            kind = "Interior"
+            origin = Vector((-.53, 2.946, 2.113))
+            copies = {label: origin}
         else:
             origin = Vector()
             copies = {label: origin}
@@ -97,7 +101,7 @@ def build():
         for name, p in copies.items():
             obj = g.link(name, data, "Game")
             obj.location = p
-            if p.x < 0:
+            if axle and p.x < 0:
                 obj.scale.x = -1
             obj.select_set(True)
         count = len(copies)*len(data.polygons)

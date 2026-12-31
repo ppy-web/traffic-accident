@@ -123,10 +123,24 @@
             <span id="garage-speed"></span>
             <span id="garage-paint-name" aria-live="polite"></span>
           </div>
+          <div class="bay-service">
+            <button id="garage-repair">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4 1 4 4 1 2-2a6 6 0 0 1-7.6 7.4L7 21.3a3 3 0 0 1-4.3-4.2l7-7.3A6 6 0 0 1 17 2Z"/><path d="m5.3 18.7.5-.5"/></svg>
+              <span><strong data-i18n="garageRepair"></strong><small id="garage-wear"></small></span>
+              <kbd>X</kbd>
+            </button>
+            <button id="garage-wash">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 15.5a6.5 6.5 0 0 1-13 0c0-4.1 4.4-9.4 6.5-13 1.7 3 6.5 8.8 6.5 13Z"/><path d="M7.5 15a3 3 0 0 0 2 3M19 3v6m-3-3h6"/></svg>
+              <span><strong data-i18n="garageWash"></strong><small id="garage-dirt"></small></span>
+              <kbd>Y</kbd>
+            </button>
+          </div>
+          <div id="garage-job" role="status" hidden></div>
           <div class="bay-zoom">
             <button id="garage-plus">+</button><button id="garage-reset" data-i18n="garageReset"></button><button id="garage-minus">−</button>
           </div>
           <span class="bay-help" data-i18n="garageHelp"></span>
+          <span class="bay-help bay-pad" data-i18n="padBayHelp"></span>
         </section>
         <div class="bay-console">
           <div class="bay-trim">
@@ -477,6 +491,7 @@
               <dt id="key-siren-dt" hidden>H</dt><dd id="key-siren-dd" data-i18n="keySiren" hidden></dd>
               <dt>Space</dt><dd data-i18n="keySlowmo"></dd>
               <dt>C</dt><dd data-i18n="keyCam"></dd>
+              <dt>M / N</dt><dd data-i18n="keyAudio"></dd>
               <dt>Esc</dt><dd data-i18n="pause"></dd>
             </dl>
             <p id="touch-tip"></p>
@@ -495,6 +510,10 @@
                 <dt>View</dt><dd data-i18n="keyRecover"></dd>
                 <dt>Menu</dt><dd data-i18n="pause"></dd>
                 <dt>R3</dt><dd data-i18n="keyBgm"></dd>
+                <dt>↓</dt><dd data-i18n="padHintSfx"></dd>
+                <dt>L3</dt><dd data-i18n="padGarage"></dd>
+                <dt>X / Y</dt><dd data-i18n="padService"></dd>
+                <dt>LT / RT</dt><dd data-i18n="padPaint"></dd>
               </dl>
             </div>
             <p id="traffic-rules"></p>

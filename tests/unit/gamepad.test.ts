@@ -140,6 +140,29 @@ describe('原生手柄信号处理', () => {
 });
 
 describe('GamepadDriver 多手柄与防穿透', () => {
+  it('L3、十字键下、扳机和车库工具只触发一次，切屏需释放后才能重新触发', () => {
+    const held = makePad({buttons:{
+      [PAD_BUTTON.L3]:{pressed:true}, [PAD_BUTTON.DPAD_DOWN]:{pressed:true},
+      [PAD_BUTTON.LT]:{value:.86}, [PAD_BUTTON.RT]:{value:.92},
+      [PAD_BUTTON.X]:{pressed:true}, [PAD_BUTTON.Y]:{pressed:true},
+    }});
+    let pad = held;
+    const driver = new GamepadDriver({},()=>[pad]);
+    const once = {l3:true,dpadDown:true,prevPaint:true,nextPaint:true,x:true,view:true};
+    const none = {l3:false,dpadDown:false,prevPaint:false,nextPaint:false,x:false,view:false};
+    expect(driver.sample(0).nav).toMatchObject(once);
+    expect(driver.sample(500).nav).toMatchObject(none);
+    driver.suppressHeld();
+    const blocked = driver.sample(516);
+    expect(blocked.nav).toMatchObject(none);
+    expect(blocked.horn).toBe(false);
+    expect(blocked.controls.throttle).toBe(0);
+    pad = makePad();
+    driver.sample(532);
+    pad = held;
+    expect(driver.sample(548).nav).toMatchObject(once);
+  });
+
   it('槽位 0 为空闲虚拟手柄时，槽位 1 的真实手柄有输入即自动接管', () => {
     let pads: (Gamepad | null)[] = [
       makePad({ index: 0, id: 'Oray Virtual Game Controller' }),

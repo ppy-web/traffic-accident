@@ -8,12 +8,15 @@ import { cabinFinish, SedanRig } from './SedanRig';
 import { RoadLight } from './Landscape';
 import { bindPolicePaint, PoliceLights } from './PoliceCar';
 import { CockpitDriverHands } from './CockpitDriverHands';
-import { MilkFrogMesh } from './MilkFrogMesh';
+import { installFrog, MilkFrogMesh } from './MilkFrogMesh';
+import { MilkFrogDriver } from './MilkFrogDriver';
+import { wheelAngle } from '../../app/DriverControls';
 import { BlenderBody, type BlenderVehicle } from './vehicles/BlenderBody';
 import { PlayerBody, rideHeight } from './vehicles/PlayerBody';
 import { BlenderCockpit } from './vehicles/BlenderCockpit';
 import { plateTexture, SedanDisplays } from './SedanDisplays';
 import type { ModelMode } from '../../app/UIStore';
+import { finishColors, type Finish } from '../../app/Garage';
 import { BodyDamage } from '../effects/BodyDamage';
 import type { Damage, SimReadonlyState } from '../../core/Simulation';
 import type { PlayerVehicle, VehiclePose, VehicleSpec } from '../../core/types';
@@ -21,7 +24,7 @@ import { PLAYER_VEHICLES } from '../../core/PlayerVehicles';
 
 export const MILK_FROG_HEIGHT = 2.408;
 
-/** 外视角只有司机整体摆动，同材质的手指、脚趾和眼睛可在安装时合批。 */
+/** 骨架文件不可用时合批备用模型。 */
 function seatedDriver(): THREE.Group {
   const source = new MilkFrogMesh();
   source.updateMatrixWorld();
@@ -128,7 +131,7 @@ export function driverSeatTransform(
   if (vehicle === 'su7') {
     const scale = 0.37;
     const yGround = 1.33 - MILK_FROG_HEIGHT * scale;
-    return { position: [-0.365, yGround + 0.006 - rideHeight(spec), -0.09], scale };
+    return { position: [-.406, yGround + .006 - rideHeight(spec), -.14], scale };
   }
   if (vehicle === 'heavy-truck') {
     const scale = .58;
@@ -137,11 +140,11 @@ export function driverSeatTransform(
   if (vehicle === 'v800') {
     const scale = 0.46;
     const yGround = 1.78 - MILK_FROG_HEIGHT * scale;
-    return { position: [-0.405, yGround + 0.006 - rideHeight(spec), -0.73], scale };
+    return { position: [-.4, yGround + .006 - rideHeight(spec), -.78], scale };
   }
   if (mode === 'glb' && eye) {
     const scale = 0.38;
-    return { position: [eye.x, eye.y - 2.18 * scale, eye.z - 0.06], scale };
+    return { position: [eye.x, eye.y - 2.18 * scale, eye.z - .375], scale };
   }
   return { position: [-0.36, -0.34, 0.08], scale: 0.36 };
 }
@@ -165,7 +168,11 @@ export class CarView {
   private readonly dashboardMount = new THREE.Vector3();
   private readonly cockpitRig = new THREE.Group();
   private readonly driverRig = new THREE.Group();
-  private readonly driverFrog = seatedDriver();
+  private readonly driverFrog = new THREE.Group();
+  private driver?: MilkFrogDriver;
+  private steer = 0;
+  private driverTime = 0;
+  frog?: GLTFAsset;
   private readonly fallbackWheels: THREE.Group[] = [];
   private readonly bodyDamage: BodyDamage;
   private readonly displays = new SedanDisplays();
@@ -188,7 +195,6 @@ export class CarView {
   private steeringWheelMesh: THREE.Object3D | null = null;
   private readonly fallbackWheelRestPos = new THREE.Vector3(-0.38, 0.278, -0.49);
   private cockpitHands: CockpitDriverHands | null = null;
-  private hornActive = false;
   private gaugeCanvas: HTMLCanvasElement;
   private gaugeCtx: CanvasRenderingContext2D;
   private gaugeTexture: THREE.CanvasTexture;
@@ -263,6 +269,19 @@ export class CarView {
     this.contactMaps.set(this.vehicle,texture);
     this.shade.map = texture;
     this.contact.scale.set(width+.88,1,length+.98);
+  }
+
+  async loadFrog(viewer: Viewer, url: string): Promise<void> {
+    try {
+      const asset = await viewer.resources.load<GLTFAsset>(vehicleModelRequest(url));
+      installFrog(asset);
+      this.driver = new MilkFrogDriver(asset.scene);
+      this.frog = asset;
+      this.driverFrog.add(this.driver.root);
+    } catch (error) {
+      console.warn('[MilkFrog] 使用备用模型', error);
+      this.driverFrog.add(seatedDriver());
+    }
   }
 
   private positionDriver(): void {
@@ -491,7 +510,16 @@ export class CarView {
   private paint = '';
   private accentPaint = '';
 
-  setPaint(hex: string, accentHex = ''): void {
+  setPaint(hex: string, accentHex = '', from?: Finish, progress = 1): void {
+    this.bodyDamage.blend.value = from ? progress : 1;
+    if (from) {
+      const old = finishColors(from);
+      const { previous, previousAccent } = this.bodyDamage;
+      if (old.body) previous.value.set(old.body);
+      else previous.value.setRGB(-1,-1,-1);
+      if (old.accent) previousAccent.value.set(old.accent);
+      else previousAccent.value.setRGB(-1,-1,-1);
+    }
     if (this.paint !== hex || this.accentPaint !== accentHex) this.cockpits.get(this.vehicle)?.setPaint(hex, accentHex);
     if (this.paint !== hex) {
       this.paint = hex;
@@ -505,19 +533,28 @@ export class CarView {
     }
   }
 
-  syncDamage(damage: Damage): void {
-    this.bodyDamage.sync(damage);
+  syncDamage(damage: Damage, dirt = 0, windshieldDamage = damage.front): void {
+    this.bodyDamage.sync(damage, dirt, windshieldDamage, this.spec.chassisSize);
+  }
+
+  private get hands() {
+    return this.activeCockpit?.hands ??
+      (this.mode === 'glb' ? this.rigs[this.reduced && this.rigs[1] ? 1 : 0]?.driverHands : this.cockpitHands);
   }
 
   updateHorn(pressed: boolean, dt: number, reducedMotion = false): void {
-    this.hornActive = pressed;
-    this.cockpits.get(this.vehicle)?.updateHorn(pressed, dt, reducedMotion);
+    this.activeCockpit?.updateHorn(pressed, dt, reducedMotion);
     for (const rig of this.rigs) {
-      rig.updateHorn(this.mode === 'glb' && rig.root.visible && this.glbWrapper.visible && pressed, dt, reducedMotion);
+      const sedan = this.vehicle === 'sedan-v1' || this.vehicle === 'police';
+      rig.updateHorn(this.mode === 'glb' && sedan && rig.root.visible && pressed, dt, reducedMotion);
     }
     if (!this.cockpitHands) return;
-    const fallbackActive = this.mode === 'fallback' && this.cockpitRig.visible && pressed;
+    const fallbackActive = this.mode === 'fallback' && pressed;
     this.cockpitHands.updateHorn(fallbackActive, dt, reducedMotion);
+    if (this.body instanceof BlenderBody) this.body.updateHorn(this.hands?.wheelRecoil ?? 0);
+    if (this.driverRig.visible && this.root.visible) {
+      this.driver?.pose(this.vehicle,this.steer,this.driverTime,reducedMotion,this.hands ?? undefined);
+    }
     if (this.steeringWheelMesh) {
       const recoil = fallbackActive || this.cockpitRig.visible ? this.cockpitHands.wheelRecoil : 0;
       this.steeringWheelMesh.position.set(
@@ -534,9 +571,7 @@ export class CarView {
     this.bobble.update(pose, state.simTime, reduced);
     const danger = !!(pose.braking && pose.speedKmh > 70 || pose.skidding || pose.tireBlowout ||
       !state.replay && state.activeIncidents.length);
-    const hands = this.activeCockpit?.hands ??
-      (this.mode === 'glb' ? this.rigs[this.reduced && this.rigs[1] ? 1 : 0]?.driverHands : this.cockpitHands);
-    hands?.react(state.combat?.lastLaunch, state.simTime, danger, reduced);
+    this.hands?.react(state.combat?.lastLaunch, state.simTime, danger, reduced);
   }
 
   syncPose(
@@ -565,15 +600,17 @@ export class CarView {
     this.reverseLamps.visible = this.mode === 'fallback' && !!curr.reversing &&
       (this.vehicle === 'sedan-v1' || this.vehicle === 'police');
     this.reverseLamps.position.z = .085;
-    if (this.driverRig.visible) {
+    this.steer = THREE.MathUtils.lerp(prev.steerAngle, curr.steerAngle, alpha);
+    this.driverTime = simTime;
+    if (!this.driver && this.driverRig.visible) {
       if (reducedMotion) {
         this.driverFrog.position.set(0, 0, 0);
         this.driverFrog.rotation.set(0, 0, 0);
       } else {
-        const steer = THREE.MathUtils.lerp(prev.steerAngle, curr.steerAngle, alpha);
+        const steer = this.steer;
         this.driverFrog.rotation.z = THREE.MathUtils.clamp(-steer * 0.24, -0.10, 0.10);
         this.driverFrog.rotation.y = THREE.MathUtils.clamp(steer * 0.30, -0.14, 0.14);
-        const hornLean = this.hornActive ? 0.14 + Math.sin(simTime * 34) * 0.04 : 0;
+        const hornLean = (this.hands?.hornSlamBlend ?? 0) * .14;
         this.driverFrog.rotation.x = hornLean;
         this.driverFrog.position.y = Math.sin(simTime * (4.5 + Math.min(curr.speedKmh, 240) * 0.025)) * 0.015;
       }
@@ -616,11 +653,11 @@ export class CarView {
     }
 
     // 同步方向盘转角与驾驶舱奶蛙双手
-    const wheelAngle = THREE.MathUtils.lerp(prev.steerAngle, curr.steerAngle, alpha) * 9;
+    const angle = wheelAngle(this.steer);
     if (this.steeringWheelMesh) {
-      this.steeringWheelMesh.rotation.z = wheelAngle;
+      this.steeringWheelMesh.rotation.z = angle;
     }
-    this.cockpitHands?.setWheelAngle(wheelAngle);
+    this.cockpitHands?.setWheelAngle(angle);
 
     // 同步刹车尾灯亮度
     const emissiveIntensity = curr.braking ? 3.2 : 0.7;

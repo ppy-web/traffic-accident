@@ -12,6 +12,7 @@ import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../../src/core/world/HighwayConf
 import { driverSeatTransform, MILK_FROG_HEIGHT } from '../../src/render/views/CarView';
 import { DashboardBobblehead } from '../../src/render/views/DashboardBobblehead';
 import { CockpitDriverHands } from '../../src/render/views/CockpitDriverHands';
+import { driverRims } from '../../src/app/DriverControls';
 import { MilkFrogMesh } from '../../src/render/views/MilkFrogMesh';
 import { CombatView } from '../../src/render/views/CombatView';
 import { MissileMesh } from '../../src/render/views/MissileMesh';
@@ -163,6 +164,34 @@ describe('车模导出与实际挂点', () => {
     hub.forEach((v,i) => expect(pivot[i]).toBeCloseTo(v, 4));
   });
 
+  it.each(['su7','v800','heavy-truck'] as const)('%s 外观方向盘与手腕共用倾斜转轴，拍完喇叭回位', id => {
+    const { depth, height, tilt } = driverRims[id];
+    const { position, scale } = driverSeatTransform(id,'glb');
+    const wristCenter = new THREE.Vector3(...position).add(new THREE.Vector3(0,height,-depth).multiplyScalar(scale));
+    const axis = new THREE.Vector3(0,Math.sin(tilt),Math.cos(tilt));
+    for (const variant of ['','-mobile']) {
+      const model = readModel('player-'+(id==='heavy-truck' ? 'howo' : id)+variant);
+      const template = new THREE.Group();
+      for (const node of model.nodes) {
+        const mesh = new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshStandardMaterial());
+        mesh.name = node.name;
+        if (node.translation) mesh.position.fromArray(node.translation);
+        template.add(mesh);
+      }
+      const body = new BlenderBody(id,template,{bind() {}},new RoadLight());
+      const rim = body.root.getObjectByName('SteeringWheel')!;
+      const center = rim.getWorldPosition(new THREE.Vector3());
+      expect(center.distanceTo(wristCenter)).toBeLessThan(.01);
+      const pose = {speedKmh:60,steerAngle:0,wheels:[]} as unknown as VehiclePose;
+      body.update(pose,{...pose,steerAngle:.1},.6);
+      expect(rim.quaternion.angleTo(new THREE.Quaternion().setFromAxisAngle(axis,.54))).toBeLessThan(1e-6);
+      body.updateHorn(1);
+      expect(rim.getWorldPosition(new THREE.Vector3()).sub(center).dot(axis)).toBeCloseTo(-.008);
+      body.updateHorn(0);
+      expect(rim.getWorldPosition(new THREE.Vector3()).distanceTo(center)).toBeLessThan(1e-6);
+    }
+  });
+
   it.each(['player-howo', 'player-howo-mobile'])('%s 的双后桥各有独立轮心，共用同侧悬挂', name => {
     const model = readModel(name);
     const spec = PLAYER_VEHICLES['heavy-truck'];
@@ -186,7 +215,7 @@ describe('车模导出与实际挂点', () => {
       template.add(mesh);
     }
     const body = new BlenderBody('heavy-truck', template, { bind() {} }, new RoadLight());
-    const pose = { braking: true, reversing: false, wheels: [0, 1, 2, 3].map(i => ({
+    const pose = { steerAngle: .13, braking: true, reversing: false, wheels: [0, 1, 2, 3].map(i => ({
       localPosition: { y: -.55 + .01*i }, steering: i < 2 ? .13 : 0, rotation: -.45*i,
     })) } as VehiclePose;
     body.update(pose, pose, 1);
@@ -260,7 +289,7 @@ describe('车模导出与实际挂点', () => {
     const wing = body.root.getObjectByName('Spoiler')!;
     const wheel = body.root.getObjectByName('Wheel_FL')!;
     const caliper = body.root.getObjectByName('Caliper_FL')!;
-    const pose = { speedKmh: 130, braking: false, wheels: [
+    const pose = { speedKmh: 130, steerAngle: .18, braking: false, wheels: [
       { localPosition: { y: -.35 }, steering: .18, rotation: -1.3 },
     ] } as VehiclePose;
     body.update(pose, pose, 1);
@@ -334,7 +363,7 @@ describe('车模导出与实际挂点', () => {
     expect(koiMap.flipY).toBe(false);
     const wheel = body.root.getObjectByName('Wheel_FL')!;
     const caliper = body.root.getObjectByName('Caliper_FL')!;
-    const pose = { speedKmh: 90, braking: false, reversing: false, wheels: [
+    const pose = { speedKmh: 90, steerAngle: .14, braking: false, reversing: false, wheels: [
       { localPosition: { y: -.41 }, steering: .14, rotation: -.9 },
     ] } as VehiclePose;
     body.update(pose, pose, 1);

@@ -1,0 +1,127 @@
+import * as THREE from 'three';
+import type { GLTFAsset } from '@xviewer.js/core';
+import { finishes, SU7_ORIGINAL_SWATCH, type GaragePreview } from '../../app/Garage';
+import { jobProgress } from '../../app/VehicleCare';
+import type { VehicleSpec } from '../../core/types';
+import { GarageTools } from './GarageTools';
+import { MilkFrogMesh } from './MilkFrogMesh';
+
+const clipNames = { paint:'Spray', wash:'Wash', repair:'Wrench' };
+const smooth = THREE.MathUtils.smoothstep;
+
+function shadow() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const gradient = ctx.createRadialGradient(64,64,4,64,64,64);
+  gradient.addColorStop(0,'#070c14da');
+  gradient.addColorStop(.44,'#070c1480');
+  gradient.addColorStop(1,'#070c1400');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0,0,128,128);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.38,1.04),
+    new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c),transparent:true,depthWrite:false}));
+  mesh.rotation.x = -Math.PI/2;
+  return mesh;
+}
+
+/** 展台单独挂载蒙皮角色，不克隆到驾驶车辆、结算图或战绩海报。 */
+export class GarageMechanic extends THREE.Group {
+  private readonly actor: THREE.Group;
+  private readonly mixer: THREE.AnimationMixer;
+  private readonly clips = new Map<string, THREE.AnimationAction>();
+  private action?: THREE.AnimationAction;
+  private readonly hand?: THREE.Object3D;
+  private readonly palm = new THREE.Vector3();
+  private readonly tools = new GarageTools();
+  private readonly shade = shadow();
+  private readonly seat = new THREE.Vector3(-.4,.37,-.22);
+  private seatedScale = .37;
+
+  constructor(asset?: GLTFAsset) {
+    super();
+    this.name = 'GarageMechanic';
+    this.actor = asset?.scene ?? new MilkFrogMesh();
+    this.hand = this.actor.getObjectByName('Palm_L');
+    this.mixer = new THREE.AnimationMixer(this.actor);
+    for (const clip of asset?.animations ?? []) {
+      const action = this.mixer.clipAction(clip);
+      action.paused = true;
+      this.clips.set(clip.name,action);
+    }
+    this.add(this.actor,this.shade,this.tools);
+  }
+
+  leaveSeat(driver: THREE.Object3D): void {
+    driver.visible = false;
+    driver.getWorldPosition(this.seat);
+    this.seatedScale = driver.scale.x;
+  }
+
+  update(preview: GaragePreview, spec: VehicleSpec, now: number, entrance: number, reduced: boolean, exiting = false): void {
+    const { job, vehicle, finish } = preview;
+    const { width } = spec.chassisSize;
+    const scale = vehicle === 'heavy-truck' ? 1.35 : vehicle === 'v800' ? 1.12 : 1;
+    const age = (now-entrance)/1000;
+    const step = reduced || job ? 1 : THREE.MathUtils.clamp(age/.875,0,1);
+    const progress = job ? reduced ? .43 : jobProgress(job,now) : 0;
+    const work = job ? smooth(progress,0,.17)*(1-smooth(progress,.84,1)) : 0;
+    const action = this.clips.get(job ? clipNames[job.kind] : exiting ? 'Exit' : step < 1 ? 'Step' : 'Idle');
+    const landingTime = vehicle === 'heavy-truck' ? 1.08 : .93;
+    if (action !== this.action) {
+      this.action?.stop();
+      this.action = action;
+      if (action) {
+        action.play();
+        action.paused = true;
+      }
+    }
+    if (action) {
+      const duration = action.getClip().duration;
+      // Exit 的第 22 帧双脚触地。高踏板车型延长腾空段，保留落地的屈身缓冲。
+      const exitFrame = age < .5 ? age*24 : age < landingTime ? 12+10*(age-.5)/(landingTime-.5) :
+        22+14*(age-landingTime)/(1.5-landingTime);
+      action.time = job ? progress*duration : exiting ? exitFrame/24 :
+        step < 1 ? step*duration : reduced ? 0 : Math.max(0,age-1.5)%duration;
+      this.mixer.update(0);
+    }
+    const repair = job?.kind === 'repair';
+    const x = -width/2 - scale*(.51 + .62*smooth(step,0,1) - work*(repair ? .5 : -.08));
+    const z = vehicle === 'heavy-truck' ? -1.3 : vehicle === 'v800' ? .14 : .46;
+    // 转身迈近或退回时提脚，脚底落稳后再开工。
+    const pivot = Math.sin(Math.PI*work);
+    this.actor.position.set(x, .058*scale*pivot, z - .57*(1-step));
+    this.actor.scale.setScalar(.605*scale);
+    this.actor.rotation.set(0,3.60 + .35*(1-step) - work*(repair ? 1.48 : 1.36),0,'YXZ');
+    if (exiting) {
+      const truck = vehicle === 'heavy-truck';
+      const travel = smooth(age,.15,landingTime+.09);
+      const landing = THREE.MathUtils.clamp((age-.56)/(landingTime-.56),0,1);
+      const sill = truck ? 1.61 : vehicle === 'v800' ? .55 : .37;
+      const lift = THREE.MathUtils.lerp(this.seat.y,sill,smooth(age,0,.42))*(1-landing*landing);
+      const turn = smooth(age,.04,.41)*(1-smooth(age,.69,1.22));
+      const edge = this.seat.z - (truck ? .27 : vehicle === 'sedan-v1' ? .12 : .03)*smooth(age,.1,.42);
+      this.actor.position.set(THREE.MathUtils.lerp(this.seat.x,-width/2-1.13*scale,travel),lift,
+        THREE.MathUtils.lerp(edge,z,smooth(age,.56,landingTime+.09)));
+      this.actor.rotation.y = THREE.MathUtils.lerp(Math.PI,3.6,travel)+1.32*turn;
+      this.actor.rotation.x = -.085*turn;
+      this.actor.scale.setScalar(THREE.MathUtils.lerp(this.seatedScale,.605*scale,smooth(age,.62,landingTime+.12)));
+    }
+    this.shade.position.set(this.actor.position.x,.009,this.actor.position.z-.06);
+    this.shade.scale.setScalar(scale*(exiting ? smooth(age,.36,1.1) : 1));
+    this.tools.visible = !!job;
+    if (!job) return;
+    // 夹持点在掌心偏指根，不能用屏幕坐标，否则转动镜头时喷嘴会脱手。
+    if (this.hand) {
+      this.palm.set(-.057,-.012,.018);
+      this.hand.localToWorld(this.palm);
+    } else {
+      this.palm.set(.29,1.22+.31*work,.76);
+      this.actor.localToWorld(this.palm);
+    }
+    const color = finishes[finish] || (finish === 'police' ? '#2869d5' :
+      vehicle === 'su7' ? SU7_ORIGINAL_SWATCH : vehicle === 'v800' ? '#704a35' :
+        vehicle === 'heavy-truck' ? '#f46721' : '#edf1fc');
+    this.tools.update(job.kind,progress,this.palm,width,z,color,scale,reduced);
+  }
+}

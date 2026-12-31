@@ -9,6 +9,10 @@ import type { CameraRig } from '../render/camera/CameraRig';
 import { DailyStore, localDay } from '../platform/storage/DailyStore';
 import { RecordsStore } from '../platform/storage/RecordsStore';
 import type { UIStore } from './UIStore';
+import { garageModel } from './Garage';
+import { cleanCar, roadCondition, saveCondition, type VehicleCondition } from './VehicleCare';
+
+const pristine = cleanCar();
 
 /** 串联正式驾驶、只读回放和可丢弃的练习会话。结算入口统一在 finish。 */
 export class DriveSession {
@@ -21,6 +25,22 @@ export class DriveSession {
   private checkDayAt = 0;
   private driveId = '';
   private startedOn = '';
+  private departure = cleanCar();
+
+  /** 车库维修不改写结算、海报、回放中的发车快照。 */
+  roadAppearance(state: SimReadonlyState, out: VehicleCondition): VehicleCondition {
+    const s = this.store.snapshot;
+    if (s.home) return s.daily ? pristine : s.fleet[garageModel(state.vehicle)] ?? pristine;
+    if (s.daily || this.practice) return roadCondition(pristine, state.damage, state.distanceMeters, out);
+    return roadCondition(this.departure, state.damage, state.distanceMeters, out);
+  }
+
+  private recordCondition(run: Pick<Result, 'damage' | 'distanceMeters'>): void {
+    const s = this.store.snapshot;
+    if (s.home || s.result || s.daily || this.practice) return;
+    const value = roadCondition(this.departure, run.damage, run.distanceMeters);
+    this.store.patch({ fleet: saveCondition(s.fleet, garageModel(s.vehicle), value) });
+  }
 
   get driveDay(): string { return this.startedOn; }
   private lastRecoverMs = -Infinity;
@@ -54,6 +74,7 @@ export class DriveSession {
 
   setItemSfx(enabled: boolean): void {
     this.audio.setItemSfxEnabled(enabled);
+    if (enabled) this.audio.unlock();
     this.store.patch({ itemSfx: enabled });
   }
 
@@ -62,7 +83,10 @@ export class DriveSession {
   }
 
   onVisibilityChange(hidden: boolean): void {
-    if (hidden) this.audio.suspend();
+    if (hidden) {
+      this.saveTrip();
+      this.audio.suspend();
+    }
     else {
       this.audio.resume();
       this.audio.setBgmContext({ ducked: this.store.snapshot.home || this.store.snapshot.paused || !!this.store.snapshot.result });
@@ -108,7 +132,15 @@ export class DriveSession {
     this.store.patch({ policeSiren: next });
   };
 
+  saveTrip = (): void => {
+    const s = this.store.snapshot;
+    if (this.current && !s.home && !s.result && !s.daily && !this.practice) {
+      this.recordCondition(this.current.getReadonlyState());
+    }
+  };
+
   private reset(home: boolean, takeover: boolean): void {
+    this.saveTrip();
     this.input.clear();
     this.audio.reset();
     this.practice?.dispose();
@@ -120,6 +152,7 @@ export class DriveSession {
       this.official.startDemo(daily?.seed ?? this.nextSeed(), PLAYER_VEHICLES[vehicle]);
       this.audio.setBgmContext({ ducked: true, speedKmh: 80 });
     } else {
+      this.departure = this.store.snapshot.fleet[garageModel(vehicle)] ?? pristine;
       this.startedOn = daily?.day ?? localDay();
       this.driveId = Date.now() + '-' + Math.random().toString(36).slice(2);
       this.audio.unlock();
@@ -153,6 +186,7 @@ export class DriveSession {
 
   private finish(result: Result): void {
     if (this.store.snapshot.result) return;
+    this.recordCondition(result);
     this.input.clear();
     this.audio.reset(result.severeImpact);
     this.audio.setBgmContext({ ducked: true, speedKmh: 80 });
@@ -188,6 +222,7 @@ export class DriveSession {
     const now = performance.now();
     if (now - this.lastRecoverMs < 600) return;
     if (!this.current.recoverVehicle()) return;
+    this.audio.feedback('recover');
     this.lastRecoverMs = now;
     this.input.clear();
     this.camera.snapOrientation();

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { PLAYER_VEHICLES } from '../../../core/PlayerVehicles';
 import type { VehiclePose } from '../../../core/types';
 import { CockpitDriverHands } from '../CockpitDriverHands';
+import { wheelAngle } from '../../../app/DriverControls';
 import type { RoadLight } from '../Landscape';
 import { cabinFinish } from '../SedanRig';
 import { rideHeight } from './PlayerBody';
@@ -86,14 +87,14 @@ export class BlenderCockpit {
 
   update(prev: VehiclePose, curr: VehiclePose, alpha: number, meters: number): void {
     if (!this.root.visible) return;
-    const angle = THREE.MathUtils.lerp(prev.steerAngle, curr.steerAngle, alpha) * 9;
+    const angle = wheelAngle(THREE.MathUtils.lerp(prev.steerAngle, curr.steerAngle, alpha));
     this.wheel.rotation.z = angle;
     this.hands.setWheelAngle(angle);
     this.displays.update(curr, meters);
   }
 
   updateHorn(pressed: boolean, dt: number, reduced: boolean): void {
-    this.hands.updateHorn(this.root.visible && pressed, dt, reduced);
+    this.hands.updateHorn(pressed, dt, reduced);
     const rest = this.hands.root.position;
     const recoil = this.hands.wheelRecoil;
     this.wheel.position.set(rest.x, rest.y - .002 * recoil, rest.z - .008 * recoil);

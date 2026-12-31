@@ -168,6 +168,8 @@ def build():
         box("Back rest", seat, (s*.538,2.247,2.166), (.58,.223,.813), .093)
         box("Head restraint", trim, (s*.538,2.226,2.65), (.382,.181,.236), .07)
     tube("Steering column", trim, [(-.53,3.25,1.863), (-.53,2.946,2.113)], .052)
+    g.hub = "SteeringWheel"
     tube("Steering rim", black, [(-.53+.237*cos(i*pi/12),2.946+.203*sin(i*pi/12),
          2.113+.118*sin(i*pi/12)) for i in range(24)], .021, loop=True)
     box("Wheel pad", trim, (-.53,2.945,2.112), (.45,.108,.075), .023)
+    g.hub = None

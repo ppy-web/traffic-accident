@@ -44,7 +44,7 @@
       "group": "critical",
       "critical": true,
       "licenseId": "project-internal",
-      "bytes": 29515
+      "bytes": 30169
     },
     {
       "id": "locale-en",
@@ -53,7 +53,7 @@
       "group": "critical",
       "critical": true,
       "licenseId": "project-internal",
-      "bytes": 28583
+      "bytes": 29231
     },
     {
       "id": "player-sedan",
@@ -82,7 +82,7 @@
       "group": "firstDrive",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 244360
+      "bytes": 245944
     },
     {
       "id": "player-su7-cockpit",
@@ -100,7 +100,7 @@
       "group": "firstDrive",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 132984
+      "bytes": 134048
     },
     {
       "id": "player-v800",
@@ -109,7 +109,7 @@
       "group": "firstDrive",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 129080
+      "bytes": 130624
     },
     {
       "id": "player-v800-cockpit",
@@ -127,7 +127,7 @@
       "group": "firstDrive",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 83088
+      "bytes": 84004
     },
     {
       "id": "player-howo",
@@ -136,7 +136,7 @@
       "group": "firstDrive",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 196680
+      "bytes": 198068
     },
     {
       "id": "player-howo-cockpit",
@@ -154,7 +154,7 @@
       "group": "firstDrive",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 113348
+      "bytes": 114044
     },
     {
       "id": "impact",
@@ -779,6 +779,56 @@
       "critical": false,
       "licenseId": "project-internal",
       "bytes": 13694
+    },
+    {
+      "id": "garage-step",
+      "path": "./assets/audio/garage-step.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 24181
+    },
+    {
+      "id": "garage-paint",
+      "path": "./assets/audio/garage-paint.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 35702
+    },
+    {
+      "id": "garage-repair",
+      "path": "./assets/audio/garage-repair.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 36852
+    },
+    {
+      "id": "garage-wash",
+      "path": "./assets/audio/garage-wash.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 39920
+    },
+    {
+      "id": "milk-frog",
+      "path": "./assets/models/milk-frog.glb",
+      "type": "gltf",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "procedural-frog",
+      "licenseId": "project-internal",
+      "bytes": 152668
     }
   ]
 }

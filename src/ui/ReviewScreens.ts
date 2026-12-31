@@ -440,6 +440,7 @@ export class ReviewScreens {
       tick.style.left = progress * 100 + '%';
       ticks.append(tick);
       const label = node('button',this.t(key) + ' ' + (progress * s.replayDuration).toFixed(1) + ' s');
+      label.dataset.progress = String(progress);
       label.addEventListener('click',() => this.commands.seekReplay(progress));
       markers.append(label);
     };

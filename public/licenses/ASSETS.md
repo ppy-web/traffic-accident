@@ -75,13 +75,16 @@
 
 历史版本使用的 [Car Concept](https://github.com/KhronosGroup/glTF-Sample-Assets/blob/main/Models/CarConcept/README.md#license) 由 Darmstadt Graphics Group GmbH © 2024 提供，Eric Chadwick 基于 Unity Fan 的 CC0 模型优化。历史衍生版按 CC BY 4.0 标示，原标识归各自权利方所有。现有驾驶场景已移除该模型。
 
+奶蛙模型 `milk-frog.glb` 以项目提供的黄色梨形生物四视图为参考，在 Blender 中通过 `scripts/art/build-milkfrog.py` 生成网格、顶点色、骨骼与动作。车库工具和粒子由项目代码生成。
+
 ## 6. 游戏音乐与音效
 
-以下站内音频位于 `assets/audio/`。背景音乐《Redline》和以下 17 个音效使用 OpenAI Sound 为本项目生成，经剪辑、均衡、音量校准和 MP3 编码后随游戏分发。
+以下站内音频位于 `assets/audio/`。背景音乐《Redline》和以下 21 个音效使用 OpenAI Sound 为本项目生成，经剪辑、均衡、音量校准和 MP3 编码后随游戏分发。
 
 - `redline.mp3` 为 150 BPM、60 小节的立体声纯音乐循环。
 - 驾驶与路面包括 `engine`、`asphalt`、`squeal`、`flyby`、`airhorn`、`splash`、`snow`、`slip`。
 - 撞击与故障包括 `dent`、`crash`、`metal`、`glass`、`snap`、`blowout`。
 - 道具与爆炸包括 `rocket`、`emp`、`blast`。
+- 车库开关门与落脚、喷漆罐、棘轮扳手和水枪分别为 `garage-step`、`garage-paint`、`garage-repair`、`garage-wash`。
 
 `frog`、`cheer` 和 `capture` 由原项目音效重新剪辑并校准音量。中英文出口提示及驾驶播报沿用项目原录音。Web Audio 实时合成动力谐波、风噪、车流、警笛、鸣笛、警报与奖励提示，并根据驾驶状态混合采样。

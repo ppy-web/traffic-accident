@@ -28,6 +28,8 @@ export interface GamepadUiCommands {
   toggleView(): void;
   toggleLanguage(): void;
   toggleBgm(): void;
+  toggleSfx(): void;
+  feedback(kind: 'click' | 'back'): void;
   startReplay(): void;
   openTimeline(): void;
   openMenuPanel(panel: 'settings' | 'controls' | 'records'): void;
@@ -249,6 +251,8 @@ export class GamepadUiNavigator {
       'btn-siren': 'B',
       'btn-horn': 'L3',
       'btn-view': 'Y',
+      'item-rack': 'LB',
+      'touch-item': 'RB',
     };
     for (const [id, padLabel] of Object.entries(map)) {
       const kbd = document.querySelector<HTMLElement>(`#${id} .hud-kbd`);
@@ -275,6 +279,7 @@ export class GamepadUiNavigator {
       }
     }
 
+    if (!uiActive && nav.dpadDown) this.commands.toggleSfx();
     if (!uiActive || !scope) return false;
 
     const dialogOpen = scope.tagName === 'DIALOG';
@@ -296,8 +301,38 @@ export class GamepadUiNavigator {
     }
 
     // 结算页右摇杆 X 旋转 3D 展车；右摇杆 Y 平滑滚动结算页/时间轴/弹窗列表。
+    if (nav.l3 && (screen === 'home' || screen === 'result')) {
+      const button = document.getElementById(screen === 'home' ? 'btn-garage' : 'btn-result-garage');
+      if (button && isElementVisible(button)) button.click();
+      this.commands.suppressHeld();
+      return true;
+    }
     if (scopeId === 'garage') {
-      if (nav.prevTab || nav.nextTab) scope.dispatchEvent(new CustomEvent('garage-step', {detail: nav.nextTab ? 1 : -1}));
+      if (nav.prevTab || nav.nextTab) {
+        scope.dispatchEvent(new CustomEvent('garage-step', {detail: nav.nextTab ? 1 : -1}));
+        this.focusElement(scope.querySelector('#garage-cars [aria-pressed=true]'));
+        this.commands.suppressHeld();
+        return true;
+      }
+      if (nav.x || nav.view || nav.l3) {
+        const id = nav.x ? 'garage-repair' : nav.view ? 'garage-wash' : 'garage-reset';
+        const button = document.getElementById(id);
+        this.focusElement(button);
+        button?.click();
+        this.commands.suppressHeld();
+        return true;
+      }
+      if (nav.prevPaint || nav.nextPaint) {
+        const paints = [...scope.querySelectorAll<HTMLButtonElement>('#garage-paint button')].filter(isElementVisible);
+        const index = paints.findIndex(el => el.getAttribute('aria-pressed') === 'true');
+        if (index >= 0) {
+          const paint = paints[(index + paints.length + (nav.nextPaint ? 1 : -1)) % paints.length]!;
+          this.focusElement(paint);
+          paint.click();
+        }
+        this.commands.suppressHeld();
+        return true;
+      }
       if (nav.start) {
         document.getElementById('garage-drive')?.click();
         this.commands.suppressHeld();
@@ -375,7 +410,10 @@ export class GamepadUiNavigator {
         active.dispatchEvent(new CustomEvent('showroom-rotate', { detail: delta }));
       } else {
         const next = findNextFocusable(active, getFocusable(scope), nav.direction);
-        if (next) this.focusElement(next);
+        if (next) {
+          this.focusElement(next);
+          this.commands.feedback('click');
+        }
       }
     }
 
@@ -453,6 +491,12 @@ export class GamepadUiNavigator {
 
     // B：返回 / 关闭弹窗 / 恢复驾驶。
     if (nav.back) {
+      if (scopeId === 'garage') {
+        document.getElementById('garage-back')?.click();
+        this.commands.suppressHeld();
+        return true;
+      }
+      this.commands.feedback('back');
       if (dialogOpen) {
         (scope as HTMLDialogElement).close();
       } else if (scopeId === 'highlight') {
@@ -501,18 +545,14 @@ export class GamepadUiNavigator {
   }
 
   private jumpReplayMarker(step: -1 | 1): void {
-    const markers = [...document.querySelectorAll<HTMLButtonElement>('#replay-markers button')].filter(isElementVisible);
-    if (!markers.length) return;
+    // 窄屏会折叠标签，不依赖可见性或翻译后的秒数精度。
+    const positions = [...document.querySelectorAll<HTMLButtonElement>('#replay-markers button[data-progress]')]
+      .map(btn => ({btn, p:Number(btn.dataset.progress)}))
+      .filter(item => Number.isFinite(item.p))
+      .sort((a,b) => a.p-b.p);
+    if (!positions.length) return;
     const range = document.getElementById('replay-seek') as HTMLInputElement | null;
     const current = range?.valueAsNumber || 0;
-    const positions = markers.map(btn => {
-      const m = btn.textContent?.match(/(\d+(?:\.\d+)?)\s*s\s*$/);
-      const sec = m ? Number.parseFloat(m[1]!) : 0;
-      const totalText = document.getElementById('replay-time')?.textContent ?? '';
-      const totalMatch = totalText.match(/\/\s*(\d+(?:\.\d+)?)\s*s/);
-      const total = totalMatch ? Math.max(0.001, Number.parseFloat(totalMatch[1]!)) : 1;
-      return { btn, p: sec / total };
-    });
     const target = step > 0
       ? positions.find(item => item.p > current + 0.015) ?? positions[0]!
       : [...positions].reverse().find(item => item.p < current - 0.015) ?? positions[positions.length - 1]!;

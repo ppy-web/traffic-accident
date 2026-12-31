@@ -163,6 +163,7 @@ async function bootstrap(): Promise<void> {
     } catch { /* storage is optional */ }
   };
   const commands: AppCommands = {
+    garageSound: cue => audio.garage(cue),
     retryBoot: () => window.location.reload(),
     startDrive: session.start,
     toggleDaily: session.toggleDaily,
@@ -224,6 +225,7 @@ async function bootstrap(): Promise<void> {
 
   const hud = new GameHud(uiStore, i18n, commands);
   const toggleBgm = () => commands.setAssist('bgm', !uiStore.snapshot.bgm);
+  const toggleSfx = () => commands.setAssist('itemSfx', !uiStore.snapshot.itemSfx);
   const gamepadNav = new GamepadUiNavigator({
     startDrive: commands.startDrive,
     togglePause: commands.togglePause,
@@ -237,6 +239,8 @@ async function bootstrap(): Promise<void> {
     toggleView: commands.toggleView,
     toggleLanguage: commands.toggleLanguage,
     toggleBgm,
+    toggleSfx,
+    feedback: kind => audio.feedback(kind),
     startReplay: commands.startReplay,
     openTimeline: () => hud.openTimeline(),
     openMenuPanel: panel => hud.openMenuPanel(panel),
@@ -329,7 +333,8 @@ async function bootstrap(): Promise<void> {
     const howoEntry = assets.getEntry(quality.isMobile ? 'player-howo-mobile' : 'player-howo');
     const v800KoiUrl = assets.getEntry('v800-koi')?.path ?? './assets/textures/v800-koi.webp';
     const v800KoiPromise = new THREE.TextureLoader().loadAsync(v800KoiUrl).catch(() => undefined);
-    const [glbLoaded, trafficLoaded, su7Loaded, v800Loaded, howoLoaded, ...cockpitsLoaded] = await Promise.all([
+    const [, glbLoaded, trafficLoaded, su7Loaded, v800Loaded, howoLoaded, ...cockpitsLoaded] = await Promise.all([
+      carView.loadFrog(viewer, assets.getEntry('milk-frog')?.path ?? './assets/models/milk-frog.glb'),
       carView.loadGlbModel(viewer, sedanEntry?.path ?? './assets/models/player-sedan-draco.glb'),
       trafficView.models.load(viewer, truckEntry?.path ?? './assets/models/traffic-truck-mobile.glb',
         assets.getEntry('traffic-sedan')?.path ?? './assets/models/traffic-sedan.glb',roadView.light),
@@ -420,13 +425,22 @@ async function bootstrap(): Promise<void> {
     window.addEventListener('blur', () => gamepadHaptics.stop());
     // 任意首次交互即解锁 Web Audio 以便首页也能平滑响起全局背景音乐，M 键随时静音/恢复
     const unlockAudio = () => {
-      if (uiStore.snapshot.bgm) {
+      if (uiStore.snapshot.bgm || uiStore.snapshot.itemSfx) {
         session.unlockAudio();
         audio.setBgmContext({ ducked: uiStore.snapshot.home || uiStore.snapshot.paused });
       }
     };
+    let audioHintShown = false;
+    const unlockFromPad = () => {
+      unlockAudio();
+      if (!audioHintShown && audio.waitingForGesture && !navigator.userActivation?.hasBeenActive) {
+        hud.showGamepadToast(true,'',true);
+        audioHintShown = true;
+      }
+    };
     const unlockOnce = () => {
       unlockAudio();
+      if (audioHintShown) document.getElementById('gamepad-toast')!.hidden = true;
       window.removeEventListener('pointerdown', unlockOnce);
       window.removeEventListener('keydown', unlockOnce);
     };
@@ -435,8 +449,15 @@ async function bootstrap(): Promise<void> {
     window.addEventListener('keydown', e => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.code === 'KeyM') commands.setAssist('bgm', !uiStore.snapshot.bgm);
-      else if (e.code === 'KeyN') commands.setAssist('itemSfx', !uiStore.snapshot.itemSfx);
+      else if (e.code === 'KeyN') toggleSfx();
     });
+    window.addEventListener('click', event => {
+      const button = event.target instanceof Element ? event.target.closest('button') : null;
+      if (!button || !button.closest('#home, #menu, #garage, #pause-overlay, #result-overlay, #replay-bar, #timeline')) return;
+      if (button.matches('[data-paint],[data-car],#btn-garage,#btn-result-garage,#garage-repair,#garage-wash')) return;
+      audio.feedback(button.matches('#btn-close,#btn-close-timeline,#garage-back,#btn-home,#btn-result-home') ? 'back' : 'click');
+    });
+    window.addEventListener('pagehide', session.saveTrip);
     document.addEventListener('visibilitychange', () => {
       session.onVisibilityChange(document.hidden);
       if (!document.hidden) return;
@@ -480,8 +501,10 @@ async function bootstrap(): Promise<void> {
       onRecover: commands.recoverVehicle,
       onToggleSiren: commands.toggleSiren,
       onToggleBgm: toggleBgm,
+      onEmptyItem: () => audio.feedback('empty'),
+      onGarageEntry: () => audio.garage('step'),
       // 手柄在部分浏览器不一定被视为音频手势，因此不提前移除指针/键盘解锁监听。
-      onGamepadActivity: unlockAudio,
+      onGamepadActivity: unlockFromPad,
     };
 
     viewer.add(new InputComponent(ctx));

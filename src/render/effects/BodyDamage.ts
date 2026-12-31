@@ -51,6 +51,12 @@ export class BodyDamage {
   readonly studio = {value:false};
   readonly finish = {value: new THREE.Color(-1, -1, -1)};
   readonly accentFinish = {value: new THREE.Color(-1, -1, -1)};
+  readonly previous = {value: new THREE.Color(-1, -1, -1)};
+  readonly previousAccent = {value: new THREE.Color(-1, -1, -1)};
+  readonly blend = {value: 1};
+  private readonly grime = {value: 0};
+  private readonly mud = mudTexture();
+  private readonly bodyScale = new THREE.Vector3(1, 1, 1);
   private readonly wear = new THREE.Vector4(0,0,0,0);
   private readonly marks = damageTexture(false);
   private readonly cracks = damageTexture(true);
@@ -101,11 +107,18 @@ export class BodyDamage {
       // HOWO 的原色在材质上，顶点色只存接触阴影。换漆后依然保留压筋的明暗。
       const shadedPaint = tintable && root.name === 'HEAVY-TRUCK';
       const shiny = !!this.trees && (glass || paint);
-      const key = 'body-wear-v3-'+Number(shiny)+'-'+Number(paint)+'-'+Number(tintable)+'-'+Number(tintAll)+'-'+Number(shadedPaint);
+      const key = 'body-wear-v4-'+Number(shiny)+'-'+Number(paint)+'-'+Number(tintable)+'-'+Number(tintAll)+'-'+Number(shadedPaint);
       mat.customProgramCacheKey = () => key;
       mat.onBeforeCompile = shader => {
         shader.uniforms.wear = { value: this.wear };
-        if (tintable) shader.uniforms.garagePaint = accentTintable ? this.accentFinish : this.finish;
+        if (tintable) {
+          shader.uniforms.garagePaint = accentTintable ? this.accentFinish : this.finish;
+          shader.uniforms.oldPaint = accentTintable ? this.previousAccent : this.previous;
+          shader.uniforms.paintBlend = this.blend;
+        }
+        shader.uniforms.grime = this.grime;
+        shader.uniforms.mud = {value:this.mud};
+        shader.uniforms.bodyScale = {value:this.bodyScale};
         shader.uniforms.toCar = { value: toCar };
         shader.uniforms.fromCar = { value: fromCar };
         shader.uniforms.scars = { value: glass ? this.cracks : this.marks };
@@ -115,10 +128,11 @@ export class BodyDamage {
           uniform vec4 wear;
           uniform mat4 toCar;
           uniform mat3 fromCar;
+          uniform vec3 bodyScale;
           varying vec3 bodyPoint;
         ` + shader.vertexShader.replace('#include <begin_vertex>', `
           #include <begin_vertex>
-          bodyPoint = (toCar * vec4(position,1.)).xyz;
+          bodyPoint = (toCar * vec4(position,1.)).xyz * bodyScale;
           if (any(greaterThan(wear,vec4(0.)))) {
           vec3 p = bodyPoint;
           float endWear = p.z < 0. ? wear.x : wear.y;
@@ -135,28 +149,48 @@ export class BodyDamage {
         shader.fragmentShader = `
           uniform vec4 wear;
           uniform vec3 garagePaint;
+          uniform vec3 oldPaint;
+          uniform float paintBlend, grime;
+          uniform sampler2D mud;
           uniform sampler2D scars;
           uniform float isWindow, groundOffset;
           varying vec3 bodyPoint;
         ` + shader.fragmentShader.replace('#include <color_fragment>', `
-          ${shadedPaint ? 'if (garagePaint.r >= 0.) diffuseColor.rgb = garagePaint;' : ''}
+          ${tintable ? `
+          float coatMix = smoothstep(.0,.32,paintBlend*1.32 - .5 + .13*bodyPoint.z);
+          ` : ''}
+          ${shadedPaint ? `
+          diffuseColor.rgb = mix(oldPaint.r < 0. ? diffuseColor.rgb : oldPaint,
+                                 garagePaint.r < 0. ? diffuseColor.rgb : garagePaint, coatMix);
+          ` : ''}
           #include <color_fragment>
-          ${tintable && !shadedPaint ? (tintAll ? `
-          if (garagePaint.r >= 0.) {
-            diffuseColor.rgb = garagePaint;
-          }` : `
-          if (garagePaint.r >= 0.) {
+          ${tintable && !shadedPaint ? `
+          if (garagePaint.r >= 0. || (paintBlend < 1. && oldPaint.r >= 0.)) {
+            ${!tintAll ? `
             #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
               vec3 base = vColor.rgb;
               bool blue = base.b > .3 && base.r < .08 && base.g < .4;
               bool yellow = base.r > .55 && base.g > .12 && base.b < .13;
               if (blue || yellow)
             #endif
-            diffuseColor.rgb = garagePaint;
-          }`) : ''}
+            ` : ''}
+            diffuseColor.rgb = mix(oldPaint.r < 0. ? diffuseColor.rgb : oldPaint,
+                                   garagePaint.r < 0. ? diffuseColor.rgb : garagePaint, coatMix);
+          }` : ''}
           vec3 p = bodyPoint;
-          float dust = (1.-isWindow)*(1.-smoothstep(.0,.32,p.y+groundOffset));
-          diffuseColor.rgb *= 1.-.38*dust;
+          float dust = 0.;
+          if (grime > 0.) {
+            float h = p.y + groundOffset;
+            vec2 roadUV = vec2(.54*p.z + .48*p.x, .98*h + .053*p.z + .12*p.x);
+            vec3 splash = texture2D(mud,roadUV).rgb;
+            float arch = 1.-smoothstep(.18,.85,abs(abs(p.z)-1.36));
+            float band = 1.-smoothstep(.06,.48+grime*.42+arch*.29,h-.28*splash.r);
+            float dirt = (.075+band*.49+.25*arch*band)*grime;
+            float flecks = smoothstep(.04,.73,splash.g)*(.045+.72*band+.20*arch);
+            dust = (1.-isWindow)*clamp(dirt*(.46+.97*splash.r)+flecks*sqrt(grime),0.,.95);
+            vec3 earth = mix(vec3(.067,.038,.021),vec3(.34,.233,.167),splash.b);
+            diffuseColor.rgb = mix(diffuseColor.rgb,earth,dust);
+          }
           float amount = 0., scar = 0.;
           if (any(greaterThan(wear,vec4(0.)))) {
           float endWear = p.z < 0. ? wear.x : wear.y;
@@ -168,6 +202,7 @@ export class BodyDamage {
           vec2 uvMark = vec2(horizontal*.44+.50,p.y*.98+.61);
           uvMark.y = mix(uvMark.y,p.y*.92+.12*abs(p.z)+.21,isWindow);
           vec4 mark = texture2D(scars,uvMark);
+          mark.a *= 1.-smoothstep(.43,.50,max(abs(uvMark.x-.5),abs(uvMark.y-.5)));
           scar = mark.a * smoothstep(0.,.62,amount);
           diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.032,.035,.04),amount*.29);
           diffuseColor.rgb = mix(diffuseColor.rgb,mark.rgb,scar);
@@ -175,7 +210,7 @@ export class BodyDamage {
           }
         `).replace('#include <roughnessmap_fragment>',`
           #include <roughnessmap_fragment>
-          roughnessFactor = mix(min(1.,roughnessFactor+.16*dust),.82,scar*.87);
+          roughnessFactor = mix(roughnessFactor,.92,max(scar*.87,dust));
         `);
         if (paint) {
           shader.uniforms.finishGrain = {value:surfaceGrain()};
@@ -202,12 +237,45 @@ export class BodyDamage {
     });
   }
 
-  sync(damage: Damage): void {
+  sync(damage: Damage, dirt = 0, windshieldDamage = damage.front, size = {width:1.8,length:4.4}): void {
+    this.grime.value = THREE.MathUtils.clamp(dirt / 100, 0, 1);
+    this.bodyScale.set(1.8/size.width, 1, 4.4/size.length);
     const scale = (v: number) => Math.min(1,Math.sqrt(v / 75));
     this.wear.set(scale(damage.front),scale(damage.rear),scale(damage.left),scale(damage.right));
-    this.cracked = damage.front >= 22;
-    this.windshield.material.opacity = Math.min(0.8, damage.front / 90);
+    this.cracked = windshieldDamage >= 22;
+    this.windshield.material.opacity = Math.min(0.8, windshieldDamage / 90);
   }
+}
+
+/** 循环泥点。R 大片尘土，G 轮胎甩出的水滴，B 干湿色差，共一次采样。 */
+function mudTexture(): THREE.DataTexture {
+  const n = 256, data = new Uint8Array(n*n*4);
+  const rng = new SeededRandom(471);
+  for (let i=0;i<data.length;i+=4) {
+    data[i] = rng.range(12,83);
+    data[i+2] = rng.range(28,190);
+    data[i+3] = 255;
+  }
+  for (let k=0;k<2200;k++) {
+    const stain = k<120;
+    const x = rng.range(0,n), y = rng.range(0,n);
+    const r = stain ? rng.range(4,21) : .42 + rng.next()**6*2.8;
+    const shade = rng.range(20,225);
+    for (let j=Math.floor(-r*2);j<=r*2;j++) for (let i=Math.floor(-r*2);i<=r*2;i++) {
+      const d = ((i+.48*j)**2 + .58*j*j)/(r*r);
+      if (d>1) continue;
+      const at = 4*((Math.floor(y+j+n)%n)*n+Math.floor(x+i+n)%n);
+      if (stain) data[at] = Math.min(255,data[at]! + (1-d)*56);
+      else data[at+1] = Math.max(data[at+1]!,255*Math.min(1,(1-d)*2));
+      data[at+2] = (data[at+2]!+shade)*.5;
+    }
+  }
+  const map = new THREE.DataTexture(data,n,n);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.generateMipmaps = map.needsUpdate = true;
+  return map;
 }
 
 function damageTexture(glass: boolean): THREE.CanvasTexture {

@@ -57,8 +57,12 @@ def build():
     # Left-hand steering wheel clearly visible in top & front views
     sw_pts = [P(332 - 3.5 * sin(a), -74 + 28 * cos(a), 275 + 26 * sin(a))
               for a in sequence(0, 2 * pi, lod(28, 16, 10))[:-1]]
+    g.wheel_label = "SteeringWheel"
     tube("Steering wheel rim", dash_dark, sw_pts, 3.2, lod(8, 5, 4), True)
     block("Steering hub", dash_dark, (330, -74, 274), (10, 22, 18), 4, 0.2)
+    for s in (-1, 1):
+        block("Steering spoke", dash_dark, (332, -74+s*18, 274), (5, 19, 6), 1.3, 0.14)
+    g.wheel_label = None
 
     # Interior rear-view mirror mounted under windshield header
     block("Interior mirror stem", inset, (358, 0, 366), (8, 8, 18), 2)

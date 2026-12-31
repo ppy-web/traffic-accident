@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CombatState } from '../../core/combat/CombatSystem';
+import { HORN_IMPACT_SEC } from '../../app/DriverControls';
 
 const YELLOW_HEX = 0xf6c43e;
 const BROWN_HEX = 0x5b3e1d;
@@ -12,7 +13,6 @@ const MAX_HAND_FOLLOW_RAD = 1.95;
 const ARM_SEGS = 14;
 const ARM_RADIAL = 12;
 const HORN_WINDUP_SEC = 0.065;
-const HORN_IMPACT_SEC = 0.125;
 const HORN_MIN_HOLD_SEC = 0.24;
 const HORN_RETURN_SEC = 0.18;
 
@@ -293,6 +293,10 @@ export class CockpitDriverHands {
   /** 当前右手拍向方向盘中心喇叭盖的插值进度（0 = 正常握盘，1 = 按在喇叭中心）。 */
   get hornSlamBlend(): number {
     return this.hornBlend;
+  }
+
+  get hornWindup(): number {
+    return this.hornLift;
   }
 
   /** 手掌砸中方向盘瞬间的阻尼回弹量（0..1），可供方向盘本体的微幅抖动反馈复用。 */

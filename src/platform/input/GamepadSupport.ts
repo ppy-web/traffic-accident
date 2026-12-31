@@ -22,7 +22,11 @@ export interface GamepadNavEvents {
   start: boolean;
   view: boolean;
   select: boolean;
+  l3: boolean;
   r3: boolean;
+  dpadDown: boolean;
+  prevPaint: boolean;
+  nextPaint: boolean;
   prevTab: boolean;
   nextTab: boolean;
   /** 左/右扳机模拟量（0..1，已应用死区），用于回放丝滑快退/快进 */
@@ -118,7 +122,7 @@ function emptyActions(): GamepadEdgeActions {
   return { switchView: false, pause: false, slowmo: false, recover: false, siren: false, bgm: false, useItem: false, cycleItem: false };
 }
 
-function emptyNav(): GamepadNavEvents {
+export function emptyNav(): GamepadNavEvents {
   return {
     direction: null,
     confirm: false,
@@ -127,7 +131,11 @@ function emptyNav(): GamepadNavEvents {
     start: false,
     view: false,
     select: false,
+    l3: false,
     r3: false,
+    dpadDown: false,
+    prevPaint: false,
+    nextPaint: false,
     prevTab: false,
     nextTab: false,
     lt: 0,
@@ -419,7 +427,11 @@ export class GamepadDriver {
       start: justPressed(PAD_BUTTON.MENU),
       view: justPressed(PAD_BUTTON.Y),
       select: justPressed(PAD_BUTTON.VIEW),
+      l3: justPressed(PAD_BUTTON.L3),
       r3: justPressed(PAD_BUTTON.R3),
+      dpadDown: justPressed(PAD_BUTTON.DPAD_DOWN),
+      prevPaint: justPressed(PAD_BUTTON.LT),
+      nextPaint: justPressed(PAD_BUTTON.RT),
       prevTab: justPressed(PAD_BUTTON.LB),
       nextTab: justPressed(PAD_BUTTON.RB),
       lt: brake,

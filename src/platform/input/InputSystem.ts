@@ -1,5 +1,5 @@
 import type { ControlInput } from '../../core/types';
-import { GamepadDriver, type GamepadNavEvents } from './GamepadSupport';
+import { emptyNav, GamepadDriver, type GamepadNavEvents } from './GamepadSupport';
 
 export interface EdgeActions {
   switchView: boolean;
@@ -26,23 +26,7 @@ export class InputSystem {
   private readonly taps = new Map<string, number>();
   private readonly keysDown = new Set<string>();
   private readonly gamepad = new GamepadDriver();
-  private latestNav: GamepadNavEvents = {
-    direction: null,
-    confirm: false,
-    back: false,
-    x: false,
-    start: false,
-    view: false,
-    select: false,
-    r3: false,
-    prevTab: false,
-    nextTab: false,
-    lt: 0,
-    rt: 0,
-    rightStickX: 0,
-    rightStickY: 0,
-    anyActivity: false,
-  };
+  private latestNav = emptyNav();
   private readonly touchState = {
     left: false,
     right: false,

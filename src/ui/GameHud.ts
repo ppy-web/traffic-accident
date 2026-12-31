@@ -2,7 +2,7 @@ import { PLAYER_VEHICLES, WRONG_WAY_LIMIT_METERS, type AppCommands, type HudSnap
 import type { I18n } from '../platform/i18n/I18n';
 import { JudgeHud } from './JudgeHud';
 import { GarageScreen } from './GarageScreen';
-import { drivingProfile, garageModel, type GarageModel } from '../app/Garage';
+import { drivingProfile, garageModel, hasShowroom, type GarageModel } from '../app/Garage';
 import { iconMarkup } from './icons';
 
 import type { GamepadScreenKey } from '../platform/input/GamepadUiNavigator';
@@ -181,8 +181,10 @@ export class GameHud {
     element('gamepad-controls').hidden = !connected;
     if (!connected) {
       this.syncPromptBarHost(true);
+      this.gamepadPromptKey = '';
       element('gamepad-prompt-bar').replaceChildren();
     } else {
+      this.syncPromptBarHost();
       this.renderGamepadPrompts();
     }
     this.renderVehiclePicker(this.lastStoreSnap.vehicle);
@@ -195,10 +197,10 @@ export class GameHud {
     this.renderGamepadPrompts();
   }
 
-  showGamepadToast(connected: boolean, rawId: string): void {
+  showGamepadToast(connected: boolean, rawId: string, audioHint = false): void {
     const toast = element('gamepad-toast');
     const shortName = rawId.replace(/\s*\(.*?\)\s*/g, '').trim() || this.i18n.t('controlsGamepad');
-    toast.textContent = connected
+    toast.textContent = audioHint ? this.i18n.t('padAudioUnlock') : connected
       ? this.i18n.t('gamepadConnected', { name: shortName })
       : this.i18n.t('gamepadDisconnected');
     toast.dataset.state = connected ? 'connected' : 'disconnected';
@@ -208,19 +210,20 @@ export class GameHud {
     this.gamepadToastTimer = window.setTimeout(() => {
       toast.classList.add('is-leaving');
       this.gamepadToastTimer = window.setTimeout(() => { toast.hidden = true; }, 260);
-    }, connected ? 2800 : 2200);
+    }, audioHint ? 5400 : connected ? 2800 : 2200);
   }
 
   /** 对话框位于浏览器 top layer，打开时将提示条移入弹窗内避免被遮罩压暗。 */
   private syncPromptBarHost(forceApp = false): void {
-    const bar = element('gamepad-prompt-bar');
-    if (forceApp) {
-      element('app').append(bar);
-      return;
-    }
     const openDialogs = [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')];
-    const host = openDialogs.length ? openDialogs[openDialogs.length - 1]! : element('app');
-    if (bar.parentElement !== host) host.append(bar);
+    const host = !forceApp && openDialogs.length ? openDialogs[openDialogs.length - 1]! : element('app');
+    const toast = element('gamepad-toast');
+    if (toast.parentElement !== host) host.append(toast);
+    const bar = element('gamepad-prompt-bar');
+    if (!forceApp && this.gamepadScreen === 'drive' && !openDialogs.length) {
+      // 使用道具栏与里程表之间实际剩余的空间，避免窄屏或英文按键遮住道具。
+      element('item-rack').after(bar);
+    } else if (bar.parentElement !== host) host.append(bar);
   }
 
   private renderGamepadPrompts(): void {
@@ -237,6 +240,8 @@ export class GameHud {
       this.i18n.current,
       screen ?? '',
       s.slowMode,
+      s.daily ? 1 : 0,
+      s.result && hasShowroom(s.result) ? 1 : 0,
       s.vehicle,
       canCycleTabs ? 1 : 0,
       s.result?.incidents.length ? 1 : 0,
@@ -250,13 +255,10 @@ export class GameHud {
     if (screen === 'home') {
       items.push(['LS / ✚', 'padHintMove'], ['A', 'padHintConfirm'], ['LB / RB', 'padHintVehicle'],
         ['X', 'padHintBgm'], ['Y', 'padHintSettings'], ['View', 'padHintLang'], ['Menu', 'padHintStart']);
+      if (!s.daily) items.push(['L3','garage']);
     } else if (screen === 'drive') {
       items.push(['RT', 'padHintGas'], ['LT', 'padHintBrake'], ['LS', 'padHintSteer'],
-        ['A', 'padHintBoost'], ['LB', 'cycleItem'], ['RB', 'useItem']);
-      if (s.slowMode === 'manual') items.push(['X', 'padHintSlowmo']);
-      items.push(['L3', 'padHintHorn']);
-      if (s.vehicle === 'police') items.push(['B', 'padHintSiren']);
-      items.push(['R3', 'padHintBgm']);
+        ['A', 'padHintBoost'], ['R3', 'padHintBgm'], ['↓','padHintSfx']);
     } else if (screen === 'pause') {
       items.push(['LS / ✚', 'padHintMove'], ['A', 'padHintConfirm'], ['B / Menu', 'padHintResume'],
         ['X', 'padHintEnd'], ['Y', 'padHintHome'], ['View', 'padHintLang']);
@@ -266,6 +268,7 @@ export class GameHud {
         ['View', 'padHintLang'], ['B', 'padHintBack']);
     } else if (screen === 'result') {
       items.push(['RS', 'padHintRotate'], ['RS ↕', 'padHintScroll']);
+      if (!s.daily && s.result && hasShowroom(s.result)) items.push(['L3','garage']);
       if (s.result?.incidents.length) items.push(['X', 'padHintTimeline']);
       if (s.result?.replayAvailable) items.push(['Y', 'padHintReplay']);
       items.push(['View', 'padHintLang'], ['B', 'padHintHome'], ['Menu', 'padHintRestart']);

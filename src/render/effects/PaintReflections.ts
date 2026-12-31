@@ -6,7 +6,7 @@ export const paintReflections = /* glsl */ `
   vec3 eyeToPanel = -normalize(vViewPosition);
   vec3 reflection = inverseTransformDirection(reflect(eyeToPanel,normal),viewMatrix);
   float grazing = 1.-clamp(dot(-eyeToPanel,normal),0.,1.);
-  float gloss = (.31+grazing*.43)*(1.-.65*amount);
+  float gloss = (.31+grazing*.43)*(1.-.65*amount)*(1.-.91*dust);
   if (studio) {
     // 展台只有静态软箱的轮廓，避免战绩卡出现悬空树影和道路灯具。
     float softbox = 1.-smoothstep(.035,.19,abs(reflection.y-.54));

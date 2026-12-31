@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SimReadonlyState } from '../../src/core/Simulation';
 import { emptyCombatState } from '../../src/core/combat/CombatSystem';
 import { AudioEngine } from '../../src/platform/audio/AudioEngine';
+import { HORN_IMPACT_SEC } from '../../src/app/DriverControls';
 
 interface MockParam {
   value: number;
@@ -213,6 +214,7 @@ describe('游戏音乐与道具音效开关', () => {
     audio.setBgmEnabled(bgm);
     audio.unlock();
     const nodes = audio as unknown as {
+      ctx: { state: AudioContextState; onstatechange: () => void };
       bgm: { master: { gain: MockParam }; dialogue: { gain: MockParam }; source?: AudioBufferSourceNode };
       cues: Map<string, AudioBuffer>;
       voiceNode?: AudioBufferSourceNode;
@@ -220,6 +222,88 @@ describe('游戏音乐与道具音效开关', () => {
     };
     return { audio, fetchAudio, nodes, ...fake };
   }
+
+  it('手柄先操作时等待浏览器解锁，过期的动作和菜单提示不排队重播', async () => {
+    const { audio, nodes, createdSources, createdOscs } = setupAudio(false);
+    await vi.waitFor(() => expect(nodes.cues.has('garage-wash')).toBe(true));
+    const clock = vi.spyOn(performance,'now').mockReturnValue(1000);
+    const before = createdOscs.length;
+    const sounds = () => createdSources.filter(node => node.buffer === nodes.cues.get('garage-wash'));
+    nodes.ctx.state = 'suspended';
+    audio.feedback('click');
+    audio.garage('wash');
+    expect(createdOscs).toHaveLength(before);
+    expect(sounds()).toHaveLength(0);
+    clock.mockReturnValue(2100);
+    nodes.ctx.state = 'running';
+    nodes.ctx.onstatechange();
+    expect(sounds()).toHaveLength(0);
+    nodes.ctx.state = 'suspended';
+    audio.garage('wash');
+    clock.mockReturnValue(2350);
+    nodes.ctx.state = 'running';
+    nodes.ctx.onstatechange();
+    nodes.ctx.onstatechange();
+    expect(sounds()).toHaveLength(1);
+    expect(sounds()[0]!.start).toHaveBeenCalledWith(0,.25);
+  });
+
+  it('车库仅补播最新一次动作，切换工具或静音时停声，不影响引擎', async () => {
+    const { audio, nodes, createdSources, createdOscs } = setupAudio(false);
+    audio.garage('step');
+    audio.garage('paint');
+    await vi.waitFor(() => expect(nodes.cues.has('garage-wash')).toBe(true));
+    const voices = (key: string) => createdSources.filter(node => node.buffer === nodes.cues.get('garage-'+key));
+    expect(voices('step')).toHaveLength(0);
+    expect(voices('paint')).toHaveLength(1);
+    audio.garage('repair');
+    expect(voices('paint')[0]!.stopped).toBe(true);
+    expect(voices('repair')[0]!.started).toBe(true);
+    audio.garage();
+    expect(voices('repair')[0]!.stopped).toBe(true);
+    audio.garage('wash');
+    audio.setItemSfxEnabled(false);
+    expect(voices('wash')[0]!.stopped).toBe(true);
+    const count = createdOscs.length;
+    audio.garage('wash');
+    audio.feedback('empty');
+    expect(voices('wash')).toHaveLength(1);
+    expect(createdOscs).toHaveLength(count);
+    audio.update(makeSimState(),true,.35);
+    expect(nodes.engine?.gain.gain.lastTarget).toBeGreaterThan(0);
+  });
+
+  it('首次解码前取消，返回首页后不会突然响起洗车声', async () => {
+    const { audio, nodes, createdSources } = setupAudio(false);
+    audio.garage('wash');
+    audio.garage();
+    await vi.waitFor(() => expect(nodes.cues.has('garage-wash')).toBe(true));
+    expect(createdSources.some(node => node.buffer === nodes.cues.get('garage-wash'))).toBe(false);
+  });
+
+  it('进出倒挡、慢动作、选槽和快修只在状态改变时响一次，回放静音', async () => {
+    const { audio, nodes, createdSources, createdOscs } = setupAudio(false);
+    await vi.waitFor(() => expect(nodes.cues.has('garage-repair')).toBe(true));
+    const state = makeSimState();
+    audio.update(state,true,0);
+    const before = createdOscs.length;
+    const combat = emptyCombatState();
+    combat.pit = {center:5000,elapsed:1,servicedAt:state.simTime};
+    combat.selected = 1;
+    const next = {...state,combat,slowRemaining:1,pose:{...state.pose,reversing:true}};
+    audio.update({...next,replay:true},true,0);
+    expect(createdOscs).toHaveLength(before);
+    for (let i=0;i<5;i++) audio.update(next,true,0);
+    const pit = createdSources.filter(node => node.buffer === nodes.cues.get('garage-repair'));
+    expect(pit).toHaveLength(1);
+    expect(createdOscs).toHaveLength(before + 3);
+    audio.update({...state,combat},true,0);
+    expect(createdOscs).toHaveLength(before + 5);
+    audio.setItemSfxEnabled(false);
+    audio.update(next,true,0);
+    expect(createdOscs).toHaveLength(before + 5);
+    expect(pit[0]!.stopped).toBe(true);
+  });
 
   it('音乐关闭时不下载曲目，连续解锁和快速切换只启动一个循环', async () => {
     const { audio, fetchAudio, nodes } = setupAudio(false);
@@ -424,9 +508,10 @@ describe('游戏音乐与道具音效开关', () => {
     const beforeSources = createdSources.length;
     const beforeOscs = createdOscs.length;
     audio.update(makeSimState({ vehicle: 'su7' }), true, 0.4, false, true);
-    // 拍方向盘瞬间产生噪声与低频闷响，同时双音喇叭拉高音量并按 SU7 音高发声
+    // 双音喇叭立即响应，掌根击中时再响起闷响。
     expect(createdSources.length).toBeGreaterThan(beforeSources);
     expect(createdOscs.length).toBeGreaterThan(beforeOscs);
+    expect(createdOscs[beforeOscs]!.start).toHaveBeenCalledWith(hornNodes.ctx.currentTime+HORN_IMPACT_SEC);
     expect(hornNodes.playerHorn.gain.gain.lastTarget).toBeGreaterThan(0.15);
     expect(hornNodes.playerHorn.osc1.frequency.lastTarget).toBe(440);
     expect(hornNodes.playerHorn.osc2.frequency.lastTarget).toBe(554);
@@ -436,6 +521,9 @@ describe('游戏音乐与道具音效开关', () => {
     audio.update(makeSimState({ vehicle: 'v800' }), true, 0.4, false, true);
     expect(hornNodes.playerHorn.osc1.frequency.lastTarget).toBe(311);
     expect(hornNodes.playerHorn.osc2.frequency.lastTarget).toBe(392);
+    audio.update(makeSimState({ vehicle: 'heavy-truck' }), true, 0.4, false, true);
+    expect(hornNodes.playerHorn.osc1.frequency.lastTarget).toBe(196);
+    expect(hornNodes.playerHorn.osc2.frequency.lastTarget).toBe(247);
 
     // 松开喇叭超过保底时长后自动静音
     hornNodes.ctx.currentTime += 0.3;

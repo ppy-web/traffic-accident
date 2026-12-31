@@ -4,6 +4,7 @@ import {
   type Finish, type GarageModel, type GaragePreview,
 } from '../app/Garage';
 import { PLAYER_VEHICLES, type AppCommands, type PlayerVehicle, type UIStore } from '../app/UIStore';
+import { cleanCar, damagePercent, jobFrames, saveCondition, serviceCar, type GarageJob } from '../app/VehicleCare';
 import type { I18n } from '../platform/i18n/I18n';
 import { vehicleAssetUrl } from '../platform/assets/AssetPipeline';
 import { vehicles } from '../platform/i18n/VehicleNames';
@@ -27,6 +28,7 @@ export class GarageScreen {
   private readonly dialog = element('garage') as HTMLDialogElement;
   private readonly cars = new Map<GarageModel, HTMLButtonElement>();
   private readonly paints = new Map<Finish, HTMLButtonElement>();
+  private timer?: number;
 
   constructor(private store: UIStore, private i18n: I18n, private commands: AppCommands) {
     for (const id of ids) {
@@ -56,8 +58,9 @@ export class GarageScreen {
       }
       button.onclick = () => {
         const current = this.store.snapshot.garage!;
+        if (current.finish === color) return;
         const keepSpecial = current.vehicle !== 'sedan-v1' || color === 'police';
-        this.update({ finish: color, special: keepSpecial && current.special });
+        this.begin('paint', { finish: color, special: keepSpecial && current.special });
       };
       this.paints.set(color, button);
       element('garage-paint').append(button);
@@ -66,7 +69,7 @@ export class GarageScreen {
       element(id).onclick = () => {
         const s = store.snapshot;
         if (s.loading || s.daily || s.practiceOriginal || s.highlight || s.replay || (!s.home && !s.result)) return;
-        this.dialog.classList.toggle('still',s.reducedMotion);
+        this.dialog.classList.toggle('still',s.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches);
         this.dialog.showModal();
         this.select(s.vehicle);
         element('garage-stage').focus({preventScroll:true});
@@ -76,9 +79,11 @@ export class GarageScreen {
       const selected = store.snapshot.garage?.vehicle;
       if (selected) this.cars.get(selected)?.scrollIntoView({block:'nearest',inline:'nearest'});
     });
-    this.dialog.onclose = () => {
-      if (!this.dialog.open && store.snapshot.garage) store.patch({garage: undefined});
+    this.dialog.oncancel = e => {
+      e.preventDefault();
+      this.cancel();
     };
+    this.dialog.onclose = () => { if (!this.dialog.open && store.snapshot.garage) this.cancel(); };
     this.dialog.addEventListener('garage-step', e => this.step((e as CustomEvent<number>).detail));
     this.dialog.onkeydown = e => {
       if (e.key === 'PageUp' || e.key === 'PageDown') {
@@ -86,9 +91,11 @@ export class GarageScreen {
         this.step(e.key === 'PageUp' ? -1 : 1);
       }
     };
-    element('garage-back').onclick = () => this.dialog.close();
+    element('garage-back').onclick = () => this.cancel();
     element('garage-drive').onclick = () => this.confirm(true);
     element('garage-apply').onclick = () => this.confirm(false);
+    element('garage-repair').onclick = () => this.begin('repair');
+    element('garage-wash').onclick = () => this.begin('wash');
     element('garage-lamps').onclick = () => {
       const current = store.snapshot.garage!;
       this.update({ lamps: lamps[(lamps.indexOf(current.lamps)+1)%lamps.length]! });
@@ -106,6 +113,7 @@ export class GarageScreen {
     const s = this.store.snapshot;
     const vehicle = garageModel(id);
     if (s.garage?.vehicle !== vehicle) {
+      this.stop();
       const saved = s.paints?.[vehicle];
       const finish = id === 'police' ? 'police'
         : (saved && isFinishForVehicle(vehicle, saved) ? saved : 'original');
@@ -120,9 +128,52 @@ export class GarageScreen {
     this.render();
   }
 
+  private stop(): void {
+    window.clearTimeout(this.timer);
+    this.commands.garageSound();
+  }
+
+  private cancel(): void {
+    // 原生 close 事件在下一帧才送达。先同步撤销，避免快速重新进库时沿用旧工单。
+    this.stop();
+    this.store.patch({garage:undefined});
+    this.dialog.close();
+  }
+
+  private begin(kind: GarageJob['kind'], change: Partial<GaragePreview> = {}): void {
+    const preview = this.store.snapshot.garage;
+    if (!preview || !this.dialog.open || (preview.job && preview.job.kind !== 'paint')) return;
+    this.stop();
+    const duration = jobFrames[kind] * 1000 / 24;
+    const job = { kind, duration, started: performance.now(), from: preview.finish };
+    this.commands.garageSound(kind);
+    this.update({ ...change, job });
+    const label = element('garage-job');
+    label.style.setProperty('--duration', duration + 'ms');
+    if (!this.dialog.classList.contains('still')) {
+      label.getAnimations({subtree:true}).forEach(animation => { animation.currentTime = 0; });
+    }
+    this.timer = window.setTimeout(() => {
+      if (this.dialog.open && this.store.snapshot.garage?.job === job) this.finish();
+    },duration);
+  }
+
+  private finish(): void {
+    const {garage, fleet} = this.store.snapshot;
+    if (!garage?.job) return;
+    const {vehicle, job} = garage;
+    if (job.kind !== 'paint') {
+      const value = serviceCar(fleet[vehicle] ?? cleanCar(), job.kind);
+      this.store.patch({fleet:saveCondition(fleet, vehicle, value)});
+    }
+    this.update({job:undefined});
+  }
+
   private confirm(drive: boolean): void {
     const {garage, paints, result, daily} = this.store.snapshot;
     if (!garage || daily || !this.dialog.open) return;
+    this.stop();
+    this.finish();
     const next = {...paints, [garage.vehicle]: garage.finish};
     savePaints(next);
     this.dialog.close();
@@ -133,10 +184,22 @@ export class GarageScreen {
   }
 
   private render(): void {
-    const {vehicle,finish,lamps,special} = this.store.snapshot.garage!;
+    const {vehicle,finish,lamps,special,job} = this.store.snapshot.garage!;
     const t = (key:string) => this.i18n.t(key);
     const profile = drivingProfile(vehicle,finish);
     const spec = PLAYER_VEHICLES[profile];
+    const condition = this.store.snapshot.fleet[vehicle] ?? cleanCar();
+    const busy = !!job && job.kind !== 'paint';
+    element('garage-wear').textContent = t('garageDamage') + ' ' + damagePercent(condition) + '%';
+    element('garage-dirt').textContent = t('garageDirt') + ' ' + Math.ceil(condition.dirt) + '%';
+    for (const kind of ['wash','repair']) {
+      const button = element('garage-'+kind) as HTMLButtonElement;
+      button.setAttribute('aria-busy',String(job?.kind === kind));
+      button.setAttribute('aria-disabled',String(busy));
+    }
+    const status = element('garage-job');
+    status.hidden = !job;
+    status.textContent = job ? t(({paint:'garagePainting',wash:'garageWashing',repair:'garageRepairing'})[job.kind]) : '';
     element('garage-name').textContent = t(vehicles[profile]);
     element('garage-speed').textContent = t('garageTop') + '  ' + spec.maxSpeedKmh + ' km/h';
     element('garage-paint-name').textContent = t('garagePaint') + ' · ' + t(paintI18nKey(finish, vehicle));
@@ -158,6 +221,7 @@ export class GarageScreen {
       button.setAttribute('aria-pressed',String(id === vehicle));
     }
     for (const [color, button] of this.paints) {
+      button.disabled = busy;
       button.hidden = !isFinishForVehicle(vehicle, color);
       button.title = t(paintI18nKey(color, vehicle));
       if (color === 'original') {
