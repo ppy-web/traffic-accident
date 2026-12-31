@@ -1,3 +1,15 @@
+declare const __VEHICLE_REVISIONS__: Record<string, string>;
+
+export function vehicleAssetUrl(path: string): string {
+  const revision = __VEHICLE_REVISIONS__[path];
+  return revision ? path + '?v=' + revision : path;
+}
+
+// XViewer 用最后一个点之后的整段字符串识别格式，带查询参数时需显式指定。
+export function vehicleModelRequest(path: string) {
+  return { url: vehicleAssetUrl(path), ext: 'glb' };
+}
+
 export interface AssetEntry {
   id: string;
   path: string;

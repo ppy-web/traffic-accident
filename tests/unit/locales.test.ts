@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { vehicleAssetUrl, vehicleModelRequest } from '../../src/platform/assets/AssetPipeline';
 import { I18n } from '../../src/platform/i18n/I18n';
 
 const root = path.resolve(import.meta.dirname, '../..');
@@ -73,6 +75,20 @@ describe('站内双语词条与资源清单完整性（T01 / T03）', () => {
       const dict = JSON.parse(fs.readFileSync(path.join(root, 'public/locales', lang + '.json'), 'utf8'));
       for (const key of keys) expect(dict[key], lang + '.' + key).toBeTruthy();
     }
+  });
+
+  it('车模与缩略图的缓存版本和当前文件一致，模型加载器能识别带版本号的 GLB', () => {
+    for (const dir of ['models', 'garage']) {
+      const folder = path.join(root, 'public/assets', dir);
+      for (const name of fs.readdirSync(folder).filter(file => /\.(glb|webp)$/.test(file))) {
+        const asset = './assets/' + dir + '/' + name;
+        const hash = createHash('sha256').update(fs.readFileSync(path.join(folder, name))).digest('hex');
+        const url = asset + '?v=' + hash.slice(0, 12);
+        expect(vehicleAssetUrl(asset)).toBe(url);
+        if (name.endsWith('.glb')) expect(vehicleModelRequest(asset)).toEqual({ url, ext: 'glb' });
+      }
+    }
+    expect(vehicleAssetUrl('./other.webp')).toBe('./other.webp');
   });
 
   it('manifest.json 中声明的每个站内资源均真实存在于 public/', () => {

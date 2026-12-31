@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { vehicleModelRequest } from '../../platform/assets/AssetPipeline';
 import { vehicleGlass } from './vehicleGlass';
 import type { RoadLight } from './Landscape';
 import { bindPolicePaint } from './PoliceCar';
@@ -348,7 +349,7 @@ export class TrafficModels {
   }
 
   async load(viewer: Viewer, truckUrl: string, carUrl: string, light?: RoadLight): Promise<boolean> {
-    const [truck, car] = await Promise.allSettled([truckUrl, carUrl].map(url => viewer.resources.load<GLTFAsset>({ url })));
+    const [truck, car] = await Promise.allSettled([truckUrl, carUrl].map(url => viewer.resources.load<GLTFAsset>(vehicleModelRequest(url))));
     if (truck?.status === 'fulfilled') {
       const model = detailCar(truck.value.scene, true);
       const proxy = new THREE.Mesh(this.truckBodies.geometry,this.truckBodies.material);

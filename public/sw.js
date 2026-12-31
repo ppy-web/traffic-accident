@@ -15,15 +15,18 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME)
-          .map((key) => caches.delete(key)),
-      ))
-      .then(() => self.clients.claim()),
-  );
+  // 只清理本站旧版未带版本号的车模和缩略图，保留其他离线资源和同源应用的缓存。
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const assets = new URL('./assets/', self.registration.scope).href;
+    const obsolete = (await cache.keys()).filter(request => {
+      const url = new URL(request.url);
+      return !url.searchParams.has('v') &&
+        (url.href.startsWith(assets + 'models/') || url.href.startsWith(assets + 'garage/'));
+    });
+    await Promise.all(obsolete.map(request => cache.delete(request)));
+    await self.clients.claim();
+  })());
 });
 
 self.addEventListener('fetch', (event) => {

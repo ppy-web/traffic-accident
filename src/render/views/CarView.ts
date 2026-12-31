@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { vehicleModelRequest } from '../../platform/assets/AssetPipeline';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GLTFAsset, Viewer } from '@xviewer.js/core';
@@ -280,7 +281,7 @@ export class CarView {
     // 加载外观时准备座舱材质，避免第一次按 C 才编译仪表、玻璃和内饰。
     void viewer.compiler.add(this.cockpitRig).catch(error => console.warn('[Cockpit precompile]', error));
     try {
-      const asset = await viewer.resources.load<GLTFAsset>({ url });
+      const asset = await viewer.resources.load<GLTFAsset>(vehicleModelRequest(url));
       const holder = this.addModel(asset.scene);
       await viewer.compiler.add(holder);
 
@@ -298,7 +299,7 @@ export class CarView {
 
   async loadBlenderModel(viewer: Viewer, id: BlenderVehicle, url: string, extraMap?: THREE.Texture): Promise<boolean> {
     try {
-      const asset = await viewer.resources.load<GLTFAsset>({ url });
+      const asset = await viewer.resources.load<GLTFAsset>(vehicleModelRequest(url));
       this.importedBodies.set(id, new BlenderBody(id, asset.scene, this.bodyDamage, this.light, extraMap));
       return true;
     } catch (error) {

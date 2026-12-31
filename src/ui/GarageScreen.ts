@@ -4,6 +4,7 @@ import {
 } from '../app/Garage';
 import { PLAYER_VEHICLES, type AppCommands, type PlayerVehicle, type UIStore } from '../app/UIStore';
 import type { I18n } from '../platform/i18n/I18n';
+import { vehicleAssetUrl } from '../platform/assets/AssetPipeline';
 import { vehicles } from '../platform/i18n/VehicleNames';
 import { element } from './ReviewScreens';
 import './styles/garage.css';
@@ -31,7 +32,7 @@ export class GarageScreen {
       button.dataset.car = id;
       const photo = document.createElement('img');
       photo.alt = '';
-      photo.src = './assets/garage/' + id + '.webp';
+      photo.src = vehicleAssetUrl('./assets/garage/' + id + '.webp');
       button.append(photo, document.createElement('span'));
       button.onclick = () => this.select(id);
       this.cars.set(id, button);
@@ -47,7 +48,7 @@ export class GarageScreen {
       button.style.setProperty('--paint', swatch);
       if (color === 'police') {
         const icon = document.createElement('img');
-        icon.src = './assets/garage/police.webp';
+        icon.src = vehicleAssetUrl('./assets/garage/police.webp');
         icon.alt = '';
         button.append(icon,document.createElement('span'));
       }

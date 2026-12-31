@@ -1,5 +1,21 @@
 /// <reference types="vitest/config" />
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
+
+// public 目录下的车模和缩略图保持原文件名，按文件内容区分离线缓存版本。
+function vehicleRevisions() {
+  const revisions: Record<string, string> = {};
+  for (const folder of ['models', 'garage']) {
+    const dir = new URL('./public/assets/' + folder + '/', import.meta.url);
+    for (const name of readdirSync(dir)) {
+      if (!/\.(glb|webp)$/.test(name)) continue;
+      const bytes = readFileSync(new URL(name, dir));
+      revisions['./assets/' + folder + '/' + name] = createHash('sha256').update(bytes).digest('hex').slice(0, 12);
+    }
+  }
+  return revisions;
+}
 
 /**
  * @xviewer.js/core 1.0.7 打包兼容修正插件（M0 技术验证实测沉淀）：
@@ -73,6 +89,7 @@ function dedupeThreeDecodersPlugin(): Plugin {
 
 export default defineConfig({
   base: './',
+  define: { __VEHICLE_REVISIONS__: JSON.stringify(vehicleRevisions()) },
   // 仅扫描游戏入口，避免把 output/ 下内嵌大图的建模对照页当作启动依赖。
   optimizeDeps: { entries: ['index.html'] },
   plugins: [xviewerCompatPlugin(), dedupeThreeDecodersPlugin()],

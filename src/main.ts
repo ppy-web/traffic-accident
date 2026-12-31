@@ -15,7 +15,7 @@ import { UIStore, type AppCommands } from './app/UIStore';
 import { randomSeed } from './core/rng/SeededRandom';
 import { Simulation, type GameMode, type ScenarioType } from './core/Simulation';
 import { isPlayerVehicle, PLAYER_VEHICLES } from './core/PlayerVehicles';
-import { AssetPipeline } from './platform/assets/AssetPipeline';
+import { AssetPipeline, vehicleModelRequest } from './platform/assets/AssetPipeline';
 import { I18n } from './platform/i18n/I18n';
 import { InputSystem } from './platform/input/InputSystem';
 import { GamepadHaptics } from './platform/input/GamepadHaptics';
@@ -334,7 +334,7 @@ async function bootstrap(): Promise<void> {
     let lightModelPromise: Promise<void> | null = null;
     const ensureLightModel = () => {
       if (quality.isMobile || lightModelPromise || !viewer) return;
-      lightModelPromise = viewer.resources.load<GLTFAsset>({ url: mobileUrl })
+      lightModelPromise = viewer.resources.load<GLTFAsset>(vehicleModelRequest(mobileUrl))
         .then(asset => {
           carView.addLightModel(asset.scene);
           roadView.light.reflect(carView.root);
