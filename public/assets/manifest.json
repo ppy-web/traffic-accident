@@ -157,6 +157,16 @@
       "bytes": 113348
     },
     {
+      "id": "impact",
+      "path": "./assets/models/impact.glb",
+      "type": "gltf",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "procedural-missile",
+      "licenseId": "project-internal",
+      "bytes": 19260
+    },
+    {
       "id": "v800-koi",
       "path": "./assets/textures/v800-koi.webp",
       "type": "texture",

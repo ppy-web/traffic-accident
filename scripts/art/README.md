@@ -136,6 +136,21 @@ npm run sync:manifest
 
 运行 `node scripts/art/render-garage.mjs`，再运行 `npm run sync:manifest`。脚本在临时 Vite 服务中打开 Chrome，复用游戏展台的透明海报渲染，将四款车型及轩逸警用涂装的五张 340 × 160 WebP 写入 `public/assets/garage/`。重制车辆后检查轮胎、车顶和尾翼是否完整入镜。
 
+## 冲击弹
+
+[红白 07 号冲击弹](../../doc/visual/v21/impact.jpg)由 Blender 5.3 建模。弹头指向 Blender +Y，导出后指向游戏 −Z。
+原点在弹轴上，网格不含离地高度。四片尾翼、喷口和涂装合并成一个带顶点色的网格 `Impact`。
+`MissileMesh.ts` 负责飞行高度、滚转和尾焰，喷口末端对应局部 Z = 1.61。
+
+第一条命令在 `output/qa/missile/` 输出可编辑的 `Impact.blend` 和指定视图。机位前加 `draft` 可快速预览。
+第二条命令写入游戏资源 `public/assets/models/impact.glb`，随后同步清单中的字节数。
+
+```sh
+blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-missile.py -- front aft rear side
+blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-missile.py -- game
+npm run sync:manifest
+```
+
 ## 环境
 
 把以下文件放入 `assets-src/daylight/`，左列给出脚本使用的文件名。

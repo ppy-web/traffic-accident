@@ -35,6 +35,7 @@ import { QUALITY_PRESETS, QualityManager } from './render/quality/QualityManager
 import { CarView } from './render/views/CarView';
 import { daylight, loadBillboards, loadLandscape } from './render/views/Landscape';
 import { HighwayView } from './render/views/HighwayView';
+import { installMissile } from './render/views/MissileMesh';
 import { GameHud } from './ui/GameHud';
 import { PerfOverlay } from './ui/PerfOverlay';
 
@@ -308,6 +309,10 @@ async function bootstrap(): Promise<void> {
 
     // 与车模并行异步加载。大图提前上传，避免在高速驶近首块广告牌时阻塞绘制。
     const readyViewer = viewer;
+    const missileUrl = assets.getEntry('impact')?.path ?? './assets/models/impact.glb';
+    void readyViewer.resources.load<GLTFAsset>(vehicleModelRequest(missileUrl))
+      .then(asset => installMissile(asset.scene))
+      .catch(error => console.warn('[Impact] Using procedural mesh', error));
     void loadBillboards(id => assets.getEntry(id)?.path).then(list => {
       if (viewer !== readyViewer || !list.length) return;
       for (const map of list) readyViewer.renderer.initTexture(map);

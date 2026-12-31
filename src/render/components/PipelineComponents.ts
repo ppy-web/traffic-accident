@@ -229,7 +229,8 @@ export class PresenterComponent extends Component {
       !screen.highlight && !screen.replay && !screen.practiceOriginal);
     this.ctx.carView.root.visible = this.ctx.roadView.root.visible = this.ctx.trafficView.root.visible = !showroom;
     this.effects.count = this.ctx.quality.preset.shadowsEnabled ? 54 : 26;
-    this.combat.update(state, screen.reducedMotion, !showroom && !screen.highlight);
+    const viewOffset = this.ctx.cameraRig.inside ? car.cockpitEye ?? car.spec.cockpitCameraOffset : car.spec.chaseCameraOffset;
+    this.combat.update(state, screen.reducedMotion, !showroom && !screen.highlight, viewOffset.z);
     this.effects.update(state, this.ctx.uiStore.snapshot.highlight ? this.ctx.session.impactTail : 0);
     this.ctx.effects = this.effects;
     this.ctx.speedFx = this.speedFx;

@@ -5,6 +5,7 @@ import { vehicleHeight, vehicleWidth } from '../../core/traffic/TrafficSystem';
 import { cargoHeight } from '../../core/combat/BossCargo';
 import { DriftSmoke, obstacle } from './BossVehicles';
 import { MilkFrogMesh } from './MilkFrogMesh';
+import { MissileMesh } from './MissileMesh';
 import { StaticBatch } from './StaticBatch';
 
 const unlit = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
@@ -16,7 +17,6 @@ const edge = new THREE.LineBasicMaterial({ color: 0xfff49a, toneMapped: false })
 const empDome = new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2);
 const empRing = new THREE.RingGeometry(0.76, 1, 36).rotateX(-Math.PI / 2);
 let supplyMatCache: THREE.MeshBasicMaterial | null = null;
-let missileGeoCache: THREE.BufferGeometry | null = null;
 
 function getSupplyMaterial(): THREE.MeshBasicMaterial {
   if (!supplyMatCache) {
@@ -36,21 +36,6 @@ function getSupplyMaterial(): THREE.MeshBasicMaterial {
     supplyMatCache = new THREE.MeshBasicMaterial({ map, toneMapped: false });
   }
   return supplyMatCache;
-}
-
-function getMissileGeometry(): THREE.BufferGeometry {
-  if (!missileGeoCache) {
-    const batch = new StaticBatch();
-    const barrel = new THREE.CylinderGeometry(.32, .34, 2.85, 10).rotateX(Math.PI / 2);
-    batch.add(barrel, 0xffede1, 0, 1.35, 0);
-    batch.add(new THREE.ConeGeometry(.36, 1.15, 10).rotateX(-Math.PI / 2), 0xff3b22, 0, 1.35, -1.95);
-    batch.add(new THREE.ConeGeometry(.36, 3.6, 10).rotateX(Math.PI / 2), 0xffbe22, 0, 1.35, 3.15);
-    batch.add(new THREE.TorusGeometry(0.55, 0.08, 6, 16), 0xff7020, 0, 1.35, 0.9);
-    batch.box(0xff3020, 0, 1.35, 1.15, 1.45, .14, .85);
-    batch.box(0xff3020, 0, 1.35, 1.15, .14, 1.45, .85);
-    missileGeoCache = batch.geometry();
-  }
-  return missileGeoCache;
 }
 
 function supply() {
@@ -110,9 +95,7 @@ function projectile(kind: ItemKind): THREE.Object3D {
     group.add(dome, outer, mid);
     return group;
   }
-  const group = new THREE.Group();
-  group.add(new THREE.Mesh(getMissileGeometry(), unlit));
-  return group;
+  return new MissileMesh();
 }
 
 // 在主相机和镜面通道中共用同一标记。远处适当放大，避免血条缩成一个像素。
@@ -178,10 +161,14 @@ export class CombatView {
   private readonly lock = reticle();
 
   constructor() {
-    this.root.add(this.smoke.mesh, this.sparks, this.wanted.g, this.lock, this.shield);
+    // 随主场景预编译尾焰，首发时复用这枚隐藏的冲击弹。
+    const missile = new MissileMesh();
+    missile.visible = false;
+    this.shots.set('missile', [missile]);
+    this.root.add(missile, this.smoke.mesh, this.sparks, this.wanted.g, this.lock, this.shield);
   }
 
-  update(state: SimReadonlyState, reduced: boolean, visible: boolean): void {
+  update(state: SimReadonlyState, reduced: boolean, visible: boolean, eyeOffsetZ: number): void {
     const c = state.combat;
     this.root.visible = !!c && visible && state.mode === 'arcade' && !state.demo;
     if (!this.root.visible || !c) return;
@@ -273,8 +260,8 @@ export class CombatView {
           const mat = (obj.children[cIdx] as THREE.Mesh).material as THREE.MeshBasicMaterial;
           mat.opacity = (reduced ? 0.25 : cIdx === 0 ? 0.34 : 0.92) * fade;
         }
-      } else {
-        obj.rotation.z = reduced ? 0 : p.age * 14;
+      } else if (obj instanceof MissileMesh) {
+        obj.fly(p.age, reduced, Math.abs(p.s - s + eyeOffsetZ));
       }
     }
 

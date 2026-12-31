@@ -13,6 +13,10 @@ import { driverSeatTransform, MILK_FROG_HEIGHT } from '../../src/render/views/Ca
 import { DashboardBobblehead } from '../../src/render/views/DashboardBobblehead';
 import { CockpitDriverHands } from '../../src/render/views/CockpitDriverHands';
 import { MilkFrogMesh } from '../../src/render/views/MilkFrogMesh';
+import { CombatView } from '../../src/render/views/CombatView';
+import { MissileMesh } from '../../src/render/views/MissileMesh';
+import { emptyCombatState } from '../../src/core/combat/CombatSystem';
+import type { SimReadonlyState } from '../../src/core/Simulation';
 import { BlenderBody } from '../../src/render/views/vehicles/BlenderBody';
 import { RoadLight } from '../../src/render/views/Landscape';
 import { rideHeight } from '../../src/render/views/vehicles/PlayerBody';
@@ -53,6 +57,84 @@ function triangles(model: Model): number {
   return model.nodes.reduce((total,n) => total+model.meshes[n.mesh]!.primitives
     .reduce((sum,p) => sum+model.accessors[p.indices]!.count/3,0),0);
 }
+
+describe('冲击弹', () => {
+  it('导出为带顶点色的单一网格，尾翼关于弹轴对称', () => {
+    const model = readModel('impact');
+    expect(model.extensionsRequired).toContain('KHR_draco_mesh_compression');
+    expect(model.nodes.map(n => n.name)).toEqual(['Impact']);
+    expect(triangles(model)).toBeLessThan(5500);
+    const primitives = model.meshes[0]!.primitives;
+    expect(primitives).toHaveLength(1);
+    const attrs = primitives[0]!.attributes;
+    expect(attrs.COLOR_0).toBeDefined();
+    const pos = model.accessors[attrs.POSITION!]!;
+    for (const axis of [0, 1]) {
+      expect(pos.max![axis]).toBeCloseTo(-pos.min![axis]!, 3);
+      expect(pos.max![axis]).toBeGreaterThan(.75);
+    }
+    expect(pos.min![2]).toBeLessThan(-2);
+    expect(pos.max![2]).toBeGreaterThan(1.61);
+  });
+
+  it('滚转不改变中心线，换原点和倒带后可复现，低动态模式下尾焰保持稳定', () => {
+    const combat = emptyCombatState();
+    const view = new CombatView();
+    const state = { mode: 'arcade', simTime: 2, pose: { position: { z: 0 } } as VehiclePose,
+      originOffsetZ: 400, combat, traffic: [] as SimReadonlyState['traffic'] } as SimReadonlyState;
+    const shot = { kind: 'missile' as const, id: 1, s: 418, x: 6.8, age: .1, hostile: false };
+    combat.projectiles.push(shot);
+    view.update(state, false, true, 7);
+    const missile = view.root.children.find(o => o instanceof MissileMesh)!;
+    expect(missile.visible).toBe(true);
+    const body = missile.getObjectByName('Impact') as THREE.Mesh;
+    const plume = missile.getObjectByName('Exhaust')!;
+    const roll = missile.rotation.z, length = plume.scale.z;
+    for (let i = 1; i < 60; i++) {
+      shot.age = i/60;
+      view.update(state, false, true, 7);
+      missile.updateMatrixWorld();
+      const bounds = new THREE.Box3().setFromObject(body, true);
+      const center = bounds.getCenter(new THREE.Vector3());
+      expect(bounds.min.y).toBeGreaterThan(0);
+      expect(center.x).toBeCloseTo(shot.x);
+      expect(center.y).toBeCloseTo(1.48);
+      expect(missile.position.z).toBe(-18);
+    }
+    shot.age = .1;
+    state.originOffsetZ += 10;
+    state.pose.position.z += 10;
+    view.update(state, false, true, 7);
+    expect(missile.position.z).toBe(-8);
+    expect(missile.rotation.z).toBe(roll);
+    expect(plume.scale.z).toBe(length);
+    view.update(state, true, true, 7);
+    const reduced = plume.scale.z;
+    shot.age = .64;
+    view.update(state, true, true, 7);
+    expect(missile.rotation.z).toBe(0);
+    expect(plume.scale.z).toBe(reduced);
+    expect(reduced).toBeLessThan(length);
+  });
+
+  it('连发共用网格，重卡驾驶舱发射和回收后再发都按当前视距缩放', () => {
+    const first = new MissileMesh(), next = new MissileMesh();
+    first.fly(.2, false, 25);
+    next.fly(1/60, false, 1.6);
+    expect(first.scale.x).toBe(1);
+    expect(next.scale.x).toBeLessThan(.2);
+    for (const name of ['Impact', 'Exhaust']) {
+      const a = first.getObjectByName(name) as THREE.Mesh;
+      const b = next.getObjectByName(name) as THREE.Mesh;
+      expect(a.geometry).toBe(b.geometry);
+      expect(a.material).toBe(b.material);
+    }
+    first.fly(1/60, false, 1.6);
+    expect(first.scale).toEqual(next.scale);
+    expect(first.rotation.z).toBe(next.rotation.z);
+    expect(first.getObjectByName('Exhaust')!.scale).toEqual(next.getObjectByName('Exhaust')!.scale);
+  });
+});
 
 describe('车模导出与实际挂点', () => {
   it.each([

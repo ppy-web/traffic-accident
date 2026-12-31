@@ -7,7 +7,18 @@ const icons: Record<ItemKind, string> = {
   'grapple-net': '<path d="M4 4h16l2 9-10 9L2 13zM4 4l13 13M20 4 7 17M2 13l9-9m11 9-9-9M8 4l-2 9h12L16 4"/>',
   juggernaut: '<path d="M12 2 3 6v6q1 7 9 10 8-3 9-10V6zM7 12l4 4 6-8"/>',
   'oil-banana': '<path d="M12 2v6Q11 18 2 17l4-4 3-8m3 3q6 11 10 8l-5-4-3-8m-2 6 1 10-4 2 1-9"/>',
-  missile: '<path d="M8 15C9 8 15 4 21 3c0 6-4 12-11 13l-2-1Zm4-6-6 1-3 4 5 1m7-1-1 5-4 2v-5M6 18l-3 3"/><circle cx="16" cy="8" r="1.6"/>',
+  missile: `<g transform="rotate(45 12 12)" stroke="none">
+    <path fill="#ff8b21" d="M9.6 19Q9.4 22 12 25.8Q14.6 22 14.4 19Z"/>
+    <path fill="#fff3a5" d="M10.6 19 12 23.5 13.4 19Z"/>
+    <path fill="#8494a9" d="M9.5 16H14.5V19.6H9.5Z"/>
+    <path fill="#ff4733" d="M5 17 10 11H14L19 17V21L14 18H10L5 21Z"/>
+    <path fill="#ffcb36" d="M5 17 6.3 15.5V20.2L5 21ZM19 17 17.7 15.5V20.2L19 21Z"/>
+    <path fill="#f8fafb" d="M9 5H15V17H9Z"/>
+    <path fill="#afc7d8" d="M13.6 5H15V17H13.6Z"/>
+    <path fill="#ff4733" d="M9 5Q9 1 12-1.7Q15 1 15 5ZM9 15H15V18H9ZM9 11 12 9 15 11V13L12 11 9 13Z"/>
+    <path fill="#ffcb36" d="M9 6H15V7.5H9Z"/>
+    <path fill="#fff" d="M10 4Q10 2 11.7.5L11 4Z"/>
+  </g>`,
   emp: '<path d="M14 2 7 13h4l-1 9 7-12h-4zM6 6a8 8 0 0 0 0 12m12 0a8 8 0 0 0 0-12"/>',
   frog: '<path fill="#f5c542" d="M4 17C2 12 7 12 6 7 6 1 18 1 18 7c-1 5 4 5 2 10-1 5-15 5-16 0Z"/><path stroke="#432" d="M11 10h2"/><g fill="#14232e" stroke="#6ca65b"><circle cx="9" cy="7" r="1.6"/><circle cx="15" cy="7" r="1.6"/></g><ellipse fill="#efe0b9" cx="12" cy="16" rx="5" ry="3"/>',
 };
