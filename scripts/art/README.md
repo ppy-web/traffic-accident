@@ -47,6 +47,18 @@ blender -b output/Rally-27/Rally-27-Studio.blend --python-exit-code 1 --python s
 npm run sync:manifest
 ```
 
+### 尊界 V800 豪华 MPV
+
+依据[四视图参考](../../ui/car/尊界V800豪华MPV四视图-1.png)、实拍图与 `PLAYER_VEHICLES.v800` 物理挂点在 Blender 5.3 中参数化构建。原厂为曜日金棕双拼（下车身 `Coachwork`、上车身 `Accent`），车库内支持切换官方六款外观配色（曜日金棕、破晓金黑、瑞雪银红、凌云墨白、云水天青、星耀黑），搭配大饼锻造轮毂、竖向星河大灯、竖向星河红尾灯、`MAEXTRO` 拉丝银饰板及米色三排座舱。
+
+```sh
+blender -b --factory-startup --python-exit-code 1 --python scripts/art/build-v800.py
+blender -b --factory-startup --python-exit-code 1 --python scripts/art/build-v800.py -- --game
+blender -b --factory-startup --python-exit-code 1 --python scripts/art/build-v800.py -- --mobile
+blender -b output/V800/V800.blend --python-exit-code 1 --python scripts/art/render-v800.py -- front rear sheet lamp tail wheel --compare
+npm run sync:manifest
+```
+
 ### 其他车型
 
 将 [Sport Sedan](https://models.vinish.dev/realistic-cars/sport-sedan.glb) 和 [Executive Sedan](https://models.vinish.dev/realistic-cars/executive-sedan.glb) 按原文件名放入 `assets-src/sedan/`，然后执行下列命令。

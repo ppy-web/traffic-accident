@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>尊界 V800 建模对照 — Maextro V800 Comparison</title>
+<style>
+  body { margin:0; font:14px/1.5 system-ui,-apple-system,sans-serif; background:#0f141a; color:#e6ecf2; padding:24px; }
+  h1 { font-size:20px; margin:0 0 16px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(420px,1fr)); gap:16px; }
+  figure { margin:0; background:#171e26; border:1px solid #26323e; border-radius:8px; overflow:hidden; }
+  figcaption { padding:8px 12px; font-weight:600; color:#cfd8e3; border-bottom:1px solid #26323e; }
+  img { display:block; width:100%; height:auto; background:#fff; }
+</style>
+</head>
+<body>
+<h1>尊界 V800 豪华 MPV · 四视图参考与 Blender 渲染对照</h1>
+<div class="grid" id="grid"></div>
+<script>
+const IMAGES = /* PACKED_PNGS */ {};
+const LABELS = {
+  "尊界V800豪华MPV四视图-1.png": "参考四视图（原图）",
+  "real-front34.jpg": "实拍参考：前 45°",
+  "real-rear34.jpg": "实拍参考：后 45°",
+  "real-front.jpg": "实拍参考：正前",
+  "V800-four-views.png": "Blender 正交四视图",
+  "V800-real-front34.png": "实拍机位对照：前 45°",
+  "V800-real-rear34.png": "实拍机位对照：后 45°",
+  "V800-real-front.png": "实拍机位对照：正前",
+  "V800-front.png": "前 45° 摄影棚",
+  "V800-rear.png": "后 45° 摄影棚",
+  "V800-lamp.png": "星河大灯特写",
+  "V800-tail.png": "星河尾灯与银饰板特写",
+  "V800-wheel.png": "大饼锻造轮毂特写"
+};
+const grid = document.getElementById('grid');
+for (const [key, src] of Object.entries(IMAGES)) {
+  const fig = document.createElement('figure');
+  const cap = document.createElement('figcaption');
+  cap.textContent = LABELS[key] || key;
+  const img = document.createElement('img');
+  img.src = src;
+  img.alt = cap.textContent;
+  fig.append(cap, img);
+  grid.append(fig);
+}
+</script>
+</body>
+</html>
