@@ -6,6 +6,7 @@ public/locales/*.json text eol=lf
 public/vendor/**/*.js text eol=lf
 public/favicon.svg text eol=lf
 *.glb binary
+*.blend binary
 *.jpg binary
 *.webp binary
 *.ttf binary

@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SU7 Max · 实车参考与三维模型</title>
+<style>
+*{box-sizing:border-box} :root{color-scheme:dark; --ink:#f1f5fb; --muted:#a8b7c8; --line:#2f3742; --accent:#64b7ff}
+html,body{margin:0;background:#0e1116;color:var(--ink);font:14px/1.55 'Segoe UI','Microsoft YaHei',sans-serif}body{min-height:100svh;display:grid;grid-template-rows:auto 1fr}
+button{border:none;background:transparent;color:inherit;font:inherit;cursor:pointer;touch-action:manipulation}button:hover{color:#fff;background:#ffffff0b}
+header{border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:16px;padding:18px max(24px,4vw)}
+h1{margin:0;font-weight:640;letter-spacing:-.5px;font-size:23px;white-space:nowrap}h1 b{color:var(--accent);font-weight:520}h1 small{font-size:12px;color:var(--muted);font-weight:400;letter-spacing:1px;margin-left:16px}
+nav{display:flex;gap:6px;color:var(--muted)}nav button{padding:8px 16px;border-radius:6px;white-space:nowrap}
+nav button[aria-pressed=true]{color:#e8f4ff;background:#203c55;box-shadow:inset 0 0 0 1px #34597d}
+main{margin:auto;width:min(92vw,1750px);padding:20px 0 28px}
+figure{margin:0 auto}
+#legend{display:flex;justify-content:space-between;align-items:center;margin:0 auto 7px;width:min(100%,var(--bound));font-size:12px;letter-spacing:.4px;color:var(--muted)}
+#legend span{display:flex;align-items:center;gap:6px}
+#legend span::before{content:'';width:7px;height:7px;display:block;border-radius:50%;background:#ebf1fa}
+#legend span:last-child::before{background:var(--accent)}
+#stage img{object-fit:contain}
+figcaption button[data-active]{border-color:#4a7297;background:#1d354b}#stage{position:relative;width:min(100%,var(--bound));aspect-ratio:var(--ar);margin:auto;overflow:hidden;user-select:none;touch-action:none;cursor:ew-resize;background:#151b23;border-radius:5px;isolation:isolate}
+#stage img{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+#stage img{inset:auto;width:var(--size,100%);height:var(--size,100%);left:var(--x,0%);top:var(--y,0%)}
+#stage.zoom{cursor:grab}#stage.zoom:active{cursor:grabbing}
+#handle{cursor:ew-resize}
+#zoom{display:flex;gap:3px}
+#zoom button{color:var(--muted);padding:1px 8px;border-radius:4px;line-height:21px}
+#zoom button[aria-pressed=true]{color:#e8f4ff;background:#203c55}
+#layer{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#handle{position:absolute;top:0;bottom:0;left:var(--split);background:white;width:2px;transform:translateX(-1px);box-shadow:0 0 8px #001b}
+#handle svg{width:34px;height:34px;border-radius:50%;background:#fff;color:#172637;position:absolute;top:50%;transform:translate(-47%,-50%);box-shadow:0 2px 8px #0014}
+#stage:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+figcaption{display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:13px;margin:15px auto 0;gap:18px}
+p{text-align:center;margin:10px auto 0;color:var(--muted);font-size:13px}
+figcaption button{border:1px solid #3b485a;border-radius:5px;background:#191f29;padding:7px 16px}
+#message{color:#dce8f3}b{font-weight:500}
+@media(max-width:900px){header{display:block;text-align:center;padding:10px}h1{font-size:19px}nav{justify-content:center;gap:0;margin-top:7px}nav button{font-size:clamp(11px,3.4vw,13px);padding:7px clamp(5px,1.98vw,9px)}figcaption{gap:6px;font-size:12px}figcaption button{padding:7px 12px}main{padding:10px 0}p{font-size:12px}}
+@media(max-height:520px){header{display:flex;padding:6px 16px}main{padding:0}h1{font-size:16px}#legend{font-size:11px;margin-bottom:3px}h1 small,#notes{display:none}nav{margin:0}figcaption{margin-top:6px}}
+@media(max-width:560px) and (max-height:520px){h1{display:none}header{justify-content:center}}
+</style></head>
+<body>
+<header><h1>SU7 <b>Max</b><small>2026 &nbsp; / &nbsp; 造型对照</small></h1>
+<nav aria-label="对照视图"><button>水滴大灯</button><button>光环尾灯</button><button>车尾全貌</button><button>四视图</button><button>尾翼开合</button></nav></header>
+<main><figure>
+<div id="legend"><span id="left">参考图</span><div id="zoom" role="group" aria-label="缩放"><button aria-pressed="true">1×</button><button>2×</button><button>4×</button></div><span id="right">模型渲染</span></div>
+<div id="stage" role="slider" tabindex="0" aria-label="参考图占比" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+<img id="model" draggable="false" alt="Blender 模型渲染"><div id="layer"><img id="ref" draggable="false" alt="用户提供的参考图"></div>
+<div id="handle" aria-hidden="true"><svg viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M13 12 8 17 13 22M21 12 26 17 21 22"/></svg></div></div>
+<figcaption><button id="image">查看原图</button><button id="both">左右对照</button><button id="render">查看模型</button></figcaption>
+</figure><p id="message" aria-live="polite"></p><p id="notes">拖动分隔线或按左右方向键，Home / End 键可查看单侧。数字键 1 至 5 可切换视图。</p></main>
+<script>
+const images=/* PACKED_PNGS */ {};
+const views=[
+  ['lamp.png','lamp',1049/606,'水滴大灯 · 四颗透镜分成上下两排，日行灯向外挑起。'],
+  ['halo.png','halo-down',1867/384,'光环尾灯 · 下方主光带贯穿车尾，三条细光纹在两端折返。'],
+  ['rear.png','max-down',771/355,'正后方 · 尾翼处于收回位置。参考图中的数字标注保留在左侧。'],
+  ['小米SU7四视图工程参考-2.png','four-views',1122/1402,'原四视图为早期外观。右侧按 2026 款 Max 的尺寸、传感器、尾翼和轮胎建模。'],
+  ['SU7-wing-down.png','wing',8/5,'主动尾翼 · 同一机位，左侧为收回状态，右侧为升起状态。']
+];
+const el=id=>document.getElementById(id), stage=el('stage'), tabs=Array.from(document.querySelectorAll('nav button'));
+let split=50,ar=1;
+function move(value){
+  split=Math.max(0,Math.min(100,value));
+  stage.style.setProperty('--split',split+'%');
+  stage.setAttribute('aria-valuenow',Math.round(split));
+  el('handle').hidden=split<=0||split>=100;
+  for(const [key,pos] of [['image',100],['both',50],['render',0]])el(key).toggleAttribute('data-active',pos===split);
+}
+function fit(){stage.parentElement.style.setProperty('--bound',Math.max(90,innerHeight-(innerHeight<=520?169:innerWidth<=900?295:276))*ar+'px')}
+function show(i){
+  const [reference,view,ratio,note]=views[i];
+  const aero=view==='wing';
+  el('image').textContent=aero?'收回尾翼':'查看原图';
+  el('render').textContent=aero?'升起尾翼':'查看模型';
+  el('left').textContent=aero?'收回 · 第 1 帧':'参考图';
+  el('right').textContent=aero?'升起 · 第 32 帧':'Blender 渲染';
+  el('ref').alt=aero?'收回尾翼的模型渲染':'用户提供的参考图';
+  stage.setAttribute('aria-label',aero?'收回状态占比':'参考图占比');
+  ar=ratio; stage.style.setProperty('--ar',ratio); fit();
+  el('ref').src=images[reference]; el('model').src=images['SU7-'+view+'.png'];
+  el('message').textContent=note; tabs.forEach((t,n)=>t.setAttribute('aria-pressed',String(n===i)));
+  move(50); zoomTo(1);
+}
+function drag(e){const rect=stage.getBoundingClientRect();move(100*(e.clientX-rect.left)/rect.width)}
+let zoom=1,x=0,y=0,pan=null;
+function panTo(px,py){
+  const clip=p=>Math.min(0,Math.max(100-100*zoom,p));
+  x=clip(px);y=clip(py);
+  stage.style.setProperty('--x',x+'%');stage.style.setProperty('--y',y+'%');
+}
+function zoomTo(z){
+  const q=z/zoom;zoom=z;
+  stage.style.setProperty('--size',z*100+'%');
+  panTo(50-(50-x)*q,50-(50-y)*q);
+  stage.classList.toggle('zoom',z>1);
+  document.querySelectorAll('#zoom button').forEach((b,i)=>b.setAttribute('aria-pressed',String(z===2**i)));
+  el('notes').textContent=z>1?'拖动画面移动两张图。拖动白线调节比例，按 Esc 还原。':'拖动白线或按左右方向键。按 1 至 5 切换视图。';
+}
+document.querySelectorAll('#zoom button').forEach((b,i)=>b.onclick=()=>zoomTo(2**i));
+stage.onpointerdown=e=>{
+  if(!e.isPrimary)return;
+  stage.setPointerCapture(e.pointerId);
+  const r=stage.getBoundingClientRect();
+  pan=zoom>1 && (el('handle').hidden||Math.abs(e.clientX-r.left-r.width*split/100)>23)?
+      {x,y,cx:e.clientX,cy:e.clientY,w:r.width,h:r.height}:null;
+  if(!pan)drag(e);
+};
+stage.onpointermove=e=>{
+  if(!stage.hasPointerCapture(e.pointerId))return;
+  if(pan)panTo(pan.x+100*(e.clientX-pan.cx)/pan.w,pan.y+100*(e.clientY-pan.cy)/pan.h);
+  else drag(e);
+};
+window.addEventListener('keydown',e=>{
+  if(e.key==='Escape')zoomTo(1);
+  if(/^[1-5]$/.test(e.key))show(Number(e.key)-1);
+  if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){
+    e.preventDefault();move(e.key==='Home'?0:e.key==='End'?100:split+(e.key==='ArrowLeft'?-3:3));
+  }
+});
+tabs.forEach((t,i)=>t.onclick=()=>show(i));
+el('both').onclick=()=>move(50);el('image').onclick=()=>move(100);el('render').onclick=()=>move(0);
+window.addEventListener('resize',fit);show(0);
+</script></body></html>

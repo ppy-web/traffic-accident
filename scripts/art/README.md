@@ -11,6 +11,44 @@ npm ci --prefix scripts/art
 
 ## 车辆
 
+### 新一代小米 SU7 Max
+
+玩家车采用 [2026 款 Max 的外观](https://www.xiaomiev.com/su7)，选用卡布里蓝、21 英寸双层锻造梅花轮毂和红色卡钳。外观包含车顶激光雷达、前格栅雷达、每侧四颗透镜的水滴大灯、带三道回纹的光环尾灯和可收回尾翼。灯组、车标、分缝和轮毂均由网格构成。座舱、车底、传感器内部和尾翼行程是外观近似。
+
+用[四视图](../../ui/car/小米SU7四视图工程参考-2.png)定位轮廓，依据[工信部申报数据](https://www.miit.gov.cn/datainfo/dljdclscqyjcpgg/xcpgs40389wefsd/art/2026/art_9d805b8b068d4a6f978c8e12a985ee24.html)校准尺寸。标称长、宽、高为 4997、1963、1445 毫米，轴距 3000 毫米，前后轮距 1693 和 1682 毫米。模型的激光雷达略高于车顶。前轮使用 245/35 R21，后轮使用 265/35 R21。Blender 中车头朝 +Y，Z 轴向上，导出后车头朝 −Z，Y 轴向上。
+
+使用 Blender 5.3 在仓库根目录分别构建可编辑工程、桌面 GLB 和移动 GLB。生成脚本会覆盖对应文件，手工改动前请另存副本。游戏只使用压缩后的 GLB。重建游戏模型时请修改 `scripts/art/su7/` 中的参数化源文件。
+
+```sh
+blender -b --factory-startup --python-exit-code 1 --python scripts/art/build-su7.py
+blender -b --factory-startup --python-exit-code 1 --python scripts/art/build-su7.py -- --game
+blender -b --factory-startup --python-exit-code 1 --python scripts/art/build-su7.py -- --mobile
+npm run sync:manifest
+```
+
+摄影棚和海岸场景共用车身。时间轴第 1、32、60、94 帧依次为收回、升起、制动和复位。实体编辑视图中四个透明灯罩默认隐藏，渲染时可见。以下命令只读取保存的工程，输出位于工程同目录。`--proof` 可快速试渲染，`--samples` 和 `--width` 可调整正式渲染质量。正交四视图固定为 2244 × 2804。
+
+```sh
+blender -b output/SU7/SU7.blend --python-exit-code 1 --python scripts/art/render-su7.py -- front rear coast sheet
+blender -b output/SU7/SU7.blend --python-exit-code 1 --python scripts/art/render-su7.py -- lamp halo-down max-down wing wing-down
+blender -b output/SU7/SU7.blend --python-exit-code 1 --python scripts/art/render-su7.py -- --compare
+```
+
+`--compare` 把原图和渲染图打包进可独立打开的 `SU7-compare.html`。交付的工程已内嵌四张参考图。重新构建工程时，如需保留三张局部参考，请先将用户提供的前灯、尾灯、正后方 PNG 分别以 `lamp.png`、`halo.png`、`rear.png` 放在 `output/qa/su7-max/references/`。这些图片只用于造型对照，不进游戏发布包。
+
+两份游戏模型各有独立的前后轮、卡钳、灯组、玻璃和尾翼节点。移动版减少曲面采样并加宽细光带。选车预览时尾翼升起，驾驶时在 85 至 125 km/h 之间逐渐展开，高速制动时倾角增大。触发速度、倾角和 320 km/h 极速均为玩法参数。车流继续使用原有的程序化外形。
+
+### 27 号拉力赛车
+
+27 号拉力赛车使用仓库中的[原创 Blender 源工程](../../output/Rally-27/Rally-27-Studio.blend)。使用 Blender 5.3 从仓库根目录烘焙车身、灯组和四轮，发布包只需要压缩后的 GLB。
+
+```sh
+blender -b output/Rally-27/Rally-27-Studio.blend --python-exit-code 1 --python scripts/art/export-rally27.py
+npm run sync:manifest
+```
+
+### 其他车型
+
 将 [Sport Sedan](https://models.vinish.dev/realistic-cars/sport-sedan.glb) 和 [Executive Sedan](https://models.vinish.dev/realistic-cars/executive-sedan.glb) 按原文件名放入 `assets-src/sedan/`，然后执行下列命令。
 
 ```sh
