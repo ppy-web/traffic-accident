@@ -11,6 +11,7 @@ import { CockpitDriverHands } from './CockpitDriverHands';
 import { MilkFrogMesh } from './MilkFrogMesh';
 import { BlenderBody, type BlenderVehicle } from './vehicles/BlenderBody';
 import { PlayerBody, rideHeight } from './vehicles/PlayerBody';
+import { Su7Cockpit } from './vehicles/Su7Cockpit';
 import { plateTexture, SedanDisplays } from './SedanDisplays';
 import type { ModelMode } from '../../app/UIStore';
 import { BodyDamage } from '../effects/BodyDamage';
@@ -176,6 +177,7 @@ export class CarView {
   private vehicle: PlayerVehicle = 'sedan-v1';
   private readonly bodies = new Map<string, PlayerBody>();
   private body?: PlayerBody | BlenderBody;
+  private su7Cockpit?: Su7Cockpit;
   private readonly importedBodies = new Map<BlenderVehicle, BlenderBody>();
   private reduced = false;
   private readonly rigs: SedanRig[] = [];
@@ -308,6 +310,23 @@ export class CarView {
     }
   }
 
+  async loadSu7Cockpit(viewer: Viewer, url: string, thumbnail: string): Promise<boolean> {
+    try {
+      const asset = await viewer.resources.load<GLTFAsset>(vehicleModelRequest(url));
+      this.su7Cockpit = new Su7Cockpit(asset.scene, this.light, thumbnail);
+      this.su7Cockpit.setPaint(this.paint);
+      this.root.add(this.su7Cockpit.root);
+      return true;
+    } catch (error) {
+      console.warn('[CarView] SU7 座舱加载失败，保留通用座舱。', error);
+      return false;
+    }
+  }
+
+  private get activeCockpit() {
+    return this.vehicle === 'su7' && this.mode === 'glb' ? this.su7Cockpit : undefined;
+  }
+
   private addModel(template: THREE.Object3D): THREE.Group {
     const rig = new SedanRig(template,this.glbWrapper,this.bodyDamage,this.displays,this.plate,this.light);
     const paint = bindPolicePaint(rig.root, 0);
@@ -347,6 +366,7 @@ export class CarView {
 
   private readonly shiftedEye = new THREE.Vector3();
   get cockpitEye(): THREE.Vector3 | undefined {
+    if (this.activeCockpit) return this.activeCockpit.eye;
     const eye = this.mode === 'glb' ? this.rigs[0]?.eye : undefined;
     return eye && this.shiftedEye.copy(eye).add(this.glbWrapper.position);
   }
@@ -390,10 +410,15 @@ export class CarView {
 
   setCameraPerspective(isCockpit: boolean, inTransit = false): void {
     this.inside = isCockpit;
+    const cockpit = this.activeCockpit;
+    this.su7Cockpit?.setVisible(!!cockpit && isCockpit && !inTransit, this.mirrorFeed);
     this.bobble.root.visible = isCockpit && !inTransit;
-    if (this.mode === 'glb') this.bobble.root.position.copy(this.dashboardMount);
-    else this.bobble.root.position.set(0.11, 0.386, -0.94);
-    this.bobble.root.position.add(this.glbWrapper.position);
+    if (cockpit) this.bobble.root.position.copy(cockpit.dashboardMount);
+    else {
+      if (this.mode === 'glb') this.bobble.root.position.copy(this.dashboardMount);
+      else this.bobble.root.position.set(0.11, 0.386, -0.94);
+      this.bobble.root.position.add(this.glbWrapper.position);
+    }
     this.edge.visible = this.showEdge && isCockpit && !inTransit;
     if (this.edge.visible) {
       const eye = this.cockpitEye ?? this.spec.cockpitCameraOffset;
@@ -405,9 +430,9 @@ export class CarView {
     this.cockpitRig.visible = !inTransit && isCockpit && this.mode === 'fallback';
     this.contact.visible = !isCockpit;
     if (this.body) this.body.root.visible = !inTransit && !isCockpit;
-    this.glbWrapper.visible = !inTransit && this.mode === 'glb' && (!this.body || isCockpit);
+    this.glbWrapper.visible = !inTransit && this.mode === 'glb' && !cockpit && (!this.body || isCockpit);
     this.fallbackGroup.visible = !this.body && !inTransit && !isCockpit && this.mode === 'fallback';
-    for (const rig of this.rigs) rig.setInside(isCockpit,this.mirrorFeed);
+    for (const rig of this.rigs) rig.setInside(isCockpit && !cockpit,this.mirrorFeed);
     this.bodyDamage.setView(isCockpit && !inTransit,this.mode === 'glb');
   }
 
@@ -467,6 +492,7 @@ export class CarView {
   setPaint(hex: string, accentHex = ''): void {
     if (this.paint !== hex) {
       this.paint = hex;
+      this.su7Cockpit?.setPaint(hex);
       if (hex) this.bodyDamage.finish.value.set(hex);
       else this.bodyDamage.finish.value.setRGB(-1, -1, -1);
     }
@@ -483,6 +509,7 @@ export class CarView {
 
   updateHorn(pressed: boolean, dt: number, reducedMotion = false): void {
     this.hornActive = pressed;
+    this.su7Cockpit?.updateHorn(pressed, dt, reducedMotion);
     for (const rig of this.rigs) {
       rig.updateHorn(this.mode === 'glb' && rig.root.visible && this.glbWrapper.visible && pressed, dt, reducedMotion);
     }
@@ -505,7 +532,8 @@ export class CarView {
     this.bobble.update(pose, state.simTime, reduced);
     const danger = !!(pose.braking && pose.speedKmh > 70 || pose.skidding || pose.tireBlowout ||
       !state.replay && state.activeIncidents.length);
-    const hands = this.mode === 'glb' ? this.rigs[this.reduced && this.rigs[1] ? 1 : 0]?.driverHands : this.cockpitHands;
+    const hands = this.activeCockpit?.hands ??
+      (this.mode === 'glb' ? this.rigs[this.reduced && this.rigs[1] ? 1 : 0]?.driverHands : this.cockpitHands);
     hands?.react(state.combat?.lastLaunch, state.simTime, danger, reduced);
   }
 
@@ -549,6 +577,10 @@ export class CarView {
       }
     }
     this.body?.update(prev, curr, alpha, preview);
+    if (this.activeCockpit) {
+      this.activeCockpit.update(prev, curr, alpha, meters);
+      return;
+    }
     for (const rig of this.rigs) {
       if (rig.root.visible && this.glbWrapper.visible) rig.update(prev,curr,alpha);
     }

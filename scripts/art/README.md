@@ -61,6 +61,20 @@ blender -b output/SU7/SU7.blend --python-exit-code 1 --python scripts/art/render
 
 两份游戏模型各有独立的前后轮、卡钳、灯组、玻璃和尾翼节点。移动版减少曲面采样并加宽细光带。选车预览时尾翼升起，驾驶时在 85 至 125 km/h 之间逐渐展开，高速制动时倾角增大。触发速度、倾角和 320 km/h 极速均为玩法参数。车流继续使用原有的程序化外形。
 
+#### SU7 Max 驾驶舱
+
+第一人称采用独立的暗夜黑内饰。参考[小米汽车的车型介绍](https://www.xiaomiev.com/su7)和[公开的内饰细节图](https://www.ithome.com/0/911/195.htm)，在 `su7/cockpit.py` 中建模了平底方向盘、滚轮和圆形按键、悬浮中控屏、仪表、门板灯带、无线充电区和杯架。尺寸依据照片比例和游戏视点调整。车库和跟车视角继续使用车身模型内的简化内饰。
+
+```sh
+blender -b --factory-startup --python-exit-code 1 --python scripts/art/build-su7-cockpit.py -- wide driver controls console
+blender -b --factory-startup --python-exit-code 1 --python scripts/art/build-su7-cockpit.py -- --game
+npm run sync:manifest
+```
+
+首条命令在 `output/SU7/cockpit/` 生成可编辑工程和四个角度的渲染图。可将游戏双屏的 Canvas 导出到同目录下的 `Cluster.png` 和 `Media.png`，再次运行即可将静态预览嵌入工程。游戏 GLB 不含截图。运行时由 `Su7Displays` 绘制仪表和行程界面，中控车图复用车库缩略图。
+
+桌面与移动端共用 `player-su7-cockpit.glb`。保留 `SU7Wheel` 的转轴和俯角、`Paint` 的车漆材质以及两块屏幕的独立 UV。`CabinMirror` 将三面镜合批，每面镜使用完整 UV，局部 X 正方向对应左镜，以匹配实时后视镜着色器。切换镜头时隐藏外观车身，加载失败时沿用通用驾驶舱。
+
 ### 尊界 V800 豪华 MPV
 
 依据[四视图参考](../../ui/car/尊界V800豪华MPV四视图-1.png)、实拍图与 `PLAYER_VEHICLES.v800` 物理挂点在 Blender 5.3 中参数化构建。原厂为曜日金棕双拼（下车身 `Coachwork`、上车身 `Accent`），车库内支持切换官方六款外观配色（曜日金棕、破晓金黑、瑞雪银红、凌云墨白、云水天青、星耀黑），搭配大饼锻造轮毂、竖向星河大灯、竖向锦鲤 OLED 尾灯（`TailKoi` 节点配站内 `public/assets/textures/v800-koi.webp` 贴图，上下为暖红横条灯带）、`MAEXTRO` 拉丝银饰板及米色三排座舱。

@@ -269,5 +269,5 @@ async function build(source,output,low,traffic=false) {
   console.log(output,statSync(target).size,'bytes,',parts.length,'parts,',
     parts.reduce((n,p) => n + p.getIndices().getCount()/3,0),'triangles');
 }
-// 玩家经典轿车和警用涂装由 build-sylphy.py 生成。
+// 玩家车型轩逸经典和警用涂装由 build-sylphy.py 生成。
 await build('executive-sedan','traffic-sedan',true,true);

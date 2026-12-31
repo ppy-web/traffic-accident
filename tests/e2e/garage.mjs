@@ -26,6 +26,11 @@ const fixture = {
         position:mirrorComponent.showroom.model?.position.toArray(),
         zoom:mirrorComponent.showroom.zoom,
         wing:mirrorComponent.showroom.model?.getObjectByName('Spoiler')?.rotation.x,
+        su7Inside:carView.su7Cockpit?.root.visible,
+        su7Mirror:carView.su7Cockpit?.mirrors.material === carView.mirrorFeed,
+        su7Paint:carView.su7Cockpit?.paint.color.getHexString(),
+        outside:carView.body?.root.visible,
+        shared:carView.glbWrapper.visible,
         tandem:mirrorComponent.showroom.model?.getObjectByName('Wheel_TL')?.position.z,
       });
       viewer.start();`);
@@ -87,6 +92,7 @@ try {
   await click('[data-vehicle="su7"]');
   await click('[data-vehicle="sedan-v1"]');
   assert.equal((await snap()).vehicle,'police');
+  assert.equal(await page.innerText('[data-vehicle="sedan-v1"]'),'轩逸经典 · 警用');
   await page.reload({waitUntil:'commit'});
   await page.locator('#btn-start').waitFor();
   assert.equal((await snap()).vehicle,'police');
@@ -146,6 +152,17 @@ try {
   assert.equal((await view()).paint,'#d91b35');
   await click('#btn-start');
   await page.locator('#btn-pause').waitFor();
+  await click('#btn-view');
+  await page.waitForFunction(() => window.garageView().su7Inside);
+  const cabin = await view();
+  assert.equal(cabin.su7Paint,'d91b35');
+  assert.equal(cabin.su7Mirror,true);
+  assert.equal(cabin.shared,false);
+  assert.equal(cabin.outside,false);
+  await shot('su7-cockpit');
+  await click('#btn-view');
+  await page.waitForFunction(() => window.garageView().outside);
+  assert.equal((await view()).su7Inside,false);
   await frame();
   await page.evaluate(() => window.finishGarageRun('exit'));
   await page.locator('#btn-result-garage').waitFor();

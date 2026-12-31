@@ -216,7 +216,7 @@ describe('车型差异', () => {
     expect(isPlayerVehicle('retired')).toBe(false);
   });
 
-  it('经典轿车直道实际极速 180，SU7 在同车速下转向响应更快，换车重置物理状态', async () => {
+  it('轩逸经典直道实际极速 180，SU7 在同车速下转向响应更快，换车重置物理状态', async () => {
     await start('sedan-v1', 80);
     clearCenterLane(2);
     const top = drive(18, gas);

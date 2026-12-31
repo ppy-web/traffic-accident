@@ -53,7 +53,7 @@
       "group": "critical",
       "critical": true,
       "licenseId": "project-internal",
-      "bytes": 27837
+      "bytes": 27873
     },
     {
       "id": "player-sedan",
@@ -83,6 +83,15 @@
       "critical": false,
       "licenseId": "project-internal",
       "bytes": 244360
+    },
+    {
+      "id": "player-su7-cockpit",
+      "path": "./assets/models/player-su7-cockpit.glb",
+      "type": "gltf",
+      "group": "firstDrive",
+      "critical": false,
+      "licenseId": "project-internal",
+      "bytes": 97192
     },
     {
       "id": "player-su7-mobile",

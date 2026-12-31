@@ -324,7 +324,7 @@ async function bootstrap(): Promise<void> {
     const howoEntry = assets.getEntry(quality.isMobile ? 'player-howo-mobile' : 'player-howo');
     const v800KoiUrl = assets.getEntry('v800-koi')?.path ?? './assets/textures/v800-koi.webp';
     const v800KoiPromise = new THREE.TextureLoader().loadAsync(v800KoiUrl).catch(() => undefined);
-    const [glbLoaded, trafficLoaded, su7Loaded, v800Loaded, howoLoaded] = await Promise.all([
+    const [glbLoaded, trafficLoaded, su7Loaded, v800Loaded, howoLoaded, cockpitLoaded] = await Promise.all([
       carView.loadGlbModel(viewer, sedanEntry?.path ?? './assets/models/player-sedan-draco.glb'),
       trafficView.models.load(viewer, truckEntry?.path ?? './assets/models/traffic-truck-mobile.glb',
         assets.getEntry('traffic-sedan')?.path ?? './assets/models/traffic-sedan.glb',roadView.light),
@@ -332,6 +332,8 @@ async function bootstrap(): Promise<void> {
       v800KoiPromise.then(koiMap =>
         carView.loadBlenderModel(readyViewer, 'v800', v800Entry?.path ?? PLAYER_VEHICLES.v800.modelUrl, koiMap)),
       carView.loadBlenderModel(viewer, 'heavy-truck', howoEntry?.path ?? PLAYER_VEHICLES['heavy-truck'].modelUrl),
+      carView.loadSu7Cockpit(viewer, assets.getEntry('player-su7-cockpit')?.path ?? './assets/models/player-su7-cockpit.glb',
+        assets.getEntry('garage-su7')?.path ?? './assets/garage/su7.webp'),
     ]);
     let lightModelPromise: Promise<void> | null = null;
     const ensureLightModel = () => {
@@ -345,7 +347,7 @@ async function bootstrap(): Promise<void> {
         .catch(() => { lightModelPromise = null; });
     };
     uiStore.patch({
-      glbLoaded: glbLoaded && trafficLoaded && su7Loaded && v800Loaded && howoLoaded,
+      glbLoaded: glbLoaded && trafficLoaded && su7Loaded && v800Loaded && howoLoaded && cockpitLoaded,
       modelMode: carView.currentMode,
     });
 

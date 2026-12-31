@@ -1,6 +1,6 @@
 # 轩逸·经典建模参考
 
-以东风日产 **2026 款轩逸·经典 1.6L CVT 安心版，珠光白** 为外观基准。保留经典轿车 `sedan-v1` 与警用涂装 `police` 共用车身的设计。实拍对应[汽车之家车型 76612](https://www.autohome.com.cn/cars/imglist-x-x-448-76612-x-x-x-x-x-1.html)，[整车铭牌](https://www.autohome.com.cn/cars/imgs-448-76612-12-x/12699252.html)标注 DFL7160VBTH1。
+以东风日产 **2026 款轩逸·经典 1.6L CVT 安心版，珠光白** 为外观基准。保留轩逸经典 `sedan-v1` 与警用涂装 `police` 共用车身的设计。实拍对应[汽车之家车型 76612](https://www.autohome.com.cn/cars/imglist-x-x-448-76612-x-x-x-x-x-1.html)，[整车铭牌](https://www.autohome.com.cn/cars/imgs-448-76612-12-x/12699252.html)标注 DFL7160VBTH1。
 
 [本地图册](../assets-src/sylphy-classic/index.html)收录 8 张厂方造型图、46 张安心版实拍和 2 张同底盘巡逻车照片。每张图均有来源链接，[清单](../assets-src/sylphy-classic/sources.json)记录文件、说明、原页面及原图网址。第三方图片只作本地参考，位于已有的 Git 忽略目录 `assets-src/`，不随仓库分发。其他工作区可从下方公开资料查看。
 

@@ -53,6 +53,28 @@ function triangles(model: Model): number {
 }
 
 describe('车模导出与实际挂点', () => {
+  it('SU7 专属座舱保留方向盘转轴、外漆、三面镜和两块独立显示屏', () => {
+    const model = readModel('player-su7-cockpit');
+    expect(model.extensionsRequired).toContain('KHR_draco_mesh_compression');
+    expect(triangles(model)).toBeLessThan(40_000);
+    const part = (name: string) => model.nodes.find(n => n.name === name)!;
+    const attributes = (name: string) => model.meshes[part(name).mesh]!.primitives[0]!.attributes;
+    for (const name of ['Media', 'Cluster', 'CabinMirror']) {
+      expect(attributes(name).TEXCOORD_0).toBeDefined();
+    }
+    const mirror = model.accessors[attributes('CabinMirror').POSITION!]!;
+    expect(mirror.min![0]).toBeLessThan(-1);
+    expect(mirror.max![0]).toBeGreaterThan(1);
+    for (const name of ['Nappa', 'Hardware', 'SU7Wheel', 'LightGuide']) {
+      expect(attributes(name).COLOR_0).toBeDefined();
+    }
+    expect(attributes('Paint').COLOR_0).toBeUndefined();
+    const pivot = part('SU7Wheel').translation!;
+    expect(pivot[0]).toBeCloseTo(-.398, 4);
+    expect(pivot[1]).toBeCloseTo(.866, 4);
+    expect(pivot[2]).toBeCloseTo(-.475, 4);
+  });
+
   it.each(['player-howo', 'player-howo-mobile'])('%s 的双后桥各有独立轮心，共用同侧悬挂', name => {
     const model = readModel(name);
     const spec = PLAYER_VEHICLES['heavy-truck'];
