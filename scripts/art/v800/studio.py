@@ -84,6 +84,26 @@ def finish_shaders():
     bsdf(g.dish_gold).inputs["Metallic"].default_value = 0.88
     bsdf(g.dish_gold).inputs["Roughness"].default_value = 0.13
 
+    # Glowing golden koi OLED taillight texture (packed into .blend when present)
+    koi_path = g.ROOT / "public/assets/textures/v800-koi.webp"
+    if koi_path.exists():
+        tree4 = g.tail_koi.node_tree
+        shade4 = bsdf(g.tail_koi)
+        tex = node(tree4, "ShaderNodeTexImage", -420, 220)
+        img = bpy.data.images.load(str(koi_path), check_existing=True)
+        img.colorspace_settings.name = "sRGB"
+        if not img.packed_file:
+            img.pack()
+        tex.image = img
+        tex.extension = "CLIP"
+        tree4.links.new(tex.outputs["Color"], shade4.inputs["Base Color"])
+        tree4.links.new(tex.outputs["Color"], shade4.inputs["Emission Color"])
+        shade4.inputs["Emission Strength"].default_value = 3.2
+        shade4.inputs["Metallic"].default_value = 0.12
+        shade4.inputs["Roughness"].default_value = 0.14
+        shade4.inputs["Coat Weight"].default_value = 0.85
+        shade4.inputs["Coat Roughness"].default_value = 0.06
+
 
 def cyclorama():
     g.group = "09  /  Lighting studio"

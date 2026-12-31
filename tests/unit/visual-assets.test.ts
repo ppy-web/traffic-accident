@@ -145,8 +145,13 @@ describe('车模导出与实际挂点', () => {
     expect(model.extensionsRequired).toContain('KHR_draco_mesh_compression');
     expect(triangles(model)).toBeLessThan(name.endsWith('mobile') ? 40_000 : 110_000);
     expect(model.nodes.map(n => n.name)).toEqual(expect.arrayContaining([
-      'Coachwork', 'Accent', 'Interior', 'Glass', 'Led', 'Tail', 'Backup',
+      'Coachwork', 'Accent', 'Interior', 'Glass', 'Led', 'Tail', 'TailKoi', 'Backup',
     ]));
+    const koiNode = model.nodes.find(n => n.name === 'TailKoi')!;
+    const koiPrim = model.meshes[koiNode.mesh]!.primitives[0]!;
+    const koiUv = model.accessors[koiPrim.attributes.TEXCOORD_0!];
+    expect(koiUv?.type).toBe('VEC2');
+    expect(koiUv?.count).toBe(model.accessors[koiPrim.attributes.POSITION!]!.count);
     const wheels = new Set<number>();
     const calipers = new Set<number>();
     for (const [i, label] of ['FL', 'FR', 'RL', 'RR'].entries()) {
@@ -178,14 +183,23 @@ describe('车模导出与实际挂点', () => {
       if (node.translation) mesh.position.fromArray(node.translation);
       template.add(mesh);
     }
-    const body = new BlenderBody('v800', template, { bind() {} }, new RoadLight());
+    const koiMap = new THREE.Texture();
+    const body = new BlenderBody('v800', template, { bind() {} }, new RoadLight(), koiMap);
     expect(body.root.name).toBe('V800');
+    const koiMesh = body.root.getObjectByName('TailKoi') as THREE.Mesh;
+    const koiMat = koiMesh.material as THREE.MeshStandardMaterial;
+    expect(koiMat.emissiveMap).toBe(koiMap);
+    expect(koiMap.flipY).toBe(false);
     const wheel = body.root.getObjectByName('Wheel_FL')!;
     const caliper = body.root.getObjectByName('Caliper_FL')!;
-    const pose = { speedKmh: 90, braking: true, reversing: false, wheels: [
+    const pose = { speedKmh: 90, braking: false, reversing: false, wheels: [
       { localPosition: { y: -.41 }, steering: .14, rotation: -.9 },
     ] } as VehiclePose;
     body.update(pose, pose, 1);
+    const cruiseIntensity = koiMat.emissiveIntensity;
+    expect(cruiseIntensity).toBeGreaterThan(0.5);
+    body.update(pose, { ...pose, braking: true }, 1);
+    expect(koiMat.emissiveIntensity).toBeGreaterThan(cruiseIntensity);
     expect(caliper.position.toArray()).toEqual(wheel.position.toArray());
     expect(caliper.scale.toArray()).toEqual([-1, 1, 1]);
     expect(caliper.rotation.y).toBeCloseTo(.14);

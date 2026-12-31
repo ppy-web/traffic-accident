@@ -25,7 +25,7 @@ export class Showroom {
   private elevation = defaultElevation;
   private entrance = 0;
   private readonly reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  private readonly lamps: {material: THREE.MeshStandardMaterial; front: boolean; intensity: number}[] = [];
+  private readonly lamps: {material: THREE.MeshStandardMaterial; kind: 'front' | 'tail' | 'koi'; intensity: number}[] = [];
   private model?: THREE.Group;
   private angle = 0;
   private readonly point = new THREE.Vector3();
@@ -217,9 +217,13 @@ export class Showroom {
       this.scene.environment = environment;
       if (preview) this.model.traverseVisible(o => {
         if (!(o instanceof THREE.Mesh) || !(o.material instanceof THREE.MeshStandardMaterial)) return;
-        const front = o.material.name === 'Led' || o.material.name === 'LED';
-        if (front || ['Tail','LED_Red','Stop_lamp','Lens_Smoke'].includes(o.material.name)) {
-          this.lamps.push({material:o.material,front,intensity:0});
+        const name = o.material.name;
+        if (name === 'Led' || name === 'LED') {
+          this.lamps.push({material:o.material,kind:'front',intensity:0});
+        } else if (name === 'TailKoi') {
+          this.lamps.push({material:o.material,kind:'koi',intensity:0});
+        } else if (['Tail','LED_Red','Stop_lamp','Lens_Smoke'].includes(name)) {
+          this.lamps.push({material:o.material,kind:'tail',intensity:0});
         }
       });
       if (changed) {
@@ -242,8 +246,13 @@ export class Showroom {
       renderer.setViewport(rect.left - canvas.left,canvas.bottom - rect.bottom,rect.width,rect.height);
       for (const lamp of this.lamps) {
         lamp.intensity = lamp.material.emissiveIntensity;
-        lamp.material.emissiveIntensity = preview?.lamps === 'full' ? (lamp.front ? 4 : 2.4)
-          : preview?.lamps === 'running' && lamp.front ? .8 : 0;
+        if (preview?.lamps === 'full') {
+          lamp.material.emissiveIntensity = lamp.kind === 'front' ? 4 : lamp.kind === 'koi' ? 2.2 : 2.4;
+        } else if (preview?.lamps === 'running') {
+          lamp.material.emissiveIntensity = lamp.kind === 'front' ? .8 : lamp.kind === 'koi' ? 1.35 : 0;
+        } else {
+          lamp.material.emissiveIntensity = 0;
+        }
       }
       try {
         renderer.render(this.scene,this.camera);

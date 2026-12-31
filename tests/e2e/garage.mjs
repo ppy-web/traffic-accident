@@ -226,6 +226,11 @@ try {
     assert.match(await page.innerText('#garage-paint-name'), new RegExp(label.replace(/[()（）]/g, '\\$&')));
     await shot('v800-' + key);
   }
+  await click('[data-paint="v800_silver_red"]');
+  await click('#garage-lamps');
+  await drag('#garage-stage', -240, 20);
+  await shot('v800-rear-koi');
+  await click('#garage-reset');
   await click('[data-paint="v800_azure"]');
   await click('#garage-apply');
   await page.reload({waitUntil:'commit'});

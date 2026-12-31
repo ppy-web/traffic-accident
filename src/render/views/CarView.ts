@@ -300,10 +300,10 @@ export class CarView {
     }
   }
 
-  async loadBlenderModel(viewer: Viewer, id: BlenderVehicle, url: string): Promise<boolean> {
+  async loadBlenderModel(viewer: Viewer, id: BlenderVehicle, url: string, extraMap?: THREE.Texture): Promise<boolean> {
     try {
       const asset = await viewer.resources.load<GLTFAsset>({ url });
-      this.importedBodies.set(id, new BlenderBody(id, asset.scene, this.bodyDamage, this.light));
+      this.importedBodies.set(id, new BlenderBody(id, asset.scene, this.bodyDamage, this.light, extraMap));
       return true;
     } catch (error) {
       console.warn('[CarView] 车模加载失败，使用备用外观。', id, error);

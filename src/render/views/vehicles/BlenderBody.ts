@@ -13,14 +13,23 @@ export class BlenderBody {
   readonly root = new THREE.Group();
   private readonly wheels: THREE.Object3D[];
   private readonly tail: THREE.MeshStandardMaterial;
+  private readonly tailKoi?: THREE.MeshStandardMaterial;
   private readonly backup: THREE.MeshStandardMaterial;
   private readonly headlights: THREE.MeshStandardMaterial;
+  private readonly id: BlenderVehicle;
 
   private readonly calipers: THREE.Object3D[] = [];
   private readonly wing?: THREE.Object3D;
   private readonly stowedY: number = 0;
 
-  constructor(id: BlenderVehicle, template: THREE.Group, damage: Pick<BodyDamage, 'bind'>, private readonly light: RoadLight) {
+  constructor(
+    id: BlenderVehicle,
+    template: THREE.Group,
+    damage: Pick<BodyDamage, 'bind'>,
+    private readonly light: RoadLight,
+    koiMap?: THREE.Texture,
+  ) {
+    this.id = id;
     const shell = template.clone();
     shell.position.y = .006 - rideHeight(PLAYER_VEHICLES[id]);
     this.root.name = id === 'su7' ? 'SU7' : id === 'v800' ? 'V800' : 'Rally27';
@@ -77,7 +86,26 @@ export class BlenderBody {
       mesh.material.toneMapped = false;
       return mesh.material;
     };
-    this.tail = lamp('Tail', 0xff1020);
+    this.tail = lamp('Tail', id === 'v800' ? 0xff3b22 : 0xff1020);
+    if (id === 'v800') {
+      const koiMesh = shell.getObjectByName('TailKoi');
+      if (koiMesh instanceof THREE.Mesh && koiMesh.material instanceof THREE.MeshStandardMaterial) {
+        koiMesh.material.color.setHex(0x09080c);
+        koiMesh.material.emissive.setHex(0xffffff);
+        koiMesh.material.roughness = 0.14;
+        koiMesh.material.metalness = 0.12;
+        koiMesh.material.toneMapped = false;
+        if (koiMap) {
+          koiMap.flipY = false;
+          koiMap.colorSpace = THREE.SRGBColorSpace;
+          koiMap.anisotropy = 4;
+          koiMap.needsUpdate = true;
+          koiMesh.material.emissiveMap = koiMap;
+        }
+        koiMesh.material.needsUpdate = true;
+        this.tailKoi = koiMesh.material;
+      }
+    }
     this.backup = lamp('Backup', 0xe1f6ff);
     this.headlights = lamp('Led', id === 'su7' || id === 'v800' ? 0xd8eeff : 0xffe7a9);
     this.backup.emissiveIntensity = 0;
@@ -105,7 +133,9 @@ export class BlenderBody {
       this.wing.rotation.x = -lift * (curr.braking && !preview ? .51 : .345);
     }
     const running = Math.max(this.light.night.value, this.light.cover.value, .47 * this.light.dusk.value);
-    this.tail.emissiveIntensity = curr.braking ? 3.4 : .08 + .48 * running;
+    const tailBase = this.id === 'v800' ? .22 + .58 * running : .08 + .48 * running;
+    this.tail.emissiveIntensity = curr.braking ? 3.4 : tailBase;
+    if (this.tailKoi) this.tailKoi.emissiveIntensity = curr.braking ? 2.6 : 1.05 + .95 * running;
     this.backup.emissiveIntensity = curr.reversing ? 2.6 : 0;
     this.headlights.emissiveIntensity = .12 + 1.4 * running;
   }

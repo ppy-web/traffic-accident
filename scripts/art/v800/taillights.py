@@ -7,7 +7,7 @@ from . import body as b
 from .optics import smoke_lens
 from .geometry import (
     lod, mix, sequence, line, tube, patch,
-    piano, chrome, champ_chrome, brushed, cladding, ruby, tail, backup, inset, trim, champagne,
+    piano, chrome, champ_chrome, brushed, cladding, ruby, tail, tail_koi, backup, inset, trim, champagne,
 )
 
 
@@ -35,9 +35,9 @@ def taillight(s):
     def tl_pt(p, h, d=0.0):
         return b.side(p, h, s, d)
 
-    # Deep smoked optical housing bed & dark ruby interior cavity
+    # Deep smoked obsidian optical housing & OLED bed for crisp golden koi contrast
     patch("Taillight housing", piano, ps, hs, lambda p, h: tl_pt(p, h, 0.72), s > 0)
-    patch("Taillight smoked ruby bed", ruby,
+    patch("Taillight smoked OLED bed", piano,
           sequence(p_wrap + 4.0, p_inner - 3.0, lod(7, 4, 3)),
           sequence(148.0, 242.5, lod(10, 6, 4)),
           lambda p, h: tl_pt(p, h, 1.15), s > 0)
@@ -49,24 +49,28 @@ def taillight(s):
     ]
     tube("Taillight champagne-chrome frame", champ_chrome, frame_pts, lod(1.15, 1.35, 1.60), lod(5, 4, 3), True)
 
-    # Bold outer vertical C-shaped glowing ruby LED light guide (lit bright red when braking in-game)
-    c_guide = [
-        tl_pt(mix(p_outer, p_inner, 0.40), 241.0, 1.88),
-        tl_pt(mix(p_outer, p_inner, 0.80), 241.0, 1.88),
-        tl_pt(mix(p_outer, p_inner, 0.80), 149.0, 1.88),
-        tl_pt(mix(p_outer, p_inner, 0.40), 149.0, 1.88),
-    ]
-    tube("Taillight vertical C-guide", tail, c_guide, lod(1.65, 1.95, 2.30), lod(5, 4, 3))
-    line("Taillight side vertical blade", tail, lod(10, 6, 4),
-         lambda u: tl_pt(p_wrap + 7.5, mix(151.0, 239.0, u), 1.82),
-         lod(1.45, 1.75, 2.1), lod(5, 3, 3))
+    # Reference signature: twin stacked warm coral-red horizontal bars at top
+    for hh in (236.5, 225.0):
+        line("Taillight upper horizontal bar", tail, lod(8, 5, 3),
+             lambda u, y=hh: tl_pt(mix(p_outer + 3.0, p_inner - 5.5, u), y, 1.88),
+             lod(1.75, 2.05, 2.40), lod(5, 4, 3))
 
-    # Fine stacked horizontal luminous crystal micro-bars inside smoked ruby cavity
-    for k in range(lod(7, 5, 3)):
-        hh = mix(158.0, 232.0, k / max(1, lod(7, 5, 3) - 1))
-        line("Taillight crystal micro-bar", tail, lod(6, 4, 2),
-             lambda u: tl_pt(mix(p_wrap + 8.0, p_inner - 5.0, u), hh, 1.85),
-             lod(0.88, 1.10, 1.35), 4)
+    # Centre luminous golden koi OLED panel (symmetrically mirrored toward rear centerline)
+    ps_koi = sequence(p_outer + 0.5, p_inner - 3.0, lod(8, 5, 3))
+    hs_koi = sequence(158.5, 220.5, lod(10, 6, 4))
+    patch("Taillight Koi OLED", tail_koi, ps_koi, hs_koi,
+          lambda p, h: tl_pt(p, h, 1.84), s > 0,
+          uv=lambda u, v: (1.0 - u, v))
+
+    # Reference signature: single warm coral-red horizontal bar at bottom
+    line("Taillight lower horizontal bar", tail, lod(8, 5, 3),
+         lambda u: tl_pt(mix(p_outer + 3.0, p_inner - 5.5, u), 153.0, 1.88),
+         lod(1.75, 2.05, 2.40), lod(5, 4, 3))
+
+    # Slim side marker blade on wrap-around flank (tucked forward so rear OLED stays clean)
+    line("Taillight side vertical blade", tail, lod(10, 6, 4),
+         lambda u: tl_pt(p_wrap + 3.5, mix(154.0, 236.0, u), 1.82),
+         lod(1.10, 1.35, 1.65), lod(5, 3, 3))
 
     # Smoked clear polycarbonate outer lens cover (studio only)
     if not g.GAME:

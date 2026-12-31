@@ -119,7 +119,8 @@ trim = material("Anthracite", "2B3038", .38, .36, "Details")
 smoke = material("Lens bed", "1E222A", .38, .20, "Details")
 ruby = material("Smoked ruby lens", "4A0A14", .32, .18, "Details")
 led = material("Starlight DRL  /  white", "F2F7FF", .06, .18, "Led", 1.85)
-tail = material("Starlight tail  /  ruby", "FF202A", .04, .22, "Tail", 1.65)
+tail = material("Starlight tail  /  ruby", "FF3422", .04, .22, "Tail", 1.65)
+tail_koi = material("Starlight Koi OLED", "FFFFFF", .12, .14, "TailKoi", 1.8)
 backup = material("Reverse lamp", "9BA6B4", .28, .22, "Backup", 0.0)
 white = material("Porcelain", "F0F2F4", .05, .38, "Chrome")
 seat_beige = material("Warm beige leather", "C4BCB0", .015, .58, "Interior")
@@ -324,13 +325,23 @@ def tangent_shading(obj, normals):
     return obj
 
 
-def patch(name, mat, xs, ys, sample, flip=False, normal=None):
+def patch(name, mat, xs, ys, sample, flip=False, normal=None, uv=None):
     n = len(xs)
+    m = len(ys)
     verts = [sample(x, y) for y in ys for x in xs]
     faces = [(k, k + 1, k + 1 + n, k + n) for k in range(len(verts) - n) if k % n != n - 1]
     if flip:
         faces = [f[::-1] for f in faces]
     obj = mesh(name, mat, verts, faces)
+    if uv:
+        uvs = [
+            uv(i / max(1, n - 1), j / max(1, m - 1))
+            for j in range(m) for i in range(n)
+        ]
+        layer = obj.data.uv_layers.new(name="UVMap")
+        for poly in obj.data.polygons:
+            for loop_idx, v_idx in zip(poly.loop_indices, poly.vertices):
+                layer.data[loop_idx].uv = uvs[v_idx]
     if normal:
         tangent_shading(obj, [normal(x, y) for y in ys for x in xs])
     return obj

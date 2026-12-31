@@ -3,7 +3,7 @@
 Keeps independently driven components separate:
 - Coachwork (lower Starlight Charcoal ONLY — tintable in Garage)
 - Accent    (upper Warm Champagne Gold ONLY — stays champagne on repaint)
-- Glass, Chrome, Details, Rubber, Interior, Led, Tail, Backup
+- Glass, Chrome, Details, Rubber, Interior, Led, Tail, TailKoi, Backup
 - Wheel_FL/FR/RL/RR (all 4 share ONE instanced mesh, left mirrored via scale.x = -1)
 - Caliper_FL/FR/RL/RR (all 4 share ONE instanced mesh at exact wheel hub origins)
 """
@@ -14,23 +14,34 @@ from .wheels import centres
 
 
 def batch(name, objects, origin, graph):
-    positions, normals, tints, faces = [], [], [], []
+    positions, normals, tints, faces, uvs = [], [], [], [], []
+    has_uv = any(obj.evaluated_get(graph).data.uv_layers.active is not None for obj in objects)
     for obj in objects:
         source = obj.evaluated_get(graph)
         geo = source.data
         geo.calc_loop_triangles()
         world = source.matrix_world
         to_world_normal = world.to_3x3().inverted().transposed()
+        uv_layer = geo.uv_layers.active
         base = len(positions)
         positions.extend(world @ v.co - origin for v in geo.vertices)
         tints.extend([tuple(source.active_material.diffuse_color)] * len(geo.vertices))
         for tri in geo.loop_triangles:
             faces.append(tuple(base + i for i in tri.vertices))
             normals.extend((to_world_normal @ geo.corner_normals[k].vector).normalized() for k in tri.loops)
+            if has_uv:
+                if uv_layer is not None:
+                    uvs.extend(tuple(uv_layer.data[k].uv) for k in tri.loops)
+                else:
+                    uvs.extend([(0.0, 0.0)] * 3)
     data = bpy.data.meshes.new(name)
     data.from_pydata(positions, [], faces)
     data.polygons.foreach_set("use_smooth", [True] * len(faces))
     data.normals_split_custom_set(normals)
+    if has_uv:
+        layer = data.uv_layers.new(name="UVMap")
+        for idx, uv in enumerate(uvs):
+            layer.data[idx].uv = uv
     attr = data.color_attributes.new(name="Tint", type="BYTE_COLOR", domain="POINT")
     for item, tint in zip(attr.data, tints):
         item.color = tint
@@ -69,6 +80,7 @@ def export_glb(directory):
                 "Caliper":   (0.40, 0.30),
                 "Rubber":    (0.0,  0.62),
                 "Interior":  (0.0,  0.66),
+                "TailKoi":   (0.12, 0.14),
             }.get(kind, (0.14, 0.32))
             mat = g.material(kind, "FFFFFF", metallic, rough, kind)
             g.bsdf(mat).inputs["Coat Weight"].default_value = 0
@@ -94,7 +106,7 @@ def export_glb(directory):
     target = directory / ("player-v800-mobile.glb" if g.MOBILE else "player-v800.glb")
     bpy.ops.export_scene.gltf(
         filepath=str(target), use_selection=True, export_format="GLB",
-        export_yup=True, export_vertex_color="ACTIVE", export_animations=False,
+        export_yup=True, export_texcoords=True, export_vertex_color="ACTIVE", export_animations=False,
         export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=7,
         export_draco_position_quantization=15, export_draco_normal_quantization=11,
         export_draco_color_quantization=8,

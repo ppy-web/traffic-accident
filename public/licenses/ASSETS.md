@@ -32,6 +32,7 @@
 | `asphalt.webp`、`asphalt-normal.webp` | [Asphalt 02](https://polyhaven.com/a/asphalt_02) · Rob Tuytel | [CC0](https://polyhaven.com/license)，合成颜色与粗糙度，缩放 OpenGL 法线贴图 |
 | `embankment.webp` | [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock) · Rob Tuytel | [CC0](https://polyhaven.com/license)，调整饱和度及分辨率 |
 | `roadside-trees.webp` | 为本项目使用 OpenAI 图像生成工具制作的透明树木图集 | 四种树形合图，保留透明通道并转为 WebP |
+| `v800-koi.webp` | 为本项目尊界 V800 尾灯生成的发光金色锦鲤贴图 | 纯黑底羽化裁剪为 256×512 WebP，站内自制 |
 
 `public/assets/billboards/` 的 GX API、dsh-xiaomi-tts 和奶蛙集团海报以用户提供的素材为参考，由 OpenAI 图像生成工具制作，并转为适合游戏加载的 WebP；素材及其中品牌、角色的权利归相应权利人所有。
 
