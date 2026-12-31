@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import type { Result } from '../../core/model';
+import type { GaragePreview } from '../../app/Garage';
+import { garageBay } from './GarageBay';
+
+const defaultElevation = THREE.MathUtils.degToRad(23);
+const defaultAngle = Math.PI - .91;
 import type { CarView } from './CarView';
 import { rideHeight } from './vehicles/PlayerBody';
 
@@ -7,13 +12,20 @@ const anchors = {
   front: [0,0.05,-2.04], left: [-0.89,0.02,0], right: [0.89,0.02,0], rear: [0,0.08,2.01],
 } as const;
 
-/** 与驾驶场景共享 WebGL 上下文、几何和损伤材质，只改变展台副本的朝向。 */
+/** 与驾驶场景共享 WebGL 上下文、几何和损伤材质，相机绕固定车辆运行。 */
 export class Showroom {
   private readonly scene = new THREE.Scene();
-  private readonly floor: THREE.Mesh;
+  private bay?: THREE.Group;
   private readonly camera = new THREE.PerspectiveCamera(30,1,0.1,32);
   private readonly slot = document.getElementById('showroom')!;
+  private readonly stage = document.getElementById('garage-stage')!;
+  private preview?: GaragePreview;
   private last?: Result;
+  private zoom = 1;
+  private elevation = defaultElevation;
+  private entrance = 0;
+  private readonly reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  private readonly lamps: {material: THREE.MeshStandardMaterial; front: boolean; intensity: number}[] = [];
   private model?: THREE.Group;
   private angle = 0;
   private readonly point = new THREE.Vector3();
@@ -24,45 +36,72 @@ export class Showroom {
     key.position.set(-3.4,5.2,4);
     const rim = new THREE.DirectionalLight(0xb9deff,3.7);
     rim.position.set(3,2.1,-5);
-    const floorMap = document.createElement('canvas');
-    floorMap.width = floorMap.height = 256;
-    const ctx = floorMap.getContext('2d')!;
-    const glow = ctx.createRadialGradient(128,128,0,128,128,127);
-    glow.addColorStop(0,'#536471');
-    glow.addColorStop(.38,'#485d6b');
-    glow.addColorStop(.6,'#293b4bc9');
-    glow.addColorStop(.85,'#19283626');
-    glow.addColorStop(1,'#10191f00');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0,0,256,256);
-    const map = new THREE.CanvasTexture(floorMap);
-    map.colorSpace = THREE.SRGBColorSpace;
-    const floor = this.floor = new THREE.Mesh(new THREE.PlaneGeometry(8.6,7.1),
-      new THREE.MeshBasicMaterial({map,transparent:true,toneMapped:false,depthWrite:false}));
-    floor.rotation.x = -Math.PI / 2;
-    floor.renderOrder = -1;
     this.scene.environmentIntensity = .94;
-    this.scene.add(key,rim,new THREE.HemisphereLight(0xd8eaff,0xab9885,1.14),floor);
-    let dragX = 0;
-    this.slot.addEventListener('pointerdown', e => {
-      if (e.target instanceof Element && e.target.closest('button')) return;
-      this.slot.setPointerCapture(e.pointerId);
-      dragX = e.clientX;
-    });
-    this.slot.addEventListener('pointermove', e => {
-      if (!this.slot.hasPointerCapture(e.pointerId)) return;
-      this.angle += (e.clientX - dragX) * 0.012;
-      dragX = e.clientX;
-    });
-    this.slot.addEventListener('keydown', e => {
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-        e.preventDefault();
-        this.angle += e.key === 'ArrowLeft' ? -0.2 : 0.2;
-      }
-    });
+    this.scene.add(key,rim,new THREE.HemisphereLight(0xd8eaff,0xab9885,1.14));
+    this.controls(this.stage);
+    this.controls(this.slot);
     this.slot.addEventListener('showroom-rotate', e => {
       const delta = (e as CustomEvent<number>).detail;
       if (Number.isFinite(delta)) this.angle += delta;
+    });
+    document.getElementById('garage-reset')!.onclick = () => this.resetCamera();
+    document.getElementById('garage-plus')!.onclick = () => this.zoomBy(.2);
+    document.getElementById('garage-minus')!.onclick = () => this.zoomBy(-.2);
+  }
+
+  private resetCamera(): void {
+    const d = this.last?.damage;
+    this.angle = d ? (d.left >= d.right ? 1 : -1) * (d.rear > d.front ? .89 : Math.PI - .89) : defaultAngle;
+    this.zoom = 1;
+    this.elevation = defaultElevation;
+  }
+
+  private zoomBy(delta: number): void {
+    this.zoom = THREE.MathUtils.clamp(this.zoom + delta,.75,2.35);
+  }
+
+  private controls(slot: HTMLElement): void {
+    const pointers = new Map<number, THREE.Vector2>();
+    const distance = () => {
+      const [a,b] = pointers.values();
+      return a && b ? a.distanceTo(b) : 0;
+    };
+    slot.addEventListener('pointerdown', e => {
+      if ((e.target as Element).closest('button')) return;
+      slot.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId,new THREE.Vector2(e.clientX,e.clientY));
+    });
+    slot.addEventListener('pointermove', e => {
+      const p = pointers.get(e.pointerId);
+      if (!p) return;
+      const before = distance();
+      if (pointers.size === 1) {
+        this.angle += (e.clientX - p.x) * .011;
+        this.elevation = THREE.MathUtils.clamp(this.elevation + (e.clientY - p.y)*.004,.09,1.14);
+      }
+      p.set(e.clientX,e.clientY);
+      if (before > 0 && slot === this.stage) this.zoomBy((distance()-before)*.006);
+    });
+    slot.addEventListener('lostpointercapture',e => pointers.delete(e.pointerId));
+    // 结算页保留滚轮翻阅成绩。
+    if (slot === this.stage) slot.addEventListener('wheel', e => {
+      e.preventDefault();
+      this.zoomBy(-e.deltaY*.001);
+    },{passive:false});
+    slot.addEventListener('keydown', e => {
+      if (e.target !== slot) return;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') this.angle += e.key === 'ArrowLeft' ? -.16 : .16;
+      else if (slot === this.stage && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        this.zoomBy(e.key === 'ArrowUp' ? .12 : -.12);
+      }
+      else if (e.key === 'Home') this.resetCamera();
+      else return;
+      e.preventDefault();
+    });
+    slot.addEventListener('garage-camera',e => {
+      const [x,y] = (e as CustomEvent<[number,number]>).detail;
+      this.angle += x;
+      this.zoomBy(y);
     });
   }
 
@@ -101,17 +140,16 @@ export class Showroom {
     const alpha = renderer.getClearAlpha();
     const camera = this.camera.clone();
     this.frame(camera, car, width / height);
-    this.model.rotation.set(0, this.angle, 0);
     const bytes = new Uint8Array(width * height * 4);
     try {
-      this.floor.visible = false;
+      if (this.bay) this.bay.visible = false;
       renderer.setRenderTarget(target);
       renderer.setClearColor(0, 0);
       renderer.clear();
       renderer.render(this.scene, camera);
       renderer.readRenderTargetPixels(target, 0, 0, width, height, bytes);
     } finally {
-      this.floor.visible = true;
+      if (this.bay) this.bay.visible = true;
       renderer.setRenderTarget(previous);
       renderer.setClearColor(clear, alpha);
       target.dispose();
@@ -128,28 +166,47 @@ export class Showroom {
     return canvas;
   }
 
-  private frame(camera: THREE.PerspectiveCamera, car: CarView, aspect: number): void {
+  private frame(camera: THREE.PerspectiveCamera, car: CarView, aspect: number, zoom = 1, angle = this.angle): void {
+    const {id,chassisSize} = car.spec;
+    const scale = chassisSize.length / 4.4;
+    const focus = id === 'heavy-truck' ? 1.52 : id === 'v800' || id === 'minivan' ? .96 : .74;
+    // 高俯角时给车头车尾留出空间，竖屏通过放宽视野取景，镜头始终位于墙内。
+    const pitch = this.elevation;
+    const extra = Math.max(0,Math.sin(pitch)-Math.sin(defaultElevation));
+    const fit = Math.max((id === 'heavy-truck' ? 8.1 : 7.35) + extra*5, 11.65/aspect);
+    const distance = THREE.MathUtils.clamp(fit/zoom,3.3,7.85);
+    const radius = scale * distance * Math.cos(pitch);
     camera.aspect = aspect;
-    const dist = Math.max(6.1, 10.8 / aspect) * (car.spec.chassisSize.length / 4.4);
-    camera.position.set(0, .67 + dist * .295, dist);
-    camera.lookAt(0, car.spec.id === 'heavy-truck' ? 1.38 : car.spec.id === 'v800' || car.spec.id === 'minivan' ? .86 : .59, 0);
+    camera.fov = THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(Math.PI/12)*fit/(distance*zoom)));
+    camera.far = 32*scale;
+    camera.position.set(-Math.sin(angle)*radius,focus+scale*distance*Math.sin(pitch),Math.cos(angle)*radius);
+    camera.lookAt(0, focus, 0);
     camera.updateProjectionMatrix();
   }
 
   reset(): void {
     if (this.model) this.scene.remove(this.model);
-    this.model = this.last = undefined;
+    this.model = this.last = this.preview = undefined;
+    this.lamps.length = 0;
   }
 
-  render(renderer: THREE.WebGLRenderer, car: CarView, environment: THREE.Texture | null, result: Result): void {
-    if (!this.model || result !== this.last) {
+  render(renderer: THREE.WebGLRenderer, car: CarView, environment: THREE.Texture | null,
+    result: Result | null, preview?: GaragePreview, reduced = false): void {
+    if (!this.model || result !== (this.last ?? null) || preview !== this.preview) {
+      const changed = !this.model || this.preview?.vehicle !== preview?.vehicle || this.last !== (result ?? undefined);
       this.reset();
-      this.last = result;
+      this.last = result ?? undefined;
+      this.preview = preview;
+      if (!this.bay) {
+        this.bay = garageBay();
+        this.scene.add(this.bay);
+      }
       car.setCameraPerspective(false);
       this.model = car.root.clone();
       this.model.visible = true;
       this.model.position.set(0,rideHeight(car.spec),0);
-      this.floor.scale.setScalar(car.spec.chassisSize.length/4.4);
+      this.model.quaternion.identity();
+      this.bay.scale.setScalar(car.spec.chassisSize.length/4.4);
       // 撞击可能留下侧倾和腾空的姿态。展台另设水平地面，保留与海报共用的轮下阴影。
       const contact = this.model.getObjectByName('PlayerContact');
       if (contact) {
@@ -158,11 +215,22 @@ export class Showroom {
       }
       this.scene.add(this.model);
       this.scene.environment = environment;
-      const d = result.damage;
-      this.angle = (d.left >= d.right ? 1 : -1) * (d.rear > d.front ? 0.89 : Math.PI - 0.89);
+      if (preview) this.model.traverseVisible(o => {
+        if (!(o instanceof THREE.Mesh) || !(o.material instanceof THREE.MeshStandardMaterial)) return;
+        const front = o.material.name === 'Led' || o.material.name === 'LED';
+        if (front || ['Tail','LED_Red','Stop_lamp','Lens_Smoke'].includes(o.material.name)) {
+          this.lamps.push({material:o.material,front,intensity:0});
+        }
+      });
+      if (changed) {
+        this.resetCamera();
+        this.entrance = performance.now();
+      }
     }
-    this.model.rotation.set(0,this.angle,0);
-    const rect = this.slot.getBoundingClientRect();
+    const progress = reduced || this.reduceMotion.matches
+      ? 1 : THREE.MathUtils.smoothstep(performance.now()-this.entrance,0,600);
+    const angle = this.angle + .25*(1-progress);
+    const rect = (preview ? this.stage : this.slot).getBoundingClientRect();
     const canvas = renderer.domElement.getBoundingClientRect();
     const prev = renderer.getClearColor(new THREE.Color());
     const alpha = renderer.getClearAlpha();
@@ -170,17 +238,28 @@ export class Showroom {
     renderer.clear();
     if (rect.width && rect.height) {
       const size = car.spec.chassisSize;
-      this.frame(this.camera, car, rect.width / rect.height);
+      this.frame(this.camera, car, rect.width / rect.height, this.zoom*(.9+.1*progress),angle);
       renderer.setViewport(rect.left - canvas.left,canvas.bottom - rect.bottom,rect.width,rect.height);
-      renderer.render(this.scene,this.camera);
-      renderer.setViewport(0,0,canvas.width,canvas.height);
-      for (const region of Object.keys(anchors) as (keyof typeof anchors)[]) {
+      for (const lamp of this.lamps) {
+        lamp.intensity = lamp.material.emissiveIntensity;
+        lamp.material.emissiveIntensity = preview?.lamps === 'full' ? (lamp.front ? 4 : 2.4)
+          : preview?.lamps === 'running' && lamp.front ? .8 : 0;
+      }
+      try {
+        renderer.render(this.scene,this.camera);
+      } finally {
+        for (const lamp of this.lamps) lamp.material.emissiveIntensity = lamp.intensity;
+        renderer.setViewport(0,0,canvas.width,canvas.height);
+      }
+      if (result) for (const region of Object.keys(anchors) as (keyof typeof anchors)[]) {
         const element = document.getElementById('pin-' + region)!;
         this.normal.fromArray(anchors[region]);
         this.normal.z *= size.length / 4.4;
         this.normal.x *= size.width / 1.8;
-        this.normal.applyQuaternion(this.model.quaternion);
-        element.hidden = result.damage[region] <= 0 || this.normal.z < 0.035;
+        // 车损点在车身坐标中固定，按相机所在侧判断可见性。
+        const eye = this.camera.position;
+        const facing = this.normal.x*eye.x + this.normal.z*eye.z;
+        element.hidden = result.damage[region] <= 0 || facing <= 0;
         if (element.hidden) continue;
         this.point.copy(this.normal).add(this.model.position).project(this.camera);
         element.style.left = (1 + this.point.x) * 50 + '%';

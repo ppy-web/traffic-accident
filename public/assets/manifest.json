@@ -44,7 +44,7 @@
       "group": "critical",
       "critical": true,
       "licenseId": "project-internal",
-      "bytes": 28393
+      "bytes": 29144
     },
     {
       "id": "locale-en",
@@ -53,7 +53,7 @@
       "group": "critical",
       "critical": true,
       "licenseId": "project-internal",
-      "bytes": 27377
+      "bytes": 28101
     },
     {
       "id": "player-sedan",
@@ -661,6 +661,69 @@
       "fallback": "visual-cue",
       "licenseId": "project-internal",
       "bytes": 22461
+    },
+    {
+      "id": "garage-sedan-v1",
+      "path": "./assets/garage/sedan-v1.webp",
+      "type": "texture",
+      "group": "deferred",
+      "critical": false,
+      "licenseId": "vinish-sport-sedan-cc-by-4",
+      "bytes": 10044
+    },
+    {
+      "id": "garage-police",
+      "path": "./assets/garage/police.webp",
+      "type": "texture",
+      "group": "deferred",
+      "critical": false,
+      "licenseId": "vinish-sport-sedan-cc-by-4",
+      "bytes": 12234
+    },
+    {
+      "id": "garage-su7",
+      "path": "./assets/garage/su7.webp",
+      "type": "texture",
+      "group": "deferred",
+      "critical": false,
+      "licenseId": "project-internal",
+      "bytes": 10642
+    },
+    {
+      "id": "garage-rally27",
+      "path": "./assets/garage/rally27.webp",
+      "type": "texture",
+      "group": "deferred",
+      "critical": false,
+      "licenseId": "project-internal",
+      "bytes": 15106
+    },
+    {
+      "id": "garage-v800",
+      "path": "./assets/garage/v800.webp",
+      "type": "texture",
+      "group": "deferred",
+      "critical": false,
+      "licenseId": "project-internal",
+      "bytes": 11602
+    },
+    {
+      "id": "garage-minivan",
+      "path": "./assets/garage/minivan.webp",
+      "type": "texture",
+      "group": "deferred",
+      "critical": false,
+      "licenseId": "project-internal",
+      "bytes": 14672
+    },
+    {
+      "id": "garage-heavy-truck",
+      "path": "./assets/garage/heavy-truck.webp",
+      "type": "texture",
+      "group": "deferred",
+      "critical": false,
+      "licenseId": "project-internal",
+      "bytes": 11996
     }
   ]
 }

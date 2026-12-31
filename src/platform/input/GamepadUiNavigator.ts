@@ -3,6 +3,7 @@ import type { GamepadNavEvents, NavDirection } from './GamepadSupport';
 export type GamepadScreenKey =
   | 'drive'
   | 'home'
+  | 'garage'
   | 'pause'
   | 'menu:settings'
   | 'menu:controls'
@@ -87,6 +88,7 @@ export function resolveScreenKey(scope: HTMLElement | null, uiActive: boolean): 
   }
   switch (scope.id) {
     case 'home': return 'home';
+    case 'garage': return 'garage';
     case 'pause-overlay': return 'pause';
     case 'highlight': return 'highlight';
     case 'result-overlay': return 'result';
@@ -108,6 +110,7 @@ function defaultTarget(scope: HTMLElement): HTMLElement | null {
     if (firstInput && isElementVisible(firstInput)) return firstInput;
   }
   const preferredIds = [
+    'garage-drive',
     'btn-retry-load',
     'btn-skip',
     'btn-resume',
@@ -293,6 +296,19 @@ export class GamepadUiNavigator {
     }
 
     // 结算页右摇杆 X 旋转 3D 展车；右摇杆 Y 平滑滚动结算页/时间轴/弹窗列表。
+    if (scopeId === 'garage') {
+      if (nav.prevTab || nav.nextTab) scope.dispatchEvent(new CustomEvent('garage-step', {detail: nav.nextTab ? 1 : -1}));
+      if (nav.start) {
+        document.getElementById('garage-drive')?.click();
+        this.commands.suppressHeld();
+        return true;
+      }
+      if (nav.rightStickX || nav.rightStickY) {
+        document.getElementById('garage-stage')?.dispatchEvent(new CustomEvent('garage-camera', {
+          detail: [nav.rightStickX * SHOWROOM_STICK_SPEED * safeDt, -nav.rightStickY * safeDt],
+        }));
+      }
+    }
     if (!dialogOpen && scopeId === 'result-overlay' && Math.abs(nav.rightStickX) > 0.01) {
       const showroom = document.getElementById('showroom');
       showroom?.dispatchEvent(new CustomEvent('showroom-rotate', {

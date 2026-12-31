@@ -111,7 +111,7 @@ html.has-gamepad #vehicle-picker { width: min(94vw, 750px); }
 }
 @media (max-width: 540px) and (orientation: portrait) {
   .vehicle-options { flex-wrap: wrap; }
-  .vehicle-options button { flex: 1 1 25%; min-height: 32px; }
+  .vehicle-options button { flex: 1 1 33.33%; min-height: 32px; }
   #btn-start { font-size: 16px; gap: 5px; }
   #btn-daily { gap: 5px; }
   #daily-result { font-size: 12px; }

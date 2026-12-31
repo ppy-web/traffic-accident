@@ -73,6 +73,8 @@ function dedupeThreeDecodersPlugin(): Plugin {
 
 export default defineConfig({
   base: './',
+  // 仅扫描游戏入口，避免把 output/ 下内嵌大图的建模对照页当作启动依赖。
+  optimizeDeps: { entries: ['index.html'] },
   plugins: [xviewerCompatPlugin(), dedupeThreeDecodersPlugin()],
   // 各进程独立初始化 Rapier、车流和回放缓冲，避免按逻辑核数启动大量物理世界。
   test: { maxWorkers: 2 },

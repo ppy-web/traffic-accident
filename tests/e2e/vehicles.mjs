@@ -64,7 +64,7 @@ try {
 
   await page.goto(server.resolvedUrls.local[0] + '?seed=7&mode=arcade');
   await visible('#btn-start');
-  assert.equal(await page.locator('[data-vehicle]').count(), 7);
+  assert.equal(await page.locator('[data-vehicle]').count(), 6);
   await click('[data-vehicle=rally27]');
   await page.reload();
   await visible('[data-vehicle=rally27][aria-pressed=true]');
@@ -136,7 +136,12 @@ try {
   await home();
   console.log('V800 brake failure, sway, recovery on restart');
 
-  await start('police');
+  await click('#btn-garage');
+  await click('[data-car="sedan-v1"]');
+  await click('[data-paint="police"]');
+  await click('#garage-drive');
+  await visible('#btn-pause');
+  assert.equal(await page.evaluate(() => window.__M0_DEBUG__.getSimulation().vehicle),'police');
   await page.evaluate(() => {
     const api = window.__M0_DEBUG__;
     const s = api.getSimulation();
@@ -154,6 +159,9 @@ try {
   await home();
   console.log('Patrol launch arrested police run');
 
+  await click('#btn-garage');
+  await click('[data-paint="original"]');
+  await click('#garage-apply');
   await start('sedan-v1');
   await page.keyboard.down('s');
   const backing = await page.evaluate(async () => {

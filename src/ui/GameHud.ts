@@ -1,6 +1,8 @@
 import { PLAYER_VEHICLES, WRONG_WAY_LIMIT_METERS, type AppCommands, type HudSnapshot, type PlayerVehicle, type UIStore } from '../app/UIStore';
 import type { I18n } from '../platform/i18n/I18n';
 import { JudgeHud } from './JudgeHud';
+import { GarageScreen } from './GarageScreen';
+import { drivingProfile, garageModel, type GarageModel } from '../app/Garage';
 import { iconMarkup } from './icons';
 
 import type { GamepadScreenKey } from '../platform/input/GamepadUiNavigator';
@@ -96,6 +98,7 @@ export class GameHud {
     this.lastStoreSnap = store.snapshot;
     this.judge = new JudgeHud(i18n, commands);
     this.reviews = new ReviewScreens(i18n,commands);
+    new GarageScreen(store, i18n, commands);
     this.injectIcons();
     this.widePause.addEventListener('change', () => this.render(store.snapshot));
     for (const key of ['loadingTitle', 'loadingSub', 'errTitle', 'errRetry']) {
@@ -105,7 +108,8 @@ export class GameHud {
     click('btn-start', commands.startDrive);
     click('btn-daily', commands.toggleDaily);
     this.vehicleButtons.forEach(button => {
-      button.addEventListener('click', () => commands.setVehicle(button.dataset.vehicle as PlayerVehicle));
+      const model = button.dataset.vehicle as GarageModel;
+      button.addEventListener('click', () => commands.setVehicle(drivingProfile(model, store.snapshot.paints?.[model])));
     });
     click('btn-bgm', () => commands.setAssist('bgm', !store.snapshot.bgm));
     click('btn-item-sfx', () => commands.setAssist('itemSfx', !store.snapshot.itemSfx));
@@ -299,6 +303,7 @@ export class GameHud {
     this.pickerMode = gameMode;
     const button = element('btn-daily');
     button.hidden = gameMode !== 'arcade';
+    (element('btn-garage') as HTMLButtonElement).disabled = !!daily;
     button.setAttribute('aria-pressed', String(!!daily));
     button.title = this.i18n.t(daily ? 'dailyReturn' : 'dailyHint');
     element('drive-label').textContent = this.i18n.t(daily ? 'dailyStart' : 'startDriving');
@@ -310,7 +315,10 @@ export class GameHud {
       speed: spec.maxSpeedKmh, sway: spec.swayAboveKmh ?? 0,
     });
     this.vehicleButtons.forEach(b => {
-      b.setAttribute('aria-pressed', String(b.dataset.vehicle === id));
+      b.setAttribute('aria-pressed', String(b.dataset.vehicle === garageModel(id)));
+      if (b.dataset.vehicle === 'sedan-v1') {
+        b.textContent = this.i18n.t(id === 'police' ? 'vehiclePolice' : 'vehicleSedan');
+      }
       b.disabled = !!daily;
     });
     info.textContent = daily ? this.i18n.t('dailyStats', {

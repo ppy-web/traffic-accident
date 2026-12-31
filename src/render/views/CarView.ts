@@ -465,6 +465,15 @@ export class CarView {
     for (const rig of this.rigs) if (rig.root.visible && this.glbWrapper.visible) rig.setLights();
   }
 
+  private paint = '';
+
+  setPaint(hex: string): void {
+    if (this.paint === hex) return;
+    this.paint = hex;
+    if (hex) this.bodyDamage.finish.value.set(hex);
+    else this.bodyDamage.finish.value.setRGB(-1, -1, -1);
+  }
+
   syncDamage(damage: Damage): void {
     this.bodyDamage.sync(damage);
   }
@@ -611,11 +620,13 @@ export class CarView {
       roughness: 0.7,
     });
     const headlightMat = new THREE.MeshStandardMaterial({
+      name: 'Led',
       color: 0xf6fbff,
       emissive: 0xeef7ff,
       emissiveIntensity: 1.2,
     });
     const taillightMat = new THREE.MeshStandardMaterial({
+      name: 'Tail',
       color: 0x991b1b,
       emissive: 0xff2a36,
       emissiveIntensity: 0.7,

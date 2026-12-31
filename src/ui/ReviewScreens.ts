@@ -1,5 +1,6 @@
 import { persona, personaValues, pickArcadePersona, type AppCommands, type Biome, type HudSnapshot, type Incident, type Result } from '../app/UIStore';
 import { vehicles } from '../platform/i18n/VehicleNames';
+import { hasShowroom } from '../app/Garage';
 import type { I18n } from '../platform/i18n/I18n';
 import { iconMarkup } from './icons';
 
@@ -194,6 +195,7 @@ export class ReviewScreens {
     const title = this.t(award.titleKey);
     const line = this.t(award.noteKey, values);
     element('result-overlay').classList.toggle('unscored', !scored);
+    element('result-overlay').classList.toggle('still', s.reducedMotion);
     element('result-overlay').classList.toggle('arcade-mode', scored && isArcade);
     const heading = scored ? (isArcade ? 'judgeTitle' : 'resultTitle') : 'resultUnscoredTitle';
     const daily = s.daily;
@@ -214,7 +216,16 @@ export class ReviewScreens {
     element('result-damage').textContent = pct(r.damagePct);
     element('result-damage').classList.toggle('negative',r.damagePct > 0);
     element('result-avoided').textContent = String(r.avoidedCount);
-    for (const id of ['result-scored','avoided-stat','showroom','damage-zones','result-incident']) element(id).hidden = !scored;
+    for (const id of ['result-scored','avoided-stat','damage-zones','result-incident','btn-poster']) element(id).hidden = !scored;
+    element('showroom').hidden = !hasShowroom(r);
+    element('garage-result-name').textContent = this.t(vehicles[s.vehicle]);
+    element('btn-result-garage').hidden = !!daily;
+    if (!scored) {
+      element('drag-caption').textContent = this.t('drag360');
+      for (const key of ['front','rear','left','right'] as const) {
+        element('pin-' + key).textContent = pct(r.damage[key]);
+      }
+    }
     element('result-extras').hidden = element('result-driving-stats').hidden = !isArcade || !scored;
     if (this.shown !== r) {
       (element('result-driving') as HTMLDetailsElement).open = false;

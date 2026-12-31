@@ -8,7 +8,9 @@ const steel = clearcoatFinish(0xacb6ba, .78, .26, .38, .15);
 const trim = finish(0x323c46, .46, .45);
 const amber = finish(0xff8b18, .27, .26);
 const lens = finish(0xc52d26, .28, .27);
-const headlight = finish(0xe5f5ff, .16, .23);
+const headlight = finish(0xe5f5ff, .16, .23, 'Led');
+headlight.emissive.setHex(0xe5f5ff);
+headlight.emissiveIntensity = 0;
 
 function lamps() {
   const tail = finish(0xb51520, .1, .21, 'Tail');

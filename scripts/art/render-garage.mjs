@@ -1,0 +1,59 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { chromium } from 'playwright';
+import { createServer } from 'vite';
+
+// 借用实际展台的相机、车漆和透明海报渲染。测试入口只在本脚本的 Vite 实例中注入。
+const server = await createServer({
+  optimizeDeps: {entries:['index.html']}, cacheDir: 'node_modules/.vite-bay',
+  plugins: [{
+    name: 'garage-thumbnail', enforce: 'pre',
+    transform(code, id) {
+      if (id.replaceAll('\\','/').endsWith('/src/main.ts')) {
+        return code.replace('viewer.start();', `
+          window.thumbnail = () => {
+            const bay = mirrorComponent.showroom;
+            const image = bay.capture(viewer.renderer, carView, bay.last);
+            const canvas = document.createElement('canvas');
+            canvas.width = 340;
+            canvas.height = 160;
+            const c = canvas.getContext('2d');
+            c.imageSmoothingQuality = 'high';
+            c.drawImage(image,0,110,1080,508,0,0,340,160);
+            return canvas.toDataURL('image/webp',.91).split(',')[1];
+          };
+          viewer.start();`);
+      }
+    },
+  }],
+  server: {host:'127.0.0.1',port:5294,strictPort:false,hmr:false},
+});
+let browser;
+try {
+  await mkdir('public/assets/garage',{recursive:true});
+  await server.listen();
+  browser = await chromium.launch({channel:process.env.BROWSER || 'chrome'});
+  const page = await browser.newPage({viewport:{width:1280,height:800}});
+  page.on('pageerror',console.error);
+  page.on('console',m => {if (m.type() === 'error') console.log(m.text().slice(0,500));});
+  page.setDefaultTimeout(60000);
+  await page.goto(server.resolvedUrls.local[0],{waitUntil:'commit'});
+  await page.click('#btn-garage');
+  const capture = async id => {
+    await page.waitForTimeout(750);
+    const data = await page.evaluate(() => window.thumbnail());
+    await writeFile('public/assets/garage/'+id+'.webp',Buffer.from(data,'base64'));
+    console.log(id,data.length);
+  };
+  for (const button of await page.locator('#garage-cars button').all()) {
+    const id = await button.getAttribute('data-car');
+    await button.click();
+    await capture(id);
+    if (id === 'sedan-v1') {
+      await page.click('[data-paint="police"]');
+      await capture('police');
+    }
+  }
+} finally {
+  await browser?.close();
+  await server.close();
+}

@@ -83,7 +83,6 @@
             <div class="vehicle-options">
               <kbd class="pad-chip pad-bumper">LB</kbd>
               <button type="button" data-vehicle="sedan-v1" data-i18n="vehicleSedan"></button>
-              <button type="button" data-vehicle="police" data-i18n="vehiclePolice"></button>
               <button type="button" data-vehicle="su7" data-i18n="vehicleSu7"></button>
               <button type="button" data-vehicle="rally27" data-i18n="vehicleRally27"></button>
               <button type="button" data-vehicle="v800" data-i18n="vehicleV800"></button>
@@ -107,11 +106,45 @@
           </div>
         </div>
         <nav class="home-nav">
+          <button id="btn-garage" class="chamfer-box" data-i18n="garage"></button>
           <button class="chamfer-box" data-panel="settings"><span data-i18n="settings"></span><kbd class="pad-chip">Y</kbd></button>
           <button class="chamfer-box" data-panel="controls" data-i18n="controls"></button>
           <button class="chamfer-box" data-panel="records" data-i18n="records"></button>
         </nav>
       </main>
+
+      <dialog id="garage" aria-labelledby="garage-name">
+        <header class="bay-header">
+          <button id="garage-back" class="chamfer-box"><span aria-hidden="true">←</span><span data-i18n="garageBack"></span></button>
+          <strong data-i18n="garage"></strong>
+          <span id="garage-index" class="tnum"></span>
+        </header>
+        <section id="garage-stage" tabindex="0" aria-labelledby="garage-name">
+          <div class="bay-spec">
+            <h2 id="garage-name" aria-live="polite"></h2>
+            <span id="garage-speed"></span>
+          </div>
+          <div class="bay-zoom">
+            <button id="garage-plus">+</button><button id="garage-reset" data-i18n="garageReset"></button><button id="garage-minus">−</button>
+          </div>
+          <span class="bay-help" data-i18n="garageHelp"></span>
+        </section>
+        <div class="bay-console">
+          <div class="bay-trim">
+            <div id="garage-paint" role="group"></div>
+            <div class="bay-switches">
+              <button id="garage-lamps"></button>
+              <button id="garage-special"></button>
+            </div>
+          </div>
+          <div id="garage-cars" role="group" aria-labelledby="vehicle-title"></div>
+          <footer>
+            <p id="garage-info"></p>
+            <button id="garage-apply" class="chamfer-box" data-i18n="garageApply"></button>
+            <button id="garage-drive" class="chamfer-box main-action" data-i18n="startDriving"></button>
+          </footer>
+        </div>
+      </dialog>
 
       <section class="hud-layer" hidden>
         <header class="hud-top-row">
@@ -305,6 +338,10 @@
                   <span id="poster-caption" aria-live="polite" data-i18n="posterSave"></span>
                 </button>
                 <span class="drag-label"><span data-icon="rotate360"></span><span id="drag-caption"></span></span>
+                <div class="bay-return">
+                  <span><b data-i18n="garage"></b> / <span id="garage-result-name"></span></span>
+                  <button id="btn-result-garage" class="chamfer-box" data-i18n="garageChange"></button>
+                </div>
                 <span class="pin" id="pin-front" hidden></span><span class="pin" id="pin-rear" hidden></span>
                 <span class="pin" id="pin-left" hidden></span><span class="pin" id="pin-right" hidden></span>
               </div>

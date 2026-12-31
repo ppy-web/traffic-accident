@@ -49,6 +49,7 @@ export class BodyDamage {
   readonly origin = {value:0};
   readonly weather = {value:new THREE.Vector4()};
   readonly studio = {value:false};
+  readonly finish = {value: new THREE.Color(-1, -1, -1)};
   private readonly wear = new THREE.Vector4(0,0,0,0);
   private readonly marks = damageTexture(false);
   private readonly cracks = damageTexture(true);
@@ -88,12 +89,15 @@ export class BodyDamage {
       node.material = mat;
       const toCar = new THREE.Matrix4().multiplyMatrices(inv,node.matrixWorld);
       const fromCar = new THREE.Matrix3().setFromMatrix4(toCar).invert();
-      const paint = mat.name === 'Coachwork';
+      const paint = mat.name === 'Coachwork' || mat.name === 'Spoiler';
+      // 保留双色车的副色、拉力车号码和尾翼的黑色支架。GLB 的原漆烘焙在顶点色中。
+      const tintable = paint && ![0xffedc2, 0xffb11c, 0xc8baa2].includes(mat.color.getHex());
       const shiny = !!this.trees && (glass || paint);
-      const key = 'body-wear-v2-'+Number(shiny)+'-'+Number(paint);
+      const key = 'body-wear-v3-'+Number(shiny)+'-'+Number(paint)+'-'+Number(tintable);
       mat.customProgramCacheKey = () => key;
       mat.onBeforeCompile = shader => {
         shader.uniforms.wear = { value: this.wear };
+        if (tintable) shader.uniforms.garagePaint = this.finish;
         shader.uniforms.toCar = { value: toCar };
         shader.uniforms.fromCar = { value: fromCar };
         shader.uniforms.scars = { value: glass ? this.cracks : this.marks };
@@ -122,11 +126,22 @@ export class BodyDamage {
         `);
         shader.fragmentShader = `
           uniform vec4 wear;
+          uniform vec3 garagePaint;
           uniform sampler2D scars;
           uniform float isWindow, groundOffset;
           varying vec3 bodyPoint;
         ` + shader.fragmentShader.replace('#include <color_fragment>', `
           #include <color_fragment>
+          ${tintable ? `
+          if (garagePaint.r >= 0.) {
+            #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
+              vec3 base = vColor.rgb;
+              bool blue = base.b > .3 && base.r < .08 && base.g < .4;
+              bool yellow = base.r > .55 && base.g > .12 && base.b < .13;
+              if (blue || yellow)
+            #endif
+            diffuseColor.rgb = garagePaint;
+          }` : ''}
           vec3 p = bodyPoint;
           float dust = (1.-isWindow)*(1.-smoothstep(.0,.32,p.y+groundOffset));
           diffuseColor.rgb *= 1.-.38*dust;

@@ -58,6 +58,10 @@ npm run sync:manifest
 
 主车保留方向盘、四个独立轮组、四组卡钳、玻璃、前灯透镜、制动灯、车牌与仪表的独立材质或挂点。移动版根据法线误差简化车漆曲面，保留仪表和车牌的贴图坐标。车流用另一款车型，剔除不可见的驾驶舱结构。三份成品保留原始 glTF 署名。游戏内动态车损、车漆和屏幕由 `src/render/` 实现。
 
+### 车库缩略图
+
+运行 `node scripts/art/render-garage.mjs`，再运行 `npm run sync:manifest`。脚本在临时 Vite 服务中打开 Chrome，复用游戏展台的透明海报渲染，将六款车型及经典轿车警用涂装的七张 340 × 160 WebP 写入 `public/assets/garage/`。重制车辆后检查轮胎、车顶和尾翼是否完整入镜。
+
 ## 环境
 
 把以下文件放入 `assets-src/daylight/`，左列给出脚本使用的文件名。

@@ -67,7 +67,7 @@ try {
   const records = await get('cd_records_v1');
   await click('[data-vehicle=su7]');
   await click('#btn-daily');
-  assert.equal(await page.locator('[data-vehicle]:disabled').count(), 7);
+  assert.equal(await page.locator('[data-vehicle]:disabled').count(), 6);
   assert.equal((await today()).attempts, 0);
   assert.equal(await get('cd_daily_v1'), null);
   await click('#btn-item-sfx');
@@ -174,7 +174,8 @@ try {
   ]);
   assert.equal(await get('cd_records_v1'), records);
   await page.clock.setFixedTime(new Date('2026-12-29T00:00:01+08:00'));
-  await visible('[data-vehicle=police][aria-pressed=true]');
+  await page.waitForFunction(() => window.__M0_DEBUG__.getSnapshot().vehicle === 'police');
+  await visible('[data-vehicle=sedan-v1][aria-pressed=true]');
   assert.equal((await today()).attempts, 0);
   await click('#btn-daily');
   await visible('[data-vehicle=su7][aria-pressed=true]');

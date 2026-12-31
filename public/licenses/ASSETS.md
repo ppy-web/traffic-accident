@@ -35,6 +35,8 @@
 
 `public/assets/billboards/` 的 GX API、dsh-xiaomi-tts 和奶蛙集团海报以用户提供的素材为参考，由 OpenAI 图像生成工具制作，并转为适合游戏加载的 WebP；素材及其中品牌、角色的权利归相应权利人所有。
 
+车库列表的 `public/assets/garage/sedan-v1.webp` 和 `police.webp` 由上表的 Sport Sedan（Vinish Kapoor，vinish.dev，CC BY 4.0）在游戏内重新渲染，使用项目的车漆、警用涂装、灯光和驾驶员。其余五张缩略图取自本项目的车辆模型。
+
 ## 3. 字体资产
 
 | 名称 | 本地路径 | 许可 | 署名 / 许可文件 |

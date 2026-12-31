@@ -14,6 +14,8 @@ export { nextExit, stageAt } from '../core/world/StageTimeline';
 export type { ItemKind } from '../core/combat/CombatSystem';
 
 export interface HudSnapshot {
+  garage?: import('./Garage').GaragePreview;
+  paints?: import('./Garage').Paints;
   daily?: import('../platform/storage/DailyStore').DailyProgress;
   combat?: import('../core/combat/CombatSystem').CombatState;
   rampMeters?: number;

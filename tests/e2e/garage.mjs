@@ -1,0 +1,227 @@
+import { strict as assert } from 'node:assert';
+import { mkdir } from 'node:fs/promises';
+import { chromium } from 'playwright';
+import { createServer } from 'vite';
+
+// 只注入终局条件，过场、计分、车损展示、选车和重新开局走正常流程。
+const fixture = {
+  name: 'garage-test', enforce: 'pre',
+  transform(code, id) {
+    if (!id.replaceAll('\\','/').endsWith('/src/main.ts')) return;
+    return code.replace('viewer.start();', `
+      window.finishGarageRun = reason => {
+        const sim = session.current;
+        if (reason === 'exit') sim.distanceMeters = 10000;
+        else sim.damageModel.damage.front = 85;
+        sim.endDrive(reason);
+      };
+      window.garageView = () => ({
+        car:carView.spec.id, paint:carView.paint,
+        damage:carView.bodyDamage.wear.x,
+        displayed:mirrorComponent.showroom.model?.visible,
+        angle:mirrorComponent.showroom.angle,
+        elevation:mirrorComponent.showroom.elevation,
+        eye:mirrorComponent.showroom.camera.position.toArray(),
+        rotation:mirrorComponent.showroom.model?.quaternion.toArray(),
+        position:mirrorComponent.showroom.model?.position.toArray(),
+        zoom:mirrorComponent.showroom.zoom,
+        wing:mirrorComponent.showroom.model?.getObjectByName('Spoiler')?.rotation.x,
+      });
+      viewer.start();`);
+  },
+};
+const server = await createServer({
+  plugins:[fixture], cacheDir:'node_modules/.vite-bay',
+  server:{host:'127.0.0.1',port:5296,strictPort:false,hmr:false},
+});
+let browser;
+try {
+  await mkdir('output/qa',{recursive:true});
+  await server.listen();
+  browser = await chromium.launch({channel:process.env.BROWSER || 'chrome'});
+  const page = await browser.newPage({viewport:{width:1366,height:768},hasTouch:true});
+  const errors = [];
+  page.on('pageerror',e => { errors.push(e.message); console.log(e.message); });
+  page.on('console',m => { if(m.type()==='error') errors.push(m.text().slice(0,500)); });
+  page.setDefaultTimeout(90000);
+  const click = selector => page.locator(selector).click();
+  const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const shot = async name => {
+    await page.waitForTimeout(750);
+    await page.screenshot({path:'output/qa/garage-'+name+'.jpg',quality:91});
+    console.log(name);
+  };
+  const view = () => page.evaluate(() => window.garageView());
+  const snap = () => page.evaluate(() => window.__M0_DEBUG__.getSnapshot());
+  await page.goto(server.resolvedUrls.local[0]+'?seed=7',{waitUntil:'commit'});
+  await page.locator('#btn-start').waitFor();
+  await shot('home');
+  await click('#btn-garage');
+  const models = page.locator('#garage-cars button');
+  assert.equal(await models.count(),6);
+  assert.equal(await page.locator('[data-car="police"],[data-vehicle="police"]').count(),0);
+  for (const button of await models.all()) {
+    await button.click();
+    await frame();
+    const v = await view();
+    assert.equal(v.car,await button.getAttribute('data-car'));
+    assert.ok(v.displayed);
+    assert.equal((await snap()).vehicle,'sedan-v1');
+    assert.equal(await page.isVisible('[data-paint="police"]'),v.car === 'sedan-v1');
+  }
+  await click('[data-car="sedan-v1"]');
+  await click('[data-paint="police"]');
+  await click('#garage-special');
+  await frame();
+  assert.equal((await view()).car,'police');
+  assert.equal((await snap()).garage.vehicle,'sedan-v1');
+  assert.match(await page.innerText('#garage-speed'),/260/);
+  await shot('livery');
+  await click('#garage-back');
+  await frame();
+  assert.equal((await view()).car,'sedan-v1');
+  await click('#btn-garage');
+  await click('[data-paint="police"]');
+  await click('#garage-apply');
+  await click('[data-vehicle="su7"]');
+  await click('[data-vehicle="sedan-v1"]');
+  assert.equal((await snap()).vehicle,'police');
+  await page.reload({waitUntil:'commit'});
+  await page.locator('#btn-start').waitFor();
+  assert.equal((await snap()).vehicle,'police');
+  await click('#btn-garage');
+  await page.locator('[data-paint=police][aria-pressed=true]').waitFor();
+  await click('[data-paint="pearl"]');
+  await frame();
+  assert.equal((await view()).car,'sedan-v1');
+  assert.ok(await page.isHidden('#garage-special'));
+  assert.match(await page.innerText('#garage-speed'),/180/);
+  await click('#garage-apply');
+  await click('#btn-garage');
+  await click('[data-car="su7"]');
+  await shot('su7');
+  const initial = await view();
+  assert.ok(initial.elevation > .35);
+  const drag = async (selector,dx,dy) => {
+    const box = await page.locator(selector).boundingBox();
+    const x = box.x + box.width/2, y = box.y + box.height/2;
+    await page.mouse.move(x,y);
+    await page.mouse.down();
+    await page.mouse.move(x+dx,y+dy,{steps:6});
+    await page.mouse.up();
+    await frame();
+  };
+  await drag('#garage-stage',185,45);
+  const orbit = await view();
+  assert.deepEqual(orbit.rotation,initial.rotation);
+  assert.deepEqual(orbit.position,initial.position);
+  assert.notEqual(orbit.eye[0],initial.eye[0]);
+  assert.ok(orbit.eye[1] > initial.eye[1]);
+  await shot('orbit');
+  await click('#garage-reset');
+  await page.focus('#garage-stage');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowUp');
+  assert.ok((await view()).angle < initial.angle && (await view()).zoom > 1);
+  await click('#garage-reset');
+  assert.equal((await view()).zoom, 1);
+  await click('[data-paint="ruby"]');
+  await click('#garage-special');
+  await click('#garage-lamps');
+  await frame();
+  assert.ok((await view()).wing < -.3);
+  assert.equal((await view()).paint,'#d91b35');
+  await shot('paint');
+  await click('#garage-apply');
+  await page.reload({waitUntil:'commit'});
+  await page.locator('#btn-start').waitFor();
+  await frame();
+  assert.equal((await snap()).vehicle,'su7');
+  assert.equal((await view()).paint,'#d91b35');
+  await click('#btn-garage');
+  await click('[data-paint="original"]');
+  await click('#garage-back');
+  await frame();
+  assert.equal((await view()).paint,'#d91b35');
+  await click('#btn-start');
+  await page.locator('#btn-pause').waitFor();
+  await frame();
+  await page.evaluate(() => window.finishGarageRun('exit'));
+  await page.locator('#btn-result-garage').waitFor();
+  await shot('exit');
+  const result = (await snap()).result;
+  assert.equal(result.reason,'exit');
+  await click('#btn-result-garage');
+  await click('[data-car="rally27"]');
+  await click('[data-paint="jade"]');
+  await page.setViewportSize({width:390,height:844});
+  await shot('portrait');
+  assert.ok(await page.evaluate(() => ['garage-stage','garage-drive','garage-apply','garage-paint','garage-lamps',
+    'garage-index'].every(id => {
+    const b = document.getElementById(id).getBoundingClientRect();
+    return b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && b.top >= 0;
+  })));
+  await page.setViewportSize({width:844,height:390});
+  await shot('landscape');
+  await click('#garage-drive');
+  await page.locator('#btn-pause').waitFor();
+  await frame();
+  assert.equal((await snap()).vehicle,'rally27');
+  assert.equal((await view()).paint,'#068c7d');
+  await page.evaluate(() => window.finishGarageRun('severe'));
+  await page.locator('#btn-result-garage').waitFor();
+  await shot('wreck-wide');
+  await page.setViewportSize({width:390,height:844});
+  await shot('wreck-phone');
+  await page.setViewportSize({width:1366,height:768});
+  await shot('wreck');
+  const wreck = (await snap()).result;
+  assert.equal(wreck.reason,'severe');
+  const before = await view();
+  assert.ok(await page.isVisible('#pin-front'));
+  await drag('#showroom',280,0);
+  const after = await view();
+  assert.deepEqual(after.rotation,before.rotation);
+  assert.notEqual(after.eye[2],before.eye[2]);
+  assert.ok(await page.isHidden('#pin-front'));
+  assert.ok((await view()).damage > 0);
+  await click('#btn-result-garage');
+  await click('[data-car="heavy-truck"]');
+  await frame();
+  assert.equal((await view()).damage,0);
+  await page.keyboard.press('Escape');
+  await frame();
+  assert.deepEqual((await snap()).result,wreck);
+  assert.ok((await view()).damage > 0);
+  assert.equal((await view()).car,'rally27');
+  const download = page.waitForEvent('download');
+  await click('#btn-poster');
+  await download;
+  await click('#btn-result-home');
+  await click('#btn-daily');
+  assert.ok(await page.isDisabled('#btn-garage'));
+  await click('#btn-daily');
+  assert.equal((await snap()).vehicle,'rally27');
+  await click('#btn-lang');
+  await click('#btn-garage');
+  await click('[data-car="sedan-v1"]');
+  await click('[data-paint="police"]');
+  for (const [width,height] of [[320,568],[568,320],[768,1024],[1024,768]]) {
+    await page.setViewportSize({width,height});
+    await frame();
+    const issues = await page.evaluate(() => {
+      const selectors = ['#garage-stage','#garage-drive','#garage-apply','#garage-index','#garage-lamps',
+        '#garage-special','#garage-paint','[data-paint="police"]','#garage-back','#garage-cars [aria-pressed=true]'];
+      return selectors.filter(sel => {
+        const b = document.querySelector(sel).getBoundingClientRect();
+        return b.left < -1 || b.right > innerWidth + 1 || b.bottom > innerHeight+1 || b.top < -1 || b.height < 1;
+      });
+    });
+    assert.deepEqual(issues,[],width+'×'+height+' '+issues);
+  }
+  assert.deepEqual(errors,[]);
+  console.log('Garage checks passed');
+} finally {
+  await browser?.close();
+  await server.close();
+}

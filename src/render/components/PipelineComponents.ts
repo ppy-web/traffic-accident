@@ -5,6 +5,10 @@ import { CombatView } from '../views/CombatView';
 import * as THREE from 'three';
 import { Component } from '@xviewer.js/core';
 import type { UIStore } from '../../app/UIStore';
+import { drivingProfile, finishes, hasShowroom, type GaragePreview } from '../../app/Garage';
+import { emptyDamage } from '../../core/model';
+import { wheelCenter } from '../../core/PlayerVehicles';
+import type { VehiclePose } from '../../core/types';
 import type { DriveSession } from '../../app/DriveSession';
 import { CollisionEffects } from '../effects/CollisionEffects';
 import { SpeedFx } from '../effects/SpeedFx';
@@ -137,6 +141,8 @@ export class PresenterComponent extends Component {
   order = 30;
   private readonly ctx: PipelineContext;
   private hudTimer = 0;
+  private readonly pristine = emptyDamage();
+  private parked?: { preview: GaragePreview; pose: VehiclePose };
   private readonly guides = new THREE.Group();
   private readonly combat = new CombatView();
   private readonly weatherFx = new WeatherFx();
@@ -179,12 +185,31 @@ export class PresenterComponent extends Component {
     this.guides.visible = this.ctx.uiStore.snapshot.laneAssist && !this.ctx.uiStore.snapshot.home && !this.ctx.uiStore.snapshot.result;
     const screen = this.ctx.uiStore.snapshot;
     const signalTime = screen.home ? state.realTime : state.simTime;
-    this.ctx.carView.setVehicle(state.vehicle);
+    const preview = screen.garage;
+    const car = this.ctx.carView;
+    car.setVehicle(preview ? drivingProfile(preview.vehicle, preview.finish) : state.vehicle);
+    const finish = state.vehicle === 'police' ? 'police' : screen.paints?.[state.vehicle] ?? 'original';
+    car.setPaint(finishes[preview?.finish ?? finish]);
     const sirenLightsOn = screen.home || state.sirenActive || screen.policeSiren || state.policeAlert.status !== 'none';
     const coasting = screen.highlight && screen.result?.reason === 'exit';
     const pose = coasting ? exitCoast(state.pose, state.distanceMeters, this.ctx.session.highlightProgress,
       this.ctx.sim.spec.wheelRadius, this.ctx.sim.spec.rearWheelRadius) : state.pose;
-    this.ctx.carView.syncPose(
+    if (preview) {
+      // 预览不改模拟状态。使用当前展示车型的静态轮心，避免继承上局翻滚和悬架形变。
+      if (this.parked?.preview !== preview) {
+        const suspensionLength = car.spec.suspensionRestLength - .073;
+        this.parked = { preview, pose: {
+          ...pose, speedKmh: preview.vehicle === 'su7' && preview.special ? 125 : 0,
+          braking: false, reversing: false, steerAngle: 0,
+          wheels: [0,1,2,3].map(i => ({
+            localPosition: wheelCenter(car.spec,i,suspensionLength),
+            steering: 0, rotation: 0, suspensionLength, inContact: true,
+          })),
+        }};
+      }
+      const parked = this.parked.pose;
+      car.syncPose(parked, parked, 1, 0, performance.now() / 1000, screen.reducedMotion, preview.special);
+    } else car.syncPose(
       coasting ? pose : state.prevPose,
       pose,
       state.alpha,
@@ -198,9 +223,9 @@ export class PresenterComponent extends Component {
       this.ctx.latestInput.horn;
     this.ctx.carView.updateHorn(activeHorn, dt, screen.reducedMotion);
     this.ctx.carView.reactToDrive(state, screen.reducedMotion);
-    this.ctx.carView.syncDamage(state.damage);
-    const showroom = !!screen.result && screen.result.score !== null &&
-      !screen.highlight && !screen.replay && !screen.practiceOriginal;
+    car.syncDamage(preview ? this.pristine : state.damage);
+    const showroom = !!preview || (!!screen.result && hasShowroom(screen.result) &&
+      !screen.highlight && !screen.replay && !screen.practiceOriginal);
     this.ctx.carView.root.visible = this.ctx.roadView.root.visible = this.ctx.trafficView.root.visible = !showroom;
     this.effects.count = this.ctx.quality.preset.shadowsEnabled ? 54 : 26;
     this.combat.update(state, screen.reducedMotion, !showroom && !screen.highlight);
@@ -226,7 +251,6 @@ export class PresenterComponent extends Component {
     );
     const viewRange = 325 + Math.max(0, Math.min(1, (speedKmh - 120) / 129)) * 155;
     const weather = weatherAt(state.mode === 'arcade' && !state.demo ? state.distanceMeters : 0);
-    const car = this.ctx.carView;
     const carS = state.originOffsetZ-carZ;
     const shelter = shelterAt(carS);
     const tier = this.ctx.quality.preset.tier;
@@ -455,9 +479,10 @@ export class MirrorComponent extends Component {
       this.ctx.executionOrderLog.push('MirrorRender(90)');
     }
     const s = this.ctx.uiStore.snapshot;
-    if (s.result && s.result.score !== null && !s.highlight && !s.replay && !s.practiceOriginal) {
+    if (s.garage || (s.result && hasShowroom(s.result) && !s.highlight && !s.replay && !s.practiceOriginal)) {
       this.wasMirrorsVisible = false;
-      this.showroom.render(this.viewer.renderer, this.ctx.carView, this.viewer.scene.environment, s.result);
+      this.showroom.render(this.viewer.renderer, this.ctx.carView, this.viewer.scene.environment,
+        s.garage ? null : s.result, s.garage, s.reducedMotion);
       return;
     }
     if (!s.result && !s.practiceOriginal) this.showroom.reset();

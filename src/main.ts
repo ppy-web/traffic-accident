@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { DriveSession } from './app/DriveSession';
+import { drivingProfile, garageModel, loadPaints, savePaints } from './app/Garage';
 import { AudioEngine } from './platform/audio/AudioEngine';
 import { TrafficView } from './render/views/TrafficView';
 import './ui/styles/tokens.css';
@@ -104,6 +105,7 @@ async function bootstrap(): Promise<void> {
   const initialSeed = nextSeed();
 
   const uiStore = new UIStore();
+  const paints = loadPaints();
   const i18n = new I18n();
   const assets = new AssetPipeline();
   const input = new InputSystem();
@@ -120,6 +122,10 @@ async function bootstrap(): Promise<void> {
   let slowModeCustom = false;
   try {
     const saved = JSON.parse(localStorage.getItem('cd_assists_v1') ?? '{}');
+    if (saved.vehicle === 'police' && paints['sedan-v1'] !== 'police') {
+      paints['sedan-v1'] = 'police';
+      savePaints(paints);
+    }
     const bgm = saved.bgm !== false;
     const itemSfx = saved.itemSfx !== false;
     slowModeCustom = saved.slowModeCustom === true;
@@ -143,12 +149,15 @@ async function bootstrap(): Promise<void> {
   } catch {
     if (urlMode) uiStore.patch({ gameMode: urlMode });
   }
-  if (isPlayerVehicle(urlVehicle)) uiStore.patch({ vehicle: urlVehicle });
+  const requested = isPlayerVehicle(urlVehicle) ? urlVehicle : uiStore.snapshot.vehicle;
+  const model = garageModel(requested);
+  uiStore.patch({ paints, vehicle: requested === 'police' ? requested : drivingProfile(model, paints[model]) });
   const saveAssists = () => {
     try {
       const { warning, distanceHint, laneAssist, reducedMotion, bgm, itemSfx, gameMode, slowMode } = uiStore.snapshot;
       localStorage.setItem('cd_assists_v1', JSON.stringify({
-        warning, distanceHint, laneAssist, reducedMotion, bgm, itemSfx, gameMode, slowMode, slowModeCustom, vehicle: session.preferredVehicle,
+        warning, distanceHint, laneAssist, reducedMotion, bgm, itemSfx, gameMode, slowMode, slowModeCustom,
+        vehicle: garageModel(session.preferredVehicle),
       }));
     } catch { /* storage is optional */ }
   };
