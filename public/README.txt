@@ -13,7 +13,7 @@ C 切换视角，E 按喇叭，警车按 H 可鸣笛让道。Esc 暂停，手动
 M 开关音乐，N 开关道具音效。触屏可横竖屏驾驶，左手控制方向，右手加速和制动。
 道具栏有三格，Q 切换，F 使用。接近目标后用磁力拖网，后车逼近时用香蕉油污弹。
 连续逆行 2 公里会被逮捕，碰撞巡逻警车立即结束本局，金钟罩也无法豁免。
-首页可选经典轿车、警车、小米 SU7、尊界 V800、面包车和渣土重卡。车型表现均为游戏设定。
+首页可选轩逸经典、小米 SU7、尊界 V800 和渣土重卡。可在车库为轩逸换上警用涂装。车型表现均为游戏设定。
 车损和爆胎可以在右侧快修道处理。
 5 km 起每 10 km 一站，进入绿色通道后保持顺行，车速不超过 120 km/h，连续通过维修区 1 秒。
 10、20、30 km 右侧出口可结算。留在主路进入黄昏、湿滑雨夜、极光无尽路段。
@@ -27,7 +27,7 @@ Use C for cameras, E for the horn, H for the police siren, Esc to pause, Space f
 M toggles music. N toggles item sounds. On touchscreens steer on the left and use the pedals on the right.
 Use Q to change slots and F to fire. The grapple net stops targets up ahead. Drop a banana slick behind you.
 Driving against traffic for 2 km or hitting a patrol car ends the run, even with the shield up.
-Choose a sedan, police cruiser, SU7, V800, minivan or dump truck. Vehicle traits are fictional.
+Choose the Sylphy Classic, SU7, V800 or dump truck. Select the police livery for the Sylphy in the garage. Vehicle traits are fictional.
 Use a pit stop to repair body damage and tires.
 From 5 km, look for a green bay on the right every 10 km. Stay in its service zone for one second,
 moving forward at 120 km/h or less. Taking service breaks your combo.

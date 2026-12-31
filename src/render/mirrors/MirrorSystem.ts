@@ -44,7 +44,7 @@ export class MirrorSystem {
   );
   private readonly rects = [new THREE.Vector4(),new THREE.Vector4(),new THREE.Vector4()];
   private readonly viewport = new THREE.Vector2();
-  readonly sideFeed: THREE.ShaderMaterial;
+  readonly cabinFeed: THREE.ShaderMaterial;
 
   private slots: MirrorSlots = { left: null, center: null, right: null };
   private canvasRect: CachedRect | null = null;
@@ -163,27 +163,34 @@ export class MirrorSystem {
     this.blitMaterial.uniforms.centerMap!.value = this.channels[0]!.target.texture;
     this.blitMaterial.uniforms.leftMap!.value = this.channels[1]!.target.texture;
     this.blitMaterial.uniforms.rightMap!.value = this.channels[2]!.target.texture;
-    // 车门上的实体镜面采样对应侧镜。共用现有离屏目标，避免额外两次场景绘制。
-    this.sideFeed = new THREE.ShaderMaterial({
+    // 轩逸三块镜面共用一个网格。局部 X 只选镜头，采样位置由各自的 GLB UV 决定。
+    this.cabinFeed = new THREE.ShaderMaterial({
       uniforms: {
+        center: {value:this.channels[0]!.target.texture},
         left: {value:this.channels[1]!.target.texture},
         right: {value:this.channels[2]!.target.texture},
       },
       vertexShader: `
-        varying vec3 mirrorUV;
+        varying vec2 mirrorUV;
+        flat varying int channel;
         void main() {
-          float l = step(0.,position.x);
-          mirrorUV = vec3((position.x + mix(1.04,-.86,l))/.18, (position.y-.95)/.10, l);
+          channel = abs(position.x) < .5 ? 0 : (position.x > 0. ? 1 : 2);
+          // GLB 的 UV 原点在左上角。垂直转换到渲染目标，水平做镜像。
+          mirrorUV = 1. - uv;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
         }
       `,
       fragmentShader: `
+        uniform sampler2D center;
         uniform sampler2D left;
         uniform sampler2D right;
-        varying vec3 mirrorUV;
+        varying vec2 mirrorUV;
+        flat varying int channel;
         void main() {
-          vec2 st = clamp(mirrorUV.xy, 0., 1.);
-          gl_FragColor = mirrorUV.z > .5 ? texture2D(left,st) : texture2D(right,st);
+          vec2 st = clamp(mirrorUV, 0., 1.);
+          vec4 col = channel == 0 ? texture2D(center,st) :
+            channel == 1 ? texture2D(left,st) : texture2D(right,st);
+          gl_FragColor = vec4(col.rgb*vec3(.91,.96,1.), 1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
@@ -377,6 +384,6 @@ export class MirrorSystem {
     this.blitMaterial.dispose();
     this.outline.geometry.dispose();
     this.outline.material.dispose();
-    this.sideFeed.dispose();
+    this.cabinFeed.dispose();
   }
 }

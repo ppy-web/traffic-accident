@@ -25,7 +25,7 @@ function utilityRim(spec: VehicleSpec, reduced: boolean) {
 }
 
 function rim(spec: VehicleSpec, reduced: boolean) {
-  if (spec.id === 'minivan' || spec.id === 'heavy-truck') return utilityRim(spec, reduced);
+  if (spec.id === 'heavy-truck') return utilityRim(spec, reduced);
   const r = spec.wheelRadius;
   const mpv = spec.id === 'v800';
 

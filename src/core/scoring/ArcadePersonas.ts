@@ -14,7 +14,6 @@ const tiers = {
   vintageSprint: 'S', fullCombo: 'S', parcel: 'A', reverseReader: 'A',
   twoDirections: 'A', marketDay: 'A', gapKeeper: 'A',
   bulldozer: 'S', gravelRun: 'A',
-  tofuRun: 'S', expressCargo: 'A',
   eagleEye: 'A', ironJudge: 'S', bountyHunter: 'A', lastRamp: 'A',
 } as const;
 
@@ -43,7 +42,7 @@ export function isPersonaId(value: unknown): value is PersonaId {
 
 type PersonaInput = Pick<Result,
   'distanceMeters' | 'damagePct' | 'avoidedCount' | 'collisionCount' | 'lastImpact' |
-  'topSpeedKmh' | 'avgSpeedKmh' | 'highSpeedSec' | 'nearMissCount' | 'driftPassCount' | 'maxCombo' | 'rogueClearedCount' |
+  'topSpeedKmh' | 'avgSpeedKmh' | 'highSpeedSec' | 'nearMissCount' | 'maxCombo' | 'rogueClearedCount' |
   'vehicle' | 'highlights' | 'captureCount' | 'validHitCount' | 'exitedAt'
 > & Partial<Pick<Result, 'reason' | 'incidents'>>;
 
@@ -83,8 +82,6 @@ export function pickArcadePersona(r: PersonaInput): ArcadePersona {
   }
   if (vehicle === 'heavy-truck' && rogue >= 4) return persona('bulldozer');
   if (vehicle === 'heavy-truck' && distance >= 2000 && clean) return persona('gravelRun');
-  if (vehicle === 'minivan' && (r.driftPassCount ?? 0) > 0) return persona('tofuRun');
-  if (vehicle === 'minivan' && (near >= 2 || distance >= 2000)) return persona('expressCargo');
   if (captures >= 2) return persona('ironJudge');
   if (captures) return persona('bountyHunter');
   if (hits >= 3) return persona('eagleEye');

@@ -36,7 +36,7 @@
 
 `public/assets/billboards/` 的 GX API、dsh-xiaomi-tts 和奶蛙集团海报以用户提供的素材为参考，由 OpenAI 图像生成工具制作，并转为适合游戏加载的 WebP；素材及其中品牌、角色的权利归相应权利人所有。
 
-车库列表的七张缩略图由项目车辆渲染。其中 `sedan-v1.webp` 和 `police.webp` 使用同一个玩家轿车模型和两种外观。
+车库列表的五张缩略图由项目车辆渲染。其中 `sedan-v1.webp` 和 `police.webp` 使用同一个玩家轿车模型和两种外观。
 
 ## 3. 字体资产
 

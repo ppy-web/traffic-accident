@@ -87,6 +87,11 @@ function read(raw: string | null): Records {
         !(best.score === null || (nonnegative(best.score) && best.score <= 100)) ||
         !(best.funScore === undefined || nonnegative(best.funScore)) || !validJudge(best) ||
         !nonnegative(best.distanceMeters) || !nonnegative(best.avoided)) return blank();
+    // 旧版车型或称号下线后只去掉失效标签，仍按原规则校验并保留成绩。
+    for (const item of recent) {
+      if (typeof item?.vehicle === 'string' && !isPlayerVehicle(item.vehicle)) delete item.vehicle;
+      if (typeof item?.personaId === 'string' && !isPersonaId(item.personaId)) delete item.personaId;
+    }
     return { version, best, recent: recent.filter(valid).slice(0,10) };
   } catch { return blank(); }
 }

@@ -32,7 +32,6 @@ export class ArcadeRewards {
   private topSpeedKmh = 0;
   private highSpeedSec = 0;
   private nearMissCount = 0;
-  private driftPassCount = 0;
   private rogueClearedCount = 0;
   private validHitCount = 0;
   private captureCount = 0;
@@ -50,7 +49,7 @@ export class ArcadeRewards {
     this.speedMult = 1.0;
     this.topSpeedKmh = 0;
     this.highSpeedSec = 0;
-    this.nearMissCount = this.driftPassCount = 0;
+    this.nearMissCount = 0;
     this.rogueClearedCount = 0;
     this.validHitCount = 0;
     this.captureCount = 0;
@@ -71,7 +70,6 @@ export class ArcadeRewards {
     playerX: number,
     traffic: readonly TrafficCar[],
     arcade: boolean,
-    drifting = false,
   ): void {
     if (speedKmh > this.topSpeedKmh) this.topSpeedKmh = speedKmh;
     if (speedKmh >= 240) this.highSpeedSec += h;
@@ -123,8 +121,7 @@ export class ArcadeRewards {
           if (simTime - prevAt > 2.5) {
             this.nearMissed.set(car.id, simTime);
             this.nearMissCount++;
-            if (drifting) this.driftPassCount++;
-            this.triggerPopup(drifting ? 'bonusDriftPass' : 'bonusNearMiss', drifting ? 225 : 90, simTime, 'nearMiss', true);
+            this.triggerPopup('bonusNearMiss', 90, simTime, 'nearMiss', true);
           }
         }
       }
@@ -211,7 +208,6 @@ export class ArcadeRewards {
       topSpeedKmh: Math.round(this.topSpeedKmh),
       highSpeedSec: Number(this.highSpeedSec.toFixed(1)),
       nearMissCount: this.nearMissCount,
-      driftPassCount: this.driftPassCount,
       rogueClearedCount: this.rogueClearedCount,
       validHitCount: this.validHitCount,
       captureCount: this.captureCount,
@@ -238,7 +234,6 @@ export class ArcadeRewards {
     this.topSpeedKmh = s.topSpeedKmh;
     this.highSpeedSec = s.highSpeedSec;
     this.nearMissCount = s.nearMissCount;
-    this.driftPassCount = s.driftPassCount ?? 0;
     this.rogueClearedCount = s.rogueClearedCount;
     this.validHitCount = s.validHitCount ?? 0;
     this.captureCount = s.captureCount ?? 0;

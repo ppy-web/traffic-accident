@@ -61,7 +61,6 @@ export interface ArcadeStats {
   topSpeedKmh: number;
   highSpeedSec: number;
   nearMissCount: number;
-  driftPassCount?: number;
   rogueClearedCount: number;
   popup: RewardPopup | null;
 }
@@ -165,6 +164,5 @@ export interface Result extends JudgeSummary {
   highSpeedSec?: number;
   maxCombo?: number;
   nearMissCount?: number;
-  driftPassCount?: number;
   rogueClearedCount?: number;
 }

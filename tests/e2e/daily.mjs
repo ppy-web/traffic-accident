@@ -67,7 +67,7 @@ try {
   const records = await get('cd_records_v1');
   await click('[data-vehicle=su7]');
   await click('#btn-daily');
-  assert.equal(await page.locator('[data-vehicle]:disabled').count(), 6);
+  assert.equal(await page.locator('[data-vehicle]:disabled').count(), 4);
   assert.equal((await today()).attempts, 0);
   assert.equal(await get('cd_daily_v1'), null);
   await click('#btn-item-sfx');
@@ -162,7 +162,7 @@ try {
   assert.equal((await today()).day, '20261227');
   const next = await begin('#btn-restart');
   assert.equal(next.seed, 20261228);
-  assert.equal(next.vehicle, 'minivan');
+  assert.equal(next.vehicle, 'v800');
   assert.equal((await today()).attempts, 1);
   await end();
   await click('#btn-result-home');

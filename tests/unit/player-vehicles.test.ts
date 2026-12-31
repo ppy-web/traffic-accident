@@ -96,20 +96,6 @@ describe('倒车、调头与逆行执法', () => {
     expect(pickArcadePersona(report).id).toBe('comeback');
   });
 
-  it('27 号拉力赛车可正常起步、转向、刹车和结算', async () => {
-    await start('rally27');
-    clearCenterLane();
-    const moving = drive(3, gas);
-    const speed = moving.pose.speedKmh;
-    expect(speed).toBeGreaterThan(45);
-    expect(moving.pose.wheels).toHaveLength(4);
-    expect(moving.pose.wheels.every(w => w.inContact)).toBe(true);
-    const turn = drive(.18, { ...gas, steer: .5 });
-    expect(Math.abs(turn.pose.wheels[0]!.steering)).toBeGreaterThan(.01);
-    expect(drive(.8, brake).pose.speedKmh).toBeLessThan(speed);
-    expect(sim.endDrive().vehicle).toBe('rally27');
-  });
-
   it('车头朝后挂 R 顺行不计逆行，逆行跨过浮动原点也要到 2 公里才逮捕', async () => {
     await start('su7');
     clearCenterLane();
@@ -225,6 +211,11 @@ describe('巡逻警车', () => {
 });
 
 describe('车型差异', () => {
+  it('只提供四款车身和轩逸的警用驾驶配置', () => {
+    expect(Object.keys(PLAYER_VEHICLES).sort()).toEqual(['heavy-truck', 'police', 'sedan-v1', 'su7', 'v800']);
+    expect(isPlayerVehicle('retired')).toBe(false);
+  });
+
   it('经典轿车直道实际极速 180，SU7 在同车速下转向响应更快，换车重置物理状态', async () => {
     await start('sedan-v1', 80);
     clearCenterLane(2);

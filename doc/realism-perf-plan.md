@@ -35,7 +35,7 @@ flowchart LR
 | **光照与环境反射** | [Landscape.ts](../src/render/views/Landscape.ts) 全天候仅生成 1 张白昼 `PMREM`；白天 `ambient=0.91`、`env=1.12` 偏高且太阳偏白高仰角 | 白天发灰发平、立体感弱；黄昏/雨夜/极光里车漆与玻璃仍在反射灰暗的白天蓝天 |
 | **干湿路面材质** | [Pavement.ts](../src/render/views/Pavement.ts) 使用固定标量 `roughness=0.855`；[HighwayView.ts](../src/render/views/HighwayView.ts) 雨天仅全局降粗糙度并染蓝 | 干路缺轮辙抛光光泽，标线过于数码平滑；雨夜整条路像均匀涂油的蓝塑料，缺水洼质感与车灯/路灯拉长倒影 |
 | **无光照物体穿帮** | 树木（[Terrain.ts](../src/render/views/Terrain.ts)）、隧道内壁（[Scenery.ts](../src/render/views/Scenery.ts)）、高速路牌（[RoadFurniture.ts](../src/render/views/RoadFurniture.ts)）均用 `MeshBasicMaterial({ toneMapped: false })` | 树木像纸片、不吃阳光方向；雨夜和极光中绿色高速龙门牌亮得像巨型发光 LED 电视 |
-| **交通车与自车质感** | [TrafficView.ts](../src/render/views/TrafficView.ts) 的 `batches[1]` 与 [TrafficModels.ts](../src/render/views/TrafficModels.ts) 的 `truckBodies` 用默认 `MeshStandardMaterial`（Three.js 默认 `roughness=1.0`）；[UtilityBodies.ts](../src/render/views/vehicles/UtilityBodies.ts) 色块偏干净 | NPC 车辆玻璃、轮毂、镀铬全成“100% 哑光泥塑”；重卡与面包车近看偏积木塑料；自车底盘接触阴影外圈溢出过宽 |
+| **交通车与自车质感** | [TrafficView.ts](../src/render/views/TrafficView.ts) 的 `batches[1]` 与 [TrafficModels.ts](../src/render/views/TrafficModels.ts) 的 `truckBodies` 用默认 `MeshStandardMaterial`（Three.js 默认 `roughness=1.0`）；[UtilityBodies.ts](../src/render/views/vehicles/UtilityBodies.ts) 色块偏干净 | NPC 车辆玻璃、轮毂、镀铬全成“100% 哑光泥塑”；重卡近看偏积木塑料；自车底盘接触阴影外圈溢出过宽 |
 | **驾驶舱内饰** | [CarView.ts](../src/render/views/CarView.ts) 与 [SedanRig.ts](../src/render/views/SedanRig.ts) 仪表台/A 柱接近纯黑平面，缺皮革微粒与屏幕微光反照 | 驾驶舱下半部分层次发闷，缺少真车内饰与前风挡边界的真实质感 |
 | **建筑与隧道细节** | [Scenery.ts](../src/render/views/Scenery.ts) 高楼 `facade()` 仅 256×512 且无夜间亮灯；[Crossings.ts](../src/render/views/Crossings.ts) 隧道消防箱是纯红白方块、顶灯无光晕 | 城郊高楼重复单调、夜景死黑；隧道缺少反光瓷砖、排烟熏黑与灯具光晕层次 |
 | **隐藏性能浪费** | [Terrain.ts](../src/render/views/Terrain.ts) 每块 60 丛低矮灌木 + 24 棵树全开 `castShadow` + `alphaTest` 写 2048 阴影图；[Landscape.ts](../src/render/views/Landscape.ts) 阴影视锥 `52×52` 偏松；三面后视镜重复绘制部分非必要细节 | Intel UHD 1080p Q3 约 46 FPS（P95 36 ms），大量 GPU 时间浪费在看不见的阴影与镜面冗余绘制上 |
@@ -120,7 +120,7 @@ flowchart LR
 
 ### 阶段 M3：全车材质精修、底盘接地感与沉浸驾驶舱
 
-**目标**：消除交通车“哑光泥塑感”与工程车“干净积木感”，升级六款自车的漆面微闪、接地阴影与驾驶舱高级质感。
+**目标**：消除交通车“哑光泥塑感”与工程车“干净积木感”，升级四款自车的漆面微闪、接地阴影与驾驶舱高级质感。
 
 **主要涉及文件**：
 - `src/render/views/TrafficView.ts`
@@ -142,7 +142,7 @@ flowchart LR
 2. **全车清漆微闪、底部路尘 AO 与精准接地阴影**：
    - `BodyDamage.ts` & `PaintReflections.ts`：
      - 在 `BodyDamage.ts` 既有的统一着色器中追加两项零 Draw Call 细节：
-       1. **底盘路尘与自遮蔽渐变**：按车身局部高度 `bodyPoint.y` 在离地 0–32 cm 范围内柔和压暗并微升粗糙度（`roughness +0.16`），让轿车、SU7、V800、面包车、渣土重卡车底裙边与保险杠下沿都有真实接地厚重感；
+       1. **底盘路尘与自遮蔽渐变**：按车身局部高度 `bodyPoint.y` 在离地 0–32 cm 范围内柔和压暗并微升粗糙度（`roughness +0.16`），让轿车、SU7、V800、渣土重卡车底裙边与保险杠下沿都有真实接地厚重感；
        2. **车漆金属微闪（Micro-Flake Sparkle）**：仅在 `Coachwork` 且近距镜头（距离衰减防闪烁）叠加细腻的高频颗粒清漆微闪。
      - 扩展 `PaintReflections.ts` 接入当前天气权重 Uniform（`uDusk`、`uNight`、`uAurora`），使车身倒影的树带、护栏和天空光带色调随阶段自然变化，并加入雨夜高杆路灯掠过车顶的柔和流光条。
    - `UtilityBodies.ts`：为渣土重卡绿色防尘篷布生成程序化**斜纹帆布纹理与细微褶皱**，给翻斗箱加轻微金属漆使用痕迹，去掉玩具塑料感。
@@ -262,7 +262,7 @@ npm run test:perf -- chrome rain
 要求：
 1. 仅修改 M3 列出的渲染层文件（严禁修改 src/core/）。
 2. 修复 TrafficView 与 TrafficModels 中默认 roughness=1.0 导致的哑光泥塑问题（拆出光泽件与哑光件批次，严格控制仅新增极少 Draw Call）；在 BodyDamage 与 PaintReflections 中统一加入低成本底部路尘 AO、清漆近距微闪与多时段反射着色；为渣土重卡篷布添加程序化织纹；收紧玩家底盘接触阴影；为驾驶舱添加程序化皮革颗粒贴图、屏幕环境微光与极淡前风挡 Fresnel，并同步润色 Showroom 展台。
-3. 保证车损变形、六款车型切换、回放拖动与战绩卡导出（Showroom.capture）完全正常。
+3. 保证车损变形、四款车型切换、回放拖动与战绩卡导出（Showroom.capture）完全正常。
 4. 完成后依次运行并确保全部通过：
    - npm run typecheck
    - npm run lint

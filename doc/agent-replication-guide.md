@@ -127,7 +127,7 @@
 │  │  ├─ physics/DriveControls.ts     倒挡状态机、尊界 V800 断刹与高速摇摆逻辑
 │  │  ├─ physics/PhysicsAdapter.ts    物理抽象接口与快照/碰撞类型
 │  │  ├─ physics/RapierAdapter.ts     Rapier 0.21 射线车辆、动态货物、运动学车流、快照恢复
-│  │  ├─ traffic/VehicleKinds.ts      9 种车种参数与路段配比
+│  │  ├─ traffic/VehicleKinds.ts      8 种车种参数与路段配比
 │  │  ├─ traffic/TrafficSystem.ts     IDM 跟车、简化 MOBIL 变道、摇摆、高抛/撞偏反馈、雾外回收
 │  │  ├─ scenarios/types.ts           ScenarioDef / ScenarioInstance / TrafficOverride / WorldQuery
 │  │  ├─ scenarios/DifficultyCurve.ts 按已完成险情数提升车流上限与缩短最小间隔
@@ -307,14 +307,13 @@ stateDiagram-v2
   - 对向（`-X` 侧）：`-getForwardLaneCenterX(lane)`。
 - 生物群系循环：`BIOMES = ['plain', 'mountain', 'suburb']`，每段长 `BIOME_LENGTH = 4 * 200 = 800 m`（总循环 2400 m = 12 个路块）。全部按绝对里程 `s` 取样，边界 200 m 用 smoothstep 混合权重。
 
-### 5.4 车流与 9 种车种（`TrafficSystem.ts` + `VehicleKinds.ts`）
+### 5.4 车流与 8 种车种（`TrafficSystem.ts` + `VehicleKinds.ts`）
 
 | `kind` | 尺寸 L×W×H (m) | 巡航 km/h | 允许车道 | 天生违规 `innateRogue` | 轻型 `lightTarget` | 正义清理基础分 / 轻损% |
 | --- | --- | --- | --- | :---: | :---: | --- |
 | `police` | 4.4×1.82×1.52 | 72 | `[3]` | 否 | 否 | 执法车，不可撞飞，触碰立即结束 |
 | `sedan` | 4.4×1.82×1.44 | 82–118 | `[0,1,2]` | 否 | 否 | 320 / 3% |
 | `suv` | 4.72×1.96×1.76 | 98–130 | `[0,1]` | 否 | 否 | 320 / 3% |
-| `van` | 4.35×1.72×1.96 | 78–102 | `[1,2]` | 否 | 否 | 340 / 3% |
 | `truck` | 8.17×2.34×2.76 | 72–92 | `[1,2]` | 否 | 否 | 360 / 4%（唯一可掉货车） |
 | `bus` | 10.6×2.52×3.35 | 80–96 | `[1,2]` | 否 | 否 | 380 / 4% |
 | `etrike` | 2.65×1.24×1.56 | 26–40 | `[2,3]` | **是** | **是** | 280 / 2%（横向摇摆 0.24 m） |

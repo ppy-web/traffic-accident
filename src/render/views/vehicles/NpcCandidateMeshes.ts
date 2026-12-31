@@ -4,12 +4,11 @@ import type { PlayerVehicle } from '../../../core/types';
 import type { TrafficCar } from '../../../core/traffic/TrafficSystem';
 import { buildNpcCandidateCoachwork } from './PlayerBody';
 
-export type NpcCandidateModel = 'su7' | 'v800' | 'minivan' | 'heavy-truck';
+export type NpcCandidateModel = 'su7' | 'v800' | 'heavy-truck';
 
 export const NPC_CANDIDATE_MODELS: readonly NpcCandidateModel[] = [
   'su7',
   'v800',
-  'minivan',
   'heavy-truck',
 ] as const;
 
@@ -29,11 +28,10 @@ export interface NpcCandidateMetrics {
 const MODEL_METRICS: Record<NpcCandidateModel, NpcCandidateMetrics> = {
   su7: { width: 1.96, length: 5.42, height: 1.47, tailY: 0.87, tailXRatio: 0.34 },
   v800: { width: 2.0, length: 5.5, height: 1.95, tailY: 1.02, tailXRatio: 0.4 },
-  minivan: { width: 1.76, length: 4.42, height: 2.13, tailY: 0.8, tailXRatio: 0.42 },
   'heavy-truck': { width: 2.4, length: 7.74, height: 3.29, tailY: 0.93, tailXRatio: 0.36 },
 };
 
-const SEDAN_POOL: readonly NpcCandidateModel[] = ['su7', 'v800', 'minivan'] as const;
+const SEDAN_POOL: readonly NpcCandidateModel[] = ['su7', 'v800'] as const;
 const MAX_PER_MODEL = 24;
 
 export function candidateMetrics(model: NpcCandidateModel, scale: number): NpcCandidateMetrics {
@@ -59,7 +57,7 @@ export function resolveNpcCandidate(
 ): NpcCandidateAssignment | null {
   if (car.boss) return null;
   const kind = car.kind ?? (car.truck ? 'truck' : 'sedan');
-  if (kind !== 'sedan' && kind !== 'suv' && kind !== 'van' && kind !== 'truck') return null;
+  if (kind !== 'sedan' && kind !== 'suv' && kind !== 'truck') return null;
 
   const h = (Math.imul(car.id, 2654435761) >>> 0) % 100;
 
@@ -67,16 +65,6 @@ export function resolveNpcCandidate(
     // 保留 50% 货车为经典载货平板车（且 h < 35 自然保留初始中道载货车 id=13），其余替换为工程渣土重卡
     if (playerVehicle !== 'heavy-truck' && h >= 35 && h < 85) {
       return { model: 'heavy-truck', scale: 1.0 };
-    }
-    return null;
-  }
-
-  if (kind === 'van') {
-    if (playerVehicle !== 'minivan' && h < 62) {
-      return { model: 'minivan', scale: 0.98 };
-    }
-    if (playerVehicle !== 'v800' && h >= 62 && h < 82) {
-      return { model: 'v800', scale: 0.84 };
     }
     return null;
   }
@@ -97,7 +85,7 @@ export function resolveNpcCandidate(
   if (!pool.length) return null;
   const pickIdx = (Math.imul(car.id, 2246822519) >>> 16) % pool.length;
   const model = pool[pickIdx]!;
-  const scale = model === 'minivan' ? 0.98 : model === 'su7' ? 0.86 : 0.85;
+  const scale = model === 'su7' ? 0.86 : 0.85;
   return { model, scale };
 }
 
@@ -123,7 +111,7 @@ function lowWheel(r: number, w: number, x: number, z: number, rimHex: number): T
   ];
 }
 
-/** 远景与三面后视镜专用的极简高辨识剪影（约 180~260 三角形），保留四款候选车的标志配色与比例。 */
+/** 远景与三面后视镜专用的极简高辨识剪影（约 180~260 三角形），保留候选车的标志配色与比例。 */
 export function buildLowCandidateGeometry(model: NpcCandidateModel): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   if (model === 'su7') {
@@ -151,20 +139,6 @@ export function buildLowCandidateGeometry(model: NpcCandidateModel): THREE.Buffe
         lowBox(0.26, 0.16, 0.08, 0xf2fbff, s * 0.78, 0.98, -2.72),
       );
       for (const z of [-1.86, 1.7]) parts.push(...lowWheel(0.409, 0.25, s * 0.84, z, 0xe4e2dc));
-    }
-  } else if (model === 'minivan') {
-    parts.push(
-      lowBox(1.74, 0.78, 4.36, 0x138c88, 0, 0.72, 0),
-      lowBox(1.68, 0.84, 3.84, 0xffedc2, 0, 1.54, 0.18),
-      lowBox(1.7, 0.56, 3.55, 0x182b39, 0, 1.52, 0.18),
-      lowBox(1.48, 0.07, 2.2, 0xacb6ba, 0, 2.04, 0.24),
-    );
-    for (const s of [-1, 1]) {
-      parts.push(
-        lowBox(0.2, 0.46, 0.08, 0xc51824, s * 0.73, 0.82, 2.19),
-        lowBox(0.28, 0.2, 0.08, 0xeef9ff, s * 0.67, 0.79, -2.19),
-      );
-      for (const z of [-1.36, 1.36]) parts.push(...lowWheel(0.328, 0.22, s * 0.738, z, 0xbfc4c1));
     }
   } else {
     // heavy-truck（橙黄工程渣土自卸重卡）
@@ -222,7 +196,7 @@ export class NpcCandidateMeshes {
   private readonly batches = new Map<NpcCandidateModel, CandidateBatch>();
   private readonly color = new THREE.Color();
 
-  /** 在启动加载阶段一次性预烘焙全部 4 款候选车轻量几何，避免行驶中首次出现卡顿。 */
+  /** 在启动加载阶段一次性预烘焙全部候选车轻量几何，避免行驶中首次出现卡顿。 */
   warm(): void {
     for (const model of NPC_CANDIDATE_MODELS) {
       this.ensureBatch(model);

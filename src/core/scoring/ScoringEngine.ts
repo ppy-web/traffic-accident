@@ -100,7 +100,6 @@ export function scoreSession(input: ScoreInput): Result {
         highSpeedSec: input.arcadeStats.highSpeedSec,
         maxCombo: input.arcadeStats.maxCombo,
         nearMissCount: input.arcadeStats.nearMissCount,
-        driftPassCount: input.arcadeStats.driftPassCount,
         rogueClearedCount: input.arcadeStats.rogueClearedCount,
       }
     : {

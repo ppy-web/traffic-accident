@@ -151,7 +151,6 @@ export class TrafficSystem {
         let fwdSpeed = speed;
         if (arcade && rng && !defaultTruck) {
           if (lane === 0 && i === 0) fwdKind = 'suv';
-          else if (lane === 1 && i === 2) fwdKind = 'van';
           else if (lane === 2 && i === 0) {
             fwdKind = 'bus';
             fwdSpeed = 88;
@@ -245,7 +244,7 @@ export class TrafficSystem {
    * 碰撞反馈：路人车与巡逻警车被撞都不会纹丝不动！
    * - 巡逻警车：轻微剐蹭时摇晃偏离并保留继续行驶；高速重撞则高抛翻滚撞飞
    * - 大车（货车/大客车）：沉重撞偏离路线、车身剧烈摇晃并开启双闪急刹
-   * - 小车（轿车/SUV/面包车）：高速碰撞直接翻滚撞飞，低速轻擦则大幅甩尾偏离路线
+   * - 小车（轿车/SUV）：高速碰撞直接翻滚撞飞，低速轻擦则大幅甩尾偏离路线
    */
   reactToImpact(
     carId: number,

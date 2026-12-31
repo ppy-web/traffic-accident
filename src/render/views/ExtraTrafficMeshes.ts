@@ -89,33 +89,6 @@ function buildEbikeGeometry(): THREE.BufferGeometry {
   return mergeGeometries(p);
 }
 
-/** 五菱风格面包车：银白高顶方盒子、短车头、行李架 */
-function buildVanGeometry(): THREE.BufferGeometry {
-  const p: THREE.BufferGeometry[] = [];
-  p.push(coloredBox(1.66, 0.82, 4.18, 0xd8dfe3, 0, 0.68, 0));
-  p.push(coloredBox(1.56, 0.82, 3.35, 0xe8eef2, 0, 1.48, 0.32));
-  p.push(coloredBox(1.58, 0.72, 0.56, 0xd8dfe3, 0, 1.38, -1.62, 0.36)); // 斜风挡底座
-  p.push(coloredBox(1.60, 0.52, 3.24, 0x1e2c38, 0, 1.46, 0.34)); // 侧窗与后窗
-  p.push(coloredBox(1.48, 0.50, 0.12, 0x1e2c38, 0, 1.42, -1.78, 0.34)); // 前挡风
-  // 车顶行李架
-  for (const s of [-0.62, 0.62]) p.push(coloredBox(0.05, 0.07, 2.4, 0x37474f, s, 1.94, 0.42));
-  // 前后保险杠与格栅
-  p.push(coloredBox(1.68, 0.24, 0.14, 0x263238, 0, 0.34, -2.08));
-  p.push(coloredBox(1.68, 0.24, 0.14, 0x263238, 0, 0.34, 2.08));
-  p.push(coloredBox(0.92, 0.18, 0.06, 0x182026, 0, 0.66, -2.10));
-  for (const s of [-0.62, 0.62]) {
-    p.push(coloredBox(0.26, 0.16, 0.08, 0xeef9ff, s, 0.70, -2.09));
-    p.push(coloredBox(0.20, 0.32, 0.07, 0xb71c1c, s, 0.78, 2.09));
-  }
-  for (const s of [-0.76, 0.76]) {
-    for (const z of [-1.28, 1.24]) {
-      p.push(coloredCyl(0.30, 0.30, 0.20, 12, 0x15181c, s, 0.30, z));
-      p.push(coloredCyl(0.17, 0.17, 0.21, 10, 0x90a4ae, s, 0.30, z));
-    }
-  }
-  return mergeGeometries(p);
-}
-
 /** 高速大客车：修长高大、蓝白涂装、整排暗色客窗、车顶空调机组 */
 function buildBusGeometry(): THREE.BufferGeometry {
   const p: THREE.BufferGeometry[] = [];
@@ -187,7 +160,7 @@ function buildTractorGeometry(): THREE.BufferGeometry {
 }
 
 export type ExtraKind = Exclude<VehicleKind, 'sedan' | 'truck' | 'police'>;
-const EXTRA_KINDS: readonly ExtraKind[] = ['etrike', 'ebike', 'van', 'bus', 'suv', 'tractor'] as const;
+const EXTRA_KINDS: readonly ExtraKind[] = ['etrike', 'ebike', 'bus', 'suv', 'tractor'] as const;
 const MAX_PER_KIND = 24;
 
 /**
@@ -198,7 +171,7 @@ export class ExtraTrafficMeshes {
   readonly root = new THREE.Group();
   private readonly batches: Record<ExtraKind, THREE.InstancedMesh>;
   private readonly counts: Record<ExtraKind, number> = {
-    etrike: 0, ebike: 0, van: 0, bus: 0, suv: 0, tractor: 0,
+    etrike: 0, ebike: 0, bus: 0, suv: 0, tractor: 0,
   };
   private readonly signalLights: THREE.InstancedMesh;
   private signalCount = 0;
@@ -210,7 +183,6 @@ export class ExtraTrafficMeshes {
     this.batches = {
       etrike: this.makeBatch(buildEtrikeGeometry(), mat),
       ebike: this.makeBatch(buildEbikeGeometry(), mat),
-      van: this.makeBatch(buildVanGeometry(), mat),
       bus: this.makeBatch(buildBusGeometry(), mat),
       suv: this.makeBatch(buildSuvGeometry(), mat),
       tractor: this.makeBatch(buildTractorGeometry(), mat),

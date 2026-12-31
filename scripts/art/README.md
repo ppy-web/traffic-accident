@@ -38,15 +38,6 @@ blender -b output/SU7/SU7.blend --python-exit-code 1 --python scripts/art/render
 
 两份游戏模型各有独立的前后轮、卡钳、灯组、玻璃和尾翼节点。移动版减少曲面采样并加宽细光带。选车预览时尾翼升起，驾驶时在 85 至 125 km/h 之间逐渐展开，高速制动时倾角增大。触发速度、倾角和 320 km/h 极速均为玩法参数。车流继续使用原有的程序化外形。
 
-### 27 号拉力赛车
-
-27 号拉力赛车使用仓库中的[原创 Blender 源工程](../../output/Rally-27/Rally-27-Studio.blend)。使用 Blender 5.3 从仓库根目录烘焙车身、灯组和四轮，发布包只需要压缩后的 GLB。
-
-```sh
-blender -b output/Rally-27/Rally-27-Studio.blend --python-exit-code 1 --python scripts/art/export-rally27.py
-npm run sync:manifest
-```
-
 ### 尊界 V800 豪华 MPV
 
 依据[四视图参考](../../ui/car/尊界V800豪华MPV四视图-1.png)、实拍图与 `PLAYER_VEHICLES.v800` 物理挂点在 Blender 5.3 中参数化构建。原厂为曜日金棕双拼（下车身 `Coachwork`、上车身 `Accent`），车库内支持切换官方六款外观配色（曜日金棕、破晓金黑、瑞雪银红、凌云墨白、云水天青、星耀黑），搭配大饼锻造轮毂、竖向星河大灯、竖向锦鲤 OLED 尾灯（`TailKoi` 节点配站内 `public/assets/textures/v800-koi.webp` 贴图，上下为暖红横条灯带）、`MAEXTRO` 拉丝银饰板及米色三排座舱。
@@ -61,17 +52,19 @@ npm run sync:manifest
 
 ### 轩逸·经典与警用涂装
 
-以 [2026 款安心版](../../doc/sylphy-classic-reference.md) 为造型参考，使用 Blender 5.3 从 `scripts/art/sylphy/` 的截面、灯具和轮组参数建模，不依赖照片文件。第一条命令生成 `output/Sylphy/Sylphy-Classic.blend` 和五个角度的预览。游戏继续使用原有玩家轿车资源路径，警用模式在同一模型上切换涂装、警牌和独立灯架。
+以 [2026 款安心版](../../doc/sylphy-classic-reference.md) 为造型参考，使用 Blender 5.3 从 `scripts/art/sylphy/` 的截面、灯具和轮组参数建模，不依赖照片文件。第一条命令在 `output/Sylphy/` 生成 `Sylphy-Classic.blend` 和各机位的 PNG。警用版复用同一模型，在游戏中切换涂装、警牌和独立灯架。
 
 ```sh
-blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-sylphy.py -- front rear side nose back
+blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-sylphy.py -- hero match catalog quarter front rear side nose back
 blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-sylphy.py -- game
 blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-sylphy.py -- mobile
 node scripts/art/render-garage.mjs --sedan
 npm run sync:manifest
 ```
 
-建模以毫米计，车头位于纵向站点 0，向车尾增加，输出原点在车身中点正下方的地面。GLB 车头朝 +Z，进入游戏后由 `SedanRig` 绕 Y 轴转半圈。四轮共享网格，保留独立轮心、转向、卡钳和悬挂。两档均保留车牌、仪表、后视镜 UV 及灯组材质，移动档降低曲面采样并简化格栅与胎纹。
+`match` 按安心版正面实拍估算机位，固定输出 1040 × 752。用 `elevation` 查看正投影，用 `headlamp taillamp wheel` 查看局部。加 `final` 提高采样并将常规机位宽度设为 1920 像素，加 `stats` 打印各网格面数。
+
+建模以毫米计，车头位于纵向站点 0，向车尾增加，输出原点在车身中点正下方的地面。GLB 车头朝 +Z，进入游戏后由 `SedanRig` 绕 Y 轴转半圈。四轮共享网格，保留独立轮心、转向、卡钳和悬挂。两档均保留车牌、仪表、后视镜 UV 及灯组材质，移动档降低曲面采样并简化格栅与胎纹。三块镜面共用 `Mirror` 网格，各自使用完整 UV 区间，按模型局部横坐标选择左、中、右镜头。双圆仪表在游戏中动态绘制，转速按速度和模拟挡位估算。
 
 ### 车流轿车
 
@@ -86,7 +79,7 @@ npm run sync:manifest
 
 ### 车库缩略图
 
-运行 `node scripts/art/render-garage.mjs`，再运行 `npm run sync:manifest`。脚本在临时 Vite 服务中打开 Chrome，复用游戏展台的透明海报渲染，将六款车型及经典轿车警用涂装的七张 340 × 160 WebP 写入 `public/assets/garage/`。重制车辆后检查轮胎、车顶和尾翼是否完整入镜。
+运行 `node scripts/art/render-garage.mjs`，再运行 `npm run sync:manifest`。脚本在临时 Vite 服务中打开 Chrome，复用游戏展台的透明海报渲染，将四款车型及轩逸警用涂装的五张 340 × 160 WebP 写入 `public/assets/garage/`。重制车辆后检查轮胎、车顶和尾翼是否完整入镜。
 
 ## 环境
 

@@ -5,7 +5,6 @@ export type VehicleKind =
   | 'truck'
   | 'etrike'
   | 'ebike'
-  | 'van'
   | 'bus'
   | 'suv'
   | 'tractor'
@@ -16,7 +15,6 @@ export const VEHICLE_KINDS: readonly VehicleKind[] = [
   'truck',
   'etrike',
   'ebike',
-  'van',
   'bus',
   'suv',
   'tractor',
@@ -129,22 +127,6 @@ export const VEHICLE_KIND_SPECS: Record<VehicleKind, VehicleKindSpec> = {
     justiceDamagePct: 1,
     explosiveSmash: true,
   },
-  van: {
-    kind: 'van',
-    length: 4.35,
-    width: 1.72,
-    height: 1.96,
-    cruiseKmh: [78, 102],
-    allowedLanes: [1, 2],
-    innateRogue: false,
-    lightTarget: false,
-    wobbleAmp: 0.05,
-    wobbleFreq: 0.9,
-    smashBonus: 340,
-    smashKey: 'bonusRogue',
-    justiceDamagePct: 3,
-    explosiveSmash: true,
-  },
   bus: {
     kind: 'bus',
     length: 10.6,
@@ -208,7 +190,6 @@ export function indexToKind(idx: number): VehicleKind {
 export function pickArcadeKind(biome: Biome, roll: number, lane: 0 | 1 | 2 | 3, behind: boolean): VehicleKind {
   if (behind) {
     if (roll < 0.35) return 'suv';
-    if (roll < 0.55) return 'van';
     return 'sedan';
   }
   if (lane === 3) {
@@ -217,21 +198,19 @@ export function pickArcadeKind(biome: Biome, roll: number, lane: 0 | 1 | 2 | 3, 
   }
   if (lane === 0) {
     if (roll < 0.38) return 'suv';
-    if (roll < 0.48) return 'van';
     return 'sedan';
   }
   if (lane === 1) {
-    if (roll < 0.16) return 'van';
     if (roll < 0.28) return 'suv';
     if (roll < 0.36) return 'bus';
     if (roll < 0.48) return 'truck';
     return 'sedan';
   }
-  // lane === 2（慢车道）
+  // 慢车道分段填入轿车，保持相同种子下大客车和货车的抽样区间不变。
   if (biome === 'suburb') {
     if (roll < 0.14) return 'etrike';
     if (roll < 0.26) return 'ebike';
-    if (roll < 0.42) return 'van';
+    if (roll < 0.42) return 'sedan';
     if (roll < 0.54) return 'bus';
     if (roll < 0.68) return 'truck';
     return 'sedan';
@@ -240,7 +219,7 @@ export function pickArcadeKind(biome: Biome, roll: number, lane: 0 | 1 | 2 | 3, 
     if (roll < 0.08) return 'tractor';
     if (roll < 0.16) return 'etrike';
     if (roll < 0.22) return 'ebike';
-    if (roll < 0.38) return 'van';
+    if (roll < 0.38) return 'sedan';
     if (roll < 0.52) return 'bus';
     if (roll < 0.68) return 'truck';
     return 'sedan';
@@ -248,7 +227,7 @@ export function pickArcadeKind(biome: Biome, roll: number, lane: 0 | 1 | 2 | 3, 
   // mountain
   if (roll < 0.09) return 'etrike';
   if (roll < 0.15) return 'ebike';
-  if (roll < 0.32) return 'van';
+  if (roll < 0.32) return 'sedan';
   if (roll < 0.48) return 'bus';
   if (roll < 0.68) return 'truck';
   return 'sedan';

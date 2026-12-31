@@ -44,7 +44,7 @@
       "group": "critical",
       "critical": true,
       "licenseId": "project-internal",
-      "bytes": 29399
+      "bytes": 28841
     },
     {
       "id": "locale-en",
@@ -53,7 +53,7 @@
       "group": "critical",
       "critical": true,
       "licenseId": "project-internal",
-      "bytes": 28373
+      "bytes": 27826
     },
     {
       "id": "player-sedan",
@@ -63,7 +63,7 @@
       "critical": false,
       "fallback": "procedural-sedan",
       "licenseId": "project-internal",
-      "bytes": 243256
+      "bytes": 346932
     },
     {
       "id": "player-sedan-mobile",
@@ -73,7 +73,7 @@
       "critical": false,
       "fallback": "procedural-sedan",
       "licenseId": "project-internal",
-      "bytes": 103196
+      "bytes": 150792
     },
     {
       "id": "player-su7",
@@ -119,15 +119,6 @@
       "critical": false,
       "licenseId": "project-internal",
       "bytes": 16370
-    },
-    {
-      "id": "player-rally27",
-      "path": "./assets/models/player-rally27.glb",
-      "type": "gltf",
-      "group": "firstDrive",
-      "critical": false,
-      "licenseId": "project-internal",
-      "bytes": 89852
     },
     {
       "id": "traffic-sedan",
@@ -696,7 +687,7 @@
       "group": "deferred",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 11504
+      "bytes": 11384
     },
     {
       "id": "garage-police",
@@ -705,7 +696,7 @@
       "group": "deferred",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 13312
+      "bytes": 13422
     },
     {
       "id": "garage-su7",
@@ -717,15 +708,6 @@
       "bytes": 10642
     },
     {
-      "id": "garage-rally27",
-      "path": "./assets/garage/rally27.webp",
-      "type": "texture",
-      "group": "deferred",
-      "critical": false,
-      "licenseId": "project-internal",
-      "bytes": 15106
-    },
-    {
       "id": "garage-v800",
       "path": "./assets/garage/v800.webp",
       "type": "texture",
@@ -733,15 +715,6 @@
       "critical": false,
       "licenseId": "project-internal",
       "bytes": 11954
-    },
-    {
-      "id": "garage-minivan",
-      "path": "./assets/garage/minivan.webp",
-      "type": "texture",
-      "group": "deferred",
-      "critical": false,
-      "licenseId": "project-internal",
-      "bytes": 14672
     },
     {
       "id": "garage-heavy-truck",

@@ -22,9 +22,11 @@ const ctx: CombatContext = { x, s: 0, speed: 0, damage: 0, distance: 0, time: 0,
 
 describe('执法身份与记账', () => {
   it('覆盖全部车种及临时肇事者，警车、通缉车优先于普通违规', () => {
-    expect(VEHICLE_KINDS.map(kind => identifyTarget(car(1, 10, { kind })))).toEqual([
-      'civilian', 'civilian', 'intruder', 'intruder', 'civilian', 'civilian', 'civilian', 'intruder', 'police',
-    ]);
+    const roles = VEHICLE_KINDS.map(kind => [kind, identifyTarget(car(1, 10, { kind }))]);
+    expect(Object.fromEntries(roles)).toEqual({
+      sedan: 'civilian', truck: 'civilian', bus: 'civilian', suv: 'civilian',
+      etrike: 'intruder', ebike: 'intruder', tractor: 'intruder', police: 'police',
+    });
     for (const key of ['rogue', 'wrongWay', 'reversing', 'blockade']) {
       expect(identifyTarget(car(1, 10, { [key]: true }))).toBe('rogue');
     }

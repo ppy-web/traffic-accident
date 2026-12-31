@@ -14,12 +14,10 @@ output/*.png
 output/*.mjs
 output/benchmark/
 output/qa/
-# Blender 生成的工程、渲染与对照页。保留拉力车导出所需的源工程。
+# Blender 生成的工程、渲染与对照页。
 output/SU7/
 output/Sylphy/
 output/V800/
-output/Rally-27/*
-!output/Rally-27/Rally-27-Studio.blend
 *.blend[0-9]*
 output/critical-distance-v1.zip
 output/highway-judge-v2.zip

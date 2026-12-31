@@ -33,7 +33,7 @@ interface Model {
   nodes: {name: string; translation?: [number,number,number]; mesh: number}[];
   materials: {name: string}[];
   meshes: {primitives: Primitive[]}[];
-  accessors: {count: number; type: string}[];
+  accessors: {count: number; type: string; min?: number[]; max?: number[]}[];
   extensionsRequired: string[];
   asset: {copyright: string};
 }
@@ -53,26 +53,6 @@ function triangles(model: Model): number {
 }
 
 describe('车模导出与实际挂点', () => {
-  it('27 号赛车合批后保留涂装、独立灯组和物理轮心', () => {
-    const model = readModel('player-rally27');
-    const spec = PLAYER_VEHICLES.rally27;
-    expect(model.extensionsRequired).toContain('KHR_draco_mesh_compression');
-    expect(triangles(model)).toBeLessThan(20_000);
-    expect(model.nodes.map(n => n.name)).toEqual(expect.arrayContaining(['Coachwork', 'Tail', 'Backup', 'Led', 'Glass']));
-    for (const mesh of model.meshes) {
-      expect(mesh.primitives).toHaveLength(1);
-      expect(mesh.primitives[0]!.attributes.COLOR_0).toBeDefined();
-    }
-    const wheels = ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'].map(name => model.nodes.find(n => n.name === name)!);
-    expect(new Set(wheels.map(w => w.mesh)).size).toBe(1);
-    wheels.forEach((wheel, i) => {
-      const [x, y, z] = wheel.translation!;
-      expect(x).toBeCloseTo((i % 2 ? 1 : -1) * spec.wheelTrackHalf);
-      expect(y).toBeCloseTo(spec.wheelRadius);
-      expect(z).toBeCloseTo((i < 2 ? -1 : 1) * spec.wheelBaseHalf);
-    });
-  });
-
   it.each(['player-su7', 'player-su7-mobile'])('%s 对齐新一代 SU7 Max 的前后配、底盘挂点和主动尾翼', name => {
     const model = readModel(name);
     const spec = PLAYER_VEHICLES.su7;
@@ -236,11 +216,12 @@ describe('车模导出与实际挂点', () => {
       v800: 'ruby',
       su7: 'v800_azure',
       'sedan-v1': 'police',
-      minivan: 'cobalt',
+      'heavy-truck': 'cobalt',
+      retired: 'ruby',
     });
     vi.stubGlobal('localStorage', { getItem: () => stored });
     try {
-      expect(loadPaints()).toEqual({ 'sedan-v1': 'police', minivan: 'cobalt' });
+      expect(loadPaints()).toEqual({ 'sedan-v1': 'police', 'heavy-truck': 'cobalt' });
     } finally {
       vi.unstubAllGlobals();
     }
@@ -271,23 +252,38 @@ describe('车模导出与实际挂点', () => {
       const parts = new Map(model.meshes.flatMap(mesh =>
         mesh.primitives.map(p=>[model.materials[p.material]!.name,p] as const)));
       if (player) {
+        const wheelMeshes = wheels.map(w => model.nodes.find(n => n.name === w.name)!.mesh);
+        expect(new Set(wheelMeshes).size).toBe(1);
         for (const [i, wheel] of wheels.entries()) {
           const hub = wheelCenter(DEFAULT_SEDAN_SPEC, i);
           expect(wheel.position.x).toBeCloseTo(-hub.x, 4);
           expect(wheel.position.z).toBeCloseTo(-hub.z, 4);
           expect(wheel.position.y).toBeCloseTo(DEFAULT_SEDAN_SPEC.wheelRadius, 4);
         }
-        for (const key of ['Reverse', 'Trim', 'Lens']) expect(parts.has(key)).toBe(true);
-        expect(car.getObjectByName('Steering_Wheel')).toBeDefined();
-        expect(parts.has('Stop_lamp')).toBe(true);
-        expect(parts.has('Projector')).toBe(true);
+        for (const key of ['Reverse', 'Trim', 'Lens', 'Optics', 'Ruby', 'Chrome', 'Stop_lamp', 'Projector']) {
+          expect(parts.has(key), name + ' ' + key).toBe(true);
+        }
+        // 仅取车漆的包围盒，排除突出的前牌照、车标和轮胎花纹。
+        const bounds = (key: string) => model.accessors[parts.get(key)!.attributes.POSITION!]!;
+        const body = bounds('Coachwork');
+        expect(body.max![2]! - body.min![2]!).toBeCloseTo(DEFAULT_SEDAN_SPEC.chassisSize.length, 4);
+        expect(body.max![1]).toBeCloseTo(1.503, 4);
+        const steering = car.getObjectByName('Steering_Wheel')!.position;
+        expect(steering.x).toBeCloseTo(.365, 4);
+        expect(steering.y).toBeCloseTo(.906, 4);
+        expect(steering.z).toBeCloseTo(.5605, 4);
+        // 左右外镜及内后视镜共用一个材质，按局部横坐标选择三路画面。
+        const mirrors = bounds('Mirror');
+        expect(mirrors.min![0]).toBeLessThan(-.8);
+        expect(mirrors.max![0]).toBeGreaterThan(.8);
+        expect(mirrors.max![1]).toBeGreaterThan(1.25);
         for (const wheel of wheels) {
           const caliper = car.getObjectByName(wheel.name.replace('Wheel_','BrakePad_'));
           expect(caliper?.position.toArray()).toEqual(wheel.position.toArray());
         }
       }
       for (const key of ['Coachwork','Mirror','LED_Red','Glass']) expect(parts.has(key)).toBe(true);
-      for (const key of player ? ['Plate','Screens'] : ['Plate']) {
+      for (const key of player ? ['Plate','Screens','Mirror'] : ['Plate']) {
         const attributes = parts.get(key)!.attributes;
         const uv = model.accessors[attributes.TEXCOORD_0!];
         expect(uv?.type).toBe('VEC2');
@@ -299,6 +295,7 @@ describe('车模导出与实际挂点', () => {
   it('移动版与交通车使用更少的三角形', () => {
     const high = triangles(readModel('player-sedan-draco'));
     const low = triangles(readModel('player-sedan-mobile'));
+    expect(high).toBeLessThan(110_000);
     expect(low).toBeLessThan(high/3);
     expect(triangles(readModel('traffic-sedan'))).toBeLessThan(low);
   });

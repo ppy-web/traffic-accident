@@ -71,6 +71,15 @@ describe('T13 · 本地成绩', () => {
     expect(loaded.recent[0]?.lastType).toBe('suddenBrake');
     expect(storage.getItem('cd_records_v1')).not.toContain('damageAtStart');
   });
+  it('旧车型或称号下线时保留有效成绩并忽略失效标签', () => {
+    const storage = memoryStorage();
+    const db = new RecordsStore(storage);
+    db.finish('old', scoreSession(base), 'official', 100);
+    const saved = db.snapshot;
+    const old = { ...saved.recent[0], vehicle: 'retired', personaId: 'retired' };
+    storage.setItem('cd_records_v1', JSON.stringify({ ...saved, recent: [old, { ...old, score: -1 }] }));
+    expect(new RecordsStore(storage).snapshot).toEqual(saved);
+  });
   it('损坏、拒绝读取或超过配额时仍能在本页保留和查看结算', () => {
     const store = memoryStorage();
     store.setItem('cd_records_v1','{');

@@ -143,8 +143,8 @@ export class SedanRig {
           break;
         case 'Coachwork':
           // 保留 GLB 的原厂白漆，改色和警用贴花由车损材质统一叠加。
-          mat.roughness = .245;
-          mat.metalness = .38;
+          mat.roughness = .215;
+          mat.metalness = .34;
           mat.envMapIntensity = 1.05;
           if (mat instanceof THREE.MeshPhysicalMaterial) {
             mat.clearcoat = 0.96;
@@ -152,7 +152,7 @@ export class SedanRig {
           }
           break;
         case 'Glass':
-          mat.opacity = 0.48;
+          mat.opacity = 0.43;
           mat.depthWrite = false;
           mat.roughness = 0.105;
           mat.metalness = 0.18;
@@ -169,12 +169,12 @@ export class SedanRig {
           mat.toneMapped = false;
           break;
         case 'Lens':
-          mat.opacity = 0.13;
+          mat.opacity = 0.075;
           mat.depthWrite = false;
           break;
         case 'LED_Red':
         case 'Stop_lamp':
-          mat.color.setHex(name === 'LED_Red' ? 0xb6070c : 0x360403);
+          // 灯壳关闭时也应保留 GLB 烘焙的红色反光面。
           mat.emissive.setHex(0xff0905);
           mat.toneMapped = false;
           break;

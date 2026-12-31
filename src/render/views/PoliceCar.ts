@@ -89,14 +89,18 @@ export function bindPolicePaint(group: THREE.Object3D, groundOffset: number): (a
           #include <color_fragment>
           vec3 q = patrolPoint;
           float h = clamp(q.y / 1.1, .01, .99) * .5;
-          vec2 decalUV = vec2(.5 - sign(q.x) * q.z / 4.631, .5 + h);
-          if (q.z > 2.02) {
-            float edge = smoothstep(.53, .78, abs(q.x));
-            decalUV = vec2(.25 + q.x * .25, min(.49, h * (1. + .34*edge)));
-          }
-          if (q.z < -1.06 && abs(q.x) < .69 && q.y > .68)
-            decalUV = vec2(.75 - .25*q.x, clamp(.5 - (-q.z - 1.06) / 2.5, .01, .49));
-          diffuseColor.rgb = texture2D(patrolDecal, decalUV).rgb;
+          // 分别采样再拼接，避免两套 UV 在分界线突变，导致显卡取到模糊的最小 mip。
+          vec2 flank = vec2(-q.z / 4.631, h);
+          vec2 mirror = vec2(sign(q.x), 1.);
+          vec3 sidePaint = textureGrad(patrolDecal, .5 + flank * mirror,
+            dFdx(flank) * mirror, dFdy(flank) * mirror).rgb;
+          float edge = smoothstep(.53, .78, abs(q.x));
+          vec2 rearUV = vec2(.25 + q.x * .25, min(.49, h * (1. + .34*edge)));
+          vec2 hoodUV = vec2(.75 - .25*q.x, clamp(.5 - (-q.z - 1.06) / 2.5, .01, .49));
+          vec3 rearPaint = texture2D(patrolDecal, rearUV).rgb;
+          vec3 hoodPaint = texture2D(patrolDecal, hoodUV).rgb;
+          diffuseColor.rgb = mix(sidePaint, rearPaint, smoothstep(1.98, 2.06, q.z));
+          if (q.z < -1.06 && abs(q.x) < .69 && q.y > .68) diffuseColor.rgb = hoodPaint;
         `);
     };
     surfaces.push({ mesh, original, police });

@@ -64,13 +64,12 @@ describe('趣味性增强 · 极速、新路人、新险情与地平线正向奖
     expect(laneChanged.result).toBeNull();
   }, 15_000);
 
-  it('街机模式生成电动三轮、电动二轮、面包车、大客车与 SUV，FrameRing 完整还原车种与特殊灯态', async () => {
+  it('街机模式生成电动三轮、电动二轮、大客车与 SUV，FrameRing 完整还原车种与特殊灯态', async () => {
     sim = new Simulation(new RapierAdapter(), undefined, { seed: 11, mode: 'arcade' });
     await sim.init(80);
     const kinds = new Set(sim.getReadonlyState().traffic.map(c => vehicleKind(c)));
     expect(kinds.has('etrike')).toBe(true);
     expect(kinds.has('ebike')).toBe(true);
-    expect(kinds.has('van')).toBe(true);
     expect(kinds.has('bus')).toBe(true);
     expect(kinds.has('suv')).toBe(true);
 
@@ -97,16 +96,16 @@ describe('趣味性增强 · 极速、新路人、新险情与地平线正向奖
       prevX: getForwardLaneCenterX(idx === 2 ? 3 : 1),
       speed: 12,
       cruise: 12,
-      yaw: kind === 'van' ? Math.PI : 0,
+      yaw: kind === 'sedan' ? Math.PI : 0,
       braking: false,
       cooldown: 0,
       truck: kind === 'truck',
       loaded: kind === 'truck',
       kind,
-      hazardLights: kind === 'van' || kind === 'etrike',
-      wrongWay: kind === 'van',
+      hazardLights: kind === 'sedan' || kind === 'etrike',
+      wrongWay: kind === 'sedan',
       reversing: kind === 'suv',
-      rogue: kind === 'etrike' || kind === 'ebike' || kind === 'van',
+      rogue: kind === 'etrike' || kind === 'ebike' || kind === 'sedan',
       smashed: kind === 'ebike',
       launchY: kind === 'ebike' ? 2.4 : 0,
     }));
@@ -116,9 +115,8 @@ describe('趣味性增强 · 极速、新路人、新险情与地平线正向奖
     expect(out.traffic[2]!.lane).toBe(3);
     expect(out.traffic[3]!.smashed).toBe(true);
     expect(out.traffic[3]!.launchY).toBeCloseTo(2.4, 2);
-    expect(out.traffic[4]!.wrongWay).toBe(true);
-    expect(out.traffic[4]!.hazardLights).toBe(true);
-    expect(out.traffic[6]!.reversing).toBe(true);
+    expect(out.traffic.find(c => c.kind === 'sedan')).toMatchObject({ wrongWay: true, hazardLights: true });
+    expect(out.traffic.find(c => c.kind === 'suv')?.reversing).toBe(true);
   });
 
   it('街机模式“正义执行”撞飞/引爆乱入三轮与拖拉机：车损大幅降低且奖励收益远大于车损', async () => {

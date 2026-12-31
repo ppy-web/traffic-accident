@@ -91,7 +91,7 @@ export class BodyDamage {
       const toCar = new THREE.Matrix4().multiplyMatrices(inv,node.matrixWorld);
       const fromCar = new THREE.Matrix3().setFromMatrix4(toCar).invert();
       const paint = mat.name === 'Coachwork' || mat.name === 'Accent' || mat.name === 'Spoiler';
-      // 双拼车副色（Accent）使用独立颜色通道，保留拉力车号码和尾翼黑色支架。GLB 原漆烘焙在顶点色中。
+      // 双拼车副色（Accent）使用独立颜色通道。GLB 原漆烘焙在顶点色中。
       const accentTintable = mat.name === 'Accent';
       const tintable = ((mat.name === 'Coachwork' || mat.name === 'Spoiler') && ![0xffedc2, 0xffb11c, 0xc8baa2].includes(mat.color.getHex())) || accentTintable;
       const tintAll = (tintable && root.name === 'V800') || accentTintable;

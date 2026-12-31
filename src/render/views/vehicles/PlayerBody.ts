@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { PLAYER_VEHICLES } from '../../../core/PlayerVehicles';
 import type { VehiclePose, VehicleSpec } from '../../../core/types';
 import type { BodyDamage } from '../../effects/BodyDamage';
-import { dumpTruck, minivan } from './UtilityBodies';
+import { dumpTruck } from './UtilityBodies';
 import { AlloyWheels } from './AlloyWheel';
 import { Coachwork, badge, clearcoatFinish, finish, lerp, miBadge, profile, smoothstep, v } from './Coachwork';
 import type { BodyDetailContext } from './bodyDetailContext';
@@ -625,23 +625,21 @@ class Body implements BodyDetailContext {
 }
 
 /** 为 NPC 车流构造轻量候选车型（含贴地车轮），保持与玩家车库同款外观轮廓与配色。 */
-export function buildNpcCandidateCoachwork(id: 'su7' | 'v800' | 'minivan' | 'heavy-truck'): Coachwork {
+export function buildNpcCandidateCoachwork(id: 'su7' | 'v800' | 'heavy-truck'): Coachwork {
   // 车流的简化曲面按 vehicleProfiles 中的独立轮拱生成。
   const spec = id === 'su7'
     ? { ...PLAYER_VEHICLES.su7, axleCenterZ: .16, wheelBaseHalf: 1.535, wheelTrackHalf: .827, wheelRadius: .382 }
     : PLAYER_VEHICLES[id];
   const parts = id === 'heavy-truck'
     ? dumpTruck(true, true)
-    : id === 'minivan'
-      ? minivan(true, true)
-      : new Body(spec, true, true).parts;
+    : new Body(spec, true, true).parts;
 
   const tire = finish(0x171a1f, .06, .76, 'Tire');
   const rimMat = finish(id === 'v800' ? 0xe4e2dc : id === 'su7' ? 0xd2dbe3 : 0xbfc4c1, .75, .24);
   const hubMat = finish(id === 'su7' ? 0x202630 : 0x2d3238, .4, .4);
   const caliperMat = finish(0xe11f18, .35, .28);
   const r = spec.wheelRadius;
-  const width = id === 'heavy-truck' ? 0.24 : id === 'minivan' ? 0.22 : 0.26;
+  const width = id === 'heavy-truck' ? 0.24 : 0.26;
   const addWheel = (x: number, z: number, side: -1 | 1, showCaliper: boolean) => {
     parts.add(tire, new THREE.CylinderGeometry(r, r, width, 12).rotateZ(Math.PI / 2).translate(x, r, z));
     parts.add(rimMat, new THREE.CylinderGeometry(r * (id === 'v800' ? 0.72 : 0.66), r * (id === 'v800' ? 0.72 : 0.66), width + 0.014, 12)
@@ -686,7 +684,6 @@ export class PlayerBody {
     const shell = new THREE.Group();
     shell.position.y = .006 - rideHeight(spec);
     if (spec.id === 'heavy-truck') dumpTruck(reduced).build(shell);
-    else if (spec.id === 'minivan') minivan(reduced).build(shell);
     else new Body(spec, reduced).parts.build(shell);
     this.root.add(shell);
     damage.bind(shell, this.root);

@@ -586,7 +586,7 @@ export class AudioEngine {
     // 电驱车型保持平滑的高频电机声，燃油车按挡位混入排气脉冲。
     if (this.engine) {
       const electric = state.vehicle === 'su7';
-      const ratio = state.vehicle === 'heavy-truck' ? .62 : state.vehicle === 'minivan' ? 1.18 : state.vehicle === 'v800' ? 0.82 : state.vehicle === 'police' ? 1.08 : 1;
+      const ratio = state.vehicle === 'heavy-truck' ? .62 : state.vehicle === 'v800' ? 0.82 : state.vehicle === 'police' ? 1.08 : 1;
       smooth(this.engine.source.playbackRate, Math.max(0.3, pitch * ratio / 158));
       smooth(this.engine.filter.frequency, 840 + 1800 * throttle + 640 * highLoad);
       smooth(this.engine.gain.gain, electric ? 0 : 0.24 + 0.18 * throttle + 0.07 * highLoad);

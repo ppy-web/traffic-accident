@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import type { PlayerVehicle } from '../../core/types';
 import { PLAYER_VEHICLES } from '../../core/PlayerVehicles';
+import { SylphyCluster } from './SylphyCluster';
 
 /** GLB 原有的两块屏幕共用一张小图。左侧为组合仪表，右侧是当前道路与里程。 */
 export class SedanDisplays {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly texture: THREE.CanvasTexture;
   readonly material: THREE.MeshBasicMaterial;
+  private cluster?: SylphyCluster;
   private lastSpeed = -1;
   private lastTrip = -1;
   private lastStatus = '';
@@ -56,30 +58,39 @@ export class SedanDisplays {
     g.fillStyle = brakeFailed && blink ? '#2b090b' : '#090e15';
     g.fillRect(0,0,1024,220);
 
-    const drawArc = (from: number, to: number, r: number, stroke: number, color: string) => {
-      g.beginPath();
-      g.arc(312,345,r,from,to);
-      g.strokeStyle = color;
-      g.lineWidth = stroke;
-      g.stroke();
-    };
-    const maxScale = Math.ceil(PLAYER_VEHICLES[vehicle].maxSpeedKmh / 20) * 20;
-    const angle = (v: number) => 1.5 * Math.PI + (v / maxScale - 0.5) * 1.92;
-    drawArc(angle(0), angle(maxScale), 312, 10, brakeFailed ? '#571c22' : '#2b3743');
-    const arcColor = brakeFailed ? (blink ? '#ff2432' : '#b81d28') : speed >= 220 ? '#ff3c46' : speed > 160 ? '#ff7c3a' : gold;
-    drawArc(angle(0), angle(Math.min(maxScale, speed)), 312, 10, arcColor);
-    for (let i = 0; i <= maxScale; i += 10) {
-      const a = angle(i);
-      const primary = i % 40 === 0;
-      drawArc(a - 0.003, a + 0.003, 297, primary ? 15 : 6, i >= 200 ? '#ff5b54' : i > 140 ? '#fd9260' : dim);
-      if (primary) label('' + i, 312 + Math.cos(a) * 271, 345 + Math.sin(a) * 271, 18, i >= 200 ? '#ff8b80' : dim);
-    }
-    label('' + speed, 312, 130, 102, brakeFailed && blink ? '#ff9994' : speed >= 240 ? '#ffe169' : white, true);
-    label('km/h', 166, 158, 23, dim);
     const gear = 1 + [38, 76, 118, 162, 208].filter(limit => speed > limit).length;
-    label(reversing ? 'R' : vehicle === 'su7' ? 'D' : 'D' + gear, 86, 85, 34, reversing ? gold : speed >= 200 ? '#ff8b60' : white);
-    const badge = { 'sedan-v1': 'G2', police: 'POLICE', v800: 'V800', su7: 'SU7', rally27: 'R27', minivan: 'TOFU', 'heavy-truck': 'HGV' }[vehicle];
-    label(badge, 535, 97, badge.length > 4 ? 21 : 28, brakeFailed ? '#ff645a' : vehicle === 'su7' ? '#66e4ff' : '#7accad');
+    if (vehicle === 'sedan-v1' || vehicle === 'police') {
+      this.cluster ??= new SylphyCluster();
+      this.cluster.draw(g, speed, gear, PLAYER_VEHICLES[vehicle].maxSpeedKmh);
+      label('' + speed, 312, 92, 76, brakeFailed && blink ? '#ff9994' : white);
+      label('km/h', 312, 139, 19, dim);
+      label(reversing ? 'R' : 'D' + gear, 275, 35, 25, reversing ? gold : white);
+      label(vehicle === 'police' ? 'POLICE' : 'G2', 349, 35, 18, '#7accad');
+    } else {
+      const badge = { v800: 'V800', su7: 'SU7', 'heavy-truck': 'HGV' }[vehicle];
+      const drawArc = (from: number, to: number, r: number, stroke: number, color: string) => {
+        g.beginPath();
+        g.arc(312,345,r,from,to);
+        g.strokeStyle = color;
+        g.lineWidth = stroke;
+        g.stroke();
+      };
+      const maxScale = Math.ceil(PLAYER_VEHICLES[vehicle].maxSpeedKmh / 20) * 20;
+      const angle = (v: number) => 1.5 * Math.PI + (v / maxScale - 0.5) * 1.92;
+      drawArc(angle(0), angle(maxScale), 312, 10, brakeFailed ? '#571c22' : '#2b3743');
+      const arcColor = brakeFailed ? (blink ? '#ff2432' : '#b81d28') : speed >= 220 ? '#ff3c46' : speed > 160 ? '#ff7c3a' : gold;
+      drawArc(angle(0), angle(Math.min(maxScale, speed)), 312, 10, arcColor);
+      for (let i = 0; i <= maxScale; i += 10) {
+        const a = angle(i);
+        const primary = i % 40 === 0;
+        drawArc(a - 0.003, a + 0.003, 297, primary ? 15 : 6, i >= 200 ? '#ff5b54' : i > 140 ? '#fd9260' : dim);
+        if (primary) label('' + i, 312 + Math.cos(a) * 271, 345 + Math.sin(a) * 271, 18, i >= 200 ? '#ff8b80' : dim);
+      }
+      label('' + speed, 312, 130, 102, brakeFailed && blink ? '#ff9994' : speed >= 240 ? '#ffe169' : white, true);
+      label('km/h', 166, 158, 23, dim);
+      label(reversing ? 'R' : vehicle === 'su7' ? 'D' : 'D' + gear, 86, 85, 34, reversing ? gold : speed >= 200 ? '#ff8b60' : white);
+      label(badge, 535, 97, badge.length > 4 ? 21 : 28, brakeFailed ? '#ff645a' : vehicle === 'su7' ? '#66e4ff' : '#7accad');
+    }
 
     if (brakeFailed) {
       // E 彩蛋优化：尊界 V800 断刹仪表盘高亮闪烁警示灯 + 红色告警横幅

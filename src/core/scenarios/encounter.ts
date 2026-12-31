@@ -170,7 +170,7 @@ export function approach(ctx: WorldQuery, type: ScenarioType, remaining: number)
         donor.lane = l;
         donor.x = donor.prevX = x;
         donor.s = donor.prevS = s;
-        donor.kind = l === 1 ? 'van' : l === 0 ? 'suv' : 'sedan';
+        donor.kind = l === 0 ? 'suv' : 'sedan';
         donor.truck = donor.loaded = false;
         donor.wrongWay = donor.reversing = donor.wrecked = false;
         donor.hazardLights = false;
@@ -303,7 +303,7 @@ export function approach(ctx: WorldQuery, type: ScenarioType, remaining: number)
       target.rogue = true;
       target.speed = target.cruise = 12.0;
     } else if (type === 'wrongWay') {
-      target.kind = 'van';
+      target.kind = 'sedan';
       target.truck = target.loaded = false;
       target.wrongWay = true;
       target.hazardLights = true;

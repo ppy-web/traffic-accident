@@ -58,7 +58,7 @@ try {
   await shot('home');
   await click('#btn-garage');
   const models = page.locator('#garage-cars button');
-  assert.equal(await models.count(),6);
+  assert.equal(await models.count(),4);
   assert.equal(await page.locator('[data-car="police"],[data-vehicle="police"]').count(),0);
   for (const button of await models.all()) {
     await button.click();
@@ -152,7 +152,7 @@ try {
   const result = (await snap()).result;
   assert.equal(result.reason,'exit');
   await click('#btn-result-garage');
-  await click('[data-car="rally27"]');
+  await click('[data-car="sedan-v1"]');
   await click('[data-paint="jade"]');
   await page.setViewportSize({width:390,height:844});
   await shot('portrait');
@@ -166,7 +166,7 @@ try {
   await click('#garage-drive');
   await page.locator('#btn-pause').waitFor();
   await frame();
-  assert.equal((await snap()).vehicle,'rally27');
+  assert.equal((await snap()).vehicle,'sedan-v1');
   assert.equal((await view()).paint,'#068c7d');
   await page.evaluate(() => window.finishGarageRun('severe'));
   await page.locator('#btn-result-garage').waitFor();
@@ -193,7 +193,7 @@ try {
   await frame();
   assert.deepEqual((await snap()).result,wreck);
   assert.ok((await view()).damage > 0);
-  assert.equal((await view()).car,'rally27');
+  assert.equal((await view()).car,'sedan-v1');
   const download = page.waitForEvent('download');
   await click('#btn-poster');
   await download;
@@ -201,7 +201,7 @@ try {
   await click('#btn-daily');
   assert.ok(await page.isDisabled('#btn-garage'));
   await click('#btn-daily');
-  assert.equal((await snap()).vehicle,'rally27');
+  assert.equal((await snap()).vehicle,'sedan-v1');
   await click('#btn-garage');
   await click('[data-car="v800"]');
   await frame();

@@ -17,7 +17,6 @@ const ALL_PLAYER_VEHICLES: readonly PlayerVehicle[] = [
   'police',
   'su7',
   'v800',
-  'minivan',
   'heavy-truck',
 ] as const;
 
@@ -61,7 +60,7 @@ describe('未选中玩家候选车型出现在车流', () => {
 });
 
 describe('NPC 候选车型轻量烘焙与实例化批量隐藏', () => {
-  it('四款候选车均可烘焙为紧凑顶点色车身 + 独立刹车尾灯几何，底盘贴地且无 NaN', () => {
+  it('三款候选车均可烘焙为紧凑顶点色车身 + 独立刹车尾灯几何，底盘贴地且无 NaN', () => {
     for (const model of NPC_CANDIDATE_MODELS) {
       const { body, tail } = buildNpcCandidateCoachwork(model).buildBaked();
       const pos = body.getAttribute('position');

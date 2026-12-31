@@ -17,8 +17,6 @@ const avoided = (...types: ScenarioType[]): Incident[] => types.map((type, i) =>
 const cases: [PersonaId, Partial<Input>][] = [
   ['bulldozer', { vehicle: 'heavy-truck', rogueClearedCount: 4 }],
   ['gravelRun', { vehicle: 'heavy-truck', distanceMeters: 2150 }],
-  ['tofuRun', { vehicle: 'minivan', driftPassCount: 1 }],
-  ['expressCargo', { vehicle: 'minivan', nearMissCount: 2 }],
   ['eagleEye', { validHitCount: 3 }],
   ['ironJudge', { captureCount: 2 }],
   ['bountyHunter', { captureCount: 1, validHitCount: 5 }],

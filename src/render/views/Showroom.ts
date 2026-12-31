@@ -169,7 +169,7 @@ export class Showroom {
   private frame(camera: THREE.PerspectiveCamera, car: CarView, aspect: number, zoom = 1, angle = this.angle): void {
     const {id,chassisSize} = car.spec;
     const scale = chassisSize.length / 4.4;
-    const focus = id === 'heavy-truck' ? 1.52 : id === 'v800' || id === 'minivan' ? .96 : .74;
+    const focus = id === 'heavy-truck' ? 1.52 : id === 'v800' ? .96 : .74;
     // 高俯角时给车头车尾留出空间，竖屏通过放宽视野取景，镜头始终位于墙内。
     const pitch = this.elevation;
     const extra = Math.max(0,Math.sin(pitch)-Math.sin(defaultElevation));

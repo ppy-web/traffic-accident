@@ -13,7 +13,8 @@ describe('每日挑战', () => {
   it('本地午夜换题，月底、闰日和跨年不跳车或重复', () => {
     for (const date of [new Date(2024, 1, 27), new Date(2026, 11, 29)]) {
       const cars = new Set();
-      for (let i = 0; i < 6; i++) {
+      const first = dailyChallenge(localDay(date)).vehicle;
+      for (let i = 0; i < 5; i++) {
         const day = localDay(date);
         const entry = dailyChallenge(day);
         expect(entry.seed).toBe(Number(day));
@@ -23,8 +24,8 @@ describe('每日挑战', () => {
         date.setMilliseconds(1000);
         expect(localDay(date)).not.toBe(day);
       }
-      // 自由局新增车型不应重排已有日期的日赛用车。
-      expect([...cars].sort()).toEqual(['heavy-truck', 'minivan', 'police', 'sedan-v1', 'su7', 'v800']);
+      expect(dailyChallenge(localDay(date)).vehicle).toBe(first);
+      expect([...cars].sort()).toEqual(['heavy-truck', 'police', 'sedan-v1', 'su7', 'v800']);
     }
   });
 

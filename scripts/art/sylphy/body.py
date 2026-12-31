@@ -1,285 +1,359 @@
-"""Longitudinal body sections, four open wheel wells, glazed upper cabin."""
-from math import cos, sin, sqrt, pi
-from .mesh import (V, FRONT, REAR, LOW, n, grid, line, box, interp, fade, sample,
-                   clamp, BLACK, DARK, GREY, LIGHT)
+"""Continuous side pressings, rolled wheel arches and the two bumper returns.
 
-# Belt-rail height measured along the side. End caps use the same station
-# function as the doors, with a swept plan-view curve into each bumper.
-BELT = [(0,707),(230,762),(440,804),(908,884),(1220,938),(1650,955),
-        (2420,987),(3240,1037),(3640,1055),(4200,1047),(4631,1025)]
-WIDTH = [(440,848),(908,880),(1420,866),(2250,862),(3080,865),
-         (3608,880),(3980,874),(4200,860)]
-LOWER = [(440,223),(910,208),(1310,198),(2730,195),(3608,210),(4200,248)]
-FRONT_PLAN = [(0,0),(.33,15),(.56,53),(.72,101),(.82,154),(.9,225),(.96,315),(1,440)]
-REAR_PLAN = [(0,0),(.45,14),(.68,40),(.82,78),(.91,136),(.96,204),(1,431)]
-# The end parameter is arc-like, so the corner remains well sampled.
-FRACTION = [(0,0),(.1,.129),(.36,.46),(.56,.70),(.70,.844),(.83,.947),(.94,.994),(1,1)]
+The longitudinal coordinate y runs from the nose to the tail. At each end
+u is a sweep in millimetres from the centreline out to the side panel.
+"""
+from functools import lru_cache
+from math import pi, sin, cos, sqrt
 
+from .mesh import (V, FRONT, REAR, LOW, BLACK, DARK, n, grid, line, box, patch,
+                   interp, fade, sample, clamp)
 
-def frac(t):
-    if t < .1:
-        return t*1.29
-    return interp(FRACTION,t)
-
-
-def rise(y):
-    return interp(BELT,y)
+START, END = 480, 4060
+BOW, STERN = 1100, 1200
+COWL, SHELF = 1230, 3900
+BELT = [(300, 807), (START, 858), (720, 898), (990, 948), (COWL, 984), (1410, 962),
+        (1720, 952), (2120, 958), (2700, 991), (3320, 1025), (3630, 1043), (END, 1040)]
+WIDTH = [(START, 856), (900, 875), (1380, 860), (2180, 856), (2950, 860),
+         (3600, 876), (END, 869)]
+LOWER = [(START, 202), (1280, 196), (2060, 189), (3240, 191), (END, 222)]
+# The die line fades into the headlamp and reappears above the tail lamp.
+SWAGE = [(START, 720), (860, 773), (1250, 840), (1500, 861), (2110, 886),
+         (2730, 920), (3410, 958), (3700, 974), (END, 969)]
+ARCHES = ((FRONT, 371, 411), (REAR, 375, 402))
+HANDLES = ((2238, 807), (3195, 853))
 
 
-def width(y,z):
-    w = interp(WIDTH,y)
-    top = rise(y)
-    crease = top-92
-    # Bodyside character line over a tucked-in sill.
-    return w+interp([(150,-51),(211,-38),(243,-26),(302,-29),
-                     (505,-12),(crease-39,-4),(crease,0),
-                     (crease+24,-5),(top-27,-26),(top,-53)],z)
+@lru_cache(None)
+def belt(y):
+    return interp(BELT, y)
 
 
-def side(s,y,z,off=0):
-    return V((s*(width(y,z)+off),y,z))
+@lru_cache(None)
+def section(y):
+    """Width of the side at the sill, lower kick, shoulder and window ledge."""
+    k = fade(1150, 1470, y)*fade(3440, 3050, y)
+    crease = interp(SWAGE, y)
+    hem = 277 + k*6 + 41*fade(1540, 3070, y)
+    # The scallop below the handles runs into a crisp rib on the sill.
+    profile = [(160, -79), (202, -49), (226, -38), (hem-17, -33),
+               (hem, -33+12*k), (hem+16, -29+7*k), (hem+87, -24-9*k),
+               (512, -17-11*k), (crease-112, -7-6*k), (crease-24, -2-5*k),
+               (crease-4, 0), (crease+6, -1), (crease+25, -11),
+               (belt(y)-14, -40), (belt(y), -57)]
+    return interp(WIDTH, y), profile
 
 
-def end_y(back,t):
-    x = frac(t)
-    # Blend to the tangent at the join instead of clamping to the last point.
-    if back:
-        return 4631-(interp(REAR_PLAN,x) if t<.83 else
-                     interp([(.7,87),(.83,183),(.94,335),(1.1,592)],t))
-    return interp(FRONT_PLAN,x) if t<.83 else interp([(.70,173),(.83,291),(.94,389),(1.1,525)],t)
+def fender_roll(z):
+    # In the front elevation the widest part of the bumper is below the
+    # lamps. Its outer cheek then rolls gently into the narrower bonnet.
+    return interp([(160, 8), (236, 24), (306, 18), (403, 2), (551, 5),
+                   (638, 1), (698, -10), (727, -21), (791, -34),
+                   (858, -36), (935, -11), (981, 0)], z)
 
 
-def bumper(s,back,t,z,off=0):
-    y = end_y(back,t)
-    join = 4200 if back else 440
-    # Exactly meet the lateral panel at t = 1.
-    y += (join-end_y(back,1))*fade(.82,1,t)
-    x = frac(t)*width(join,z)
-    if back:
-        curve = interp([(175,104),(241,49),(325,19),(464,0),(531,10),
-                        (582,36),(655,43),(852,42),(940,44),(1025,78),(1080,104)],z)
-        indent = 48*fade(605,705,z)*fade(912,850,z)*fade(411,298,x)
-        y -= (curve+indent)*fade(1,.62,t)
-    else:
-        curve = interp([(175,25),(209,9),(275,22),(427,0),(520,5),(677,22),(800,52)],z)
-        y += curve*fade(1,.6,t)
-    lateral = fade(.56,1,t)*pi/2
-    return V((s*(x+sin(lateral)*off), y+(1 if back else -1)*off*cos(lateral), z))
+def width(y, z):
+    maximum, profile = section(y)
+    w = maximum + interp(profile, z)
+    if y < 913:
+        w += fade(913, START, y)*fender_roll(z)
+    for hub, a, b in ARCHES:
+        if abs(y-hub) < a+110:
+            d = sqrt((y-hub)**2 + (max(0, z-320)*a/b)**2) - a
+            # Pressed flare, flat lip and a rolled inner edge.
+            lip = 875-42*fade(458, 187, z)
+            w += (lip-w)*fade(104, 4, d) + interp([(-10, -8), (0, 0), (9, 4),
+                                                 (34, 5), (70, 0)], d)
+    for h, v in HANDLES:
+        r2 = ((y-h)/73)**2 + ((z-v)/61)**2
+        w -= 17*fade(1, .075, r2)
+    return w
 
 
-def rail(s,back,t):
-    join = 4200 if back else 440
-    y = end_y(back,t)+(join-end_y(back,1))*fade(.82,1,t)
-    return bumper(s,back,t,rise(y))
+def side(s, y, z, off=0):
+    return V((s*(width(y, z)+off), y, z))
+
+
+def arch_height(y, extra=0):
+    for hub, a, b in ARCHES:
+        if abs(y-hub) <= a+extra:
+            return 320 + b*sqrt(max(0, (1+extra/a)**2-((y-hub)/a)**2))
+    return interp(LOWER, y)
 
 
 def stations():
-    values = set(sample(440,4200,n(39,18)))
-    for hub in (FRONT,REAR):
-        for u in sample(-pi/2,pi/2,n(34,16)):
-            values.add(hub+367*sin(u))
-        for d in (373,385,408):
-            values.update((hub-d,hub+d))
-    return sorted(values)
+    ys = set([START, END, COWL, SHELF, 1270, 1325, 2400, 2492, 3365, 3420])
+    for hub, a, b in ARCHES:
+        for u in sample(-pi/2, pi/2, n(32, 18)):
+            ys.add(hub+a*sin(u))
+        for d in (1, 15, 41, 70, 103):
+            for sign in (-1, 1):
+                y = hub+sign*(a+d)
+                if START < y < END:
+                    ys.add(y)
+    ys.update(sample(1380, 3110, n(19, 9)))
+    for h, _ in HANDLES:
+        ys.update(h+i for i in ((-84, -60, -38, 0, 38, 60, 84) if not LOW else (-72, 0, 72)))
+    return sorted(ys)
 
 
-def arch(y):
-    gap = min(abs(y-FRONT),abs(y-REAR))
-    return 323+sqrt(max(0,367**2-gap**2)) if gap <= 367 else interp(LOWER,y)
-
-
-def levels(top,bottom):
-    # The last rows always trace the shoulder crease above the arch.
-    # Distribute all samples above the cutout. Collapsing rows to the
-    # same height creates a fan of incorrect normals above either tyre.
-    vals = [bottom+(top-106-bottom)*t for t in (0,.067,.15,.36,.60,.84)]
-    vals += [top-92,top-68,top-28,top]
+def levels(y):
+    # Keep the shoulder stations independent of wheel height so highlights
+    # stay straight across the doors, wheel openings and fenders.
+    bottom = arch_height(y)
+    top = belt(y)
+    c = interp(SWAGE, y)
+    hem = section(y)[1][4][0]
+    values = [bottom, hem-12, hem+8, hem+87, 517, c-104, c-25, c-4, c+6, c+25, top-14, top]
     if LOW:
-        vals = [vals[i] for i in (0,2,4,6,8,9)]
-    return vals
+        values = [bottom, hem, hem+86, c-101, c-3, c+15, top]
+    for d in ((9, 34, 65, 104) if not LOW else (21, 79)):
+        z = arch_height(y, d)
+        if z > bottom:
+            values.append(z)
+    for h, v in HANDLES:
+        if abs(y-h) < 115:
+            values.extend([v-87, v-60, v-32, v, v+34, v+60] if not LOW else [v-62, v])
+    if any(abs(y-h) == a for h, a, _ in ARCHES):
+        values.append(interp(LOWER, y))
+        bottom = interp(LOWER, y)
+    return sorted(set(z for z in values if bottom <= z <= top))
 
 
-def shell(s):
-    ys = stations()
-    rows = [[side(s,y,z) for z in levels(rise(y),arch(y))] for y in ys]
-    grid("Coachwork",rows,(s,0,0))
-    for hub in (FRONT,REAR):
-        # Recessed black liners, with a narrow folded metal return.
-        curve = [(hub-367,201),(hub-367,323)]
-        curve += [(y,arch(y)) for y in ys if abs(y-hub)<366.999]
-        curve += [(hub+367,323),(hub+367,207)]
-        edge = [side(s,y,z) for y,z in curve]
-        grid("Coachwork",[edge,[v-V((s*14,0,0)) for v in edge]],(0,0,-1))
-        inner = [V((s*610,y,z)) for y,z in curve]
-        grid("Moulding",[edge,inner],(0,0,-1),BLACK)
-        grid("Moulding",[inner,[V((s*610,y,176)) for y,z in curve]],(s,0,0),BLACK)
-        line("Moulding",[v-V((s*6,0,1)) for v in edge],5,BLACK)
+def skin(s, ys, front, rear):
+    """Stitch bumper ends to the sides, sharing the fender boundary exactly."""
+    middle = [[side(s, y, z) for z in levels(y)] for y in ys]
+    rows = front[:-1]+middle+rear[-2::-1]
+    faces, start = [], 0
+    for k, (a, b) in enumerate(zip(rows, rows[1:])):
+        if k < len(front)-2 or k >= len(front)+len(middle)-1:
+            w = len(a)
+            faces.extend((i, i+w, i+w+1, i+1) for i in range(start, start+w-1))
+            start += w
+            continue
+        i = j = 0
+        while i < len(a)-1 or j < len(b)-1:
+            l, r = start+i, start+len(a)+j
+            if j == len(b)-1 or (i < len(a)-1 and
+                    (a[i+1]-b[j]).length_squared < (b[j+1]-a[i]).length_squared):
+                faces.append((l, r, l+1))
+                i += 1
+            else:
+                faces.append((l, r, r+1))
+                j += 1
+        start += len(a)
+    if s < 0:
+        faces = [tuple(reversed(face)) for face in faces]
+    patch("Coachwork", [v for row in rows for v in row], faces)
+    for hub, a, b in ARCHES:
+        curve = [(hub-a, interp(LOWER, hub-a))]
+        curve.extend((y, arch_height(y)) for y in ys if abs(y-hub) <= a)
+        curve.append((hub+a, interp(LOWER, hub+a)))
+        lip = [side(s, y, z) for y, z in curve]
+        folded = [pt-V((s*15, 0, 0)) for pt in lip]
+        inner = [V((s*574, y, z)) for y, z in curve]
+        grid("Coachwork", [lip, folded], (0, 0, -1))
+        grid("Moulding", [folded, inner], (0, 0, -1), BLACK)
+        grid("Moulding", [inner[1:-1], [V((s*574, y, 166)) for y, _ in curve[1:-1]]],
+             (s, 0, 0), BLACK)
+        # Small deflectors visible behind the sill.
+        end = hub-a if hub == FRONT else hub+a
+        z = interp(LOWER, end)
+        box("Moulding", (s*766, end, z-16), (150, 9, 55), BLACK)
         if not LOW:
-            outer = []
-            for y,z in curve:
-                d = V((0,y-hub,max(z-323,0))).normalized()
-                outer.append(side(s,y+d.y*41,z+d.z*41,1.4))
-            grid("Coachwork",[outer,[v+V((s*3,0,0)) for v in edge]],(s,0,0))
-    line("Moulding",[side(s,y,214,2) for y in sample(1295,3220,n(23,8))],6,DARK)
-    for back in (False,True):
-        rows = []
-        steps = sample(0,1,n(39,19))
-        for t in steps:
-            top = rail(s,back,t).z
-            bottom = (202+46*t*t if back else 181+42*t*t)
-            zs = ([bottom,270,326,406,465,527,572,587,604,645,690,735,823,862,903,951,top]
-                  if back else [bottom,214+12*t,267,365,426,493,535,610,top-49,top])
+            line("Moulding", [(s*741, hub, z) for z in (358, 680)], 32, DARK)
+            coil = [(s*(741+63*sin(a)), hub+63*cos(a), 535+5.5*a)
+                    for a in sample(0, 9*pi, 50)]
+            line("Moulding", coil, 7, "474C54", steps=4)
+    low, high = [(hub-a, hub+a) for hub, a, _ in ARCHES]
+    for a, b in [(START, low[0]), (low[1], high[0]), (high[1], END)]:
+        sub = sorted(set([a, b]+[y for y in ys if a < y < b]))
+        grid("Moulding", [[side(s, y, interp(LOWER, y)) for y in sub],
+                          [V((s*578, y, 158)) for y in sub]], (0, 0, -1), BLACK)
+
+
+# End panels. The grille and lamp assemblies use these same stations and
+# surface normals. Depth is measured perpendicular to the local panel.
+NOSE_X = [(-100, -100), (0, 0), (300, 298), (450, 444), (560, 549),
+          (660, 640), (740, 707), (810, 758), (900, 812), (1000, 846), (BOW, 856)]
+NOSE_Y = [(0, 0), (170, 6), (300, 18), (450, 42), (560, 71), (660, 116),
+          (740, 163), (810, 207), (900, 281), (1000, 375), (BOW, START), (1200, 580)]
+TAIL_X = [(-100, -100), (0, 0), (360, 359), (570, 566), (685, 673), (765, 745),
+          (840, 802), (900, 833), (990, 855), (1090, 866), (STERN, 869)]
+TAIL_Y = [(0, 0), (360, 12), (570, 32), (685, 49), (765, 73), (840, 114),
+          (900, 180), (990, 293), (1090, 427), (STERN, 571), (1310, 706)]
+FRONT_Z = [(0, 706), (278, 716), (462, 735), (572, 755), (670, 786),
+           (790, 812), (903, 838), (975, 845), (BOW, 858), (1250, 884)]
+# The top of the headlight sits well inboard of the lower bumper. Rolling
+# the fender over this ledge keeps a painted reveal outside the lamp.
+WING_ROLL = [(510, 0), (610, 7), (700, 27), (800, 57), (882, 74),
+             (959, 78), (1002, 68), (1041, 41), (BOW, 0)]
+BACK_Z = [(0, 1043), (480, 1036), (670, 1024), (840, 1011), (990, 1025),
+          (STERN, 1040), (1320, 1041)]
+FRONT_CURVE = [(164, 18), (185, 2), (210, 8), (255, 19), (343, 13),
+               (396, 0), (456, 3), (528, 12), (631, 33), (731, 62), (830, 105)]
+BACK_CURVE = [(135, 137), (184, 79), (241, 49), (324, 17), (391, 7),
+              (434, 0), (477, 6), (499, 33), (511, 49), (534, 36),
+              (739, 35), (860, 42), (946, 51), (1016, 67), (1044, 88)]
+
+
+@lru_cache(None)
+def plan(back, u):
+    if back:
+        x, y, end = TAIL_X, TAIL_Y, STERN
+    else:
+        x, y, end = NOSE_X, NOSE_Y, BOW
+    v = (min(end, u+2), max(0, u-2))
+    ny = interp(x, v[0])-interp(x, v[1])
+    nx = interp(y, v[0])-interp(y, v[1])
+    length = max(.001, sqrt(nx*nx + ny*ny))
+    return interp(x, u), interp(y, u), nx/length, ny/length
+
+
+def rail(back, u):
+    return interp(BACK_Z if back else FRONT_Z, u)
+
+
+def skirt(back, u):
+    if back:
+        return interp([(0, 151), (518, 156), (635, 183), (791, 198), (995, 211), (STERN, 222)], u)
+    return interp([(0, 180), (380, 180), (489, 158), (706, 178), (940, 225), (BOW, 202)], u)
+
+
+def recess(u, z):
+    """Conical opening pressed into the boot lid, including the bottom fillet."""
+    limit = interp([(587, 239), (614, 279), (651, 312), (825, 397), (872, 418)], z)
+    return 62*fade(591, 634, z)*fade(871, 839, z)*fade(limit+22, limit-34, u)
+
+
+@lru_cache(None)
+def bumper_crease(u):
+    return interp([(0, 458), (384, 458), (467, 424), (548, 486), (611, 504),
+                   (813, 523), (1033, 546), (BOW, 556)], u)
+
+
+def bumper(s, back, u, z, off=0):
+    x, y, nx, ny = plan(back, u)
+    join, flat, end = (END, 869, STERN) if back else (START, 856, BOW)
+    lateral = fade(end-420, end, u)
+    w = width(join, z)
+    # Radius across the eyebrow at each outer corner.
+    tuck = interp([(169, -49), (240, -27), (338, -6), (463, 0), (651, 1),
+                   (737, -5), (841, -18), (950, -37), (1050, -100)], z)
+    x += x/flat*(tuck*(1-lateral) + (w-flat)*lateral)
+    if back:
+        y += interp(BACK_CURVE, z)*(1-lateral)
+        y += recess(u, z)
+        y += 27*fade(625, 697, u)*fade(966, 814, u)*fade(424, 371, z)*fade(271, 320, z)
+        y += 32*fade(691, 536, u)*fade(324, 272, z)
+        y = 4631-y
+    else:
+        # Blend the cheek into the last 160 mm of the return, leaving
+        # the inner corner of the headlight fixed relative to the V.
+        x += fender_roll(z)*(fade(940, BOW, u)-plan(False, u)[0]/flat*lateral)
+        x -= interp(WING_ROLL, u)*fade(502, 866, z)
+        # Below the lamps a folded shelf turns down to meet the intake.
+        # The indentation should run around the corner, not just aft.
+        ridge = bumper_crease(u)
+        dent = 15*fade(370, 567, u)*fade(BOW, 904, u)
+        dent *= fade(ridge+7, ridge-18, z)*fade(340, ridge-27, z)
+        x -= nx*dent
+        y += ny*dent
+        y += interp(FRONT_CURVE, z)*(1-lateral)
+        y += 17*fade(457, 502, z)*fade(681, 484, u)
+        y += 17*fade(215, 266, z)*fade(377, 335, z)*fade(599, 435, u)
+        y += 22*fade(542, 640, u)*fade(1000, 869, u)*fade(215, 262, z)*fade(407, 354, z)
+        y -= 14*fade(277, 200, z)*fade(355, 473, u)*fade(711, 519, u)
+    # Wrap the shallow outer tip of each lens flush with the quarter.
+    scale = 1-.66*fade(end-310, end-35, u)
+    return V((s*(x+nx*off*scale), y+(1 if back else -1)*ny*off*scale, z))
+
+
+def bonnet_ribs(t, k):
+    # A pair of creases rises from each side of the V and fans out to
+    # the base of the screen. The flat centre dips between them.
+    root = .292+.112*k
+    crest = .607+.236*k
+    return (5*fade(root-.095, root, t)*fade(root+.154, root, t)
+            +9*fade(crest-.178, crest, t)*fade(crest+.21, crest, t)
+            +5*fade(crest-.22, crest, t)*fade(1, .91, t))*fade(1, .59, k)
+
+
+def deck(s, y, t):
+    """Bonnet and trunk cross-sections, with raised shoulders over the wings."""
+    front = y <= COWL
+    root = START if front else END
+    base = COWL if front else SHELF
+    w = width(y, belt(y))
+    k = clamp((y-root)/(base-root))
+    # Swept foot of the windscreen/backlight, proud of the two fenders.
+    yshift = ((-127 if front else 100)*k*k)*(1-t*t)
+    z = belt(y) + (23-3*(1-k) if front else 46)*(1-t**3.6)
+    if front:
+        z += bonnet_ribs(t, .4+.6*k)
+    else:
+        z += 6*fade(.54, .76, t)*fade(1, .81, t)*k
+    return V((s*w*t, y+yshift, z))
+
+
+def deck_fraction(back, u):
+    x = plan(back, u)[0]
+    return x/869 if back else (x-.21*interp(WING_ROLL, u))/856
+
+
+def cap(s, back, u, k):
+    """Hermite-style run-out from the bumper to the deck, also used by seams."""
+    join = END if back else START
+    f = deck_fraction(back, u)
+    a = bumper(s, back, u, rail(back, u))
+    b = deck(s, join, f)
+    v = a.lerp(b, k)
+    if back:
+        v.z += (26*fade(0, .18, k)*fade(1, .18, k)+4*sin(pi*k))*fade(STERN, 620, u)
+    else:
+        rib = bonnet_ribs(f, .4)
+        slope = (deck(s, join+5, f).z-b.z)/5
+        v.z += (b.z-rib-a.z-slope*(b.y-a.y))*k*(1-k)
+        v.z += bonnet_ribs(f, .4*k)*fade(0, .66, k)-rib*k
+    return v
+
+
+def end_panel(s, back):
+    end, join = (STERN, END) if back else (BOW, START)
+    us = sample(0, end, n(46, 24))
+    rows = []
+    for u in us:
+        z0, z1 = skirt(back, u), rail(back, u)
+        # Sample both bumper apexes even on mobile so the shell keeps
+        # the nominal length. Plate holders and badges project beyond it.
+        if back:
+            vals = [z0, z0+18, 259, 300, 324, 363, 399, 434, 461, 485,
+                    503, 514, 539, 591, 615, 638, 698, 762, 831, 857, 881, 951, z1-24, z1-8, z1]
             if LOW:
-                zs = [z for i,z in enumerate(zs) if i%2==0 or i==len(zs)-1]
-            rows.append([bumper(s,back,t,z) for z in zs])
-        grid("Coachwork",rows,(s*.4,1 if back else -1,0))
-        # Return under the end panel to the undertray.
-        grid("Moulding",[[r[0] for r in rows],
-             [V((r[0].x*.95,4180 if back else 470,177)) for r in rows]],(0,0,-1))
-    for lo,hi in [(440,FRONT-367),(FRONT+367,REAR-367),(REAR+367,4200)]:
-        sub = [y for y in ys if lo<=y<=hi]
-        grid("Moulding",[[side(s,y,arch(y)) for y in sub],
-             [V((s*580,y,180)) for y in sub]],(0,0,-1),BLACK)
-
-
-def crown(y,f):
-    # Hood ribs run from the V grille to the bottom of the A pillars.
-    height = 46+12*fade(600,1200,y)-12*fade(3300,3750,y)
-    rib = 14*fade(1430,1050,y)*fade(.42,.72,f)*fade(.92,.73,f)
-    return height*(1-f**3.8)+rib
-
-
-def deck(s,y,f):
-    return V((s*f*width(y,rise(y)),y,rise(y)+crown(y,f)))
-
-
-def panels(s):
-    fs = sample(0,1,n(24,11))
-    # Rings in the end caps sweep out to the quarter panels.
-    for back,join in [(False,440),(True,4200)]:
-        rows = []
-        for t in sample(0,1,n(39,19)):
-            f = frac(t)
-            a = rail(s,back,t)
-            b = deck(s,join,f)
-            row = []
-            for k in sample(0,1,n(7,3)):
-                v = a.lerp(b,k)
-                v.z += (14 if back else 12)*sin(k*pi)*(1-t)
-                row.append(v)
-            rows.append(row)
-        grid("Coachwork", rows, (0,0,1))
-    # Cabin sits in an open tub rather than on a solid hood across the cockpit.
-    ys = sorted(set(stations()+[1250,3920]))
-    for a,b in [(440,1250),(3920,4200)]:
-        grid("Coachwork",[[deck(s,y,f) for f in fs] for y in ys if a<=y<=b],(0,0,1))
-    grid("Coachwork",[[deck(s,y,f) for f in [.91,.966,1]] for y in ys if 1250<=y<=3920],(0,0,1))
-    line("Moulding",[deck(s,y,.78+.14*fade(510,1290,y))+V((0,0,1))
-                     for y in sample(440,1250,n(26,10))],2.2,BLACK)
-
-
-ROOF = [(1130,982),(1260,1068),(1560,1240),(1900,1395),(2150,1466),
-        (2420,1499),(2620,1503),(3010,1486),(3260,1444),(3500,1362),
-        (3760,1236),(4050,1110),(4150,1089)]
-
-
-def roof(y):
-    return interp(ROOF,y)
-
-
-def sill(y):
-    return rise(y)+7
-
-
-def shoulder(y,z):
-    return width(y,rise(y))+2-.249*max(0,z-sill(y))-.00016*max(0,z-sill(y))**2
-
-
-def flank(s,y,z,off=0):
-    return V((s*(shoulder(y,z)+off),y,z))
-
-
-def roof_edge(y):
-    return max(sill(y)+3,roof(y)-72)
-
-
-def top(s,y,t,off=0):
-    # Circular roof return into the stamped side frame.
-    k = roof_edge(y)
-    a = shoulder(y,k)
-    return V((s*a*t, y, roof(y)-(roof(y)-k)*(.47*t*t+.53*t**12)+off))
-
-
-def window(s,y,r,off=0):
-    return flank(s,y,sill(y)+(roof_edge(y)-sill(y))*r,off)
-
-
-def cabin_shell(s):
-    ys = sorted(set(sample(1130,4120,n(56,31))+[1250,3920,2050,3240,1300,3800]))
-    ts = [0,.25,.48,.69,.82,.88,.92,.95,.975,.99,1]
-    if LOW:
-        ts = [0,.5,.79,.90,.96,1]
-    # Paint on the roof and A/C pillars. Glass runs all the way through so
-    # hiding the windows for the cockpit reveals the road and mirrors.
-    def span(y):
-        return .922-.09*fade(1730,1260,y) if y<2400 else .9-.096*fade(3270,3920,y)
-    for a,b,mat in [(1130,1250,"Coachwork"),(1250,2050,"Glass"),
-                    (2050,3240,"Coachwork"),(3240,3920,"Glass"),(3920,4120,"Coachwork")]:
-        sub = [y for y in ys if a<=y<=b]
-        if mat=="Glass":
-            grid(mat,[[top(s,y,t*span(y)) for t in ts] for y in sub],(0,0,1))
-            grid("Coachwork",[[top(s,y,span(y)+(1-span(y))*t) for t in [0,.45,.78,1]]
-                               for y in sub],(0,0,1))
-            line("Moulding",[top(s,y,span(y),1) for y in sub],8,BLACK)
-            for end in (a,b):
-                line("Moulding",[top(s,end,t*span(end),2) for t in ts],7,BLACK)
+                vals = [z0, 270, 322, 368, 434, 509, 541, 599, 640, 760, 842, 888, z1-18, z1]
         else:
-            grid(mat,[[top(s,y,t) for t in ts] for y in sub],(0,0,1))
-    # Belt return. Wider fill below the bottom edge of the windshield.
-    for a in (1250,3920):
-        grid("Moulding",[[top(s,a,t) for t in ts],[deck(s,a,t) for t in ts]],
-             (0,-1 if a==1250 else 1,0),DARK)
-    grid("Coachwork",[[side(s,y,rise(y)),window(s,y,0)] for y in ys],(s,0,0))
-    # Allocate the windows with curved lower corners and a steep C-pillar cut.
-    window_ys = [1300,1335,1400,1560,1810,2020,2160,2310,2420,2480,
-                 2680,2880,3070,3190,3260,3340,3490,3580,3620,3640]
-    ys = sorted(set(ys+window_ys))
-    def cuts(y):
-        u = max(1,roof_edge(y)-sill(y))
-        lo = 12+93*fade(3350,3640,y)+23*fade(1380,1300,y)
-        hi = u-19-31*fade(1610,1300,y)-36*fade(3470,3640,y)
-        return min(lo/u,.59),max(hi/u,.61)
-    def edge(y,i):
-        return window(s,y,cuts(y)[i],3)
-    ends = [1300,2420,2480,3190,3260,3640]
-    for a,b in zip(ends,ends[1:]):
-        sub = [y for y in ys if a<=y<=b]
-        glass = a in [1300,2480,3260]
-        for j,mat in enumerate(["Coachwork","Glass" if glass else "Moulding","Coachwork"]):
-            rows = []
-            for y in sub:
-                lo,hi = cuts(y)
-                rs = [0,lo,hi,1]
-                rows.append([window(s,y,r) for r in sample(rs[j],rs[j+1],n(4,2) if j==1 else 1)])
-            grid(mat,rows,(s,0,0))
-    for a,b in [(1130,1300),(3640,4120)]:
-        grid("Coachwork",[[window(s,y,r) for r in sample(0,1,n(6,3))]
-                          for y in ys if a<=y<=b],(s,0,0))
-    sub = [y for y in ys if 1300<=y<=3640]
-    border = [edge(y,0) for y in sub]+[edge(y,1) for y in reversed(sub)]
-    line("Moulding",border,10,BLACK,True)
-    line("Chrome",[pt+V((s*6,0,-3)) for pt in border[:len(sub)]],5,LIGHT)
-    for y in ends[1:-1]:
-        line("Moulding",[window(s,y,t,2) for t in sample(*cuts(y),6)],5,BLACK)
-    # Seal narrow end triangles into the front and rear decks.
-    for a in (1130,4120):
-        grid("Coachwork",[[top(s,a,t) for t in ts],[deck(s,a,t) for t in ts]],
-             (0,-1 if a==1130 else 1,0))
+            ridge = bumper_crease(u)
+            vals = [z0, z0+11, max(225, z0+21), 261, 314, 343, 370, 396, ridge-20,
+                    ridge-3, ridge+9, max(538, ridge+27), 596, 649, z1-42, z1-13, z1]
+            if LOW:
+                vals = [z0, z0+17, 258, 337, 396, ridge-12, ridge+10, 617, z1-32, z1]
+        rows.append([bumper(s, back, u, z) for z in vals])
+    # One mesh through the cap-to-deck join avoids a horizontal highlight
+    # break across the bonnet. The outside corner converges to a single point.
+    top_rows = [[cap(s, back, u, k) for u in us] for k in sample(0, 1, n(9, 4))]
+    fs = [deck_fraction(back, u) for u in us]
+    ys = sample(join, SHELF if back else COWL, n(6, 3) if back else n(23, 11))
+    top_rows += [[deck(s, y, f) for f in fs] for y in ys[1:]]
+    grid("Coachwork", top_rows, (0, 0, 1))
+    edge = [r[0] for r in rows]
+    lip = [V((pt.x*.995, pt.y+(7 if not back else -7), pt.z-11)) for pt in edge]
+    grid("Moulding", [edge, lip], (s*.45, 1 if back else -1, 0), DARK)
+    grid("Moulding", [lip, [V((r.x*.93, join, 158)) for r in lip]], (0, 0, -1), BLACK)
+    return rows
 
 
 def build(s):
-    shell(s)
-    panels(s)
-    cabin_shell(s)
-    if s>0:
-        box("Moulding",(0,2300,173),(1320,4090,38),BLACK)
+    ys = stations()
+    skin(s, ys, end_panel(s, False), end_panel(s, True))
+    if s > 0:
+        box("Moulding", (0, 2300, 176), (1330, 3890, 43), BLACK)

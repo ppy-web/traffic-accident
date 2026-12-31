@@ -132,10 +132,6 @@ export function driverSeatTransform(
     const scale = .58;
     return { position: [-.53, 2.86 - MILK_FROG_HEIGHT * scale - rideHeight(spec), -2.49], scale };
   }
-  if (vehicle === 'minivan') {
-    const scale = .43;
-    return { position: [-.365, 1.71 - MILK_FROG_HEIGHT * scale - rideHeight(spec), -.83], scale };
-  }
   if (vehicle === 'v800') {
     const scale = 0.46;
     const yGround = 1.78 - MILK_FROG_HEIGHT * scale;
@@ -375,9 +371,9 @@ export class CarView {
     this.glbWrapper.position.set(offset?.x ?? 0, offset?.y ?? 0, offset?.z ?? 0);
     this.cockpitRig.position.copy(this.glbWrapper.position);
     if (id !== 'sedan-v1' && id !== 'police') {
-      if (id === 'rally27' || id === 'su7' || id === 'v800') this.body = this.importedBodies.get(id);
-      if (!this.body && id !== 'rally27') this.body = this.getBody(id,this.reduced);
-      if (this.body) this.root.add(this.body.root);
+      if (id === 'su7' || id === 'v800') this.body = this.importedBodies.get(id);
+      this.body ??= this.getBody(id, this.reduced);
+      this.root.add(this.body.root);
     }
     this.alignContact();
     this.positionDriver();
@@ -403,7 +399,7 @@ export class CarView {
       const eye = this.cockpitEye ?? this.spec.cockpitCameraOffset;
       this.edge.position.set(0,eye.y-(this.mode==='glb' ? .24 : .32),eye.z-1.16);
     }
-    this.driverRig.visible = !inTransit && !isCockpit && this.vehicle !== 'rally27';
+    this.driverRig.visible = !inTransit && !isCockpit;
     this.patrolLights.root.visible = this.vehicle === 'police' && !isCockpit && !inTransit;
     this.patrolLights.root.position.y = this.mode === 'glb' ? 1.565-rideHeight(this.spec) : .755;
     this.cockpitRig.visible = !inTransit && isCockpit && this.mode === 'fallback';
@@ -418,7 +414,7 @@ export class CarView {
   /** 轻量版与全精度车型使用同一组材质程序；展台双灯和海报也要各自预编译。 */
   prepareBodies(renderer: THREE.WebGLRenderer,camera: THREE.Camera,scene: THREE.Scene): void {
     for (const body of this.importedBodies.values()) renderer.compile(body.root,camera,scene);
-    for (const id of ['su7','v800','heavy-truck','minivan'] as const) {
+    for (const id of ['su7','v800','heavy-truck'] as const) {
       if ((id === 'su7' || id === 'v800') && this.importedBodies.has(id)) continue;
       renderer.compile(this.getBody(id,true).root,camera,scene);
     }

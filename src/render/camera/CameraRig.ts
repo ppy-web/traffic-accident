@@ -118,15 +118,15 @@ export class CameraRig {
     const reverse = this.reverse * (reducedMotion ? .72 : 1);
     const angle = demo * (portrait ? 0.205 : 0.54);
     const truck = spec.id === 'heavy-truck';
-    const van = spec.id === 'v800' || spec.id === 'minivan';
-    const extraRoom = van ? (portrait ? 1.58 : 2.84) : (spec.chassisSize.length - 4.4) * 1.22;
+    const mpv = spec.id === 'v800';
+    const extraRoom = mpv ? (portrait ? 1.58 : 2.84) : (spec.chassisSize.length - 4.4) * 1.22;
     const radius = THREE.MathUtils.lerp(spec.chaseCameraOffset.z + speedRatio * 1.15 + hyperRatio * 0.55 + reverse * 2.6,
       (portrait ? 8.52 : 8.12) + extraRoom, demo) +
       (portrait ? 1.35 : 0);
     this.tmpOffset.set(
       spec.chaseCameraOffset.x + Math.sin(angle)*radius,
       THREE.MathUtils.lerp(spec.chaseCameraOffset.y - 0.23 + speedRatio * 0.16 - hyperRatio * 0.14 + reverse * 4.2,
-        truck ? 3.37 : van ? 1.82 : 1.56, demo),
+        truck ? 3.37 : mpv ? 1.82 : 1.56, demo),
       Math.cos(angle)*radius,
     );
     this.tmpOffset.applyQuaternion(carRoot.quaternion);
@@ -142,7 +142,7 @@ export class CameraRig {
     // 倒车时俯视车尾附近的路面，仍保持镜头和车辆朝向一致，便于反打方向。
     const ahead = THREE.MathUtils.lerp(14 + speedRatio * 5 + hyperRatio * 4 - reverse * 15.7,.5,demo);
     // SU7 的车顶雷达在宽屏选车时需要留出按钮下方的间隙。
-    const demoRise = truck ? 1.17 : van ? .435 : spec.id === 'su7' && !portrait ? .127 : 0;
+    const demoRise = truck ? 1.17 : mpv ? .435 : spec.id === 'su7' && !portrait ? .127 : 0;
     this.chaseLook.set(-Math.sin(angle)*ahead,
       THREE.MathUtils.lerp(truck ? -.65 : portrait ? -.76 : -.28, (portrait ? 1.35 : 1.08) + demoRise, demo),
       -Math.cos(angle)*ahead);

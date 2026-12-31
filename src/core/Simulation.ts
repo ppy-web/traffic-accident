@@ -611,9 +611,6 @@ export class Simulation {
             (hitCar.rogue || vehicleKind(hitCar) === 'sedan')) {
           damageOptions.factor = .5;
         }
-        if (damageOptions && this.spec.id === 'minivan') {
-          damageOptions.factor = .85;
-        }
         const applied = this.damageModel.applyUpdate(upd, this.spec.massKg, damageOptions);
         if (isArcade && hitCar && upd.isNew) {
           if (hitCar.bounty) this.combat.ram(hitCar, upd.record.peakImpulse / this.spec.massKg);
@@ -801,8 +798,6 @@ export class Simulation {
       nextPose.position.x,
       this.traffic.cars,
       isArcade && deltaZ > 0 && !nextPose.reversing,
-      this.spec.id === 'minivan' && !nextPose.skidding && Math.abs(nextPose.steerAngle) > .007 &&
-        Math.abs(nextPose.angularVelocity.y) > .10,
     );
 
     if (judging && this.arcadeRewards.nearMisses > nearMisses) {
