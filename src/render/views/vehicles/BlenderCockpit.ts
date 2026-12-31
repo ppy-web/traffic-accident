@@ -6,31 +6,52 @@ import type { RoadLight } from '../Landscape';
 import { cabinFinish } from '../SedanRig';
 import { rideHeight } from './PlayerBody';
 import { Su7Displays } from './Su7Displays';
+import type { BlenderVehicle } from './BlenderBody';
+import { V800Displays } from './V800Displays';
+import { HowoDisplays } from './HowoDisplays';
+
+// 挂点以地面为原点，和 scripts/art/cockpits 的 Blender 局部坐标对应。
+const configs = {
+  su7: {
+    wheel: 'SU7Wheel', eye: [-.398, 1.185, .152], mount: [0, .998, -.824],
+    hands: { rimRadius: .178, tubeRadius: .0195, gripSpread: 1.20, handScale: .88 },
+  },
+  v800: {
+    wheel: 'V800Wheel', eye: [-.411, 1.513, -.658], mount: [.185, 1.331, -1.636],
+    hands: { rimRadius: .188, tubeRadius: .02, gripSpread: 1.34, handScale: .91 },
+  },
+  'heavy-truck': {
+    wheel: 'HOWOWheel', eye: [-.53, 2.682, -2.45], mount: [.053, 2.313, -3.553],
+    hands: { rimRadius: .229, tubeRadius: .023, gripSpread: 1.07, handScale: 1.04 },
+  },
+};
 
 /** 独立座舱与车身互斥，两个外观精度共用同一套近景网格。 */
-export class Su7Cockpit {
+export class BlenderCockpit {
   readonly root: THREE.Object3D;
-  readonly hands = new CockpitDriverHands({ rimRadius: .178, tubeRadius: .0195, gripSpread: 1.20, handScale: .88 });
+  readonly hands: CockpitDriverHands;
   readonly eye: THREE.Vector3;
   readonly dashboardMount: THREE.Vector3;
   private readonly wheel: THREE.Mesh;
   private readonly mirrors: THREE.Mesh;
   private readonly paint: THREE.MeshStandardMaterial;
   private readonly original: THREE.Color;
-  private readonly displays: Su7Displays;
+  private readonly displays: Su7Displays | V800Displays | HowoDisplays;
 
-  constructor(template: THREE.Object3D, light: RoadLight, thumbnail: string) {
+  constructor(readonly id: BlenderVehicle, template: THREE.Object3D, light: RoadLight, thumbnail = '') {
+    const config = configs[id];
+    this.hands = new CockpitDriverHands(config.hands);
     this.root = template.clone();
-    this.root.name = 'SU7Cockpit';
+    this.root.name = id + '-cockpit';
     this.root.visible = false;
-    const y = .006 - rideHeight(PLAYER_VEHICLES.su7);
+    const y = .006 - rideHeight(PLAYER_VEHICLES[id]);
     this.root.position.y = y;
-    this.eye = new THREE.Vector3(-.398, 1.185 + y, .152);
-    this.dashboardMount = new THREE.Vector3(0, .998 + y, -.824);
+    this.eye = new THREE.Vector3().fromArray(config.eye).add(this.root.position);
+    this.dashboardMount = new THREE.Vector3().fromArray(config.mount).add(this.root.position);
 
     const part = (name: string) => {
       const node = this.root.getObjectByName(name);
-      if (!(node instanceof THREE.Mesh)) throw new Error('Missing SU7 cockpit mesh ' + name);
+      if (!(node instanceof THREE.Mesh)) throw new Error('Missing ' + id + ' cockpit mesh ' + name);
       return node;
     };
     const leather = cabinFinish(light, 0xffffff);
@@ -42,17 +63,20 @@ export class Su7Cockpit {
     const painted = part('Paint');
     this.paint = painted.material = painted.material.clone();
     this.original = this.paint.color.clone();
-    this.wheel = part('SU7Wheel');
+    this.wheel = part(config.wheel);
     this.hands.root.position.copy(this.wheel.position);
     this.hands.root.quaternion.copy(this.wheel.quaternion);
     this.wheel.parent!.add(this.hands.root);
-    this.displays = new Su7Displays(part('Cluster'), part('Media'), thumbnail);
+    const cluster = part('Cluster'), media = part('Media');
+    this.displays = id === 'v800' ? new V800Displays(cluster, media) :
+      id === 'heavy-truck' ? new HowoDisplays(cluster, media) : new Su7Displays(cluster, media, thumbnail);
     light.reflect(this.root);
   }
 
-  setPaint(hex: string): void {
-    this.paint.color.set(hex || this.original);
-    this.displays.setPaint(hex);
+  setPaint(hex: string, accent: string): void {
+    const color = this.id === 'v800' ? accent : hex;
+    this.paint.color.set(color || this.original);
+    if (this.displays instanceof Su7Displays) this.displays.setPaint(hex);
   }
 
   setVisible(visible: boolean, feed?: THREE.Material): void {

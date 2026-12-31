@@ -11,7 +11,7 @@ import { CockpitDriverHands } from './CockpitDriverHands';
 import { MilkFrogMesh } from './MilkFrogMesh';
 import { BlenderBody, type BlenderVehicle } from './vehicles/BlenderBody';
 import { PlayerBody, rideHeight } from './vehicles/PlayerBody';
-import { Su7Cockpit } from './vehicles/Su7Cockpit';
+import { BlenderCockpit } from './vehicles/BlenderCockpit';
 import { plateTexture, SedanDisplays } from './SedanDisplays';
 import type { ModelMode } from '../../app/UIStore';
 import { BodyDamage } from '../effects/BodyDamage';
@@ -177,7 +177,7 @@ export class CarView {
   private vehicle: PlayerVehicle = 'sedan-v1';
   private readonly bodies = new Map<string, PlayerBody>();
   private body?: PlayerBody | BlenderBody;
-  private su7Cockpit?: Su7Cockpit;
+  private readonly cockpits = new Map<PlayerVehicle, BlenderCockpit>();
   private readonly importedBodies = new Map<BlenderVehicle, BlenderBody>();
   private reduced = false;
   private readonly rigs: SedanRig[] = [];
@@ -310,21 +310,21 @@ export class CarView {
     }
   }
 
-  async loadSu7Cockpit(viewer: Viewer, url: string, thumbnail: string): Promise<boolean> {
+  async loadBlenderCockpit(viewer: Viewer, id: BlenderVehicle, url: string, thumbnail?: string): Promise<boolean> {
     try {
       const asset = await viewer.resources.load<GLTFAsset>(vehicleModelRequest(url));
-      this.su7Cockpit = new Su7Cockpit(asset.scene, this.light, thumbnail);
-      this.su7Cockpit.setPaint(this.paint);
-      this.root.add(this.su7Cockpit.root);
+      const cockpit = new BlenderCockpit(id, asset.scene, this.light, thumbnail);
+      this.cockpits.set(id, cockpit);
+      this.root.add(cockpit.root);
       return true;
     } catch (error) {
-      console.warn('[CarView] SU7 座舱加载失败，保留通用座舱。', error);
+      console.warn('[CarView] 座舱加载失败，保留通用座舱。', id, error);
       return false;
     }
   }
 
   private get activeCockpit() {
-    return this.vehicle === 'su7' && this.mode === 'glb' ? this.su7Cockpit : undefined;
+    return this.mode === 'glb' ? this.cockpits.get(this.vehicle) : undefined;
   }
 
   private addModel(template: THREE.Object3D): THREE.Group {
@@ -384,7 +384,9 @@ export class CarView {
 
   setVehicle(id: PlayerVehicle): void {
     if (this.vehicle === id && (!(this.body instanceof PlayerBody) || this.body.reduced === this.reduced)) return;
+    this.cockpits.get(this.vehicle)?.setVisible(false);
     this.vehicle = id;
+    this.cockpits.get(id)?.setPaint(this.paint, this.accentPaint);
     for (const apply of this.policePaint) apply(id === 'police');
     if (this.body) this.root.remove(this.body.root);
     this.body = undefined;
@@ -411,7 +413,7 @@ export class CarView {
   setCameraPerspective(isCockpit: boolean, inTransit = false): void {
     this.inside = isCockpit;
     const cockpit = this.activeCockpit;
-    this.su7Cockpit?.setVisible(!!cockpit && isCockpit && !inTransit, this.mirrorFeed);
+    this.cockpits.get(this.vehicle)?.setVisible(!!cockpit && isCockpit && !inTransit, this.mirrorFeed);
     this.bobble.root.visible = isCockpit && !inTransit;
     if (cockpit) this.bobble.root.position.copy(cockpit.dashboardMount);
     else {
@@ -433,7 +435,7 @@ export class CarView {
     this.glbWrapper.visible = !inTransit && this.mode === 'glb' && !cockpit && (!this.body || isCockpit);
     this.fallbackGroup.visible = !this.body && !inTransit && !isCockpit && this.mode === 'fallback';
     for (const rig of this.rigs) rig.setInside(isCockpit && !cockpit,this.mirrorFeed);
-    this.bodyDamage.setView(isCockpit && !inTransit,this.mode === 'glb');
+    this.bodyDamage.setView(isCockpit && !inTransit,this.mode === 'glb', cockpit?.eye);
   }
 
   /** 轻量版与全精度车型使用同一组材质程序；展台双灯和海报也要各自预编译。 */
@@ -490,9 +492,9 @@ export class CarView {
   private accentPaint = '';
 
   setPaint(hex: string, accentHex = ''): void {
+    if (this.paint !== hex || this.accentPaint !== accentHex) this.cockpits.get(this.vehicle)?.setPaint(hex, accentHex);
     if (this.paint !== hex) {
       this.paint = hex;
-      this.su7Cockpit?.setPaint(hex);
       if (hex) this.bodyDamage.finish.value.set(hex);
       else this.bodyDamage.finish.value.setRGB(-1, -1, -1);
     }
@@ -509,7 +511,7 @@ export class CarView {
 
   updateHorn(pressed: boolean, dt: number, reducedMotion = false): void {
     this.hornActive = pressed;
-    this.su7Cockpit?.updateHorn(pressed, dt, reducedMotion);
+    this.cockpits.get(this.vehicle)?.updateHorn(pressed, dt, reducedMotion);
     for (const rig of this.rigs) {
       rig.updateHorn(this.mode === 'glb' && rig.root.visible && this.glbWrapper.visible && pressed, dt, reducedMotion);
     }

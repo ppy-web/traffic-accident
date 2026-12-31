@@ -58,6 +58,8 @@
 
 ## 5. 车模署名与项目自制部分
 
+尊界 V800 与豪沃 7 的第一人称内饰由项目在 `scripts/art/cockpits/` 中建模。造型参考[鸿蒙智行尊界 V800](https://hima.auto/zunjie/v800/)、[豪沃 7 实拍](https://www.360che.com/tech/200311/140425_3.html)及[驾驶员手册](https://www.ml-vehicle.com/Content/upload/PDF/2022931296/HOWO-7-SERIES-VEHICLE-DRIVER%27S-MANUAL-IN-ENGLISH.pdf)。仪表、屏幕背景与图标由项目绘制，发布包不包含实拍照片、手册或第三方模型。
+
 小米 SU7 Max 的独立驾驶舱由本项目通过 `scripts/art/build-su7-cockpit.py` 生成，造型参考[小米汽车](https://www.xiaomiev.com/su7)与[公开内饰照片](https://www.ithome.com/0/911/195.htm)。双屏为项目自绘游戏界面，中控车辆图来自项目车库。发布包不含外部照片或厂商车机素材。
 
 玩家车型轩逸经典由本项目通过 `scripts/art/build-sylphy.py` 生成，参考[东风日产轩逸·经典](https://www.dongfeng-nissan.com.cn/car/sylphy-classic)公开资料。外部参考照片未打包，车型名称及相关标识归各自权利人所有。警用外观为游戏设计。

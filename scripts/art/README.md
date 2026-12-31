@@ -20,7 +20,7 @@ npm ci --prefix scripts/art
 
 Blender 5.3 使用米制坐标，车头朝 +Y，导出后朝 −Z。保留 `heavy-truck` 的 7.74 × 2.40 m 底盘和半径 0.51 m 的轮胎，
 按游戏轴距调整比例。前轮每侧单胎，后两轴每侧双胎。第三轴的 `Wheel_TL/TR` 比 `Wheel_RL/RR` 后移 1.08 m，
-使用同侧悬挂采样。驾驶室外观、静态举升机构和底盘为游戏近似，第一人称视角继续使用项目共用座舱。
+使用同侧悬挂采样。驾驶室外观、静态举升机构和底盘为游戏近似。第一人称使用[独立驾驶室](#专属座舱构建)。
 
 从仓库根目录运行下列命令。第一条在 `output/HOWO/studio/` 生成可编辑工程和各机位 PNG。
 在机位名前加 `draft` 可输出至 `output/HOWO/draft/` 快速检查。游戏使用后两条 Blender 命令导出的 Draco GLB。
@@ -86,6 +86,24 @@ blender -b --factory-startup --python-exit-code 1 --python scripts/art/build-v80
 blender -b output/V800/V800.blend --python-exit-code 1 --python scripts/art/render-v800.py -- front rear sheet lamp tail wheel --compare
 npm run sync:manifest
 ```
+
+### 专属座舱构建
+
+尊界 V800 参考[鸿蒙智行](https://hima.auto/zunjie/v800/)和[三联屏及用材介绍](https://chejiahao.m.autohome.com.cn/info/26425679)。按项目原有配色使用米色皮革、木饰轮缘和干邑色扶手，建模水晶旋钮、双杯盖、出风口、门板扬声器和仪表台顶部散射体。仪表、中控与副驾区由两张动态贴图驱动。副驾山景为程序绘制，断刹提示使用游戏状态。
+
+豪沃 7 参考[驾驶员手册第 21–22 页](https://www.ml-vehicle.com/Content/upload/PDF/2022931296/HOWO-7-SERIES-VEHICLE-DRIVER%27S-MANUAL-IN-ENGLISH.pdf#page=21)和[卡车之家自卸车实拍](https://www.360che.com/tech/200311/140425_3.html)。四辐方向盘、倾斜开关面板、竖排空调、换挡杆和凸地板按驾驶视点调整。左右主表分别显示估算转速和游戏车速，辅助表与空调面板为装饰。双层外镜按主镜与补盲镜的比例裁切同侧实时画面，沿用现有渲染通道。
+
+在仓库根目录运行以下命令。`--game` 输出桌面、移动共用的 Draco GLB。去掉它并指定机位会在 `output/V800/cockpit/` 或 `output/HOWO/cockpit/` 保存 Blender 工程和预览图。可选的屏幕预览图沿用 SU7 的命名。加入 `draft` 可快速试渲染。
+
+```sh
+blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-cockpit.py -- v800 --game
+blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-cockpit.py -- howo --game
+blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-cockpit.py -- v800 wide driver controls console
+blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-cockpit.py -- howo wide driver controls console
+npm run sync:manifest
+```
+
+三款座舱由 `BlenderCockpit` 统一控制视点、后视镜、方向盘、双手和车漆。模型以米为单位，车头朝 Blender +Y，导出后为 −Z。驾驶位和方向盘挂点与各自车身在同一坐标系，切勿重复叠加重卡的通用座舱偏移。独立文件缺失时仍可用通用座舱驾驶。
 
 ### 轩逸·经典与警用涂装
 

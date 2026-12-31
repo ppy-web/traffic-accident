@@ -112,6 +112,15 @@
       "bytes": 129080
     },
     {
+      "id": "player-v800-cockpit",
+      "path": "./assets/models/player-v800-cockpit.glb",
+      "type": "gltf",
+      "group": "firstDrive",
+      "critical": false,
+      "licenseId": "project-internal",
+      "bytes": 119788
+    },
+    {
       "id": "player-v800-mobile",
       "path": "./assets/models/player-v800-mobile.glb",
       "type": "gltf",
@@ -128,6 +137,15 @@
       "critical": false,
       "licenseId": "project-internal",
       "bytes": 196680
+    },
+    {
+      "id": "player-howo-cockpit",
+      "path": "./assets/models/player-howo-cockpit.glb",
+      "type": "gltf",
+      "group": "firstDrive",
+      "critical": false,
+      "licenseId": "project-internal",
+      "bytes": 124476
     },
     {
       "id": "player-howo-mobile",

@@ -53,8 +53,12 @@ function triangles(model: Model): number {
 }
 
 describe('车模导出与实际挂点', () => {
-  it('SU7 专属座舱保留方向盘转轴、外漆、三面镜和两块独立显示屏', () => {
-    const model = readModel('player-su7-cockpit');
+  it.each([
+    { key:'su7', wheel:'SU7Wheel', hub:[-.398,.866,-.475], mirrors:3 },
+    { key:'v800', wheel:'V800Wheel', hub:[-.411,1.159,-1.314], mirrors:3 },
+    { key:'howo', wheel:'HOWOWheel', hub:[-.53,2.268,-3.075], mirrors:4 },
+  ])('$key 专属座舱保留方向盘转轴、外漆、镜面和独立屏幕', ({key,wheel,hub,mirrors}) => {
+    const model = readModel('player-'+key+'-cockpit');
     expect(model.extensionsRequired).toContain('KHR_draco_mesh_compression');
     expect(triangles(model)).toBeLessThan(40_000);
     const part = (name: string) => model.nodes.find(n => n.name === name)!;
@@ -65,14 +69,14 @@ describe('车模导出与实际挂点', () => {
     const mirror = model.accessors[attributes('CabinMirror').POSITION!]!;
     expect(mirror.min![0]).toBeLessThan(-1);
     expect(mirror.max![0]).toBeGreaterThan(1);
-    for (const name of ['Nappa', 'Hardware', 'SU7Wheel', 'LightGuide']) {
+    for (const name of ['Nappa', 'Hardware', wheel, 'LightGuide']) {
       expect(attributes(name).COLOR_0).toBeDefined();
     }
     expect(attributes('Paint').COLOR_0).toBeUndefined();
-    const pivot = part('SU7Wheel').translation!;
-    expect(pivot[0]).toBeCloseTo(-.398, 4);
-    expect(pivot[1]).toBeCloseTo(.866, 4);
-    expect(pivot[2]).toBeCloseTo(-.475, 4);
+    const aperture = model.meshes[part('CabinMirror').mesh]!.primitives[0]!;
+    expect(model.accessors[aperture.indices]!.count).toBe(mirrors * 22 * 3);
+    const pivot = part(wheel).translation!;
+    hub.forEach((v,i) => expect(pivot[i]).toBeCloseTo(v, 4));
   });
 
   it.each(['player-howo', 'player-howo-mobile'])('%s 的双后桥各有独立轮心，共用同侧悬挂', name => {

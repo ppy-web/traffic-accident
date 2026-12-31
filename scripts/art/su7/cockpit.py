@@ -6,8 +6,9 @@ the same time as the exterior silhouette in cabin.py.
 from math import cos, sin, pi, tau
 from mathutils import Vector as V, Matrix
 from . import geometry as g
+from cockpits.common import (SIDES, FLAT, brushed, silver, gloss, felt, white, cluster,
+                             media, mirror, tube, box, slab, display, arc, dial, screens)
 
-SIDES = (-1, 1)
 HUB = V((-.398, .475, .866))
 PITCH = -.27
 EYE = V((-.398, -.152, 1.185))
@@ -16,80 +17,12 @@ leather = g.material("Midnight leather", "303541", .03, .53, "Nappa")
 coal = g.material("Black suede", "181D26", .02, .68, "Nappa")
 pad = g.material("Warm graphite", "555866", .03, .48, "Nappa")
 seam = g.material("Waxed thread", "919597", .06, .48, "Nappa")
-felt = g.material("Deep recess", "090D16", .02, .65, "Nappa")
-brushed = g.material("Brushed titanium", "737986", .6, .29, "Hardware")
-silver = g.material("Polished chamfer", "CBD3DC", .74, .22, "Hardware")
-gloss = g.material("Black glass", "0C1320", .24, .19, "Hardware")
 switch = g.material("Ceramic keys", "3A4151", .29, .26, "Hardware")
 blue = g.material("Ice blue", "679FFF", .1, .24, "LightGuide", 1.6)
 indigo = g.material("Indirect light", "223E95", .12, .31, "LightGuide", .55)
 red = g.material("Boost collar", "E44437", .34, .22, "Hardware")
-white = g.material("Legends", "E3EAF2", .04, .38, "Hardware", .25)
-cluster = g.material("Speed display", "111D33", .05, .22, "Cluster", .25)
-media = g.material("Navigation", "1D3957", .06, .17, "Media", .32)
-mirror = g.material("Anti-glare silver", "95A9BA", .87, .08, "CabinMirror")
-capri = g.material("Capri blue", "167DD9", .45, .25, "Paint")
+PAINT = g.material("Capri blue", "167DD9", .45, .25, "Paint")
 TILT = Matrix.Rotation(-.14, 3, 'X')
-FLAT = Matrix.Rotation(-pi/2, 3, 'X')
-panels = []
-
-
-def tube(name, m, points, r, n=6, loop=False):
-    return g.tube(name, m, [V(p) for p in points], r/g.SY, n, loop)
-
-
-def box(name, m, pos, size, r=0, pitch=0):
-    x,y,z = pos
-    w,d,h = size
-    return g.block(name, m, (g.MID-y/g.SX,x/g.SY,z/g.SZ), (d/g.SX,w/g.SY,h/g.SZ), r/g.SY, pitch)
-
-
-def rect(w,h,r,n=4):
-    pts = []
-    for i, (sx,sz) in enumerate(((1,1),(-1,1),(-1,-1),(1,-1))):
-        for j in range(n+1):
-            angle = (i+j/n)*pi/2
-            pts.append((sx*(w/2-r)+r*cos(angle), sz*(h/2-r)+r*sin(angle)))
-    return pts
-
-
-def slab(name,m,center,w,h,r,d,rotation=None):
-    """Rounded face. Its centre is on the visible surface, thickness extends back."""
-    rotation = rotation or Matrix.Identity(3)
-    contour = rect(w,h,r)
-    n = len(contour)
-    bevel = min(r*.48, d*.34, .004)
-    rings = [[V(center)+rotation@V((x*scale,depth,z*height)) for x,z in contour]
-             for scale,height,depth in ((1-2*bevel/w,1-2*bevel/h,0),(1,1,bevel),(1,1,d))]
-    faces = [tuple(range(n)),tuple(reversed(range(2*n,3*n)))]
-    for j in (0,n):
-        for i in range(n):
-            a, b = j+i, j+(i+1)%n
-            faces.append((a,a+n,b+n,b))
-    return g.mesh(name,m,[p for ring in rings for p in ring],faces,False)
-
-
-def face(m,center,w,h,r,rotation):
-    ring = rect(w,h,r,5)
-    panels.append((m,[V(center)+rotation@V((x,0,z)) for x,z in ring],
-                   [(x/w+.5,z/h+.5) for x,z in ring]))
-
-
-def display(name,m,center,w,h,rotation,r=.011):
-    slab(name+" shell",gloss,center,w,h,r,.026,rotation)
-    p = V(center)
-    tube(name+" edge",brushed,[p+rotation@V((x,.002,z)) for x,z in rect(w,h,r)],.0016,5,True)
-    face(m,p+rotation@V((0,-.0012,0)),w-.012,h-.012,r*.64,rotation)
-
-
-def arc(name,m,pos,r,t,axis=None,n=32):
-    rot = axis or Matrix.Identity(3)
-    tube(name,m,[V(pos)+rot@V((r*cos(tau*i/n),0,r*sin(tau*i/n))) for i in range(n)],t,6,True)
-
-
-def dial(name,m,pos,r,d,n=24):
-    x,y,z = pos
-    return tube(name,m,[(x,y+d,z),(x,y,z)],r,n)
 
 
 def steering():
@@ -192,7 +125,7 @@ def dashboard():
     # Body-coloured hood glimpsed through the windscreen.
     g.grid("Windscreen cowl",felt,24,2,lambda u,v: V(((u-.5)*1.794,.872+.23*v,
            .928+.04*(2*u-1)**2-.021*v)))
-    g.grid("Hood",capri,28,10,lambda u,v: V(((u-.5)*1.836,1.02+1.41*v,
+    g.grid("Hood",PAINT,28,10,lambda u,v: V(((u-.5)*1.836,1.02+1.41*v,
            .937-.26*v**1.7+.04*(2*u-1)**2-.015*v)))
 
 
@@ -261,34 +194,13 @@ def doors():
         tube("Sail",gloss,[p(.839,.509,.924),p(.828,.659,.976),p(.832,.755,.939)],.03)
         tube("Mirror foot",gloss,[p(.82,.506,.909),p(.938,.559,.904),p(1.014,.576,.946)],.015)
         rot = Matrix.Rotation(-s*.36,3,'Z')
-        slab("Mirror housing",capri,p(1.019,.519,.982),.232,.124,.047,.077,rot)
+        slab("Mirror housing",PAINT,p(1.019,.519,.982),.232,.124,.047,.077,rot)
         display("Wing mirror",mirror,p(1.019,.51,.982),.225,.115,rot,.045)
     box("Headliner",coal,(0,-.28,1.393),(1.364,.904,.089),.038)
     box("Header",coal,(0,.171,1.365),(1.371,.148,.057),.028)
     box("Sensor hood",coal,(0,.281,1.358),(.156,.238,.048),.023,-.13)
     tube("Mirror neck",gloss,[(0,.382,1.35),(0,.409,1.277)],.013)
     display("Interior mirror",mirror,(0,.374,1.272),.224,.062,Matrix.Rotation(-.16,3,'Z'),.019)
-
-
-def screens():
-    # All three mirrors share a single material and a separate full UV range.
-    for m in (cluster,media,mirror):
-        verts, faces, coords = [], [], []
-        for material, points, uv in panels:
-            if m != material:
-                continue
-            faces.append(tuple(range(len(verts),len(verts)+len(points))))
-            verts.extend(points)
-            coords.extend(uv)
-        role = g.roles[m]
-        item = g.mesh(role,m,verts,faces,False)
-        layer = item.data.uv_layers.new(name="UVMap")
-        for loop in item.data.loops:
-            layer.data[loop.index].uv = coords[loop.vertex_index]
-        if m == mirror:
-            # MirrorSystem selects left for positive local X (sedan convention).
-            item.data.transform(Matrix.Rotation(pi,4,'Z'))
-            item.rotation_euler.z = pi
 
 
 def build():

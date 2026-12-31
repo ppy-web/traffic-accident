@@ -26,9 +26,11 @@ const fixture = {
         position:mirrorComponent.showroom.model?.position.toArray(),
         zoom:mirrorComponent.showroom.zoom,
         wing:mirrorComponent.showroom.model?.getObjectByName('Spoiler')?.rotation.x,
-        su7Inside:carView.su7Cockpit?.root.visible,
-        su7Mirror:carView.su7Cockpit?.mirrors.material === carView.mirrorFeed,
-        su7Paint:carView.su7Cockpit?.paint.color.getHexString(),
+        inside:carView.activeCockpit?.root.visible,
+        wheel:carView.activeCockpit?.wheel.name,
+        visibleCabs:[...carView.cockpits.values()].filter(c => c.root.visible).length,
+        mirrorFeed:carView.activeCockpit?.mirrors.material === carView.mirrorFeed,
+        cabPaint:carView.activeCockpit?.paint.color.getHexString(),
         outside:carView.body?.root.visible,
         shared:carView.glbWrapper.visible,
         tandem:mirrorComponent.showroom.model?.getObjectByName('Wheel_TL')?.position.z,
@@ -152,17 +154,22 @@ try {
   assert.equal((await view()).paint,'#d91b35');
   await click('#btn-start');
   await page.locator('#btn-pause').waitFor();
-  await click('#btn-view');
-  await page.waitForFunction(() => window.garageView().su7Inside);
-  const cabin = await view();
-  assert.equal(cabin.su7Paint,'d91b35');
-  assert.equal(cabin.su7Mirror,true);
-  assert.equal(cabin.shared,false);
-  assert.equal(cabin.outside,false);
-  await shot('su7-cockpit');
-  await click('#btn-view');
-  await page.waitForFunction(() => window.garageView().outside);
-  assert.equal((await view()).su7Inside,false);
+  const checkCockpit = async (wheel, color) => {
+    await click('#btn-view');
+    await page.waitForFunction(() => window.garageView().inside);
+    const cabin = await view();
+    assert.equal(cabin.wheel,wheel);
+    assert.equal(cabin.cabPaint,color);
+    assert.equal(cabin.mirrorFeed,true);
+    assert.equal(cabin.shared,false);
+    assert.equal(cabin.outside,false);
+    assert.equal(cabin.visibleCabs,1);
+    await shot(cabin.car+'-cockpit');
+    await click('#btn-view');
+    await page.waitForFunction(() => window.garageView().outside);
+    assert.equal((await view()).visibleCabs,0);
+  };
+  await checkCockpit('SU7Wheel','d91b35');
   await frame();
   await page.evaluate(() => window.finishGarageRun('exit'));
   await page.locator('#btn-result-garage').waitFor();
@@ -293,6 +300,17 @@ try {
     });
     assert.deepEqual(issues,[], 'v800 ' + width + '×' + height + ' ' + issues);
   }
+  await page.setViewportSize({width:1366,height:768});
+  await click('#garage-drive');
+  await page.locator('#btn-pause').waitFor();
+  await checkCockpit('V800Wheel','e8efec');
+  await page.evaluate(() => window.finishGarageRun('exit'));
+  await click('#btn-result-garage');
+  await click('[data-car="heavy-truck"]');
+  await click('[data-paint="cobalt"]');
+  await click('#garage-drive');
+  await page.locator('#btn-pause').waitFor();
+  await checkCockpit('HOWOWheel','1466df');
   assert.deepEqual(errors,[]);
   console.log('Garage checks passed');
 } finally {

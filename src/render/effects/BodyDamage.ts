@@ -63,10 +63,13 @@ export class BodyDamage {
     root.add(this.windshield);
   }
 
-  setView(inside: boolean, sedan: boolean): void {
+  setView(inside: boolean, sedan: boolean, eye?: THREE.Vector3): void {
     this.windshield.visible = inside && this.cracked;
     if (!this.windshield.visible) return;
-    if (sedan) {
+    if (eye) {
+      this.windshield.position.set(eye.x + .19, eye.y + .035, eye.z - .96);
+      this.windshield.rotation.x = .33;
+    } else if (sedan) {
       this.windshield.position.set(-0.17,0.35,-0.5);
       this.windshield.rotation.x = 0.86;
     } else {
