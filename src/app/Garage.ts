@@ -2,9 +2,31 @@ import type { PlayerVehicle } from '../core/types';
 import type { Result } from '../core/model';
 import { isPlayerVehicle } from '../core/PlayerVehicles';
 
+// 卡布里蓝已烘焙在 SU7 的车身和尾翼中，保留 original，避免重复上色。
+// 其余为按实车官图调校的游戏 sRGB 近似值，按色相排列，来源见 doc/su7-paints.md。
+export const SU7_ORIGINAL_SWATCH = '#086ad1';
+const su7Paints = {
+  su7_lavender_purple: '#a18dcc',
+  su7_radiant_purple: '#8e7699',
+  su7_dawn_pink: '#e5b8b5',
+  su7_brilliant_magenta: '#bc1754',
+  su7_blazing_red: '#cf1c20',
+  su7_lava_orange: '#f36122',
+  su7_pearl_white: '#eef0ee',
+  su7_meteor_blue: '#99b6d4',
+  su7_aqua_blue: '#42c1c9',
+  su7_viridian_green: '#07564f',
+  su7_verdant_green: '#606548',
+  su7_mineral_gray: '#a29f9d',
+  su7_basalt_gray: '#485565',
+  su7_diamond_black: '#192334',
+  su7_obsidian_black: '#101014',
+};
+
 export const finishes = {
   original: '', pearl: '#e4edf2', graphite: '#252c38', cobalt: '#1466df',
   jade: '#068c7d', amber: '#ffad19', ruby: '#d91b35', police: '',
+  ...su7Paints,
   v800_dawn: '#c5a670', v800_silver_red: '#5e1524', v800_ink_white: '#353b45',
   v800_azure: '#79a8b0', v800_starry_black: '#161a21',
 };
@@ -22,6 +44,7 @@ const COMMON_FINISHES: readonly Finish[] = [
   'original', 'pearl', 'graphite', 'cobalt', 'jade', 'amber', 'ruby',
 ];
 const SEDAN_FINISHES: readonly Finish[] = [...COMMON_FINISHES, 'police'];
+const SU7_FINISHES: readonly Finish[] = ['original', ...Object.keys(su7Paints) as Finish[]];
 const V800_FINISHES: readonly Finish[] = [
   'original', 'v800_dawn', 'v800_silver_red', 'v800_ink_white', 'v800_azure', 'v800_starry_black',
 ];
@@ -31,6 +54,7 @@ export type Paints = Partial<Record<GarageModel, Finish>>;
 
 export function vehicleFinishes(model: GarageModel): readonly Finish[] {
   if (model === 'sedan-v1') return SEDAN_FINISHES;
+  if (model === 'su7') return SU7_FINISHES;
   if (model === 'v800') return V800_FINISHES;
   return COMMON_FINISHES;
 }
@@ -63,13 +87,21 @@ export function hasShowroom(result: Result): boolean {
   return result.score !== null || ['exit','severe','scrap'].includes(result.reason);
 }
 
+// 旧版 SU7 使用通用色。只在读档时转换，预览或取消选车都不写回。
+const legacySu7Paints: Partial<Record<Finish, keyof typeof su7Paints | 'original'>> = {
+  pearl: 'su7_pearl_white', graphite: 'su7_basalt_gray', cobalt: 'original',
+  jade: 'su7_viridian_green', amber: 'su7_lava_orange', ruby: 'su7_blazing_red',
+};
+
 const key = 'hj_paints_v1';
 export function loadPaints(): Paints {
   const paints: Paints = {};
   try {
     for (const [id, paint] of Object.entries(JSON.parse(localStorage.getItem(key) ?? '{}'))) {
       if (isPlayerVehicle(id) && id !== 'police' && typeof paint === 'string' && Object.hasOwn(finishes, paint)) {
-        if (isFinishForVehicle(id, paint as Finish)) paints[id] = paint as Finish;
+        const stored = paint as Finish;
+        const finish = id === 'su7' ? legacySu7Paints[stored] ?? stored : stored;
+        if (isFinishForVehicle(id, finish)) paints[id] = finish;
       }
     }
   } catch { /* 无存储或旧数据损坏时使用原厂色。 */ }

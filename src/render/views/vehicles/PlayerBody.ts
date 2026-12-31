@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SU7_ORIGINAL_SWATCH } from '../../../app/Garage';
 import { PLAYER_VEHICLES } from '../../../core/PlayerVehicles';
 import type { VehiclePose, VehicleSpec } from '../../../core/types';
 import type { BodyDamage } from '../../effects/BodyDamage';
@@ -47,7 +48,7 @@ class Body implements BodyDetailContext {
 
     this.paint = this.mpv
       ? clearcoatFinish(graphite, .52, .26, 1.0, .055, 'Coachwork')
-      : clearcoatFinish(bayBlue, .44, .24, 1.0, .045, 'Coachwork');
+      : clearcoatFinish(npc ? bayBlue : SU7_ORIGINAL_SWATCH, .44, .24, 1.0, .045, 'Coachwork');
     this.accent = this.mpv
       ? clearcoatFinish(champagne, .46, .27, .74, .09, 'Accent')
       : this.paint;
@@ -686,17 +687,10 @@ export class PlayerBody {
     if (spec.id === 'heavy-truck') dumpTruck(reduced).build(shell);
     else new Body(spec, reduced).parts.build(shell);
     this.root.add(shell);
-    damage.bind(shell, this.root);
-    shell.traverse(mesh => {
-      if (!(mesh instanceof THREE.Mesh)) return;
-      if (mesh.name === 'Tail') this.tail = mesh.material;
-      if (mesh.name === 'Backup') this.backup = mesh.material;
-    });
-    this.wheels = new AlloyWheels(this.root, spec, reduced);
     if (spec.id === 'su7') {
       const spoiler = this.spoiler = new THREE.Group();
       const blade = new Coachwork(reduced);
-      const wingPaint = clearcoatFinish(bayBlue, .44, .24, 1.0, .045);
+      const wingPaint = clearcoatFinish(SU7_ORIGINAL_SWATCH, .44, .24, 1.0, .045, 'Spoiler');
       wingPaint.envMapIntensity = 1.42;
       const wingTrim = clearcoatFinish(0x11161e, .55, .20, .90, .08);
 
@@ -722,6 +716,14 @@ export class PlayerBody {
       blade.build(spoiler);
       shell.add(spoiler);
     }
+    // 与 GLB 一样把活动尾翼纳入车漆绑定。
+    damage.bind(shell, this.root);
+    shell.traverse(mesh => {
+      if (!(mesh instanceof THREE.Mesh)) return;
+      if (mesh.name === 'Tail') this.tail = mesh.material;
+      if (mesh.name === 'Backup') this.backup = mesh.material;
+    });
+    this.wheels = new AlloyWheels(this.root, spec, reduced);
   }
 
   update(prev: VehiclePose, curr: VehiclePose, alpha: number) {

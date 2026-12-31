@@ -68,6 +68,25 @@ body:has(#garage[open]) :is(#home,#result-overlay,#gamepad-prompt-bar) { visibil
 #garage-paint [data-paint="police"] img { width:48px; }
 #garage-paint button[aria-pressed=true] { border-color:var(--yellow); }
 #garage-paint [data-paint="police"][aria-pressed=true] { color:var(--yellow); }
+/* SU7 的 16 色在窄屏排成两行，保留圆形触控区域和右侧灯光、尾翼按钮。 */
+#garage-paint[data-model="su7"] {
+  display:grid; grid-template-columns:repeat(16,minmax(0,1fr)); min-width:0;
+}
+#garage-paint[data-model="su7"] button {
+  max-width:100%; height:auto; aspect-ratio:1;
+  background:linear-gradient(165deg,#fff5 0%,#fff2 44%,#0001 46%,transparent 70%,#0004) content-box,
+    var(--paint) content-box;
+}
+@media (max-width:799px) {
+  #garage-paint[data-model="su7"] { grid-template-columns:repeat(8,minmax(0,1fr)); }
+}
+@media (max-width:799px) and (orientation:landscape) and (max-height:375px) {
+  #garage-paint[data-model="su7"] button { width:29px; padding:2px; }
+}
+@media (max-width:540px) and (orientation:landscape) {
+  .bay-trim:has([data-model="su7"]) .bay-switches { flex-direction:column; align-items:stretch; gap:2px; }
+  .bay-trim:has([data-model="su7"]) .bay-switches button { min-height:29px; }
+}
 @media (max-width:680px) {
   #garage-paint button[data-paint="police"] { padding:0 6px; font-size:12px; }
   #garage-paint [data-paint="police"] img { display:none; }
@@ -134,6 +153,15 @@ body:has(#garage[open]) :is(#home,#result-overlay,#gamepad-prompt-bar) { visibil
   #garage-info { flex-basis:100%; text-align:center; }
   #garage-drive,#garage-apply { flex:1; min-height:44px; }
   .home-nav:has(#btn-garage) button { font-size:12px; gap:2px; }
+}
+@media (max-width:360px) {
+  .bay-header { gap:6px; white-space:nowrap; padding-block:5px; }
+  #garage-back { padding-inline:10px; gap:6px; }
+  .bay-header strong::before { margin-inline:3px 6px; }
+  #garage-index { font-size:16px; }
+}
+@media (max-height:610px) and (orientation:portrait) {
+  .bay-help { display:none; }
 }
 @media (max-height:540px) {
   .bay-header { padding-block:3px; }

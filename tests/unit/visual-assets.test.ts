@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { finishColors, finishes, isFinishForVehicle, loadPaints, vehicleFinishes } from '../../src/app/Garage';
+import {
+  finishColors, finishes, isFinishForVehicle, loadPaints, savePaints, SU7_ORIGINAL_SWATCH, vehicleFinishes,
+} from '../../src/app/Garage';
 import { DEFAULT_SEDAN_SPEC, type VehiclePose } from '../../src/core/types';
 import { PLAYER_VEHICLES, wheelCenter, wheelRadiusAt } from '../../src/core/PlayerVehicles';
 import { VEHICLE_KIND_SPECS } from '../../src/core/traffic/VehicleKinds';
@@ -265,6 +267,46 @@ describe('车模导出与实际挂点', () => {
     expect(wheel.rotation.x).toBeCloseTo(-.9);
   });
 
+  it('SU7 两代量产色和限定色合计 16 款，卡布里蓝沿用模型原漆', () => {
+    const colors = vehicleFinishes('su7');
+    const zh = JSON.parse(readFileSync(new URL('../../public/locales/zh-CN.json', import.meta.url), 'utf8'));
+    const names = colors.map(id => zh[id === 'original' ? 'paint_su7_original' : 'paint_' + id]);
+    expect(names).toEqual([
+      '卡布里蓝', '薰衣草紫', '霞光紫', '流金粉', '璀璨洋红', '赤霞红', '熔岩橙', '珍珠白',
+      '流星蓝', '海湾蓝', '靛石绿', '橄榄绿', '雅灰', '寒武岩灰', '钻石黑', '曜石黑',
+    ]);
+    expect(colors[0]).toBe('original');
+    expect(new Set(colors.map(color => finishColors(color).body || SU7_ORIGINAL_SWATCH)).size).toBe(16);
+    for (const color of colors.slice(1)) {
+      expect(finishColors(color)).toEqual({ body: expect.stringMatching(/^#[0-9a-f]{6}$/), accent: '' });
+      for (const other of ['sedan-v1', 'heavy-truck', 'v800'] as const) expect(isFinishForVehicle(other, color)).toBe(false);
+    }
+    for (const color of vehicleFinishes('sedan-v1')) expect(isFinishForVehicle('su7', color)).toBe(color === 'original');
+  });
+
+  it('SU7 旧通用漆按相近色读取且不写回，新色可保存并读回', () => {
+    let stored = '';
+    const setItem = vi.fn((_key: string, value: string) => { stored = value; });
+    vi.stubGlobal('localStorage', { getItem: () => stored, setItem });
+    try {
+      const legacy = {
+        pearl: 'su7_pearl_white', graphite: 'su7_basalt_gray', cobalt: 'original',
+        jade: 'su7_viridian_green', amber: 'su7_lava_orange', ruby: 'su7_blazing_red',
+      };
+      for (const [old, next] of Object.entries(legacy)) {
+        stored = JSON.stringify({ su7: old, 'heavy-truck': old, 'sedan-v1': 'police' });
+        expect(loadPaints()).toEqual({ su7: next, 'heavy-truck': old, 'sedan-v1': 'police' });
+      }
+      expect(setItem).not.toHaveBeenCalled();
+      for (const color of vehicleFinishes('su7')) {
+        savePaints({ su7: color, v800: 'v800_dawn' });
+        expect(loadPaints()).toEqual({ su7: color, v800: 'v800_dawn' });
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('尊界 V800 车漆限定为官方六款配色，双色通道隔离且双语词条齐全', () => {
     const v800List = vehicleFinishes('v800');
     expect(v800List).toEqual([
@@ -280,7 +322,6 @@ describe('车模导出与实际挂点', () => {
     expect(isFinishForVehicle('su7', 'v800_azure')).toBe(false);
     expect(isFinishForVehicle('sedan-v1', 'v800_dawn')).toBe(false);
     expect(isFinishForVehicle('sedan-v1', 'police')).toBe(true);
-    expect(isFinishForVehicle('su7', 'ruby')).toBe(true);
 
     expect(finishColors('original')).toEqual({ body: '', accent: '' });
     expect(finishColors('ruby')).toEqual({ body: '#d91b35', accent: '' });
@@ -304,7 +345,7 @@ describe('车模导出与实际挂点', () => {
       vi.unstubAllGlobals();
     }
 
-    const keys = [...Object.keys(finishes).map(k => 'paint_' + k), 'paint_v800_original'];
+    const keys = [...Object.keys(finishes).map(k => 'paint_' + k), 'paint_v800_original', 'paint_su7_original'];
     for (const file of ['zh-CN.json', 'en.json']) {
       const dict = JSON.parse(readFileSync(new URL('../../public/locales/' + file, import.meta.url), 'utf8')) as Record<string, string>;
       for (const key of keys) expect(dict[key], file + '.' + key).toBeTruthy();

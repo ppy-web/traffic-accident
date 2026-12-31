@@ -1,5 +1,6 @@
 import {
-  drivingProfile, finishAccents, finishes, garageModel, isFinishForVehicle, savePaints, V800_ORIGINAL_SWATCH,
+  drivingProfile, finishAccents, finishes, garageModel, isFinishForVehicle, savePaints,
+  SU7_ORIGINAL_SWATCH, V800_ORIGINAL_SWATCH,
   type Finish, type GarageModel, type GaragePreview,
 } from '../app/Garage';
 import { PLAYER_VEHICLES, type AppCommands, type PlayerVehicle, type UIStore } from '../app/UIStore';
@@ -18,7 +19,8 @@ function twoToneSwatch(top: string, bottom: string): string {
 }
 
 function paintI18nKey(color: Finish, vehicle: GarageModel): string {
-  return vehicle === 'v800' && color === 'original' ? 'paint_v800_original' : 'paint_' + color;
+  if (color === 'original' && (vehicle === 'su7' || vehicle === 'v800')) return 'paint_' + vehicle + '_original';
+  return 'paint_' + color;
 }
 
 export class GarageScreen {
@@ -148,7 +150,9 @@ export class GarageScreen {
     action.hidden = profile !== 'su7' && profile !== 'police';
     action.textContent = t(vehicle === 'su7' ? 'garageWing' : 'garagePolice');
     action.setAttribute('aria-pressed',String(special));
-    element('garage-paint').setAttribute('aria-label', t('garagePaint'));
+    const palette = element('garage-paint');
+    palette.dataset.model = vehicle;
+    palette.setAttribute('aria-label', t('garagePaint'));
     for (const [id,button] of this.cars) {
       button.lastElementChild!.textContent = t(vehicles[id]);
       button.setAttribute('aria-pressed',String(id === vehicle));
@@ -159,6 +163,8 @@ export class GarageScreen {
       if (color === 'original') {
         if (vehicle === 'v800') {
           button.style.setProperty('--paint', twoToneSwatch(V800_ORIGINAL_SWATCH.top, V800_ORIGINAL_SWATCH.bottom));
+        } else if (vehicle === 'su7') {
+          button.style.setProperty('--paint', SU7_ORIGINAL_SWATCH);
         } else {
           button.style.removeProperty('--paint');
         }

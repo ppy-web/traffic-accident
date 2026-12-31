@@ -31,7 +31,7 @@ export function finish(color: number, metalness = .4, roughness = .3, name = '')
 
 /** 带汽车清漆层的物理材质（继承自 MeshStandardMaterial，与 BodyDamage 着色器完全兼容）。 */
 export function clearcoatFinish(
-  color: number,
+  color: THREE.ColorRepresentation,
   metalness: number,
   roughness: number,
   clearcoat: number,

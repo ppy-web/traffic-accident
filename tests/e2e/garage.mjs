@@ -109,6 +109,23 @@ try {
   await click('#btn-garage');
   await click('[data-car="su7"]');
   await shot('su7');
+  const swatches = page.locator('#garage-paint button:not([hidden])');
+  assert.equal(await swatches.count(), 16);
+  assert.equal(await swatches.first().getAttribute('aria-label'), '卡布里蓝');
+  assert.ok(await page.isHidden('[data-paint="ruby"]'));
+  for (const button of await swatches.all()) {
+    await button.click();
+    await frame();
+    const title = await button.getAttribute('aria-label');
+    const hex = await button.evaluate(el => el.style.getPropertyValue('--paint'));
+    const v = await view();
+    assert.equal(await page.innerText('#garage-paint-name'), '车漆 · ' + title);
+    assert.equal(await button.getAttribute('aria-pressed'), 'true');
+    assert.equal(v.paint, title === '卡布里蓝' ? '' : hex);
+    if (v.paint) assert.equal(v.cabPaint, hex.slice(1));
+  }
+  await click('[data-paint="original"]');
+  await frame();
   const initial = await view();
   assert.ok(initial.elevation > .35);
   const drag = async (selector,dx,dy) => {
@@ -134,24 +151,28 @@ try {
   assert.ok((await view()).angle < initial.angle && (await view()).zoom > 1);
   await click('#garage-reset');
   assert.equal((await view()).zoom, 1);
-  await click('[data-paint="ruby"]');
+  await click('[data-paint="su7_lavender_purple"]');
+  const lavender = await page.locator('[data-paint="su7_lavender_purple"]').evaluate(el => el.style.getPropertyValue('--paint'));
+  assert.match(lavender, /^#[0-9a-f]{6}$/);
+  assert.equal(await page.innerText('#garage-paint-name'), '车漆 · 薰衣草紫');
   await click('#garage-special');
   await click('#garage-lamps');
   await frame();
   assert.ok((await view()).wing < -.3);
-  assert.equal((await view()).paint,'#d91b35');
+  assert.equal((await view()).paint,lavender);
   await shot('paint');
   await click('#garage-apply');
   await page.reload({waitUntil:'commit'});
   await page.locator('#btn-start').waitFor();
   await frame();
   assert.equal((await snap()).vehicle,'su7');
-  assert.equal((await view()).paint,'#d91b35');
+  assert.equal((await view()).paint,lavender);
   await click('#btn-garage');
+  await page.locator('[data-paint="su7_lavender_purple"][aria-pressed=true]').waitFor();
   await click('[data-paint="original"]');
   await click('#garage-back');
   await frame();
-  assert.equal((await view()).paint,'#d91b35');
+  assert.equal((await view()).paint,lavender);
   await click('#btn-start');
   await page.locator('#btn-pause').waitFor();
   const checkCockpit = async (wheel, color) => {
@@ -169,7 +190,7 @@ try {
     await page.waitForFunction(() => window.garageView().outside);
     assert.equal((await view()).visibleCabs,0);
   };
-  await checkCockpit('SU7Wheel','d91b35');
+  await checkCockpit('SU7Wheel',lavender.slice(1));
   await frame();
   await page.evaluate(() => window.finishGarageRun('exit'));
   await page.locator('#btn-result-garage').waitFor();
@@ -283,22 +304,22 @@ try {
     });
     assert.deepEqual(issues,[],width+'×'+height+' '+issues);
   }
-  await click('[data-car="v800"]');
-  await page.locator('[data-paint="v800_azure"][aria-pressed=true]').waitFor();
-  for (const [width,height] of [[320,568],[568,320]]) {
-    await page.setViewportSize({width,height});
-    await frame();
-    const issues = await page.evaluate(() => {
-      const buttons = [...document.querySelectorAll('#garage-paint button:not([hidden])')];
-      if (buttons.length !== 6) return ['expected-6-swatches'];
-      return buttons
-        .filter(el => {
-          const b = el.getBoundingClientRect();
-          return b.left < -1 || b.right > innerWidth + 1 || b.bottom > innerHeight + 1 || b.top < -1 || b.height < 1;
-        })
-        .map(el => el.getAttribute('data-paint'));
-    });
-    assert.deepEqual(issues,[], 'v800 ' + width + '×' + height + ' ' + issues);
+  for (const [car, selected, count] of [['su7','su7_lavender_purple',16], ['v800','v800_azure',6]]) {
+    await click(`[data-car="${car}"]`);
+    await page.locator(`[data-paint="${selected}"][aria-pressed=true]`).waitFor();
+    if (car === 'su7') assert.equal(await page.innerText('#garage-paint-name'), 'Paint · Lavender Purple');
+    for (const [width,height] of [[320,568],[568,320],[844,390],[1024,768]]) {
+      await page.setViewportSize({width,height});
+      await frame();
+      assert.equal(await swatches.count(), count);
+      const issues = await swatches.evaluateAll(buttons => buttons.filter(el => {
+        const b = el.getBoundingClientRect();
+        return b.left < -1 || b.right > innerWidth + 1 || b.bottom > innerHeight + 1 || b.top < -1 ||
+          b.height < 24 || Math.abs(b.width - b.height) > 1 ||
+          !el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+      }).map(el => el.getAttribute('data-paint')));
+      assert.deepEqual(issues,[], car + ' ' + width + '×' + height + ' ' + issues);
+    }
   }
   await page.setViewportSize({width:1366,height:768});
   await click('#garage-drive');
