@@ -6,6 +6,7 @@ import type { RoadLight } from '../Landscape';
 import { sedanWheels } from '../SedanRig';
 import { driverRims, wheelAngle } from '../../../app/DriverControls';
 import { rideHeight } from './PlayerBody';
+import { Su7Spoiler } from './Su7Spoiler';
 import { truckTwill } from './UtilityBodies';
 
 export type BlenderVehicle = 'su7' | 'v800' | 'heavy-truck';
@@ -24,8 +25,7 @@ export class BlenderBody {
   private readonly id: BlenderVehicle;
 
   private readonly calipers: THREE.Object3D[] = [];
-  private readonly wing?: THREE.Object3D;
-  private readonly stowedY: number = 0;
+  private readonly wing?: Su7Spoiler;
 
   constructor(
     id: BlenderVehicle,
@@ -88,15 +88,7 @@ export class BlenderBody {
         cover.material.bumpScale = .0016;
       }
     }
-    if (id === 'su7') {
-      const wing = shell.getObjectByName('Spoiler');
-      if (!(wing instanceof THREE.Mesh)) {
-        throw new Error('Missing SU7 active spoiler');
-      }
-      // GLB 自带支点。收回时翼面正好封住尾箱内的凹槽。
-      this.wing = wing;
-      this.stowedY = wing.position.y;
-    }
+    if (id === 'su7') this.wing = new Su7Spoiler(shell);
     damage.bind(shell, this.root);
     const lamp = (name: string, color: number) => {
       const mesh = shell.getObjectByName(name);
@@ -137,7 +129,7 @@ export class BlenderBody {
     this.steering?.position.copy(this.steeringCenter).addScaledVector(this.steeringAxis,-.008*recoil);
   }
 
-  update(prev: VehiclePose, curr: VehiclePose, alpha: number, preview = false): void {
+  update(prev: VehiclePose, curr: VehiclePose, alpha: number, preview = false, time?: number): void {
     const lerp = THREE.MathUtils.lerp;
     const angle = wheelAngle(lerp(prev.steerAngle,curr.steerAngle,alpha));
     this.steering?.quaternion.setFromAxisAngle(this.steeringAxis,angle);
@@ -156,11 +148,7 @@ export class BlenderBody {
         caliper.rotation.y = steer;
       }
     }
-    if (this.wing) {
-      const lift = preview ? 1 : THREE.MathUtils.smoothstep(lerp(prev.speedKmh, curr.speedKmh, alpha), 85, 125);
-      this.wing.position.y = this.stowedY + lift * .145;
-      this.wing.rotation.x = -lift * (curr.braking && !preview ? .51 : .345);
-    }
+    this.wing?.update(lerp(prev.speedKmh,curr.speedKmh,alpha), curr.braking, preview, time);
     const running = Math.max(this.light.night.value, this.light.cover.value, .47 * this.light.dusk.value);
     const tailBase = this.id === 'v800' ? .22 + .58 * running : .08 + .48 * running;
     this.tail.emissiveIntensity = curr.braking ? 3.4 : tailBase;

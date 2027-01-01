@@ -37,7 +37,7 @@ interface Primitive {
   attributes: Record<string,number>;
 }
 interface Model {
-  nodes: {name: string; translation?: [number,number,number]; mesh: number}[];
+  nodes: {name: string; translation?: [number,number,number]; mesh: number; extras?: Record<string, unknown>}[];
   materials: {name: string}[];
   meshes: {primitives: Primitive[]}[];
   accessors: {count: number; type: string; min?: number[]; max?: number[]}[];
@@ -57,6 +57,18 @@ function readModel(name: string): Model {
 function triangles(model: Model): number {
   return model.nodes.reduce((total,n) => total+model.meshes[n.mesh]!.primitives
     .reduce((sum,p) => sum+model.accessors[p.indices]!.count/3,0),0);
+}
+
+function modelTemplate(model: Model): THREE.Group {
+  const template = new THREE.Group();
+  for (const node of model.nodes) {
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
+    mesh.name = node.name;
+    Object.assign(mesh.userData, node.extras);
+    if (node.translation) mesh.position.fromArray(node.translation);
+    template.add(mesh);
+  }
+  return template;
 }
 
 describe('冲击弹', () => {
@@ -171,14 +183,7 @@ describe('车模导出与实际挂点', () => {
     const axis = new THREE.Vector3(0,Math.sin(tilt),Math.cos(tilt));
     for (const variant of ['','-mobile']) {
       const model = readModel('player-'+(id==='heavy-truck' ? 'howo' : id)+variant);
-      const template = new THREE.Group();
-      for (const node of model.nodes) {
-        const mesh = new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshStandardMaterial());
-        mesh.name = node.name;
-        if (node.translation) mesh.position.fromArray(node.translation);
-        template.add(mesh);
-      }
-      const body = new BlenderBody(id,template,{bind() {}},new RoadLight());
+      const body = new BlenderBody(id,modelTemplate(model),{bind() {}},new RoadLight());
       const rim = body.root.getObjectByName('SteeringWheel')!;
       const center = rim.getWorldPosition(new THREE.Vector3());
       expect(center.distanceTo(wristCenter)).toBeLessThan(.01);
@@ -207,14 +212,7 @@ describe('车模导出与实际挂点', () => {
     expect(rear.min![0]).toBeLessThan(-.4); // 双胎一并挂到轮轴，各自绕轴心旋转。
     expect(rear.max![1]).toBeCloseTo(spec.wheelRadius, 4);
     expect(rear.min![1]).toBeCloseTo(-spec.wheelRadius, 4);
-    const template = new THREE.Group();
-    for (const node of model.nodes) {
-      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
-      mesh.name = node.name;
-      if (node.translation) mesh.position.fromArray(node.translation);
-      template.add(mesh);
-    }
-    const body = new BlenderBody('heavy-truck', template, { bind() {} }, new RoadLight());
+    const body = new BlenderBody('heavy-truck', modelTemplate(model), { bind() {} }, new RoadLight());
     const pose = { steerAngle: .13, braking: true, reversing: false, wheels: [0, 1, 2, 3].map(i => ({
       localPosition: { y: -.55 + .01*i }, steering: i < 2 ? .13 : 0, rotation: -.45*i,
     })) } as VehiclePose;
@@ -250,13 +248,20 @@ describe('车模导出与实际挂点', () => {
     expect(model.extensionsRequired).toContain('KHR_draco_mesh_compression');
     expect(triangles(model)).toBeLessThan(name.endsWith('mobile') ? 40_000 : 110_000);
     expect(model.nodes.map(n => n.name)).toEqual(expect.arrayContaining([
-      'Coachwork', 'Interior', 'Glass', 'Led', 'Tail', 'Backup', 'Spoiler',
+      'Coachwork', 'Interior', 'Glass', 'Led', 'Tail', 'Backup', 'Spoiler', 'AeroFront', 'AeroRear',
     ]));
     expect(spec.chassisSize).toMatchObject({ width: 1.963, length: 4.997 });
     expect(2 * spec.wheelBaseHalf).toBeCloseTo(3, 5);
     const wing = model.nodes.find(n => n.name === 'Spoiler')!;
-    expect(wing.translation![1]).toBeCloseTo(1.04, 5);
-    expect(wing.translation![2]).toBeCloseTo(2.22, 5);
+    expect(wing.translation![1]).toBeCloseTo(1.02, 5);
+    expect(wing.translation![2]).toBeCloseTo(2.32, 5);
+    expect(wing.extras).toMatchObject({
+      pitch:[0,5,12,25], lift:[0,.055,.073,.093], setback:[0,.012,.021,.030], guideHeight:.945,
+    });
+    const vertices = model.meshes[wing.mesh]!.primitives[0]!.attributes.POSITION!;
+    const { min, max } = model.accessors[vertices]!;
+    expect(max![0]! - min![0]!).toBeCloseTo(1.32,1);
+    expect(max![1]! - min![1]!).toBeLessThan(.105); // 连杆不能与翼板焊成一体。
     const wheels = new Set<number>();
     for (const [i, label] of ['FL', 'FR', 'RL', 'RR'].entries()) {
       const hub = model.nodes.find(n => n.name === 'Wheel_' + label)!;
@@ -277,15 +282,62 @@ describe('车模导出与实际挂点', () => {
     expect(model.meshes.every(m => m.primitives.length === 1 && m.primitives[0]!.attributes.COLOR_0 !== undefined)).toBe(true);
   });
 
-  it('SU7 Max 低速时尾翼封住凹槽，制动加大倾角，卡钳只随悬挂和转向运动', () => {
-    const template = new THREE.Group();
-    for (const node of readModel('player-su7').nodes) {
-      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
-      mesh.name = node.name;
-      if (node.translation) mesh.position.fromArray(node.translation);
-      template.add(mesh);
+  function su7Body(name: string): BlenderBody {
+    return new BlenderBody('su7', modelTemplate(readModel(name)), { bind() {} }, new RoadLight());
+  }
+
+  it.each(['player-su7','player-su7-mobile'])('%s 按车速分档，翼下连杆始终指向固定导向座', name => {
+    const body = su7Body(name);
+    const wing = body.root.getObjectByName('Spoiler')!;
+    const home = wing.position.clone();
+    const links = ['AeroFront','AeroRear'].map(id => {
+      const part = body.root.getObjectByName(id)!;
+      return {part,anchor:part.position.clone()};
+    });
+    for (const [speedKmh,degrees,lift,setback] of [
+      [0,0,0,0],[69,0,0,0],[70,5,.055,.012],[99,5,.055,.012],
+      [100,12,.073,.021],[139,12,.073,.021],[140,25,.093,.030],[320,25,.093,.030],[0,0,0,0],
+    ] as const) {
+      const pose = { speedKmh, wheels:[] } as unknown as VehiclePose;
+      body.update(pose, pose, 1);
+      expect(wing.position.y).toBeCloseTo(home.y+lift,6);
+      expect(wing.position.z).toBeCloseTo(home.z+setback,6);
+      expect(wing.rotation.x).toBeCloseTo(-THREE.MathUtils.degToRad(degrees),6);
+      for (const {part,anchor} of links) {
+        const tip = anchor.clone().sub(home).applyQuaternion(wing.quaternion).add(wing.position);
+        expect(tip.distanceTo(part.position)).toBeLessThan(1e-6);
+        expect(tip.z - (tip.y - .945)*Math.tan(part.rotation.x)).toBeCloseTo(anchor.z,6);
+      }
     }
-    const body = new BlenderBody('su7', template, { bind() {} }, new RoadLight());
+  });
+
+  it('车库开合途中可以反转，重复渲染同一时刻不改变行程', () => {
+    const body = su7Body('player-su7');
+    const wing = body.root.getObjectByName('Spoiler')!;
+    const parked = {speedKmh:0, wheels:[]} as unknown as VehiclePose;
+    const y = wing.position.y;
+    body.update(parked,parked,1,false,0);
+    body.update(parked,parked,1,true,.5);
+    expect(wing.position.y).toBeCloseTo(y+.064,6);
+    body.update(parked,parked,1,false,.5);
+    expect(wing.position.y).toBeCloseTo(y+.064,6);
+    body.update(parked,parked,1,false,.75);
+    expect(wing.position.y).toBeGreaterThan(y);
+    expect(wing.position.y).toBeLessThan(y+.064);
+    body.update(parked,parked,1,false,1);
+    expect(wing.position.y).toBe(y);
+    body.update(parked,parked,1,true,1.1);
+    // 回放回到较早时刻，或进入减少动态效果模式时，不能保留半开状态。
+    body.update(parked,parked,1,false,0);
+    expect(wing.position.y).toBe(y);
+    body.update(parked,parked,1,true);
+    expect(wing.position.y).toBeCloseTo(y+.093,6);
+    body.update(parked,parked,1,false);
+    expect(wing.position.y).toBe(y);
+  });
+
+  it('SU7 Max 低速时尾翼封住凹槽，制动加大倾角，卡钳只随悬挂和转向运动', () => {
+    const body = su7Body('player-su7');
     const wing = body.root.getObjectByName('Spoiler')!;
     const wheel = body.root.getObjectByName('Wheel_FL')!;
     const caliper = body.root.getObjectByName('Caliper_FL')!;
@@ -293,21 +345,21 @@ describe('车模导出与实际挂点', () => {
       { localPosition: { y: -.35 }, steering: .18, rotation: -1.3 },
     ] } as VehiclePose;
     body.update(pose, pose, 1);
-    expect(wing.position.y).toBeCloseTo(1.185, 5);
-    expect(wing.rotation.x).toBeCloseTo(-.345, 5);
+    expect(wing.position.y).toBeCloseTo(1.093, 5);
+    expect(wing.rotation.x).toBeCloseTo(-THREE.MathUtils.degToRad(12), 5);
     expect(caliper.position.toArray()).toEqual(wheel.position.toArray());
     expect(caliper.scale.toArray()).toEqual([-1, 1, 1]);
     expect(caliper.rotation.y).toBeCloseTo(.18);
     expect(Math.abs(caliper.rotation.x)).toBe(0);
     expect(wheel.rotation.x).toBeCloseTo(-1.3);
     body.update(pose, { ...pose, braking: true }, 1);
-    expect(wing.rotation.x).toBeCloseTo(-.51, 5);
-    body.update(pose, { ...pose, speedKmh: 0 }, 1);
+    expect(wing.rotation.x).toBeCloseTo(-THREE.MathUtils.degToRad(25), 5);
+    body.update(pose, { ...pose, speedKmh: 35, braking: true }, 1);
     expect(wing.visible).toBe(true);
     expect(wing.rotation.x).toBeCloseTo(0);
-    expect(wing.position.y).toBeCloseTo(1.04, 5);
+    expect(wing.position.y).toBeCloseTo(1.02, 5);
     body.update(pose, { ...pose, speedKmh: 0 }, 1, true);
-    expect(wing.position.y).toBeCloseTo(1.185, 5);
+    expect(wing.position.y).toBeCloseTo(1.113, 5);
   });
 
   it.each(['player-v800', 'player-v800-mobile'])('%s 对齐尊界 V800 双色车身、四轮实例与卡钳挂点', name => {
@@ -347,13 +399,7 @@ describe('车模导出与实际挂点', () => {
   });
 
   it('尊界 V800 BlenderBody 独立驱动四轮、卡钳与灯组', () => {
-    const template = new THREE.Group();
-    for (const node of readModel('player-v800').nodes) {
-      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
-      mesh.name = node.name;
-      if (node.translation) mesh.position.fromArray(node.translation);
-      template.add(mesh);
-    }
+    const template = modelTemplate(readModel('player-v800'));
     const koiMap = new THREE.Texture();
     const body = new BlenderBody('v800', template, { bind() {} }, new RoadLight(), koiMap);
     expect(body.root.name).toBe('V800');

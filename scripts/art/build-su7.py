@@ -22,7 +22,7 @@ def build():
             if key == "su7" or key.startswith("su7."):
                 del sys.modules[key]
         bpy.context.window.scene = bpy.data.scenes.new("SU7 Max study")
-    from su7 import geometry as g, body, canopy, headlights, taillights, fascia, coach, active, wheels
+    from su7 import geometry as g, body, canopy, headlights, taillights, fascia, coach, active, deck, wheels
     sc = g.sc
     sc.name = "SU7 Max  /  Capri Blue"
     sc.unit_settings.system = "METRIC"
@@ -31,9 +31,10 @@ def build():
         cuts = [headlights.headlamp(s), taillights.halo(s)]+fascia.nose(s)+fascia.rear(s)
         cuts += coach.bodyside(s)
         coach.mirror(s)
-        body.shell(s,cuts)
+        body.shell(s,cuts,deck.opening)
         canopy.hood(s)
         canopy.canopy(s)
+        deck.trunk(s)
     fascia.radar()
     active.lidar()
     active.animate()
@@ -62,16 +63,18 @@ def build():
     bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_as_mainfile(filepath=str(out/"SU7.blend"),compress=True)
     if "proof" in args:
+        from su7 import view_pose
         for key in args[args.index("proof")+1:]:
-            view = key.removesuffix("-down")
+            view,frame = view_pose(key)
             scene = studio.outside if view=="coast" else sc
             scene.render.resolution_percentage = 50
             scene.render.resolution_x,scene.render.resolution_y = {
-                "halo":(3000,620),"max":(1542,710),"lamp":(2098,1212),"coast":(1600,900)
+                "halo":(3000,620),"max":(1542,710),"lamp":(2098,1212),"coast":(1600,900),
+                "wing-back":(1600,640)
             }.get(view,(1600,1000))
             scene.cycles.samples = 5
             bpy.data.objects["Strip  /  edge"].visible_glossy = view not in ("halo","max")
-            scene.frame_set(1 if key.endswith("-down") else 32)
+            scene.frame_set(frame)
             if view!="coast":
                 scene.camera = studio.views[view]
             scene.render.filepath = str(out/("proof-"+key+".png"))

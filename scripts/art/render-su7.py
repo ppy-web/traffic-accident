@@ -18,6 +18,7 @@ CAMERAS = {
     "nose": "Front elevation", "back": "Rear elevation",
     "halo": "Halo detail", "max": "Max rear reference",
     "lamp": "Headlight detail", "wheel": "Forged alloy", "wing": "Active aero",
+    "wing-back": "Aero rear elevation", "links": "Aero actuators",
     "lidar": "Roof LiDAR", "grille": "Millimetre wave radar", "catalog": "Exterior catalogue",
 }
 
@@ -105,6 +106,9 @@ def compare(out):
     for label in ("lamp","halo-down","max-down","four-views","wing-down","wing"):
         name = f"SU7-{label}.png"
         images[name] = (out/name).read_bytes()
+    for name in ("SU7-wing-p1.png","SU7-wing-p2.png"):
+        if (out/name).is_file():
+            images[name] = (out/name).read_bytes()
     values = {name:"data:image/png;base64,"+b64encode(data).decode("ascii")
               for name,data in images.items()}
     template = (Path(__file__).parent/"su7"/"compare.html").read_text(encoding="utf-8")
@@ -115,6 +119,8 @@ def compare(out):
 
 
 def main(argv):
+    sys.path.insert(0,str(Path(__file__).resolve().parent))
+    from su7 import view_pose
     parser = argparse.ArgumentParser()
     parser.add_argument("views", nargs="*")
     parser.add_argument("--compare",action="store_true",help="Create a standalone comparison after rendering")
@@ -129,7 +135,7 @@ def main(argv):
     out = Path(bpy.data.filepath).parent
     studio = bpy.data.scenes["SU7 Max  /  Capri Blue"]
     for view in opts.views:
-        key = view.removesuffix("-down").removesuffix("-brake")
+        key,frame = view_pose(view)
         name = "four-views" if key=="sheet" else view
         width = 800 if opts.proof else opts.width
         if key=="sheet":
@@ -140,8 +146,8 @@ def main(argv):
             scene = bpy.data.scenes["SU7 Max  /  Daylight"] if key=="coast" else studio
             bpy.data.objects["Strip  /  edge"].visible_glossy = key not in ("halo","max")
             scene.camera = bpy.data.objects[CAMERAS[key]]
-            scene.frame_set(1 if view.endswith("-down") else 60 if view.endswith("-brake") else 32)
-            aspect = {"halo":384/1867,"max":355/771,"lamp":606/1049,"coast":9/16}
+            scene.frame_set(frame)
+            aspect = {"halo":384/1867,"max":355/771,"lamp":606/1049,"coast":9/16,"wing-back":.4}
             height = round(width*aspect.get(key,5/8))
         scene.render.engine = "CYCLES"
         scene.render.resolution_x, scene.render.resolution_y = width,height

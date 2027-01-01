@@ -1,5 +1,4 @@
-"""Hood, fastback canopy and trunk panels with shared borders."""
-from math import pi, sin
+"""Hood and fastback canopy with shared borders."""
 from functools import lru_cache
 
 from . import geometry as g
@@ -7,7 +6,7 @@ from . import body as b
 from .geometry import (P, SY, SZ, Rail, rails, path, mix, bell, ramp, sequence, paint, glass,
                        piano, trim, inset, patch, trimmed, line, tube, grid, lod)
 
-A, C, D, B = 98, 360, 986, 1020
+A, C, D = 98, 360, 986
 # Side silhouette and the changing plan width of the windscreen, panorama
 # and backlight. p follows the sill. The centre of each glass is bowed.
 roof_z = Rail([(280,218.5),(286,219),(316,220.5),(338,222.5),(353,228.5),
@@ -25,8 +24,6 @@ hood_z = Rail([(54,158.5),(56,159.2),(77,166.8),(104,175.82),(135,184.8),
                (360,221)])
 hood_u = Rail([(98,56),(126,80),(154,107),(198,152),(240,192),
                (287,233),(324,262),(360,286)])
-boot_z = Rail([(980,255),(986,253.4),(1007,245.9),(1025,239.6),
-               (1044,233.7),(1058,229.5),(1067,225.5)])
 
 
 def roof(p,q,s,d=0):
@@ -52,8 +49,8 @@ def green(p,t,s,d=0):
 
 
 @lru_cache(maxsize=2048)
-def end_row(front,q):
-    a,c = (b.NOSE,A) if front else (b.TAIL,B)
+def end_row(q):
+    a,c = b.NOSE,A
     target = b.section(c,14)[1]*q
     if q<=0:
         return b.section(a,14)
@@ -69,53 +66,39 @@ def end_row(front,q):
     return b.section((lo+hi)*.5,14)
 
 
-def deck(p,q,s,d=0):
-    front = p<=C
-    p0,p1 = (A,C) if front else (B,D)
+def bonnet(p,q,s):
+    p0,p1 = A,C
     t = (p-p0)/(p1-p0)
-    u0,w0,h0 = end_row(front,q)
+    u0,_,h0 = end_row(q)
     x0 = b.section(p0,14)[0]
-    uc = hood_u(p) if front else mix(1067,1007,t)
+    uc = hood_u(p)
     w = b.section(p,14)[1]*q
     xx,_,h_edge = b.section(p,14)
-    shape = q**(3.2 if front else 5)
-    u = uc+(xx-uc)*shape+(u0-mix(56 if front else 1067,x0,shape))*(1-t)**2
-    line_z = hood_z if front else boot_z
+    shape = q**3.2
+    u = uc+(xx-uc)*shape+(u0-mix(56,x0,shape))*(1-t)**2
+    line_z = hood_z
     h = line_z(u)+(h_edge-line_z(xx))*q**3
     edge0 = line_z(u0)+(b.section(p0,14)[2]-line_z(x0))*q**3
     h += (h0-edge0)*(1-t)**2
     # Pair of die-formed bonnet spines and outward-facing light channels.
-    if front:
-        y = .57+.213*ramp(61,305,u)
-        rise = 8.8*bell(q,y,.124)-1.85*bell(q,.94,.074)
-        rise -= q**5*(8.8*bell(1,y,.124)-1.85*bell(1,.94,.074))
-        h += rise*ramp(0,.27,t)*ramp(1,.82,t)
-    else:
-        h += 1.5*sin(pi*t)*q*q*(1-q)
+    y = .57+.213*ramp(61,305,u)
+    rise = 8.8*bell(q,y,.124)-1.85*bell(q,.94,.074)
+    rise -= q**5*(8.8*bell(1,y,.124)-1.85*bell(1,.94,.074))
+    h += rise*ramp(0,.27,t)*ramp(1,.82,t)
     # Close exactly against the curved glass, including the corner tangents.
     corner = roof(p1,q,1)
-    end_x = mix(286 if front else 1007,p1,shape)
+    end_x = mix(286,p1,shape)
     h += (corner.z/SZ-(line_z(end_x)+(b.section(p1,14)[2]-line_z(p1))*q**3))*t**5
-    return P(u,s*w,h+d)
+    return P(u,s*w,h)
 
 
 def hood(s):
     g.group = "02  /  Bonnet and deck"
-    for lo,hi,front in [(A,C,True),(D,B,False)]:
-        end = A if front else B
-        ps = [p for p in b.P_ROWS if lo<=p<=hi]
-        qs = [b.section(p,14)[1]/b.section(end,14)[1] for p in b.P_ROWS
-              if (p<=end if front else p>=end)]
-        if not front:
-            qs.reverse()
-        if not front:
-            from .active import trunk
-            trunk(s,ps,qs)
-            continue
-        patch("Bonnet",paint,ps,qs,lambda p,q:deck(p,q,s),s<0)
-        if front:
-            lip = [b.sill(p,s) for p in b.P_ROWS if p<=354]
-            tube("Hood opening",inset,lip,lod(.46,.52,.64),lod(7,4,3))
+    ps = [p for p in b.P_ROWS if A<=p<=C]
+    qs = [b.section(p,14)[1]/b.section(A,14)[1] for p in b.P_ROWS if p<=A]
+    patch("Bonnet",paint,ps,qs,lambda p,q:bonnet(p,q,s),s<0)
+    lip = [b.sill(p,s) for p in b.P_ROWS if p<=354]
+    tube("Hood opening",inset,lip,lod(.46,.52,.64),lod(7,4,3))
 
 
 PILLARS = [360,518,842,986]

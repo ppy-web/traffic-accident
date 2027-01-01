@@ -40,6 +40,9 @@ const fixture = {
         position:mirrorComponent.showroom.model?.position.toArray(),
         zoom:mirrorComponent.showroom.zoom,
         wing:mirrorComponent.showroom.model?.getObjectByName('Spoiler')?.rotation.x,
+        wingId:showroom.model?.getObjectByName('Spoiler')?.uuid,
+        wingTip:showroom.model?.getObjectByName('Spoiler')?.position.toArray(),
+        rearLink:showroom.model?.getObjectByName('AeroRear')?.position.y,
         inside:carView.activeCockpit?.root.visible,
         wheel:carView.activeCockpit?.wheel.name,
         visibleCabs:[...carView.cockpits.values()].filter(c => c.root.visible).length,
@@ -194,12 +197,22 @@ try {
   const lavender = await page.locator('[data-paint="su7_lavender_purple"]').evaluate(el => el.style.getPropertyValue('--paint'));
   assert.match(lavender, /^#[0-9a-f]{6}$/);
   assert.equal(await page.innerText('#garage-paint-name'), '车漆 · 薰衣草紫');
+  const stowed = await view();
+  assert.ok(Math.abs(stowed.wing) < 1e-5);
   await click('#garage-special');
   await click('#garage-lamps');
-  await frame();
-  assert.ok((await view()).wing < -.3);
-  assert.equal((await view()).paint,lavender);
+  await page.waitForFunction(() => Math.abs(window.garageView().wing + 25*Math.PI/180) < 1e-5);
+  const deployed = await view();
+  assert.equal(deployed.wingId,stowed.wingId);
+  assert.ok(deployed.wingTip[1] > stowed.wingTip[1] && deployed.wingTip[2] > stowed.wingTip[2]);
+  assert.ok(deployed.rearLink > stowed.rearLink);
+  assert.equal(deployed.paint,lavender);
   await shot('paint');
+  await click('#garage-special');
+  await page.waitForFunction(() => Math.abs(window.garageView().wing) < 1e-5);
+  const closed = await view();
+  assert.deepEqual(closed.wingTip,stowed.wingTip);
+  assert.equal(closed.rearLink,stowed.rearLink);
   await click('#garage-apply');
   await page.reload({waitUntil:'commit'});
   await page.locator('#btn-start').waitFor();

@@ -49,17 +49,33 @@ blender -b --factory-startup --python-exit-code 1 --python scripts/art/build-su7
 npm run sync:manifest
 ```
 
-摄影棚和海岸场景共用车身。时间轴第 1、32、60、94 帧依次为收回、升起、制动和复位。实体编辑视图中四个透明灯罩默认隐藏，渲染时可见。以下命令只读取保存的工程，输出位于工程同目录。`--proof` 可快速试渲染，`--samples` 和 `--width` 可调整正式渲染质量。正交四视图固定为 2244 × 2804。
+单独更新车库缩略图时，在同步清单前运行 `node scripts/art/render-garage.mjs --su7`。
+
+摄影棚和海岸场景共用车身。打开工程后，摄影棚的 `Active aero` 相机对准车尾。第 1 帧收起，第 16、32、60 帧依次为 5°、12°、25°，第 94 帧完全收回。实体编辑视图中四个透明灯罩默认隐藏，渲染时可见。以下命令只读取保存的工程，输出位于工程同目录。`--proof` 可快速试渲染，`--samples` 和 `--width` 可调整正式渲染质量。正交四视图固定为 2244 × 2804。
 
 ```sh
 blender -b output/SU7/SU7.blend --python-exit-code 1 --python scripts/art/render-su7.py -- front rear coast sheet
-blender -b output/SU7/SU7.blend --python-exit-code 1 --python scripts/art/render-su7.py -- lamp halo-down max-down wing wing-down
+blender -b output/SU7/SU7.blend --python-exit-code 1 --python scripts/art/render-su7.py -- lamp halo-down max-down
+blender -b output/SU7/SU7.blend --python-exit-code 1 --python scripts/art/render-su7.py -- wing-down wing-p1 wing-p2 wing wing-back-down wing-back links
 blender -b output/SU7/SU7.blend --python-exit-code 1 --python scripts/art/render-su7.py -- --compare
 ```
 
 `--compare` 把原图和渲染图打包进可独立打开的 `SU7-compare.html`。交付的工程已内嵌四张参考图。重新构建工程时，如需保留三张局部参考，请先将用户提供的前灯、尾灯、正后方 PNG 分别以 `lamp.png`、`halo.png`、`rear.png` 放在 `output/qa/su7-max/references/`。这些图片只用于造型对照，不进游戏发布包。
 
-两份游戏模型各有独立的前后轮、卡钳、灯组、玻璃和尾翼节点。移动版减少曲面采样并加宽细光带。选车预览时尾翼升起，驾驶时在 85 至 125 km/h 之间逐渐展开，高速制动时倾角增大。触发速度、倾角和 320 km/h 极速均为玩法参数。车流继续使用原有的程序化外形。
+#### 主动尾翼
+
+对照[收起时的尾门](https://www.xiaomiev.com/su7)、[展开时的后侧实拍](https://s3.xchuxing.com/xchuxing/article/2026/03/08/42eab202603082010579994.jpg)和[正后方实拍](https://s3.xchuxing.com/xchuxing/article/2026/03/08/dea1f202603082010571214.jpg)重建翼板、底座和铰链。[`deck.py`](su7/deck.py) 的翼面和尾门使用同一条分缝轮廓。[`active.py`](su7/active.py) 负责运动。铰点、升程和后移距离按照片比例估算，未使用原厂 CAD。
+
+| 档位 | 行驶速度 | 倾角 | Blender 帧 |
+| --- | --- | --- | --- |
+| 收起 | 低于 70 km/h | 0° | 1 |
+| P1 | 70 至不足 100 km/h | 5° | 16 |
+| P2 | 100 至不足 140 km/h | 12° | 32 |
+| P3 | 140 km/h 及以上 | 25° | 60 |
+
+档位参考[小米汽车答网友问第 224 集第 5 问](https://weibo.com/ttarticle/p/show?id=2309405282299246936473)。游戏用 70 km/h 及以上的制动信号简化实车的高速大力制动条件。车库按钮在收起和 P3 间切换，途中可反转。尾翼仅影响外观，不参与车辆物理计算。
+
+两份 GLB 都在 `Spoiler` 节点的 `extras` 中写入升程、后移量、倾角和导向座高度。前后连杆 `AeroFront`、`AeroRear` 围绕各自的铰点转动。打开 `SU7-compare.html#wing` 可拖动分隔线查看[收起与展开](../../doc/visual/v21/su7-spoiler.jpg)，右上角可切换已渲染的展开角度。移动版减少曲面采样，保留同一套运动参数。
 
 #### SU7 Max 驾驶舱
 

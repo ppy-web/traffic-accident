@@ -615,7 +615,7 @@ export class CarView {
         this.driverFrog.position.y = Math.sin(simTime * (4.5 + Math.min(curr.speedKmh, 240) * 0.025)) * 0.015;
       }
     }
-    this.body?.update(prev, curr, alpha, preview);
+    this.body?.update(prev, curr, alpha, preview, reducedMotion ? undefined : simTime);
     if (this.activeCockpit) {
       this.activeCockpit.update(prev, curr, alpha, meters);
       return;

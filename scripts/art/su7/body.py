@@ -127,10 +127,18 @@ def basis(v):
     return k, ((1-t)**3/6, (4+t*t*(-6+3*t))/6, (1+t*(3+t*(3-3*t)))/6, t**3/6)
 
 
+def deck_roll(p,v):
+    # Roll the shoulders down into the ends of the active lip. The falloff
+    # stays above the lamp aperture and fades across the trunk opening.
+    if 986<p<1129 and v>11.6:
+        return 4.65*ramp(986,1045,p)*ramp(1129,1080,p)*ramp(11.6,13.84,v)
+    return 0
+
+
 def vh(p,v):
     pts = profile(p)
     i,(a,b,c,d) = basis(v)
-    return pts[i][2]*a+pts[i+1][2]*b+pts[i+2][2]*c+pts[i+3][2]*d
+    return pts[i][2]*a+pts[i+1][2]*b+pts[i+2][2]*c+pts[i+3][2]*d-deck_roll(p,v)
 
 
 @lru_cache(maxsize=40000)
@@ -150,6 +158,7 @@ def section(p,v):
     k,(a,b,c,d) = basis(v)
     pa,pb,pc,pd = pts[k:k+4]
     u,w,h = (pa[i]*a+pb[i]*b+pc[i]*c+pd[i]*d for i in range(3))
+    h -= deck_roll(p,v)
     # A subtle crease along the hem of each wheel opening. Use world distances
     # for a constant-width roll despite the drawing's different X/Z scales.
     for axle,r in zip((FRONT,REAR),RADII):

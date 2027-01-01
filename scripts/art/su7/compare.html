@@ -17,6 +17,7 @@ figure{margin:0 auto}
 #legend span{display:flex;align-items:center;gap:6px}
 #legend span::before{content:'';width:7px;height:7px;display:block;border-radius:50%;background:#ebf1fa}
 #legend span:last-child::before{background:var(--accent)}
+#angle{font:inherit;color:var(--ink);background:#203c55;border:1px solid #34597d;border-radius:5px;padding:3px 5px;cursor:pointer}
 #stage img{object-fit:contain}
 figcaption button[data-active]{border-color:#4a7297;background:#1d354b}#stage{position:relative;width:min(100%,var(--bound));aspect-ratio:var(--ar);margin:auto;overflow:hidden;user-select:none;touch-action:none;cursor:ew-resize;background:#151b23;border-radius:5px;isolation:isolate}
 #stage img{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
@@ -42,7 +43,9 @@ figcaption button{border:1px solid #3b485a;border-radius:5px;background:#191f29;
 <header><h1>SU7 <b>Max</b><small>2026 &nbsp; / &nbsp; 造型对照</small></h1>
 <nav aria-label="对照视图"><button>水滴大灯</button><button>光环尾灯</button><button>车尾全貌</button><button>四视图</button><button>尾翼开合</button></nav></header>
 <main><figure>
-<div id="legend"><span id="left">参考图</span><div id="zoom" role="group" aria-label="缩放"><button aria-pressed="true">1×</button><button>2×</button><button>4×</button></div><span id="right">模型渲染</span></div>
+<div id="legend"><span id="left">参考图</span><div id="zoom" role="group" aria-label="缩放"><button aria-pressed="true">1×</button><button>2×</button><button>4×</button></div><span><b id="right">模型渲染</b><select id="angle" hidden aria-label="尾翼展开角度">
+<option value="wing-p1">P1 · 5°</option><option value="wing-p2">P2 · 12°</option><option value="wing" selected>P3 · 25°</option>
+</select></span></div>
 <div id="stage" role="slider" tabindex="0" aria-label="参考图占比" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
 <img id="model" draggable="false" alt="Blender 模型渲染"><div id="layer"><img id="ref" draggable="false" alt="用户提供的参考图"></div>
 <div id="handle" aria-hidden="true"><svg viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M13 12 8 17 13 22M21 12 26 17 21 22"/></svg></div></div>
@@ -55,9 +58,16 @@ const views=[
   ['halo.png','halo-down',1867/384,'光环尾灯 · 下方主光带贯穿车尾，三条细光纹在两端折返。'],
   ['rear.png','max-down',771/355,'正后方 · 尾翼处于收回位置。参考图中的数字标注保留在左侧。'],
   ['小米SU7四视图工程参考-2.png','four-views',1122/1402,'原四视图为早期外观。右侧按 2026 款 Max 的尺寸、传感器、尾翼和轮胎建模。'],
-  ['SU7-wing-down.png','wing',8/5,'主动尾翼 · 同一机位，左侧为收回状态，右侧为升起状态。']
+  ['SU7-wing-down.png','wing',8/5,'主动尾翼 · 左侧收起，右侧展开。右上角可切换角度。']
 ];
 const el=id=>document.getElementById(id), stage=el('stage'), tabs=Array.from(document.querySelectorAll('nav button'));
+const angle=el('angle');
+for (const option of Array.from(angle.options)) if(!images['SU7-'+option.value+'.png'])option.remove();
+function wingPose(){
+  el('model').src=images['SU7-'+angle.value+'.png'];
+  el('model').alt='尾翼展开至 '+angle.selectedOptions[0].text;
+}
+angle.onchange=()=>{wingPose();if(split===100)move(0)};
 let split=50,ar=1;
 function move(value){
   split=Math.max(0,Math.min(100,value));
@@ -70,15 +80,18 @@ function fit(){stage.parentElement.style.setProperty('--bound',Math.max(90,inner
 function show(i){
   const [reference,view,ratio,note]=views[i];
   const aero=view==='wing';
-  el('image').textContent=aero?'收回尾翼':'查看原图';
-  el('render').textContent=aero?'升起尾翼':'查看模型';
-  el('left').textContent=aero?'收回 · 第 1 帧':'参考图';
-  el('right').textContent=aero?'升起 · 第 32 帧':'Blender 渲染';
+  el('image').textContent=aero?'收起尾翼':'查看原图';
+  el('render').textContent=aero?'展开尾翼':'查看模型';
+  el('left').textContent=aero?'收起 · 0°':'参考图';
+  el('right').hidden=aero; angle.hidden=!aero;
   el('ref').alt=aero?'收回尾翼的模型渲染':'用户提供的参考图';
   stage.setAttribute('aria-label',aero?'收回状态占比':'参考图占比');
   ar=ratio; stage.style.setProperty('--ar',ratio); fit();
-  el('ref').src=images[reference]; el('model').src=images['SU7-'+view+'.png'];
-  el('message').textContent=note; tabs.forEach((t,n)=>t.setAttribute('aria-pressed',String(n===i)));
+  el('ref').src=images[reference];
+  if(aero)wingPose();
+  else{el('model').src=images['SU7-'+view+'.png'];el('model').alt='Blender 模型渲染'}
+  el('message').textContent=aero&&angle.length===1?note.split('。')[0]+'。':note;
+  tabs.forEach((t,n)=>t.setAttribute('aria-pressed',String(n===i)));
   move(50); zoomTo(1);
 }
 function drag(e){const rect=stage.getBoundingClientRect();move(100*(e.clientX-rect.left)/rect.width)}
@@ -111,6 +124,7 @@ stage.onpointermove=e=>{
   else drag(e);
 };
 window.addEventListener('keydown',e=>{
+  if(e.target===angle)return;
   if(e.key==='Escape')zoomTo(1);
   if(/^[1-5]$/.test(e.key))show(Number(e.key)-1);
   if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){
@@ -119,5 +133,5 @@ window.addEventListener('keydown',e=>{
 });
 tabs.forEach((t,i)=>t.onclick=()=>show(i));
 el('both').onclick=()=>move(50);el('image').onclick=()=>move(100);el('render').onclick=()=>move(0);
-window.addEventListener('resize',fit);show(0);
+window.addEventListener('resize',fit);show(location.hash==='#wing'?4:0);
 </script></body></html>

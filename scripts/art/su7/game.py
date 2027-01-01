@@ -2,7 +2,7 @@
 import bpy
 from mathutils import Vector
 from . import geometry as g
-from .active import PIVOT
+from .active import ORIGINS, GUIDE, LIFTS, SETBACKS, PITCHES
 from .wheels import centres
 
 
@@ -49,7 +49,7 @@ def export_glb(directory):
             origin = g.P(461,-89,201)
             instances = {name:origin}
         else:
-            origin = PIVOT if name=="Spoiler" else Vector()
+            origin = ORIGINS.get(name,Vector())
             instances = {name:origin}
         data = batch(name, objects, origin, graph)
         if kind not in materials:
@@ -70,6 +70,11 @@ def export_glb(directory):
         for label, pos in instances.items():
             part = g.link(label,data,"09  /  Game export")
             part.location = pos
+            if label=="Spoiler":
+                part["lift"] = LIFTS
+                part["setback"] = SETBACKS
+                part["pitch"] = PITCHES
+                part["guideHeight"] = GUIDE
             if axle and pos.x<0:
                 part.scale.x = -1
             part.select_set(True)
@@ -81,7 +86,7 @@ def export_glb(directory):
     target = directory / ("player-su7-mobile.glb" if g.MOBILE else "player-su7.glb")
     bpy.ops.export_scene.gltf(
         filepath=str(target), use_selection=True, export_format="GLB",
-        export_yup=True, export_vertex_color="ACTIVE", export_animations=False,
+        export_yup=True, export_vertex_color="ACTIVE", export_animations=False, export_extras=True,
         export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=7,
         export_draco_position_quantization=15, export_draco_normal_quantization=11,
         export_draco_color_quantization=8,

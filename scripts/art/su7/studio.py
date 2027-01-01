@@ -6,8 +6,8 @@ from . import geometry as g
 from .geometry import sc, link, REFERENCE
 
 g.group = "09  /  Lighting studio"
-from . import lighting, active, headlights, taillights
-for material in (g.paint,active.blade):
+from . import lighting, deck, headlights, taillights
+for material in (g.paint,deck.blade):
     lighting.enamel(material)
 
 def aim(obj, pos, look=(0,0,.73)):
@@ -46,8 +46,14 @@ views["max"].data.type = "PERSP"
 views["max"].data.lens = 1700*36/771
 views["max"].data.shift_x = -11/771
 aim(views["max"],(0,-10.35,.92),(0,0,.7337))
-views["wing"] = camera("Active aero",(-2.06,-4.59,1.72),1.98)
-aim(views["wing"],(-2.06,-4.59,1.72),(0,-2.055,1.033))
+views["wing"] = camera("Active aero",(-1.739,-3.97,1.84),1.98)
+views["wing"].data.type = "PERSP"
+views["wing"].data.lens = 60
+aim(views["wing"],(-1.739,-3.97,1.84),(-.065,-2.22,1.025))
+views["wing-back"] = camera("Aero rear elevation",(0,-11.2,1.75),1.83)
+aim(views["wing-back"],(0,-11.2,1.75),(0,-2.33,1.012))
+views["links"] = camera("Aero actuators",(-.96,-3.36,1.29),.61)
+aim(views["links"],(-.96,-3.36,1.29),(-.31,-2.321,1.032))
 views["lidar"] = camera("Roof LiDAR",(-1.3,2.62,1.92),1.017)
 aim(views["lidar"],(-1.3,2.62,1.92),(0,.216,1.398))
 views["grille"] = camera("Millimetre wave radar",(-1.61,5.04,.99),2.33)
@@ -74,7 +80,8 @@ for key, title in [("halo","Halo detail"),("rear","Max rear elevation"),("lamp",
         detail.data = bpy.data.images.load(str(source))
         detail.data.pack()
         detail.hide_render = detail.hide_viewport = True
-sc.camera = views["front"]
+sc.camera = views["wing"]
+sc.frame_set(60)
 outside = lighting.coast(aim)
 # Solid mode renders the transparent lens covers as opaque plastic. Hide
 # only those covers in the two editing view layers. Keep them in F12 renders.
@@ -92,8 +99,10 @@ notes = bpy.data.texts.new("SU7 Max  /  导览")
 notes.write("""新一代小米 SU7 Max   ·   卡布里蓝   ·   21 英寸轮毂
 
 两个场景共用同一套车身、轮组与尾翼。Capri Blue 为摄影棚，Daylight 为海岸日光。
-时间轴第 1 帧收翼，第 32 帧升翼，第 60 帧模拟制动，第 94 帧收回。
-点选 SU7 Max  /  active rear spoiler 可调整尾翼的关键帧。
+第 1 帧收翼，16、32、60 帧依次展示 5°、12°、25°，第 94 帧收回。
+点选 SU7 Max  /  active rear spoiler 可调整尾翼的升降、后移与倾角。
+两组连杆各自朝向固定导向座。Active aero、Aero rear elevation、Aero actuators
+三台相机分别展示后侧、正后方和连杆细节。尾翼行程与机构按公开照片比例估算。
 
 06  /  Water drop optics  包含四颗透镜、反射杯、斜向日行灯和透明外罩。
 06  /  Halo signature  包含熏黑灯壳、主光带、三道回纹和尾门接缝。
@@ -122,7 +131,7 @@ for scene in (sc,outside):
     scene.view_settings.view_transform = "AgX"
     scene.view_settings.look = "AgX - Medium High Contrast"
     scene.view_settings.exposure = -.18 if scene==sc else -.37
-    scene.render.filepath = "//SU7-front.png" if scene==sc else "//SU7-coast.png"
+    scene.render.filepath = "//SU7-wing.png" if scene==sc else "//SU7-coast.png"
 for area in bpy.context.screen.areas:
     if area.type == 'VIEW_3D':
         v = area.spaces.active
@@ -136,7 +145,7 @@ for area in bpy.context.screen.areas:
         v.shading.show_cavity = False
         v.shading.studio_light = "studio.sl"
         v.region_3d.view_rotation = sc.camera.rotation_euler.to_quaternion()
-        v.region_3d.view_distance = 7.2
-        v.region_3d.view_location = (0,0,.74)
+        v.region_3d.view_distance = 3.0
+        v.region_3d.view_location = (-.065,-2.22,1.025)
         v.region_3d.view_perspective = 'PERSP'
 bpy.context.view_layer.update()

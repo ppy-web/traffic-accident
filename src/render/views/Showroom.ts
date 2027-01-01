@@ -9,6 +9,7 @@ import { GarageMechanic } from './GarageMechanic';
 import { doorDuration, openDriverDoor } from './GarageDoor';
 import type { CarView } from './CarView';
 import { rideHeight } from './vehicles/PlayerBody';
+import { SU7_AERO_NODES } from './vehicles/Su7Spoiler';
 
 const defaultElevation = THREE.MathUtils.degToRad(23);
 const defaultAngle = Math.PI - .91;
@@ -28,6 +29,7 @@ export class Showroom {
   private mechanic?: GarageMechanic;
   private driver?: THREE.Object3D;
   private readonly wheels: {hub:THREE.Object3D; radius:number; pitch:number; sign:number}[] = [];
+  private readonly aero: {source:THREE.Object3D; copy:THREE.Object3D}[] = [];
   private readonly blend = new GarageBlend();
   private readonly raycaster = new THREE.Raycaster();
   private readonly bounds = new THREE.Box3();
@@ -309,7 +311,7 @@ export class Showroom {
     }
     this.driver = undefined;
     this.model = this.last = this.preview = undefined;
-    this.wheels.length = this.lamps.length = 0;
+    this.wheels.length = this.lamps.length = this.aero.length = 0;
   }
 
   reset(): void {
@@ -346,6 +348,12 @@ export class Showroom {
     this.driver = this.model.getObjectByName('MilkFrogDriverRig');
     if (this.driver) this.mechanic.leaveSeat(this.driver);
     const {id,chassisSize:size,wheelRadius,rearWheelRadius} = car.spec;
+    if (id === 'su7' && !result) {
+      for (const name of SU7_AERO_NODES) {
+        const source = car.root.getObjectByName(name), copy = this.model.getObjectByName(name);
+        if (source && copy) this.aero.push({source,copy});
+      }
+    }
     this.idle = { vehicle:garageModel(id), finish:'original', special:false, lamps:'running' };
     const roof = id === 'heavy-truck' ? 3.1 : id === 'v800' ? 1.86 : 1.43;
     this.bounds.min.set(-size.width/2,0,-size.length/2);
@@ -441,7 +449,7 @@ export class Showroom {
     const changed = this.preview?.vehicle !== preview?.vehicle || this.last !== (result ?? undefined);
     const sameCar = !fromRoad && this.idle?.vehicle === garageModel(car.spec.id);
     // 车漆、车灯和保养进度仅改材质，不必克隆整车和重新定位相机。
-    if (!this.model || changed || this.preview?.special !== preview?.special ||
+    if (!this.model || changed || (!this.aero.length && this.preview?.special !== preview?.special) ||
         (this.preview?.finish === 'police') !== (preview?.finish === 'police')) {
       this.mount(car,environment,result);
       if (changed) {
@@ -475,6 +483,12 @@ export class Showroom {
     const age = leaving ? time : (now-this.entrance)/1000;
     const distance = (motion?.z ?? 0)*car.spec.chassisSize.length/4.4;
     this.model!.position.z = distance;
+    // 展台克隆只同步尾翼和铰链，不为每次开合重新创建整辆车。
+    for (const {source,copy} of this.aero) {
+      copy.visible = source.visible;
+      copy.position.copy(source.position);
+      copy.quaternion.copy(source.quaternion);
+    }
     for (const {hub,radius,sign,pitch} of this.wheels) hub.rotation.x = pitch+sign*distance/radius;
     this.bay!.open(motion?.shutter ?? 0);
     const seated = !!motion?.seated;

@@ -8,6 +8,7 @@ import { AlloyWheels } from './AlloyWheel';
 import { Coachwork, badge, clearcoatFinish, finish, lerp, miBadge, profile, smoothstep, v } from './Coachwork';
 import type { BodyDetailContext } from './bodyDetailContext';
 import { buildSportDetails } from './su7Details';
+import { Su7Spoiler } from './Su7Spoiler';
 import { buildVanDetails } from './v800Details';
 import { bayBlue, champagne, dark, fastback, graphite, sides, su7, v800, vanRoof } from './vehicleProfiles';
 
@@ -679,7 +680,7 @@ export class PlayerBody {
   private readonly wheels: AlloyWheels;
   private tail!: THREE.MeshStandardMaterial;
   private backup!: THREE.MeshStandardMaterial;
-  private readonly spoiler?: THREE.Group;
+  private readonly spoiler?: Su7Spoiler;
 
   constructor(spec: VehicleSpec, damage: BodyDamage, readonly reduced: boolean) {
     const shell = new THREE.Group();
@@ -688,7 +689,12 @@ export class PlayerBody {
     else new Body(spec, reduced).parts.build(shell);
     this.root.add(shell);
     if (spec.id === 'su7') {
-      const spoiler = this.spoiler = new THREE.Group();
+      const spoiler = new THREE.Group();
+      spoiler.name = 'Spoiler';
+      spoiler.position.set(0,1.089,2.51);
+      spoiler.userData = {
+        lift:[0,.055,.073,.093], setback:[0,.012,.021,.030], pitch:[0,5,12,25], guideHeight:1.014,
+      };
       const blade = new Coachwork(reduced);
       const wingPaint = clearcoatFinish(SU7_ORIGINAL_SWATCH, .44, .24, 1.0, .045, 'Spoiler');
       wingPaint.envMapIntensity = 1.42;
@@ -696,25 +702,34 @@ export class PlayerBody {
 
       const wingPoint = (u: number, t: number, upper: boolean) => {
         const s = u * 2 - 1;
-        const halfSpan = .725;
+        const halfSpan = .665;
         const x = s * halfSpan;
-        const sweep = .048 * s * s;
-        const droop = -.016 * s * s;
-        const chord = lerp(.188, .132, Math.abs(s) ** 1.55);
+        const sweep = -.085 * s * s;
+        const droop = -.046 * s * s;
+        const chord = lerp(.198, .165, Math.abs(s) ** 1.55);
         const z = (t - .48) * chord + sweep;
-        const thickness = Math.sin(Math.pow(t, .60) * Math.PI) * .023 * (1 - .22 * Math.abs(s));
-        const camber = .012 * Math.sin(t * Math.PI) + .008 * t * t;
+        const thickness = Math.sin(Math.pow(t, .60) * Math.PI) * .011 * (1 - .22 * Math.abs(s));
+        const camber = -.045*t + .025*t*t;
         const y = droop + camber + (upper ? thickness : -thickness * .82);
         return v(x, y, z);
       };
-      blade.skin(wingPaint, 24, 6, (u, t) => wingPoint(u, t, true));
+      blade.skin(wingPaint, 24, 6, (u, t) => wingPoint(1-u, t, true));
       blade.skin(wingTrim, 24, 5, (u, t) => wingPoint(u, t, false));
       blade.line(wingTrim, 24, .0045, u => wingPoint(u, 1, true).add(v(0, -.002, .002)));
-      for (const side of sides) {
-        blade.box(wingTrim, v(side * .41, -.112, -.008), v(.028, .215, .062), .009, new THREE.Euler(.16, 0, -side * .07));
-      }
       blade.build(spoiler);
       shell.add(spoiler);
+      for (const [name, y, z] of [['AeroFront',1.055,2.49], ['AeroRear',1.041,2.551]] as const) {
+        const pivot = new THREE.Group(), links = new Coachwork(reduced);
+        pivot.name = name;
+        pivot.position.set(0,y,z);
+        for (const side of sides) {
+          links.box(wingTrim, v(side*.35,-.075,0), v(.012,.166,.018), .003);
+        }
+        links.build(pivot);
+        shell.add(pivot);
+      }
+      // 备用车身使用一体式尾门，收起时直接显示原有鸭尾。
+      this.spoiler = new Su7Spoiler(shell, true);
     }
     // 与 GLB 一样把活动尾翼纳入车漆绑定。
     damage.bind(shell, this.root);
@@ -726,17 +741,10 @@ export class PlayerBody {
     this.wheels = new AlloyWheels(this.root, spec, reduced);
   }
 
-  update(prev: VehiclePose, curr: VehiclePose, alpha: number) {
+  update(prev: VehiclePose, curr: VehiclePose, alpha: number, preview = false, time?: number) {
     this.wheels.update(prev.wheels, curr.wheels, alpha);
     this.tail.emissiveIntensity = curr.braking ? 3.4 : .65;
     this.backup.emissiveIntensity = curr.reversing ? 2.6 : 0;
-    if (this.spoiler) {
-      const lift = smoothstep(lerp(prev.speedKmh, curr.speedKmh, alpha), 85, 125);
-      this.spoiler.visible = lift > .035;
-      // 适配上扬新鸭尾，升起高度略微抬高避免穿模
-      this.spoiler.position.set(0, 1.032 + lift * .185, 2.51);
-      const airBrake = curr.braking && lift > .35 ? .11 * lift : 0;
-      this.spoiler.rotation.x = .08 - lift * .24 - airBrake;
-    }
+    this.spoiler?.update(lerp(prev.speedKmh,curr.speedKmh,alpha), curr.braking, preview, time);
   }
 }

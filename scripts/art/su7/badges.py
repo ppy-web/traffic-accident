@@ -109,16 +109,10 @@ def plates():
         # The lid crosses the light strip and rolls in along the lower edge.
         contour = [(1230,148.5),(1160,148.5),(1134,148.75),(1120,150.2),(1113,154),
                    (1109,160),(1107.4,168),(1106.3,178.5),(1106.2,189),(1106.1,205),
-                   (1105.4,212),(1104.3,219.5)]
+                   (1105.4,212),(1104.3,b.section(1104.3,12)[2])]
         cut = [b.side(p,h,s,.22+2.41*ramp(176,179,h)*ramp(209,206,h))
                for p,h in path(contour,lod(7,4,2))]
         tube("Trunk opening",inset,cut,.51,lod(7,4,3))
-        # Blend into the deck in surface coordinates so the reveal does not
-        # double back over the lip where the sheet metal becomes horizontal.
-        seam = path([(1104.3,b.at_height(1104.3,219.5)*20),(1101.3,12.71*20),
-                     (1091,13.21*20),(1072,13.55*20),(1052,13.76*20),
-                     (1020,13.97*20),(986,14*20)],lod(7,4,2))
-        tube("Quarter panel shut",inset,[b.skin(p,v/20,s,.24) for p,v in seam],.48,lod(6,4,3))
     if not g.MOBILE:
         for front in (True,False):
             for w in [-1,1]:

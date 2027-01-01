@@ -213,7 +213,7 @@ export class PresenterComponent extends Component {
       if (this.parked?.preview !== preview) {
         const suspensionLength = car.spec.suspensionRestLength - .073;
         this.parked = { preview, pose: {
-          ...pose, speedKmh: preview.vehicle === 'su7' && preview.special ? 125 : 0,
+          ...pose, speedKmh: 0,
           braking: false, reversing: false, steerAngle: 0,
           wheels: [0,1,2,3].map(i => ({
             localPosition: wheelCenter(car.spec,i,suspensionLength),
@@ -222,7 +222,8 @@ export class PresenterComponent extends Component {
         }};
       }
       const parked = this.parked.pose;
-      car.syncPose(parked, parked, 1, 0, performance.now() / 1000, screen.reducedMotion, preview.special);
+      car.syncPose(parked, parked, 1, 0, performance.now() / 1000, screen.reducedMotion, preview.special,
+        preview.vehicle === 'su7' && preview.special);
     } else car.syncPose(
       coasting ? pose : state.prevPose,
       pose,
