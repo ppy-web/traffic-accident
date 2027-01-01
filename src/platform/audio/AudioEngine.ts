@@ -240,9 +240,9 @@ export class AudioEngine {
     const {name,started,poke} = this.pendingGarage;
     const buffer = this.cues.get(name);
     if (!buffer) return;
-    const offset = (performance.now()-started)/1000;
     this.pendingGarage = undefined;
     if (poke) return this.laugh(this.ctx, buffer, poke);
+    const offset = Math.max(0,performance.now()-started)/1000;
     if (offset < buffer.duration) this.cue(name, .92, {group:'garage',offset});
   }
 

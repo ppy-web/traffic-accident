@@ -249,6 +249,23 @@ describe('游戏音乐与道具音效开关', () => {
     expect(sounds()[0]!.start).toHaveBeenCalledWith(0,.25);
   });
 
+  it('逐帧预览回拨时钟后解锁音频，进库声从头播放一次并可中止', async () => {
+    const { audio, nodes, createdSources } = setupAudio(false);
+    await vi.waitFor(() => expect(nodes.cues.has('garage-arrive')).toBe(true));
+    const clock = vi.spyOn(performance,'now').mockReturnValue(2100);
+    nodes.ctx.state = 'suspended';
+    audio.garage('arrive');
+    clock.mockReturnValue(535);
+    nodes.ctx.state = 'running';
+    nodes.ctx.onstatechange();
+    nodes.ctx.onstatechange();
+    const arrivals = createdSources.filter(s => s.buffer === nodes.cues.get('garage-arrive'));
+    expect(arrivals).toHaveLength(1);
+    expect(arrivals[0]!.start).toHaveBeenCalledWith(0,0);
+    audio.suspend();
+    expect(arrivals[0]!.stopped).toBe(true);
+  });
+
   it('车库仅补播最新一次动作，切换工具或静音时停声，不影响引擎', async () => {
     const { audio, nodes, createdSources, createdOscs } = setupAudio(false);
     audio.garage('step');
