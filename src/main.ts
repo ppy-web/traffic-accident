@@ -1,6 +1,9 @@
 /// <reference types="vite/client" />
 import { DriveSession } from './app/DriveSession';
-import { drivingProfile, garageModel, loadPaints, savePaints } from './app/Garage';
+import {
+  drivingProfile, garageModel, loadPaints, savePaints, vehicleAssets, vehicleDetail,
+  type GarageModel,
+} from './app/Garage';
 import { AudioEngine } from './platform/audio/AudioEngine';
 import { TrafficView } from './render/views/TrafficView';
 import './ui/styles/tokens.css';
@@ -9,13 +12,15 @@ import './ui/styles/screens.css';
 import './ui/styles/review.css';
 
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Orientation, PerformanceMonitor, Viewer, type GLTFAsset } from '@xviewer.js/core';
 import { saveResultPoster } from './platform/share/ResultPoster';
 import { UIStore, type AppCommands } from './app/UIStore';
 import { randomSeed } from './core/rng/SeededRandom';
 import { Simulation, type GameMode, type ScenarioType } from './core/Simulation';
 import { isPlayerVehicle, PLAYER_VEHICLES } from './core/PlayerVehicles';
-import { AssetPipeline, vehicleModelRequest } from './platform/assets/AssetPipeline';
+import { AssetPipeline, vehicleAssetUrl, vehicleModelRequest } from './platform/assets/AssetPipeline';
+import { VehicleAssetManager } from './platform/assets/VehicleAssetManager';
 import { I18n } from './platform/i18n/I18n';
 import { InputSystem } from './platform/input/InputSystem';
 import { GamepadHaptics } from './platform/input/GamepadHaptics';
@@ -162,8 +167,10 @@ async function bootstrap(): Promise<void> {
       }));
     } catch { /* storage is optional */ }
   };
+  let vehicleManager: VehicleAssetManager | null = null;
   const commands: AppCommands = {
     garageSound: cue => audio.garage(cue),
+    retryVehicleLoad: () => { void vehicleManager?.retryCurrent({ cockpit: true }); },
     retryBoot: () => window.location.reload(),
     startDrive: session.start,
     toggleDaily: session.toggleDaily,
@@ -323,46 +330,112 @@ async function bootstrap(): Promise<void> {
       roadView.setBillboards(list);
     });
 
-    // 5. 加载站内 Draco 压缩写实车模（失败自动降级本地简模，不阻塞开玩）
+    // 5. 按需加载当前车型与车流（G2.2–G2.4：不预拉未选中车型，支持多精度切换与 LRU 淘汰）
     uiStore.patch({ loadingProgress: 0.82, loadingStatus: 'loadStep1' });
-    const sedanEntry = assets.getEntry(quality.isMobile ? 'player-sedan-mobile' : 'player-sedan');
     const truckEntry = assets.getEntry(quality.isMobile ? 'traffic-truck-mobile' : 'traffic-truck');
-    const mobileUrl = assets.getEntry('player-sedan-mobile')?.path ?? './assets/models/player-sedan-mobile.glb';
-    const su7Entry = assets.getEntry(quality.isMobile ? 'player-su7-mobile' : 'player-su7');
-    const v800Entry = assets.getEntry(quality.isMobile ? 'player-v800-mobile' : 'player-v800');
-    const howoEntry = assets.getEntry(quality.isMobile ? 'player-howo-mobile' : 'player-howo');
-    const v800KoiUrl = assets.getEntry('v800-koi')?.path ?? './assets/textures/v800-koi.webp';
-    const v800KoiPromise = new THREE.TextureLoader().loadAsync(v800KoiUrl).catch(() => undefined);
-    const [, glbLoaded, trafficLoaded, su7Loaded, v800Loaded, howoLoaded, ...cockpitsLoaded] = await Promise.all([
-      carView.loadFrog(viewer, assets.getEntry('milk-frog')?.path ?? './assets/models/milk-frog.glb'),
-      carView.loadGlbModel(viewer, sedanEntry?.path ?? './assets/models/player-sedan-draco.glb'),
-      trafficView.models.load(viewer, truckEntry?.path ?? './assets/models/traffic-truck-mobile.glb',
-        assets.getEntry('traffic-sedan')?.path ?? './assets/models/traffic-sedan.glb',roadView.light),
-      carView.loadBlenderModel(viewer, 'su7', su7Entry?.path ?? PLAYER_VEHICLES.su7.modelUrl),
-      v800KoiPromise.then(koiMap =>
-        carView.loadBlenderModel(readyViewer, 'v800', v800Entry?.path ?? PLAYER_VEHICLES.v800.modelUrl, koiMap)),
-      carView.loadBlenderModel(viewer, 'heavy-truck', howoEntry?.path ?? PLAYER_VEHICLES['heavy-truck'].modelUrl),
-      carView.loadBlenderCockpit(viewer, 'su7', assets.getEntry('player-su7-cockpit')?.path ?? './assets/models/player-su7-cockpit.glb',
-        assets.getEntry('garage-su7')?.path ?? './assets/garage/su7.webp'),
-      carView.loadBlenderCockpit(viewer, 'v800',
-        assets.getEntry('player-v800-cockpit')?.path ?? './assets/models/player-v800-cockpit.glb'),
-      carView.loadBlenderCockpit(viewer, 'heavy-truck',
-        assets.getEntry('player-howo-cockpit')?.path ?? './assets/models/player-howo-cockpit.glb'),
-    ]);
-    let lightModelPromise: Promise<void> | null = null;
-    const ensureLightModel = () => {
-      if (quality.isMobile || lightModelPromise || !viewer) return;
-      lightModelPromise = viewer.resources.load<GLTFAsset>(vehicleModelRequest(mobileUrl))
-        .then(asset => {
-          carView.addLightModel(asset.scene);
-          roadView.light.reflect(carView.root);
-          carView.setDetail(quality.preset.tier === 'Q1' || quality.preset.tier === 'Q0');
-        })
-        .catch(() => { lightModelPromise = null; });
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.setDRACOLoader(viewer.resources.dracoLoader);
+    const loadEvictableGlb = (url: string): Promise<THREE.Group> =>
+      gltfLoader.loadAsync(new URL(vehicleAssetUrl(url), document.baseURI).href).then(gltf => gltf.scene);
+    let koiPromise: Promise<THREE.Texture | undefined> | null = null;
+    const loadV800Koi = () => {
+      if (!koiPromise) {
+        const v800KoiUrl = assets.getEntry(vehicleAssets.v800.lampMap!)?.path ?? './assets/textures/v800-koi.webp';
+        koiPromise = new THREE.TextureLoader().loadAsync(v800KoiUrl).catch(() => {
+          koiPromise = null;
+          return undefined;
+        });
+      }
+      return koiPromise;
     };
+    vehicleManager = new VehicleAssetManager({
+      maxCached: 3,
+      loadBody: async (id, detail, assetId) => {
+        const url = assets.getEntry(assetId)?.path ??
+          (detail === 'standard' ? PLAYER_VEHICLES[id].modelUrl : './assets/models/' + assetId + '.glb');
+        try {
+          const scene = await loadEvictableGlb(url);
+          if (id === 'sedan-v1') {
+            const holder = carView.installSedanModel(scene, detail);
+            roadView.light.reflect(holder);
+            await readyViewer.compiler.add(holder);
+          } else {
+            const extraMap = id === 'v800' ? await loadV800Koi() : undefined;
+            const body = carView.installBlenderBody(id, scene, detail, extraMap);
+            roadView.light.reflect(body.root);
+            await readyViewer.compiler.add(body.root);
+          }
+          return true;
+        } catch (error) {
+          console.warn('[CarView] 车模按需加载失败，保留备用外观。', id, detail, error);
+          return false;
+        }
+      },
+      loadCockpit: async (id, assetId) => {
+        if (id === 'sedan-v1') return true;
+        const url = assets.getEntry(assetId)?.path;
+        if (!url) return false;
+        try {
+          const scene = await loadEvictableGlb(url);
+          const thumb = id === 'su7' ? vehicleAssetUrl(vehicleAssets.su7.thumbnail) : undefined;
+          const cockpit = carView.installBlenderCockpit(id, scene, thumb);
+          await readyViewer.compiler.add(cockpit.root);
+          return true;
+        } catch (error) {
+          console.warn('[CarView] 座舱按需加载失败，保留通用座舱。', id, error);
+          return false;
+        }
+      },
+      hasBody: (id, detail) => carView.hasVehicleBody(id, detail),
+      hasCockpit: id => carView.hasCockpit(id),
+      evictVehicle: id => {
+        if (id === 'v800') koiPromise = null;
+        carView.evictVehicle(id, true);
+      },
+      evictDetail: (id, detail) => carView.evictDetail(id, detail, true),
+      onNotice: vehicleLoad => {
+        const cur = uiStore.snapshot.vehicleLoad;
+        if (cur?.vehicle === vehicleLoad?.vehicle && cur?.status === vehicleLoad?.status) return;
+        uiStore.patch({ vehicleLoad });
+      },
+    });
+    const initialModel = garageModel(uiStore.snapshot.vehicle);
+    const initialDetail = vehicleDetail(quality.isMobile, quality.preset.tier);
+    carView.setDetail(initialDetail === 'light');
+    vehicleManager.setPinned([initialModel]);
+    const [, trafficLoaded, initialVehicleLoaded] = await Promise.all([
+      carView.loadFrog(viewer, assets.getEntry('milk-frog')?.path ?? './assets/models/milk-frog.glb'),
+      trafficView.models.load(viewer, truckEntry?.path ?? './assets/models/traffic-truck-mobile.glb',
+        assets.getEntry('traffic-sedan')?.path ?? './assets/models/traffic-sedan.glb', roadView.light),
+      vehicleManager.select(initialModel, initialDetail, { cockpit: true }),
+    ]);
+    carView.setVehicle(uiStore.snapshot.vehicle);
     uiStore.patch({
-      glbLoaded: glbLoaded && trafficLoaded && su7Loaded && v800Loaded && howoLoaded && cockpitsLoaded.every(Boolean),
+      glbLoaded: initialVehicleLoaded && trafficLoaded,
       modelMode: carView.currentMode,
+    });
+
+    // 监听首页切车、日赛切车、车库浏览与出库事件，触发按需加载与出库释放。
+    let lastDriveModel = initialModel;
+    let lastGarageModel: GarageModel | undefined = uiStore.snapshot.garage?.vehicle;
+    let wasInGarage = !!uiStore.snapshot.garage;
+    uiStore.subscribe(s => {
+      if (!vehicleManager) return;
+      const driveModel = garageModel(s.vehicle);
+      const previewModel = s.garage?.vehicle;
+      const inGarage = !!s.garage;
+      const detail = vehicleDetail(quality.isMobile, quality.preset.tier);
+      const leaving = wasInGarage && !inGarage;
+      wasInGarage = inGarage;
+      if (driveModel !== lastDriveModel || previewModel !== lastGarageModel) {
+        lastDriveModel = driveModel;
+        lastGarageModel = previewModel;
+        vehicleManager.setPinned(previewModel ? [driveModel, previewModel] : [driveModel]);
+        void vehicleManager.select(previewModel ?? driveModel, detail, { cockpit: true });
+      }
+      if (leaving) {
+        vehicleManager.releaseExtras(driveModel, detail);
+      }
     });
 
     // 6. 装配三面实时后视镜与画质联动
@@ -374,9 +447,13 @@ async function bootstrap(): Promise<void> {
       roadView.detail = preset.sceneryDetail;
       trafficView.models.detailRange = preset.trafficModelRange;
       trafficView.setShadowsEnabled(preset.tier === 'Q3' || preset.tier === 'Q2');
-      const lowDetail = quality.isMobile || preset.tier === 'Q1' || preset.tier === 'Q0';
-      if (!quality.isMobile && lowDetail) ensureLightModel();
-      carView.setDetail(lowDetail);
+      const nextDetail = vehicleDetail(quality.isMobile, preset.tier);
+      carView.setDetail(nextDetail === 'light');
+      const s = uiStore.snapshot;
+      const targetModel = s.garage?.vehicle ?? garageModel(s.vehicle);
+      if (nextDetail !== vehicleManager?.activeSelection?.detail) {
+        void vehicleManager?.select(targetModel, nextDetail, { cockpit: true });
+      }
       sunLight.shadow.intensity = preset.shadowsEnabled ? 1 : 0;
       if (sunLight.shadow.mapSize.x !== preset.shadowSize) {
         sunLight.shadow.map?.dispose();
@@ -470,6 +547,7 @@ async function bootstrap(): Promise<void> {
     });
 
     const ctx: PipelineContext = {
+      trafficLoaded,
       input,
       gamepadNav,
       gamepadHaptics,

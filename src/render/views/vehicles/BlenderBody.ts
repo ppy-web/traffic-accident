@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import type { VehicleDetail } from '../../../app/Garage';
 import { PLAYER_VEHICLES } from '../../../core/PlayerVehicles';
 import type { VehiclePose } from '../../../core/types';
 import type { BodyDamage } from '../../effects/BodyDamage';
+import { releaseDoorGeometry } from '../GarageDoor';
 import type { RoadLight } from '../Landscape';
 import { sedanWheels } from '../SedanRig';
 import { driverRims, wheelAngle } from '../../../app/DriverControls';
@@ -14,6 +16,7 @@ export type BlenderVehicle = 'su7' | 'v800' | 'heavy-truck';
 /** 车模以地面为原点，车轮挂到物理底盘，灯组、车损、玻璃和可动尾翼分别驱动。 */
 export class BlenderBody {
   readonly root = new THREE.Group();
+  readonly detail: VehicleDetail;
   private readonly wheels: THREE.Object3D[];
   private readonly steering?: THREE.Object3D;
   private readonly steeringCenter = new THREE.Vector3();
@@ -33,8 +36,10 @@ export class BlenderBody {
     damage: Pick<BodyDamage, 'bind'>,
     private readonly light: RoadLight,
     koiMap?: THREE.Texture,
+    detail: VehicleDetail = 'standard',
   ) {
     this.id = id;
+    this.detail = detail;
     const shell = template.clone();
     shell.position.y = .006 - rideHeight(PLAYER_VEHICLES[id]);
     this.root.name = id.toUpperCase();
@@ -155,5 +160,46 @@ export class BlenderBody {
     if (this.tailKoi) this.tailKoi.emissiveIntensity = curr.braking ? 2.6 : 1.05 + .95 * running;
     this.backup.emissiveIntensity = curr.reversing ? 2.6 : 0;
     this.headlights.emissiveIntensity = .12 + 1.4 * running;
+  }
+
+  /** 画质切换替换新精度模型时，延续轮姿、灯光、方向盘和尾翼行程。 */
+  copyStateFrom(other: BlenderBody): void {
+    if (this.wing && other.wing) this.wing.copyStateFrom(other.wing);
+    this.tail.emissiveIntensity = other.tail.emissiveIntensity;
+    if (this.tailKoi && other.tailKoi) this.tailKoi.emissiveIntensity = other.tailKoi.emissiveIntensity;
+    this.backup.emissiveIntensity = other.backup.emissiveIntensity;
+    this.headlights.emissiveIntensity = other.headlights.emissiveIntensity;
+    if (this.steering && other.steering) {
+      this.steering.quaternion.copy(other.steering.quaternion);
+      this.steering.position.copy(other.steering.position);
+    }
+    const wheelCount = Math.min(this.wheels.length, other.wheels.length);
+    for (let i = 0; i < wheelCount; i++) {
+      this.wheels[i]!.position.y = other.wheels[i]!.position.y;
+      this.wheels[i]!.rotation.copy(other.wheels[i]!.rotation);
+    }
+    const caliperCount = Math.min(this.calipers.length, other.calipers.length);
+    for (let i = 0; i < caliperCount; i++) {
+      this.calipers[i]!.position.y = other.calipers[i]!.position.y;
+      this.calipers[i]!.rotation.y = other.calipers[i]!.rotation.y;
+    }
+  }
+
+  /** 释放模型克隆的材质；淘汰缓存时同步释放几何体与门板切割缓存。 */
+  dispose(disposeGeometries = false): void {
+    this.root.removeFromParent();
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    this.root.traverse(o => {
+      if (!(o instanceof THREE.Mesh)) return;
+      if (disposeGeometries && o.geometry) geometries.add(o.geometry);
+      const list = Array.isArray(o.material) ? o.material : [o.material];
+      for (const mat of list) if (mat) materials.add(mat);
+    });
+    for (const mat of materials) mat.dispose();
+    for (const geo of geometries) {
+      releaseDoorGeometry(geo);
+      geo.dispose();
+    }
   }
 }

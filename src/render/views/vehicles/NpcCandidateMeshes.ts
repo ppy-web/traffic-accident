@@ -5,6 +5,9 @@ import type { TrafficCar } from '../../../core/traffic/TrafficSystem';
 import { buildNpcCandidateCoachwork } from './PlayerBody';
 
 export type NpcCandidateModel = 'su7' | 'v800' | 'heavy-truck';
+export const LOCAL_TRAFFIC = ['city-bus','courier','minivan'] as const;
+type LocalModel = typeof LOCAL_TRAFFIC[number];
+type TrafficModel = LocalModel | NpcCandidateModel;
 
 export const NPC_CANDIDATE_MODELS: readonly NpcCandidateModel[] = [
   'su7',
@@ -13,7 +16,7 @@ export const NPC_CANDIDATE_MODELS: readonly NpcCandidateModel[] = [
 ] as const;
 
 export interface NpcCandidateAssignment {
-  readonly model: NpcCandidateModel;
+  readonly model: TrafficModel;
   readonly scale: number;
 }
 
@@ -25,7 +28,10 @@ export interface NpcCandidateMetrics {
   readonly tailXRatio: number;
 }
 
-const MODEL_METRICS: Record<NpcCandidateModel, NpcCandidateMetrics> = {
+const MODEL_METRICS: Record<TrafficModel, NpcCandidateMetrics> = {
+  'city-bus': {width:2.52,length:10.6,height:3.35,tailY:1,tailXRatio:.41},
+  courier: {width:2.34,length:8.17,height:2.76,tailY:.67,tailXRatio:.41},
+  minivan: {width:1.96,length:4.72,height:1.76,tailY:.81,tailXRatio:.41},
   su7: { width: 1.96, length: 5.42, height: 1.47, tailY: 0.87, tailXRatio: 0.34 },
   v800: { width: 2.0, length: 5.5, height: 1.95, tailY: 1.02, tailXRatio: 0.4 },
   'heavy-truck': { width: 2.4, length: 7.74, height: 3.29, tailY: 0.93, tailXRatio: 0.36 },
@@ -34,7 +40,7 @@ const MODEL_METRICS: Record<NpcCandidateModel, NpcCandidateMetrics> = {
 const SEDAN_POOL: readonly NpcCandidateModel[] = ['su7', 'v800'] as const;
 const MAX_PER_MODEL = 24;
 
-export function candidateMetrics(model: NpcCandidateModel, scale: number): NpcCandidateMetrics {
+export function candidateMetrics(model: TrafficModel, scale: number): NpcCandidateMetrics {
   const base = MODEL_METRICS[model];
   return {
     width: base.width * scale,
@@ -162,6 +168,59 @@ export function buildLowCandidateGeometry(model: NpcCandidateModel): THREE.Buffe
   return mergeGeometries(parts);
 }
 
+/** Keep the original physics kind, wheel envelope, incident and scoring contracts. */
+export function trafficAppearance(car: Pick<TrafficCar,'id'|'kind'|'truck'|'boss'>, player: PlayerVehicle) {
+  if (!car.boss) {
+    if (car.kind === 'bus' && car.id%3 !== 0) return {model:'city-bus' as const,scale:1};
+    if (car.kind === 'truck' && car.id !== 13 && car.id%4 === 0) return {model:'courier' as const,scale:1};
+    if (car.kind === 'suv' && car.id%3 === 1) return {model:'minivan' as const,scale:1};
+  }
+  return resolveNpcCandidate(car,player);
+}
+
+export function localBody(model: LocalModel, low = false) {
+  const {width:w,length:l,height:h,tailY} = MODEL_METRICS[model];
+  const bus = model === 'city-bus', box = model === 'courier';
+  const paint = bus ? 0xb9e6df : 0xf5f3ed;
+  const wheel = bus ? .49 : box ? .45 : .32;
+  const parts = [
+    lowBox(w-.12,h*.54,l-.1,paint,0,h*.27+wheel*.79,0),
+    lowBox(w-.14,h*.34,l-.14,0x1a2e37,0,h*.775,0),
+    lowBox(w-.10,h*.07,l-.08,paint,0,h*.965,0),
+    lowBox(w-.09,h*.10,l-.07,bus ? 0x168983 : box ? 0xec902b : 0xa2a5a6,0,h*.48,0),
+    lowBox(w-.08,.14,.07,0xf8f7e2,0,tailY,-l/2+.04),
+    lowBox(.49,.15,.04, bus ? 0x87dc82 : 0x1c56bc,0,tailY,l/2-.03),
+  ];
+  if (box) {
+    parts.push(lowBox(w-.06,h*.66,l*.71,0xf2eee7,0,h*.665,l*.14),
+      lowBox(w-.02,.31,l*.69,0xec672d,0,h*.69,l*.14));
+  } else if (bus) {
+    parts.push(lowBox(w*.66,.22,.05,0xfca233,0,h*.86,-l/2+.04),
+      lowBox(w*.64,.26,l*.57,0xabb7b9,0,h-.13,0));
+  }
+  if (!low) {
+    for (let i=0;i<=(bus?8:3);i++) {
+      parts.push(lowBox(w-.095,h*.36,.085,box?0x9eacb1:paint,0,h*.764,l*(i/(bus?8:3)-.5)*.92));
+    }
+    if (box) parts.push(lowBox(.04,h*.62,.04,0x849299,0,h*.68,l/2-.02));
+    else parts.push(lowBox(w*.68,.04,.045,0xd72723,0,h*.93,l/2-.045));
+  }
+  for (const side of [-1,1]) for (const z of [-l*.32,l*.32]) {
+    parts.push(...lowWheel(wheel,.23,side*(w/2-.13),z,0xbfc4c1));
+  }
+  return mergeGeometries(parts);
+}
+
+function bakeTraffic(model: TrafficModel) {
+  if (model === 'su7' || model === 'v800' || model === 'heavy-truck') {
+    return {...buildNpcCandidateCoachwork(model).buildBaked(),lowGeo:buildLowCandidateGeometry(model)};
+  }
+  const metrics = MODEL_METRICS[model];
+  const tail = mergeGeometries([-1,1].map(side => new THREE.BoxGeometry(.19,.3,.09)
+    .translate(side*metrics.width*.4,metrics.tailY,metrics.length/2-.04)));
+  return {body:localBody(model),tail,lowGeo:localBody(model,true)};
+}
+
 interface CandidateBatch {
   body: THREE.InstancedMesh;
   tail: THREE.InstancedMesh;
@@ -195,7 +254,7 @@ export class NpcCandidateMeshes {
     toneMapped: false,
     side: THREE.DoubleSide,
   });
-  private readonly batches = new Map<NpcCandidateModel, CandidateBatch>();
+  private readonly batches = new Map<TrafficModel, CandidateBatch>();
   private readonly color = new THREE.Color();
 
   /** 在启动加载阶段一次性预烘焙全部候选车轻量几何，避免行驶中首次出现卡顿。 */
@@ -224,11 +283,10 @@ export class NpcCandidateMeshes {
     return mesh;
   }
 
-  private ensureBatch(model: NpcCandidateModel): CandidateBatch {
+  private ensureBatch(model: TrafficModel): CandidateBatch {
     let batch = this.batches.get(model);
     if (batch) return batch;
-    const { body: bodyGeo, tail: tailGeo } = buildNpcCandidateCoachwork(model).buildBaked();
-    const lowGeo = buildLowCandidateGeometry(model);
+    const { body:bodyGeo, tail:tailGeo, lowGeo } = bakeTraffic(model);
 
     const body = this.makeInstanced(bodyGeo, this.bodyMat, `NpcCandidateBody_${model}`, 3);
     const tail = this.makeInstanced(tailGeo, this.tailMat, `NpcCandidateTail_${model}`, 3);
@@ -251,7 +309,7 @@ export class NpcCandidateMeshes {
   /**
    * 按与玩家的相对距离分流到主镜头近中景高模（Layer 3）或远景/后视镜极简剪影（Layer 0 / Layer 4）。
    */
-  add(model: NpcCandidateModel, matrix: THREE.Matrix4, braking: boolean, ds = 20, highRange = 125): void {
+  add(model: TrafficModel, matrix: THREE.Matrix4, braking: boolean, ds = 20, highRange = 125): void {
     const batch = this.ensureBatch(model);
     const useHigh = ds >= -18 && ds <= highRange;
     if (useHigh) {

@@ -1,6 +1,6 @@
 import {
   drivingProfile, finishAccents, finishes, garageModel, isFinishForVehicle, savePaints,
-  SU7_ORIGINAL_SWATCH, V800_ORIGINAL_SWATCH,
+  vehicleAssets,
   type Finish, type GarageModel, type GaragePreview,
 } from '../app/Garage';
 import { PLAYER_VEHICLES, type AppCommands, type PlayerVehicle, type UIStore } from '../app/UIStore';
@@ -11,7 +11,7 @@ import { vehicles } from '../platform/i18n/VehicleNames';
 import { element } from './ReviewScreens';
 import './styles/garage.css';
 
-const ids = (Object.keys(vehicles) as PlayerVehicle[]).filter(id => id !== 'police');
+const ids = Object.keys(vehicleAssets) as GarageModel[];
 const colors = Object.keys(finishes) as Finish[];
 const lamps = ['off', 'running', 'full'] as const;
 
@@ -36,7 +36,7 @@ export class GarageScreen {
       button.dataset.car = id;
       const photo = document.createElement('img');
       photo.alt = '';
-      photo.src = vehicleAssetUrl('./assets/garage/' + id + '.webp');
+      photo.src = vehicleAssetUrl(vehicleAssets[id].thumbnail);
       button.append(photo, document.createElement('span'));
       button.onclick = () => this.select(id);
       this.cars.set(id, button);
@@ -109,6 +109,13 @@ export class GarageScreen {
       this.update({ lamps: lamps[(lamps.indexOf(current.lamps)+1)%lamps.length]! });
     };
     element('garage-special').onclick = () => this.update({special: !store.snapshot.garage!.special});
+    element('garage-retry').onclick = () => this.commands.retryVehicleLoad();
+    let lastLoad = store.snapshot.vehicleLoad;
+    store.subscribe(s => {
+      if (s.vehicleLoad === lastLoad) return;
+      lastLoad = s.vehicleLoad;
+      if (this.dialog.open && s.garage) this.renderLoadState();
+    });
     i18n.onChange(() => { if (this.dialog.open) this.render(); });
   }
 
@@ -231,6 +238,7 @@ export class GarageScreen {
     const status = element('garage-job');
     status.hidden = !job;
     status.textContent = job ? t(({paint:'garagePainting',wash:'garageWashing',repair:'garageRepairing'})[job.kind]) : '';
+    this.renderLoadState();
     element('garage-name').textContent = t(vehicles[profile]);
     element('garage-speed').textContent = t('garageTop') + '  ' + spec.maxSpeedKmh + ' km/h';
     element('garage-paint-name').textContent = t('garagePaint') + ' · ' + t(paintI18nKey(finish, vehicle));
@@ -241,8 +249,9 @@ export class GarageScreen {
     element('garage-lamps').textContent = t(({off:'garageOff',running:'garageRunning',full:'garageFull'})[lamps]);
     element('garage-lamps').setAttribute('aria-pressed',String(lamps !== 'off'));
     const action = element('garage-special');
-    action.hidden = profile !== 'su7' && profile !== 'police';
-    action.textContent = t(vehicle === 'su7' ? 'garageWing' : 'garagePolice');
+    const assets = vehicleAssets[vehicle];
+    action.hidden = !assets.action || (assets.action === 'police' && profile !== 'police');
+    action.textContent = t(assets.action === 'wing' ? 'garageWing' : 'garagePolice');
     action.setAttribute('aria-pressed',String(special));
     const palette = element('garage-paint');
     palette.dataset.model = vehicle;
@@ -256,13 +265,8 @@ export class GarageScreen {
       button.hidden = !isFinishForVehicle(vehicle, color);
       button.title = t(paintI18nKey(color, vehicle));
       if (color === 'original') {
-        if (vehicle === 'v800') {
-          button.style.setProperty('--paint', twoToneSwatch(V800_ORIGINAL_SWATCH.top, V800_ORIGINAL_SWATCH.bottom));
-        } else if (vehicle === 'su7') {
-          button.style.setProperty('--paint', SU7_ORIGINAL_SWATCH);
-        } else {
-          button.style.removeProperty('--paint');
-        }
+        const {body,accent} = assets.original;
+        button.style.setProperty('--paint', accent ? twoToneSwatch(accent,body) : body);
       }
       if (color === 'police') {
         button.lastElementChild!.textContent = button.title;
@@ -270,5 +274,19 @@ export class GarageScreen {
       button.setAttribute('aria-label',button.title);
       button.setAttribute('aria-pressed',String(color === finish));
     }
+  }
+
+  private renderLoadState(): void {
+    const { garage, vehicleLoad } = this.store.snapshot;
+    const box = element('garage-load');
+    const active = !!garage && !garage.job && !garage.departing && vehicleLoad?.vehicle === garage.vehicle;
+    box.hidden = !active;
+    if (!active || !vehicleLoad) return;
+    element('garage-load-text').textContent = this.i18n.t(
+      vehicleLoad.status === 'error' ? 'garageLoadFailed' : 'garageLoading',
+    );
+    const retry = element('garage-retry');
+    retry.hidden = vehicleLoad.status !== 'error';
+    retry.textContent = this.i18n.t('garageRetry');
   }
 }

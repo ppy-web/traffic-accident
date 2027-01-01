@@ -13,6 +13,17 @@ type Pieces = { fixed: THREE.BufferGeometry; door: THREE.BufferGeometry };
 const cache = new WeakMap<THREE.BufferGeometry, Map<string, Pieces | null>>();
 export const doorDuration = 1.5;
 
+/** 释放被淘汰车模的门板切割几何，避免反复切车累积显存缓冲。 */
+export function releaseDoorGeometry(geometry: THREE.BufferGeometry): void {
+  const variants = cache.get(geometry);
+  if (!variants) return;
+  for (const pieces of variants.values()) {
+    pieces?.fixed.dispose();
+    pieces?.door.dispose();
+  }
+  cache.delete(geometry);
+}
+
 function triangulate(face: number[], output: number[]): void {
   for (let j=2;j<face.length;j++) output.push(face[0]!,face[j-1]!,face[j]!);
 }

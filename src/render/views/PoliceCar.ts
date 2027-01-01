@@ -62,7 +62,7 @@ function policeLivery(): THREE.CanvasTexture {
   return livery;
 }
 
-export function bindPolicePaint(group: THREE.Object3D, groundOffset: number): (active: boolean) => void {
+export function bindPolicePaint(group: THREE.Object3D, groundOffset: number) {
   const surfaces: { mesh: THREE.Mesh; original: THREE.Material; police: THREE.Material }[] = [];
   group.updateWorldMatrix(true, true);
   const toGround = new THREE.Matrix4().makeTranslation(0, groundOffset, 0)
@@ -105,9 +105,13 @@ export function bindPolicePaint(group: THREE.Object3D, groundOffset: number): (a
     };
     surfaces.push({ mesh, original, police });
   });
-  return active => {
+  const apply = (active: boolean) => {
     for (const s of surfaces) s.mesh.material = active ? s.police : s.original;
   };
+  return Object.assign(apply, { dispose() {
+    apply(false);
+    for (const s of surfaces) s.police.dispose();
+  } });
 }
 
 /** 近处可见警灯支架和分段灯组，远处用两个小光晕保留识别度。 */

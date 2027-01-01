@@ -101,6 +101,17 @@ html[data-input=gamepad] .bay-service kbd { display:inline; }
 }
 #garage:not(.still) #garage-job::after { animation:bay-work var(--duration) linear both; }
 @keyframes bay-work { from {transform:scaleX(0)} to {transform:scaleX(1)} }
+#garage-load {
+  position:absolute; top:5%; left:50%; transform:translateX(-50%);
+  display:flex; align-items:center; gap:10px;
+  padding:6px 14px; background:#081520ed; color:#e4f1f9; white-space:nowrap;
+  font-size:13px; border:1px solid #ccedff42;
+}
+#garage-load[hidden] { display:none; }
+#garage-retry {
+  padding:2px 10px; min-height:26px; font:600 12px var(--font-sans);
+  color:var(--yellow); background:#112936; border:1px solid #ffdf6f70; cursor:pointer;
+}
 #garage:has(#garage-job:not([hidden])) .bay-interact { visibility:hidden; }
 #garage-paint button:disabled { opacity:.58; cursor:default; }
 @media (max-width:850px), (max-height:540px) {

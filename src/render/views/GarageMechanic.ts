@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import type { GLTFAsset } from '@xviewer.js/core';
-import { finishes, SU7_ORIGINAL_SWATCH, type GaragePreview } from '../../app/Garage';
+import { finishes, vehicleAssets, type GaragePreview } from '../../app/Garage';
 import { jobProgress } from '../../app/VehicleCare';
 import { laughPose, pokeFrog, pokeInterval, type FrogPoke } from '../../app/FrogPoke';
 import type { VehicleSpec } from '../../core/types';
@@ -188,9 +188,7 @@ export class GarageMechanic extends THREE.Group {
       this.palm.set(.29,1.22+.31*work,.76);
       this.actor.localToWorld(this.palm);
     }
-    const color = finishes[finish] || (finish === 'police' ? '#2869d5' :
-      vehicle === 'su7' ? SU7_ORIGINAL_SWATCH : vehicle === 'v800' ? '#704a35' :
-        vehicle === 'heavy-truck' ? '#f46721' : '#edf1fc');
+    const color = finishes[finish] || (finish === 'police' ? '#2869d5' : vehicleAssets[vehicle].original.body);
     this.tools.update(job.kind,progress,this.palm,width,z,color,scale,reduced);
   }
 }

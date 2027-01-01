@@ -17,6 +17,7 @@ export type { ItemKind } from '../core/combat/CombatSystem';
 export interface HudSnapshot {
   fleet: Fleet;
   garage?: import('./Garage').GaragePreview;
+  vehicleLoad?: import('../platform/assets/VehicleAssetManager').VehicleLoadNotice;
   paints?: import('./Garage').Paints;
   daily?: import('../platform/storage/DailyStore').DailyProgress;
   combat?: import('../core/combat/CombatSystem').CombatState;
@@ -89,6 +90,7 @@ export interface HudSnapshot {
 
 export interface AppCommands {
   garageSound(cue?: GarageCue): void;
+  retryVehicleLoad(): void;
   retryBoot(): void;
   toggleView(): void;
   togglePause(): void;

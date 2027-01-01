@@ -48,7 +48,7 @@ flowchart LR
 2. **零运行时着色器重编**：晴天/黄昏/雨夜/极光/隧道切换必须全部通过共享 `uniform` 驱动，禁止运行时增减光源或切换材质宏开关；所有 `onBeforeCompile` 必须声明唯一且稳定的 `customProgramCacheKey()`，并在启动阶段预编译/预热。
 3. **100% 离线零外链**：禁止引入任何外部 CDN 资源或在线贴图，所有新增细节纹理均采用程序化 Canvas / DataTexture / GLSL 生成，且 `npm run build`（含 `scripts/check-offline.mjs`）必须通过。
 4. **严格保护既有测试契约**：
-   - `tests/unit/records-quality.test.ts`：不破坏 `QualityManager` 升降档逻辑，全档位（Q0–Q3）保持三面后视镜开启与近车模型可用；
+   - `tests/unit/records-quality.test.ts` 保证 Q0–Q3 三面后视镜随时可用，保留近车模型。自 U4 起默认使用智能模式。中央镜始终更新，邻道后方 30 m 内有车、变道或后方险情时拉出对应侧镜，触发结束后保留 1.5 秒。设置可改为始终三面或仅中央。收起的侧镜跳过离屏绘制。
    - `tests/unit/visual-assets.test.ts`：保持 `roadSurface` 边界法线、UV 与隧道衔接顶点色连续性，`barriers` / `overheadBillboards` / `terrainHeight` 等导出接口签名与返回值行为兼容；
    - 尊重 `reducedMotion`（减弱动效）开关：风摇、雨雾喷溅、高速微抖与动态光晕在开启时须自动收敛或关闭；
    - 保持 `FrameRing` 回放、拖动进度条、浮动原点平移（`originOffsetZ`）下所有新增视觉效果确定性同步，无跳变闪烁。

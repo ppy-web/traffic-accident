@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
+import { verifyGarageAssets } from '../support/garage-assets.mjs';
 
 // 只注入终局条件，过场、计分、车损展示、选车和重新开局走正常流程。
 const fixture = {
@@ -50,8 +51,25 @@ const fixture = {
         cabPaint:carView.activeCockpit?.paint.color.getHexString(),
         outside:carView.body?.root.visible,
         shared:carView.glbWrapper.visible,
+        detail:carView.activeDetail,
+        loaded:!uiStore.snapshot.vehicleLoad,
+        cached:[...vehicleManager.cachedVehicles],
+        pending:vehicleManager.inFlightBody.size + vehicleManager.inFlightCockpit.size,
+        mirrors:mirrors.channels.map(c => [c.target.width,c.target.height]),
+        wheels:carView.body?.wheels?.map?.(wheel => wheel.position.toArray()),
+        tail:carView.body?.tail?.emissiveIntensity,
+        stage:carView.body?.wing?.stage,
+        hasCab:carView.hasCockpit(garageModel(carView.spec.id)),
+        borrowed:!!showroom.blend.texture,
+        memory:viewer ? { ...viewer.renderer.info.memory, programs:viewer.renderer.info.programs?.length ?? 0 } : null,
         tandem:mirrorComponent.showroom.model?.getObjectByName('Wheel_TL')?.position.z,
       });
+      window.setGarageQuality = tier => {
+        // 只替换自适应采样的判定，保留正式切档时的资源、镜子、阴影与距离更新。
+        quality.observe = () => false;
+        quality.currentTier = tier;
+        quality.applyToViewer(viewer);
+      };
       viewer.start();`);
   },
 };
@@ -64,8 +82,22 @@ try {
   await mkdir('output/qa',{recursive:true});
   await server.listen();
   browser = await chromium.launch({channel:process.env.BROWSER || 'chrome'});
+  if (process.argv.includes('--assets')) {
+    await verifyGarageAssets(browser, server.resolvedUrls.local[0]);
+  } else await verifyGarageFlow();
+} finally {
+  await browser?.close();
+  await server.close();
+}
+
+async function verifyGarageFlow() {
   const page = await browser.newPage({viewport:{width:1366,height:768},hasTouch:true});
   const errors = [];
+  const bootModelRequests = [];
+  let recordingBoot = true;
+  page.on('request', req => {
+    if (recordingBoot && /\/assets\/models\/player-/.test(req.url())) bootModelRequests.push(req.url());
+  });
   page.on('pageerror',e => { errors.push(e.message); console.log(e.message); });
   page.on('console',m => { if(m.type()==='error') errors.push(m.text().slice(0,500)); });
   page.setDefaultTimeout(90000);
@@ -80,6 +112,10 @@ try {
   const snap = () => page.evaluate(() => window.__M0_DEBUG__.getSnapshot());
   await page.goto(server.resolvedUrls.local[0]+'?seed=7',{waitUntil:'commit'});
   await page.locator('#btn-start').waitFor();
+  recordingBoot = false;
+  // G2.2 验收：轿车启动时不得请求其他车型的专用模型
+  assert.ok(bootModelRequests.some(u => u.includes('player-sedan-mobile')), 'expected light model on touch device');
+  assert.ok(!bootModelRequests.some(u => /player-(su7|v800|howo)/.test(u)), 'unexpected non-sedan model requested on boot: ' + bootModelRequests.join(', '));
   await shot('home');
   await click('#btn-garage');
   const waitIdle = () => page.waitForFunction(() => window.garageView().ready);
@@ -148,6 +184,7 @@ try {
   await click('#garage-apply');
   await click('#btn-garage');
   await click('[data-car="su7"]');
+  await page.waitForFunction(() => window.garageView().car === 'su7' && window.garageView().detail !== 'fallback');
   await shot('su7');
   const swatches = page.locator('#garage-paint button:not([hidden])');
   assert.equal(await swatches.count(), 16);
@@ -320,6 +357,7 @@ try {
   assert.equal((await view()).dirt,0);
   assert.deepEqual((await snap()).result,wreck);
   await click('[data-car="heavy-truck"]');
+  await page.waitForFunction(() => window.garageView().car === 'heavy-truck' && window.garageView().detail !== 'fallback');
   await frame();
   assert.equal((await view()).damage,0);
   assert.equal((await view()).tandem,3.25);
@@ -421,9 +459,10 @@ try {
   await click('#garage-skip');
   await page.locator('#btn-pause').waitFor();
   await checkCockpit('HOWOWheel','1466df');
+
+  await page.evaluate(() => window.setGarageQuality('Q3'));
+  await frame();
+  assert.equal((await view()).detail, 'light', '触屏设备即使升到 Q3 仍用轻量版');
   assert.deepEqual(errors,[]);
   console.log('Garage checks passed');
-} finally {
-  await browser?.close();
-  await server.close();
 }

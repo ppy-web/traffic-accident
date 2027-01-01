@@ -1,5 +1,5 @@
 import type { PlayerVehicle } from '../core/types';
-import type { HudSnapshot } from './UIStore';
+import type { HudSnapshot, QualityTier } from './UIStore';
 import { isPlayerVehicle } from '../core/PlayerVehicles';
 
 // 卡布里蓝已烘焙在 SU7 的车身和尾翼中，保留 original，避免重复上色。
@@ -52,11 +52,55 @@ const V800_FINISHES: readonly Finish[] = [
 export type GarageModel = Exclude<PlayerVehicle, 'police'>;
 export type Paints = Partial<Record<GarageModel, Finish>>;
 
+export type VehicleDetail = 'standard' | 'light';
+interface VehicleAssets {
+  thumbnail: string;
+  models: Record<VehicleDetail, string>;
+  cockpit?: string;
+  lampMap?: string;
+  original: { body: string; accent?: string };
+  finishes: readonly Finish[];
+  paintParts: readonly string[];
+  lamps: Record<string, 'front' | 'tail' | 'koi'>;
+  action?: 'wing' | 'police';
+}
+
+// 车身与座舱引用离线清单 ID。缩略图在清单加载前就要用于选车，直接登记站内路径。
+const commonLamps = { Led:'front', Tail:'tail' } as const;
+export const vehicleAssets: Record<GarageModel, VehicleAssets> = {
+  'sedan-v1': {
+    thumbnail:'./assets/garage/sedan-v1.webp',
+    models:{standard:'player-sedan', light:'player-sedan-mobile'},
+    original:{body:'#f0f0eb'}, finishes:SEDAN_FINISHES, paintParts:['Coachwork'],
+    lamps:{...commonLamps, LED:'front', Projector:'front', LED_Red:'tail', Stop_lamp:'tail', Lens_Smoke:'tail'},
+    action:'police',
+  },
+  su7: {
+    thumbnail:'./assets/garage/su7.webp',
+    models:{standard:'player-su7', light:'player-su7-mobile'}, cockpit:'player-su7-cockpit',
+    original:{body:SU7_ORIGINAL_SWATCH}, finishes:SU7_FINISHES, paintParts:['Coachwork','Spoiler'],
+    lamps:commonLamps, action:'wing',
+  },
+  v800: {
+    thumbnail:'./assets/garage/v800.webp',
+    models:{standard:'player-v800', light:'player-v800-mobile'}, cockpit:'player-v800-cockpit',
+    original:{body:V800_ORIGINAL_SWATCH.bottom, accent:V800_ORIGINAL_SWATCH.top},
+    finishes:V800_FINISHES, paintParts:['Coachwork','Accent'],
+    lamps:{...commonLamps, TailKoi:'koi'}, lampMap:'v800-koi',
+  },
+  'heavy-truck': {
+    thumbnail:'./assets/garage/heavy-truck.webp',
+    models:{standard:'player-howo', light:'player-howo-mobile'}, cockpit:'player-howo-cockpit',
+    original:{body:'#f46721'}, finishes:COMMON_FINISHES, paintParts:['Coachwork'], lamps:commonLamps,
+  },
+};
+
+export function vehicleDetail(mobile: boolean, tier: QualityTier): VehicleDetail {
+  return mobile || tier === 'Q0' || tier === 'Q1' ? 'light' : 'standard';
+}
+
 export function vehicleFinishes(model: GarageModel): readonly Finish[] {
-  if (model === 'sedan-v1') return SEDAN_FINISHES;
-  if (model === 'su7') return SU7_FINISHES;
-  if (model === 'v800') return V800_FINISHES;
-  return COMMON_FINISHES;
+  return vehicleAssets[model].finishes;
 }
 
 export function isFinishForVehicle(model: GarageModel, finish: Finish): boolean {

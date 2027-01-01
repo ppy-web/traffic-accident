@@ -296,6 +296,18 @@ function detailCar(template: THREE.Object3D, truck: boolean, decal?: THREE.Textu
   return { root, paint, lamps, plate, wheels: truck ? [] : sedanWheels(model) };
 }
 
+/** 近车纹理、远车色块和镜中剪影按同一车号分配，切换模型精度时车牌不变色。 */
+const SEDAN_PLATES = [
+  ['苏E·CD102', false], ['苏E·D88216', true],
+  ['沪B·CD326', false], ['沪A·D63905', true],
+  ['浙A·CD798', false], ['浙A·F51280', true],
+  ['鲁D·CD821', false], ['京D·CD316', false],
+  ['京A·D90412', true], ['皖A·CD272', false],
+] as const;
+
+const plateIndex = (id: number) => Math.abs(id) % SEDAN_PLATES.length;
+export const greenPlate = (id: number) => SEDAN_PLATES[plateIndex(id)]![1];
+
 export class TrafficModels {
   readonly root = new THREE.Group();
   private readonly crate: THREE.Mesh;
@@ -303,8 +315,7 @@ export class TrafficModels {
   private readonly truckLoads: THREE.InstancedMesh;
   private readonly truckLamps: THREE.InstancedMesh;
   private readonly sedans: DetailCar[] = [];
-  private readonly plates = ['苏E·CD102', '沪B·CD326', '浙A·CD798', '鲁D·CD821', '京D·CD316', '皖A·CD272']
-    .map(text => plateTexture(text));
+  private readonly plates = SEDAN_PLATES.map(([text, nev]) => plateTexture(text, nev));
   private truck?: DetailCar;
   private patrol?: DetailCar;
   private truckBodyCount = 0;
@@ -477,7 +488,7 @@ export class TrafficModels {
     detail.root.position.copy(pose.position);
     detail.root.position.y += 0.01;
     detail.root.quaternion.copy(pose.quaternion);
-    if (detail.plate && detail !== this.patrol) detail.plate.map = this.plates[car.id % this.plates.length]!;
+    if (detail.plate && detail !== this.patrol) detail.plate.map = this.plates[plateIndex(car.id)]!;
     const travel = car.wrongWay ? -(pose.position.z - origin) : (pose.position.z - origin);
     const roll = travel / 0.304;
     for (let i = 0; i < detail.wheels.length; i++) rollWheel(detail.wheels[i]!, i, roll, 0);

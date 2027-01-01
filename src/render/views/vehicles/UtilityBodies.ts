@@ -95,6 +95,7 @@ function truckEnamel(): THREE.CanvasTexture {
     }
   }
   const enamel = new THREE.CanvasTexture(canvas);
+  enamel.userData.shared = true;
   enamel.colorSpace = THREE.SRGBColorSpace;
   return enamelMap = enamel;
 }

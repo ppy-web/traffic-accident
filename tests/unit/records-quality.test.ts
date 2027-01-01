@@ -96,6 +96,28 @@ describe('T13 · 本地成绩', () => {
 });
 
 describe('T15 · 画质不影响物理', () => {
+  it('桌面高档频繁超过 37 ms 后回退，清空旧档慢帧并留出升档余量', () => {
+    const q = new QualityManager(false);
+    // 100 帧用时 3 秒，其中 20 帧超过预算。
+    for (let i=0;i<100;i++) q.recordFrame(i%5===0 ? .05 : .025);
+    expect(q.sustainedOverload).toBe(true);
+    expect(q.observe(-1,3200)).toBe(true);
+    expect(q.targetBounds(60)).toEqual([31,49]);
+    for (let i=0;i<100;i++) q.recordFrame(.03);
+    expect(q.sustainedOverload).toBe(false);
+  });
+
+  it('触屏升档后持续低于 43 FPS 才回退，回退后保留升档冷却', () => {
+    const q = new QualityManager(true);
+    expect(q.observe(1,10000)).toBe(true);
+    expect(q.targetBounds(60)).toEqual([46,57]);
+    for (let i=0;i<120;i++) q.recordFrame(1/40);
+    expect(q.sustainedOverload).toBe(true);
+    expect(q.observe(-1,13500)).toBe(true);
+    expect(q.targetBounds(60)).toEqual([31,41]);
+    expect(q.observe(1,28000)).toBe(false);
+  });
+
   it.each([false, true])('画质优先，30 FPS 与单次卡顿不触发降档，持续过载才降低一级（移动端 %s）', mobile => {
     const q = new QualityManager(mobile);
     expect(q.targetBounds(60)).toEqual([31, 41]);
@@ -117,7 +139,7 @@ describe('T15 · 画质不影响物理', () => {
     expect(sample(30, 182)).toBe(0);
   });
 
-  it('逐档切换、持续观察、抑制来回抖动，所有档位均有三镜和近车', () => {
+  it('逐档切换、持续观察、抑制来回抖动，所有档位三面镜随时可用且保留近车', () => {
     const q = new QualityManager(false);
     expect(q.preset.tier).toBe('Q3');
     expect(q.observe(-1,2900)).toBe(false);

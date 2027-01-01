@@ -5,18 +5,29 @@ import type { VehicleKind } from '../../core/traffic/VehicleKinds';
 import type { CargoPose, PlayerVehicle, RoadHazard } from '../../core/types';
 import { ExtraTrafficMeshes } from './ExtraTrafficMeshes';
 import { RoadHazardView } from './RoadHazardView';
-import { TrafficModels, type DetailCandidate } from './TrafficModels';
+import { greenPlate, TrafficModels, type DetailCandidate } from './TrafficModels';
 import { driftBoss, freightBoss } from './BossVehicles';
 import { PoliceLights } from './PoliceCar';
 import {
   candidateMetrics,
   NpcCandidateMeshes,
-  resolveNpcCandidate,
+  trafficAppearance,
   type NpcCandidateAssignment,
 } from './vehicles/NpcCandidateMeshes';
 
-const PAINT = [0x9caeba, 0x2e4758, 0xb64132, 0xe2e5e4, 0x264663, 0x404649, 0xb3a390];
-const PAINT_NO_DEFAULT = [0x9caeba, 0xb64132, 0xe2e5e4, 0x404649, 0xb3a390, 0x5c6b73];
+// S8 中国高速主流色系分布：白 35% (7/20)、黑 20% (4/20)、银/钛灰 25% (5/20)、彩色 20% (4/20)
+const PAINT = [
+  0xedeff0, 0xe6e8ea, 0xf2f3f2, 0xe1e4e6, 0xeaecee, 0xe4e6e5, 0xedf0f2, // 白 35%
+  0x1e2226, 0x262a2f, 0x1a1e22, 0x2d3238,                               // 黑 20%
+  0xa4aeb4, 0x8a949c, 0x677078, 0xb6bec4, 0x565e66,                     // 银/钛灰 25%
+  0x23405c, 0x8f2e2b, 0x5a7366, 0xb3a188,                               // 彩色 20% (深蓝/酒红/鼠尾草绿/香槟金)
+];
+const PAINT_NO_DEFAULT = [
+  0xedeff0, 0xe6e8ea, 0xf2f3f2, 0xe1e4e6, 0xeaecee, 0xe4e6e5, 0xedf0f2,
+  0x1e2226, 0x262a2f, 0x1a1e22, 0x2d3238,
+  0xa4aeb4, 0x8a949c, 0x677078, 0xb6bec4, 0x565e66,
+  0x8f2e2b, 0x5a7366, 0xb3a188, 0x4b5d6c,
+];
 const capacity = 56;
 
 /** 同一帧的尾灯和后轮都从插值后的车身取样，不再单独插值或用上一帧推算。 */
@@ -148,6 +159,34 @@ function detail(geo: THREE.BufferGeometry, color: number): THREE.BufferGeometry 
   return geo;
 }
 
+/** 前后牌并入原饰件批次，单个实例只上传一个字节的牌色。 */
+function plateTrim(parts: THREE.BufferGeometry[], material: THREE.Material, flags: THREE.InstancedBufferAttribute) {
+  const z = TRAFFIC_LENGTH / 2;
+  const plates = [
+    new THREE.BoxGeometry(.46,.13,.037).translate(0,.55,z),
+    new THREE.BoxGeometry(.46,.13,.033).translate(0,.37,-z-.024),
+  ];
+  const height = plates.flatMap(plate=> {
+    const uv = plate.getAttribute('uv');
+    return Array.from({length:uv.count},(_,i)=>.1+.9*uv.getY(i));
+  });
+  const geometry = mergeGeometries([...plates.map(g=>detail(g,0x235298)),...parts]);
+  const mask = new Float32Array(geometry.getAttribute('position').count);
+  mask.set(height);
+  geometry.setAttribute('plateHeight',new THREE.BufferAttribute(mask,1));
+  geometry.setAttribute('greenPlate',flags);
+  material.customProgramCacheKey = ()=>'sedan-plates-v1';
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = 'attribute float plateHeight, greenPlate;\n'+shader.vertexShader.replace(
+      '#include <color_vertex>',`
+      #include <color_vertex>
+      if (plateHeight > 0. && greenPlate > .5)
+        vColor.rgb = mix(vec3(.04,.62,.16),vec3(.88,1.,.91),plateHeight);
+    `);
+  };
+  return new THREE.InstancedMesh(geometry,material,capacity);
+}
+
 /** 主视图四种表面共享一份姿态。镜中把全部轿车（含高模和警车）归成两批。 */
 export class TrafficView {
   readonly root = new THREE.Group();
@@ -161,6 +200,8 @@ export class TrafficView {
   private readonly batches: THREE.InstancedMesh[];
   private readonly mirrorPaint: THREE.InstancedMesh;
   private readonly mirrorParts: THREE.InstancedMesh;
+  private readonly plateFlags = new THREE.InstancedBufferAttribute(new Uint8Array(capacity),1).setUsage(THREE.DynamicDrawUsage);
+  private readonly mirrorFlags = new THREE.InstancedBufferAttribute(new Uint8Array(capacity),1).setUsage(THREE.DynamicDrawUsage);
   private readonly dummy = new THREE.Object3D();
   private readonly glow = lampGlow();
   private readonly headlights = lampGlow(true);
@@ -210,9 +251,7 @@ export class TrafficView {
         [0.9, 0.72, 0.86, 1.38], [1.7, 0.8, 0.88, 0.96]]), 0x1a2936),
     ];
     const matte = [
-      detail(new THREE.BoxGeometry(0.46, 0.13, 0.037).translate(0, 0.55, z), 0x235298),
       detail(new THREE.BoxGeometry(1.57, 0.12, 0.054).translate(0, 0.24, z - 0.02), 0x202632),
-      detail(new THREE.BoxGeometry(0.46, 0.13, 0.033).translate(0, 0.37, -z - 0.024), 0x235298),
       detail(new THREE.BoxGeometry(1.1, 0.18, 0.05).translate(0, 0.45, -z), 0x10161b),
       detail(new THREE.BoxGeometry(1.54, 0.09, 3.8).translate(0, 0.16, 0), 0x171a20),
     ];
@@ -241,18 +280,17 @@ export class TrafficView {
         vertexColors:true, roughness:.14, metalness:.56, envMapIntensity:1.35,
       }), capacity),
       new THREE.InstancedMesh(mergeGeometries(lamps), new THREE.MeshBasicMaterial(), capacity),
-      new THREE.InstancedMesh(mergeGeometries(matte), new THREE.MeshStandardMaterial({
+      plateTrim(matte, new THREE.MeshStandardMaterial({
         vertexColors:true, roughness:.84, metalness:.12,
-      }), capacity),
+      }), this.plateFlags),
     ];
     for (const batch of this.batches) {
       batch.layers.set(3);
       batch.instanceMatrix = this.batches[0]!.instanceMatrix;
     }
     this.mirrorPaint = new THREE.InstancedMesh(paint,new THREE.MeshLambertMaterial(),capacity);
-    this.mirrorParts = new THREE.InstancedMesh(
-      mergeGeometries([...matte,...gloss,...lamps.map(geo => detail(geo,0x981717))]),
-      new THREE.MeshLambertMaterial({vertexColors:true}),capacity);
+    this.mirrorParts = plateTrim([...matte,...gloss,...lamps.map(geo => detail(geo,0x981717))],
+      new THREE.MeshLambertMaterial({vertexColors:true}),this.mirrorFlags);
     this.mirrorPaint.layers.set(4);
     this.mirrorParts.layers.set(4);
     this.mirrorParts.instanceMatrix = this.mirrorPaint.instanceMatrix;
@@ -274,16 +312,18 @@ export class TrafficView {
     this.extras.setShadowsEnabled(enabled);
   }
 
-  private addSedan(paint: number,braking: boolean,high: boolean): void {
+  private addSedan(paint: number,braking: boolean,high: boolean,ds: number,green = false): void {
     this.dummy.updateMatrix();
     const mirror = this.mirrorPaint;
-    if (mirror.count<capacity) {
+    if (ds < 12 && ds > -250 && mirror.count<capacity) {
       mirror.setMatrixAt(mirror.count,this.dummy.matrix);
+      this.mirrorFlags.setX(mirror.count,+green);
       mirror.setColorAt(mirror.count++,this.color.setHex(paint));
     }
     const body = this.batches[0]!;
-    if (high || body.count>=capacity) return;
+    if (high || ds < -20 || body.count>=capacity) return;
     body.setMatrixAt(body.count,this.dummy.matrix);
+    this.plateFlags.setX(body.count,+green);
     body.setColorAt(body.count,this.color.setHex(paint));
     this.batches[2]!.setColorAt(body.count++,this.color.setHex(braking ? 0xff3030 : 0x97171c));
   }
@@ -300,7 +340,7 @@ export class TrafficView {
     roadHazards: readonly RoadHazard[] = [],
     night = 0,
     playerVehicle: PlayerVehicle = 'sedan-v1',
-    reversing = false,
+    unrestrictedView = false,
     shelterAt?: (s: number) => number,
   ): void {
     this.contacts.count = 0;
@@ -323,7 +363,7 @@ export class TrafficView {
     }
 
     // 第一阶段：可见性裁切 + 候选车型映射 + 就近高模槽位收集（复用缓存，零每帧数组分配）
-    const backRange = reversing ? viewRange : Math.min(viewRange, 340);
+    const backRange = unrestrictedView ? viewRange : Math.min(viewRange, 340);
     let visibleCount = 0;
     let sedanDetailCount = 0;
     let truckDetailCount = 0;
@@ -334,7 +374,7 @@ export class TrafficView {
       const ds = car.s - playerS;
       if (ds > viewRange || ds < -backRange) continue;
       const kind = vehicleKind(car);
-      const candidate = resolveNpcCandidate(car, playerVehicle);
+      const candidate = trafficAppearance(car, playerVehicle);
       let entry = this.visibleCars[visibleCount];
       if (!entry) {
         entry = { car, ds, kind, candidate };
@@ -472,7 +512,7 @@ export class TrafficView {
         bar.position.set(0, roofY, 0).applyQuaternion(this.dummy.quaternion).add(this.dummy.position);
         bar.quaternion.copy(this.dummy.quaternion);
         this.patrolLights.update(simTime, reducedMotion, absDs, true, !!car.smashed || (car.knockTimer ?? 0) > 0);
-        this.addSedan(0xf3f7ff,car.braking,usedDetail);
+        this.addSedan(0xf3f7ff,car.braking,usedDetail,unrestrictedView ? 0 : ds);
         continue;
       }
 
@@ -488,7 +528,7 @@ export class TrafficView {
       }
 
       const paint = sedanPalette[car.id % sedanPalette.length]!;
-      this.addSedan(paint,car.braking,this.models.showSedan(car,this.dummy,paint,origin));
+      this.addSedan(paint,car.braking,this.models.showSedan(car,this.dummy,paint,origin),unrestrictedView ? 0 : ds,greenPlate(car.id));
     }
 
     this.models.commit();
@@ -510,10 +550,10 @@ export class TrafficView {
       batch.visible = body.count>0;
       if (batch.visible && batch.instanceColor) batch.instanceColor.needsUpdate = true;
     }
-    if (body.visible) body.instanceMatrix.needsUpdate = true;
+    if (body.visible) body.instanceMatrix.needsUpdate = this.plateFlags.needsUpdate = true;
     const mirror = this.mirrorPaint;
     this.mirrorParts.count = mirror.count;
     this.mirrorParts.visible = mirror.visible = mirror.count>0;
-    if (mirror.visible) mirror.instanceMatrix.needsUpdate = mirror.instanceColor!.needsUpdate = true;
+    if (mirror.visible) mirror.instanceMatrix.needsUpdate = mirror.instanceColor!.needsUpdate = this.mirrorFlags.needsUpdate = true;
   }
 }

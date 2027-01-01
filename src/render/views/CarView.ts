@@ -16,7 +16,7 @@ import { PlayerBody, rideHeight } from './vehicles/PlayerBody';
 import { BlenderCockpit } from './vehicles/BlenderCockpit';
 import { plateTexture, SedanDisplays } from './SedanDisplays';
 import type { ModelMode } from '../../app/UIStore';
-import { finishColors, type Finish } from '../../app/Garage';
+import { finishColors, garageModel, type Finish, type GarageModel, type VehicleDetail } from '../../app/Garage';
 import { BodyDamage } from '../effects/BodyDamage';
 import type { Damage, SimReadonlyState } from '../../core/Simulation';
 import type { PlayerVehicle, VehiclePose, VehicleSpec } from '../../core/types';
@@ -181,13 +181,18 @@ export class CarView {
   private readonly patrolLights = new PoliceLights();
   private readonly reverseLamps = new THREE.Group();
   private readonly policePaint: ((active: boolean) => void)[] = [];
+  private readonly sedanPolicePaint: Partial<Record<VehicleDetail, ReturnType<typeof bindPolicePaint>>> = {};
   private vehicle: PlayerVehicle = 'sedan-v1';
-  private readonly bodies = new Map<string, PlayerBody>();
+  private readonly bodies = new Map<BlenderVehicle, PlayerBody>();
   private body?: PlayerBody | BlenderBody;
   private readonly cockpits = new Map<PlayerVehicle, BlenderCockpit>();
-  private readonly importedBodies = new Map<BlenderVehicle, BlenderBody>();
-  private reduced = false;
-  private readonly rigs: SedanRig[] = [];
+  private readonly importedBodies = new Map<BlenderVehicle, Partial<Record<VehicleDetail, BlenderBody>>>();
+  private v800KoiMap?: THREE.Texture;
+  private detail: VehicleDetail = 'standard';
+  private readonly sedanRigs: Partial<Record<VehicleDetail, SedanRig>> = {};
+  private _modelRevision = 0;
+  private manualFallback = false;
+  private lastPose?: { prev: VehiclePose; curr: VehiclePose; alpha: number; preview: boolean; time?: number };
   private inside = false;
   mirrorFeed?: THREE.Material;
   private readonly brakeMaterials: THREE.MeshStandardMaterial[] = [];
@@ -200,8 +205,9 @@ export class CarView {
   private gaugeTexture: THREE.CanvasTexture;
   private lastGauge = '';
 
-  private glbReady = false;
-  private mode: ModelMode = 'fallback';
+  private get mode(): ModelMode {
+    return !this.manualFallback && this.isGlbLoaded ? 'glb' : 'fallback';
+  }
 
   private readonly tmpPrevPos = new THREE.Vector3();
   private readonly tmpNextPos = new THREE.Vector3();
@@ -284,138 +290,250 @@ export class CarView {
     }
   }
 
+  private get activeSedanRig(): SedanRig | undefined {
+    return this.sedanRigs[this.detail] ?? this.sedanRigs.standard ?? this.sedanRigs.light;
+  }
+
+  private get visibleSedan(): SedanRig | undefined {
+    return !this.manualFallback && garageModel(this.vehicle) === 'sedan-v1' ? this.activeSedanRig : undefined;
+  }
+
+  private getBlenderBody(id: BlenderVehicle): BlenderBody | undefined {
+    const variants = this.importedBodies.get(id);
+    return variants?.[this.detail] ?? variants?.standard ?? variants?.light;
+  }
+
+  private syncSedanVisibility(): void {
+    const active = this.activeSedanRig;
+    for (const rig of Object.values(this.sedanRigs)) rig.root.visible = rig === active;
+  }
+
+  private applyPolicePaint(active: boolean): void {
+    for (const apply of this.policePaint) apply(active);
+    for (const apply of Object.values(this.sedanPolicePaint)) apply?.(active);
+  }
+
   private positionDriver(): void {
-    const { position, scale } = driverSeatTransform(this.vehicle, this.mode, this.rigs[0]?.eye);
+    const rigEye = this.activeSedanRig?.eye;
+    const { position, scale } = driverSeatTransform(this.vehicle, this.mode === 'glb' && !!rigEye ? 'glb' : 'fallback', rigEye);
     this.driverRig.position.set(position[0], position[1], position[2]);
     this.driverRig.scale.setScalar(scale);
   }
 
   get isGlbLoaded(): boolean {
-    return this.glbReady;
+    return this.hasVehicleBody(garageModel(this.vehicle));
   }
 
   get currentMode(): ModelMode {
     return this.mode;
   }
 
-  async loadGlbModel(viewer: Viewer, url: string): Promise<boolean> {
-    // 加载外观时准备座舱材质，避免第一次按 C 才编译仪表、玻璃和内饰。
-    void viewer.compiler.add(this.cockpitRig).catch(error => console.warn('[Cockpit precompile]', error));
-    try {
-      const asset = await viewer.resources.load<GLTFAsset>(vehicleModelRequest(url));
-      const holder = this.addModel(asset.scene);
-      await viewer.compiler.add(holder);
+  get modelRevision(): number {
+    return this._modelRevision;
+  }
 
-      this.glbReady = true;
-      this.positionDriver();
-      this.setMode('glb');
-      return true;
-    } catch (err) {
-      console.warn('[CarView] 写实 GLB 车模加载失败，已自动切换为本地简化车辆模型：', err);
-      this.glbReady = false;
-      this.setMode('fallback');
-      return false;
+  get activeDetail(): VehicleDetail | 'fallback' {
+    if (this.vehicle === 'sedan-v1' || this.vehicle === 'police') {
+      return this.mode === 'glb' && this.activeSedanRig ? this.activeSedanRig.detail : 'fallback';
     }
+    return this.body instanceof BlenderBody ? this.body.detail : 'fallback';
   }
 
-  async loadBlenderModel(viewer: Viewer, id: BlenderVehicle, url: string, extraMap?: THREE.Texture): Promise<boolean> {
-    try {
-      const asset = await viewer.resources.load<GLTFAsset>(vehicleModelRequest(url));
-      this.importedBodies.set(id, new BlenderBody(id, asset.scene, this.bodyDamage, this.light, extraMap));
-      return true;
-    } catch (error) {
-      console.warn('[CarView] 车模加载失败，使用备用外观。', id, error);
-      return false;
+  hasVehicleBody(id: GarageModel, detail?: VehicleDetail): boolean {
+    if (id === 'sedan-v1') {
+      return detail ? !!this.sedanRigs[detail] : !!(this.sedanRigs.standard || this.sedanRigs.light);
     }
+    const variants = this.importedBodies.get(id);
+    return detail ? !!variants?.[detail] : !!(variants?.standard || variants?.light);
   }
 
-  async loadBlenderCockpit(viewer: Viewer, id: BlenderVehicle, url: string, thumbnail?: string): Promise<boolean> {
-    try {
-      const asset = await viewer.resources.load<GLTFAsset>(vehicleModelRequest(url));
-      const cockpit = new BlenderCockpit(id, asset.scene, this.light, thumbnail);
-      this.cockpits.set(id, cockpit);
-      this.root.add(cockpit.root);
-      return true;
-    } catch (error) {
-      console.warn('[CarView] 座舱加载失败，保留通用座舱。', id, error);
-      return false;
-    }
+  hasCockpit(id: GarageModel): boolean {
+    return id === 'sedan-v1' || this.cockpits.has(id);
   }
 
-  private get activeCockpit() {
-    return this.mode === 'glb' ? this.cockpits.get(this.vehicle) : undefined;
-  }
-
-  private addModel(template: THREE.Object3D): THREE.Group {
-    const rig = new SedanRig(template,this.glbWrapper,this.bodyDamage,this.displays,this.plate,this.light);
+  installSedanModel(template: THREE.Object3D, detail: VehicleDetail = 'standard'): THREE.Group {
+    const existing = this.sedanRigs[detail];
+    if (existing) return existing.root;
+    const rig = new SedanRig(template, this.glbWrapper, this.bodyDamage, this.displays, this.plate, this.light, detail);
     const paint = bindPolicePaint(rig.root, 0);
     this.light.reflect(rig.root);
     const plates: THREE.MeshStandardMaterial[] = [];
     rig.root.traverse(mesh => {
       if (mesh instanceof THREE.Mesh && mesh.material.name === 'Plate') plates.push(mesh.material);
     });
-    this.policePaint.push(active => {
+    const apply = (active: boolean) => {
       paint(active);
       for (const mat of plates) mat.map = active ? this.policePlate : this.plate;
-    });
+    };
+    this.sedanPolicePaint[detail] = Object.assign(apply, { dispose:paint.dispose });
+    apply(this.vehicle === 'police');
     // 共享的驾驶舱坐标，公仔底座贴近中控屏正上方，避开屏幕遮挡。
-    if (!this.rigs.length) this.dashboardMount.set(0.035, rig.eye.y - 0.155, rig.eye.z - 0.77);
-    this.rigs.push(rig);
+    if (!this.dashboardMount.lengthSq()) this.dashboardMount.set(0.035, rig.eye.y - 0.155, rig.eye.z - 0.77);
+    const before = this.visibleSedan;
+    this.sedanRigs[detail] = rig;
+    this.syncSedanVisibility();
+    if (before !== this.visibleSedan) this.refreshSedan();
     return rig.root;
   }
 
-  /** 桌面和移动档共用车轮挂点，直接使用同一套物理姿态。 */
-  addLightModel(template: THREE.Group): void {
-    if (!this.glbReady || this.rigs.length > 1) return;
-    try {
-      this.addModel(template).visible = false;
-    } catch (error) {
-      console.warn('[CarView] 轻量车模不可用，保留已载入的主车。',error);
+  private refreshSedan(): void {
+    const rig = this.visibleSedan;
+    if (rig && this.lastPose) {
+      rig.update(this.lastPose.prev, this.lastPose.curr, this.lastPose.alpha);
+      rig.setLights();
     }
+    this.positionDriver();
+    this.setCameraPerspective(this.inside);
+    this._modelRevision++;
+  }
+
+  installBlenderBody(
+    id: BlenderVehicle,
+    template: THREE.Group,
+    detail: VehicleDetail = 'standard',
+    extraMap?: THREE.Texture,
+  ): BlenderBody {
+    let variants = this.importedBodies.get(id);
+    if (!variants) this.importedBodies.set(id, variants = {});
+    const existing = variants[detail];
+    if (existing) return existing;
+    if (id === 'v800' && extraMap) this.v800KoiMap = extraMap;
+    const koiMap = extraMap ?? (id === 'v800' ? this.v800KoiMap : undefined);
+    const next = new BlenderBody(id, template, this.bodyDamage, this.light, koiMap, detail);
+    variants[detail] = next;
+    if (this.vehicle === id && !this.manualFallback && this.getBlenderBody(id) === next) this.swapBody(next);
+    return next;
+  }
+
+  private swapBody(next: BlenderBody): void {
+    if (this.body === next) return;
+    if (this.body instanceof BlenderBody) next.copyStateFrom(this.body);
+    this.body?.root.removeFromParent();
+    this.body = next;
+    this.root.add(next.root);
+    if (this.lastPose) {
+      const {prev,curr,alpha,preview,time} = this.lastPose;
+      next.update(prev,curr,alpha,preview,time);
+    }
+    this.setCameraPerspective(this.inside);
+    this._modelRevision++;
+  }
+
+  installBlenderCockpit(id: BlenderVehicle, template: THREE.Object3D, thumbnail?: string): BlenderCockpit {
+    const existing = this.cockpits.get(id);
+    if (existing) return existing;
+    const cockpit = new BlenderCockpit(id, template, this.light, thumbnail);
+    cockpit.setPaint(this.paint, this.accentPaint);
+    this.cockpits.set(id, cockpit);
+    this.root.add(cockpit.root);
+    if (this.vehicle === id) this.setCameraPerspective(this.inside);
+    return cockpit;
+  }
+
+  private get activeCockpit() {
+    return !this.manualFallback ? this.cockpits.get(this.vehicle) : undefined;
   }
 
   setDetail(reduced: boolean): void {
-    this.reduced = reduced;
-    if (this.body instanceof PlayerBody && this.body.reduced !== reduced) this.setVehicle(this.vehicle);
-    const [high, low] = this.rigs;
-    if (!high || !low) return;
-    high.root.visible = !reduced;
-    low.root.visible = reduced;
+    const requested = reduced ? 'light' : 'standard';
+    if (this.detail === requested) return;
+    const prev = this.visibleSedan;
+    this.detail = requested;
+    this.syncSedanVisibility();
+    if (prev !== this.visibleSedan) this.refreshSedan();
+    if (!this.manualFallback && this.vehicle !== 'sedan-v1' && this.vehicle !== 'police') {
+      const target = this.getBlenderBody(this.vehicle);
+      if (target) this.swapBody(target);
+    }
+  }
+
+  /** 按 LRU 淘汰未使用的非当前车型，释放 GPU 几何、材质和专属贴图。 */
+  evictVehicle(id: GarageModel, disposeGeometries = true): void {
+    if (garageModel(this.vehicle) === id) return;
+    if (id === 'sedan-v1') {
+      for (const detail of ['standard', 'light'] as const) {
+        this.sedanPolicePaint[detail]?.dispose();
+        this.sedanRigs[detail]?.dispose(disposeGeometries, this.mirrorFeed);
+        delete this.sedanRigs[detail];
+        delete this.sedanPolicePaint[detail];
+      }
+      return;
+    }
+    this.bodies.get(id)?.dispose();
+    this.bodies.delete(id);
+    const variants = this.importedBodies.get(id);
+    if (variants) {
+      for (const body of Object.values(variants)) body?.dispose(disposeGeometries);
+      this.importedBodies.delete(id);
+    }
+    const cockpit = this.cockpits.get(id);
+    if (cockpit) {
+      cockpit.dispose(disposeGeometries, this.mirrorFeed);
+      this.cockpits.delete(id);
+    }
+    if (id === 'v800' && this.v800KoiMap) {
+      this.v800KoiMap.dispose();
+      this.v800KoiMap = undefined;
+    }
+  }
+
+  /** 释放指定车型的非当前精度版本（至少保留一份可用精度，绝不释放正在渲染的模型）。 */
+  evictDetail(id: GarageModel, detail: VehicleDetail, disposeGeometries = true): void {
+    const other: VehicleDetail = detail === 'standard' ? 'light' : 'standard';
+    if (id === 'sedan-v1') {
+      if (!this.sedanRigs[detail] || !this.sedanRigs[other]) return;
+      if (garageModel(this.vehicle) === 'sedan-v1' && this.activeSedanRig === this.sedanRigs[detail]) return;
+      this.sedanPolicePaint[detail]?.dispose();
+      this.sedanRigs[detail]!.dispose(disposeGeometries, this.mirrorFeed);
+      delete this.sedanRigs[detail];
+      delete this.sedanPolicePaint[detail];
+      return;
+    }
+    const variants = this.importedBodies.get(id);
+    if (!variants?.[detail] || !variants[other]) return;
+    if (this.body === variants[detail]) return;
+    variants[detail]!.dispose(disposeGeometries);
+    delete variants[detail];
   }
 
   private readonly shiftedEye = new THREE.Vector3();
   get cockpitEye(): THREE.Vector3 | undefined {
     if (this.activeCockpit) return this.activeCockpit.eye;
-    const eye = this.mode === 'glb' ? this.rigs[0]?.eye : undefined;
+    const eye = this.visibleSedan?.eye;
     return eye && this.shiftedEye.copy(eye).add(this.glbWrapper.position);
   }
 
-  private getBody(id: PlayerVehicle,reduced: boolean): PlayerBody {
-    const key = id+(reduced ? '-low' : '-high');
-    let body = this.bodies.get(key);
+  private getBody(id: BlenderVehicle): PlayerBody {
+    // 等待下载和加载失败时都用轻量几何，避免先构造一次高精度程序化车身。
+    let body = this.bodies.get(id);
     if (!body) {
-      body = new PlayerBody(PLAYER_VEHICLES[id],this.bodyDamage,reduced);
+      body = new PlayerBody(PLAYER_VEHICLES[id],this.bodyDamage,true);
       this.light.reflect(body.root);
-      this.bodies.set(key,body);
+      this.bodies.set(id,body);
     }
     return body;
   }
 
   setVehicle(id: PlayerVehicle): void {
-    if (this.vehicle === id && (!(this.body instanceof PlayerBody) || this.body.reduced === this.reduced)) return;
+    if (this.vehicle === id) return;
+    this.mountVehicle(id);
+  }
+
+  private mountVehicle(id: PlayerVehicle): void {
     this.cockpits.get(this.vehicle)?.setVisible(false);
     this.vehicle = id;
     this.cockpits.get(id)?.setPaint(this.paint, this.accentPaint);
-    for (const apply of this.policePaint) apply(id === 'police');
+    this.applyPolicePaint(id === 'police');
     if (this.body) this.root.remove(this.body.root);
     this.body = undefined;
     const offset = this.spec.cabOffset;
     this.glbWrapper.position.set(offset?.x ?? 0, offset?.y ?? 0, offset?.z ?? 0);
     this.cockpitRig.position.copy(this.glbWrapper.position);
     if (id !== 'sedan-v1' && id !== 'police') {
-      this.body = this.importedBodies.get(id) ?? this.getBody(id, this.reduced);
+      this.body = (!this.manualFallback && this.getBlenderBody(id)) || this.getBody(id);
       this.root.add(this.body.root);
     }
+    this.syncSedanVisibility();
     this.alignContact();
     this.positionDriver();
     this.setCameraPerspective(this.inside);
@@ -424,53 +542,49 @@ export class CarView {
   get spec() { return PLAYER_VEHICLES[this.vehicle]; }
 
   setMode(mode: ModelMode): void {
-    this.mode = this.glbReady ? mode : 'fallback';
-    this.positionDriver();
-    this.setCameraPerspective(this.inside);
+    this.manualFallback = mode === 'fallback' && this.isGlbLoaded;
+    this.mountVehicle(this.vehicle);
+    this._modelRevision++;
   }
 
   setCameraPerspective(isCockpit: boolean, inTransit = false): void {
     this.inside = isCockpit;
     const cockpit = this.activeCockpit;
+    const useSedanGlb = !!this.visibleSedan;
     this.cockpits.get(this.vehicle)?.setVisible(!!cockpit && isCockpit && !inTransit, this.mirrorFeed);
     this.bobble.root.visible = isCockpit && !inTransit;
     if (cockpit) this.bobble.root.position.copy(cockpit.dashboardMount);
     else {
-      if (this.mode === 'glb') this.bobble.root.position.copy(this.dashboardMount);
+      if (useSedanGlb) this.bobble.root.position.copy(this.dashboardMount);
       else this.bobble.root.position.set(0.11, 0.386, -0.94);
       this.bobble.root.position.add(this.glbWrapper.position);
     }
     this.edge.visible = this.showEdge && isCockpit && !inTransit;
     if (this.edge.visible) {
       const eye = this.cockpitEye ?? this.spec.cockpitCameraOffset;
-      this.edge.position.set(0,eye.y-(this.mode==='glb' ? .24 : .32),eye.z-1.16);
+      this.edge.position.set(0,eye.y-(useSedanGlb || cockpit ? .24 : .32),eye.z-1.16);
     }
     this.driverRig.visible = !inTransit && !isCockpit;
     this.patrolLights.root.visible = this.vehicle === 'police' && !isCockpit && !inTransit;
-    this.patrolLights.root.position.y = this.mode === 'glb' ? 1.565-rideHeight(this.spec) : .755;
-    this.cockpitRig.visible = !inTransit && isCockpit && this.mode === 'fallback';
+    this.patrolLights.root.position.y = useSedanGlb ? 1.565-rideHeight(this.spec) : .755;
+    this.cockpitRig.visible = !inTransit && isCockpit && !cockpit && !useSedanGlb;
     this.contact.visible = !isCockpit;
     if (this.body) this.body.root.visible = !inTransit && !isCockpit;
-    this.glbWrapper.visible = !inTransit && this.mode === 'glb' && !cockpit && (!this.body || isCockpit);
-    this.fallbackGroup.visible = !this.body && !inTransit && !isCockpit && this.mode === 'fallback';
-    for (const rig of this.rigs) rig.setInside(isCockpit && !cockpit,this.mirrorFeed);
-    this.bodyDamage.setView(isCockpit && !inTransit,this.mode === 'glb', cockpit?.eye);
+    this.glbWrapper.visible = !inTransit && useSedanGlb && !cockpit && (!this.body || isCockpit);
+    this.fallbackGroup.visible = !this.body && !inTransit && !isCockpit && !useSedanGlb;
+    this.activeSedanRig?.setInside(useSedanGlb && isCockpit && !inTransit,this.mirrorFeed);
+    this.bodyDamage.setView(isCockpit && !inTransit, useSedanGlb || !!cockpit, cockpit?.eye);
   }
 
-  /** 轻量版与全精度车型使用同一组材质程序；展台双灯和海报也要各自预编译。 */
+  /** 仅预编译已载入的车型，不再在启动时提前实例化未选中的备用车身。 */
   prepareBodies(renderer: THREE.WebGLRenderer,camera: THREE.Camera,scene: THREE.Scene): void {
-    for (const body of this.importedBodies.values()) renderer.compile(body.root,camera,scene);
-    for (const id of ['su7','v800','heavy-truck'] as const) {
-      if (this.importedBodies.has(id)) continue;
-      renderer.compile(this.getBody(id,true).root,camera,scene);
-    }
     try {
-      for (const apply of this.policePaint) apply(true);
+      this.applyPolicePaint(true);
       renderer.compile(this.root,camera,scene);
-      for (const apply of this.policePaint) apply(false);
+      this.applyPolicePaint(false);
       renderer.compile(this.root,camera,scene);
     } finally {
-      for (const apply of this.policePaint) apply(this.vehicle==='police');
+      this.applyPolicePaint(this.vehicle==='police');
     }
   }
 
@@ -504,7 +618,7 @@ export class CarView {
     this.bodyDamage.origin.value = (s+this.root.position.z)%200;
     const rise = this.root.position.y-rideHeight(this.spec);
     this.shade.opacity = studio ? .91 : (.94-.31*cover)*(1-THREE.MathUtils.smoothstep(rise,.05,1.75));
-    for (const rig of this.rigs) if (rig.root.visible && this.glbWrapper.visible) rig.setLights();
+    if (this.glbWrapper.visible) this.visibleSedan?.setLights();
   }
 
   private paint = '';
@@ -539,17 +653,14 @@ export class CarView {
 
   private get hands() {
     return this.activeCockpit?.hands ??
-      (this.mode === 'glb' ? this.rigs[this.reduced && this.rigs[1] ? 1 : 0]?.driverHands : this.cockpitHands);
+      this.visibleSedan?.driverHands ?? this.cockpitHands;
   }
 
   updateHorn(pressed: boolean, dt: number, reducedMotion = false): void {
     this.activeCockpit?.updateHorn(pressed, dt, reducedMotion);
-    for (const rig of this.rigs) {
-      const sedan = this.vehicle === 'sedan-v1' || this.vehicle === 'police';
-      rig.updateHorn(this.mode === 'glb' && sedan && rig.root.visible && pressed, dt, reducedMotion);
-    }
+    this.visibleSedan?.updateHorn(pressed, dt, reducedMotion);
     if (!this.cockpitHands) return;
-    const fallbackActive = this.mode === 'fallback' && pressed;
+    const fallbackActive = !this.activeCockpit && !this.visibleSedan && pressed;
     this.cockpitHands.updateHorn(fallbackActive, dt, reducedMotion);
     if (this.body instanceof BlenderBody) this.body.updateHorn(this.hands?.wheelRecoil ?? 0);
     if (this.driverRig.visible && this.root.visible) {
@@ -584,6 +695,8 @@ export class CarView {
     sirenActive = true,
     preview = false,
   ): void {
+    const time = reducedMotion ? undefined : simTime;
+    this.lastPose = { prev, curr, alpha, preview, time };
     this.tmpPrevPos.set(prev.position.x, prev.position.y, prev.position.z);
     this.tmpNextPos.set(curr.position.x, curr.position.y, curr.position.z);
     this.root.position.lerpVectors(this.tmpPrevPos, this.tmpNextPos, alpha);
@@ -597,7 +710,7 @@ export class CarView {
     this.contact.rotateY(this.root.rotation.y);
     if (this.vehicle === 'police') this.patrolLights.update(simTime, reducedMotion, 0, sirenActive, sirenActive);
     // 轩逸 GLB 的倒车灯镶在尾灯内，只有备用模型需要外挂灯片。
-    this.reverseLamps.visible = this.mode === 'fallback' && !!curr.reversing &&
+    this.reverseLamps.visible = (this.mode === 'fallback' || !this.activeSedanRig) && !!curr.reversing &&
       (this.vehicle === 'sedan-v1' || this.vehicle === 'police');
     this.reverseLamps.position.z = .085;
     this.steer = THREE.MathUtils.lerp(prev.steerAngle, curr.steerAngle, alpha);
@@ -615,15 +728,13 @@ export class CarView {
         this.driverFrog.position.y = Math.sin(simTime * (4.5 + Math.min(curr.speedKmh, 240) * 0.025)) * 0.015;
       }
     }
-    this.body?.update(prev, curr, alpha, preview, reducedMotion ? undefined : simTime);
+    this.body?.update(prev, curr, alpha, preview, time);
     if (this.activeCockpit) {
       this.activeCockpit.update(prev, curr, alpha, meters);
       return;
     }
-    for (const rig of this.rigs) {
-      if (rig.root.visible && this.glbWrapper.visible) rig.update(prev,curr,alpha);
-    }
-    if (this.mode === 'glb') {
+    if (this.visibleSedan) {
+      this.visibleSedan.update(prev,curr,alpha);
       if (this.inside) {
         this.displays.update(
           curr.speedKmh,

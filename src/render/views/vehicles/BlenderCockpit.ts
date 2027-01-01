@@ -35,6 +35,7 @@ export class BlenderCockpit {
   readonly dashboardMount: THREE.Vector3;
   private readonly wheel: THREE.Mesh;
   private readonly mirrors: THREE.Mesh;
+  private readonly originalMirror: THREE.Material;
   private readonly paint: THREE.MeshStandardMaterial;
   private readonly original: THREE.Color;
   private readonly displays: Su7Displays | V800Displays | HowoDisplays;
@@ -61,6 +62,7 @@ export class BlenderCockpit {
     part('Nappa').material = leather;
     part('LightGuide').material = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
     this.mirrors = part('CabinMirror');
+    this.originalMirror = this.mirrors.material as THREE.Material;
     const painted = part('Paint');
     this.paint = painted.material = painted.material.clone();
     this.original = this.paint.color.clone();
@@ -98,5 +100,27 @@ export class BlenderCockpit {
     const rest = this.hands.root.position;
     const recoil = this.hands.wheelRecoil;
     this.wheel.position.set(rest.x, rest.y - .002 * recoil, rest.z - .008 * recoil);
+  }
+
+  /** 释放座舱独占的材质与可选几何体，保留共享后视镜实时贴图。 */
+  dispose(disposeGeometries = false, sharedMirrorFeed?: THREE.Material): void {
+    this.root.removeFromParent();
+    this.hands.dispose();
+    this.mirrors.material = this.originalMirror;
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    this.root.traverse(o => {
+      if (!(o instanceof THREE.Mesh)) return;
+      if (disposeGeometries && o.geometry) geometries.add(o.geometry);
+      const list = Array.isArray(o.material) ? o.material : [o.material];
+      for (const mat of list) {
+        if (mat && mat !== sharedMirrorFeed) materials.add(mat);
+      }
+    });
+    for (const mat of materials) {
+      if (mat instanceof THREE.MeshBasicMaterial && mat.map instanceof THREE.CanvasTexture) mat.map.dispose();
+      mat.dispose();
+    }
+    for (const geo of geometries) geo.dispose();
   }
 }

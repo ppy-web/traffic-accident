@@ -91,7 +91,11 @@ export default defineConfig({
   base: './',
   define: { __VEHICLE_REVISIONS__: JSON.stringify(vehicleRevisions()) },
   // 仅扫描游戏入口，避免把 output/ 下内嵌大图的建模对照页当作启动依赖。
-  optimizeDeps: { entries: ['index.html'] },
+  // 动态加载器也在首轮预构建，避免冷启动时 Vite 发现依赖后强制重载。
+  optimizeDeps: {
+    entries: ['index.html'],
+    include: ['three/addons/loaders/GLTFLoader.js', 'three/addons/loaders/DRACOLoader.js', 'three/addons/postprocessing/Pass.js', 'three/addons/utils/SkeletonUtils.js'],
+  },
   plugins: [xviewerCompatPlugin(), dedupeThreeDecodersPlugin()],
   // 各进程独立初始化 Rapier、车流和回放缓冲，避免按逻辑核数启动大量物理世界。
   test: { maxWorkers: 2 },

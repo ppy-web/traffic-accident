@@ -159,29 +159,55 @@ export class SedanDisplays {
   }
 }
 
-/** 仅为游戏设计的虚构牌号。UV 沿用 glTF 左上角原点。 */
-export function plateTexture(text: string): THREE.CanvasTexture {
+/** 仅为游戏设计的虚构牌号。UV 沿用 glTF 左上角原点。支持标准蓝牌与新能源绿牌渐变。 */
+export function plateTexture(text: string, nev = false): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 162;
   const g = canvas.getContext('2d')!;
-  g.fillStyle = '#114ea8';
-  g.fillRect(0,0,512,162);
-  g.strokeStyle = '#e2ecf6';
-  g.lineWidth = 5;
-  g.beginPath();
-  g.roundRect(8,8,496,146,8);
-  g.stroke();
-  g.fillStyle = '#f9fcff';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.font = 'bold 98px "Bahnschrift","Microsoft YaHei",sans-serif';
-  g.fillText(text,256,88,450);
-  for (const x of [52,460]) {
-    g.fillStyle = '#b6c3cb';
+  if (nev) {
+    // 中国小型新能源汽车号牌：上白下绿渐变，深色边框与深炭黑 8 位字样
+    const grad = g.createLinearGradient(0, 0, 0, 162);
+    grad.addColorStop(0, '#f2f7f3');
+    grad.addColorStop(0.28, '#e3f3e8');
+    grad.addColorStop(1, '#46c86e');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 512, 162);
+    g.strokeStyle = '#1b3022';
+    g.lineWidth = 5;
     g.beginPath();
-    g.arc(x,21,6,0,Math.PI*2);
-    g.fill();
+    g.roundRect(8, 8, 496, 146, 8);
+    g.stroke();
+    g.fillStyle = '#141c18';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = 'bold 90px "Bahnschrift","Microsoft YaHei",sans-serif';
+    g.fillText(text, 256, 88, 456);
+    for (const x of [52, 460]) {
+      g.fillStyle = '#5e7366';
+      g.beginPath();
+      g.arc(x, 21, 6, 0, Math.PI * 2);
+      g.fill();
+    }
+  } else {
+    g.fillStyle = '#114ea8';
+    g.fillRect(0, 0, 512, 162);
+    g.strokeStyle = '#e2ecf6';
+    g.lineWidth = 5;
+    g.beginPath();
+    g.roundRect(8, 8, 496, 146, 8);
+    g.stroke();
+    g.fillStyle = '#f9fcff';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = 'bold 98px "Bahnschrift","Microsoft YaHei",sans-serif';
+    g.fillText(text, 256, 88, 450);
+    for (const x of [52, 460]) {
+      g.fillStyle = '#b6c3cb';
+      g.beginPath();
+      g.arc(x, 21, 6, 0, Math.PI * 2);
+      g.fill();
+    }
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;

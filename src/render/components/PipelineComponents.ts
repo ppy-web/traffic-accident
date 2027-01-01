@@ -33,6 +33,7 @@ export interface PipelineContext {
   gamepadHaptics?: GamepadHaptics;
   sim: Simulation;
   carView: CarView;
+  trafficLoaded: boolean;
   roadView: HighwayView;
   trafficView: TrafficView;
   cameraRig: CameraRig;
@@ -333,6 +334,7 @@ export class PresenterComponent extends Component {
       if (this.hudTimer >= 0.1) this.hudTimer = 0;
       this.ctx.uiStore.patch({
         speedKmh: speedRounded,
+        glbLoaded: car.isGlbLoaded && this.ctx.trafficLoaded,
         damagePct: Math.round(state.damagePct), incident: state.incident,
         activeIncidents: state.activeIncidents,
         slowRemaining: state.slowRemaining, timeScale: state.timeScale,

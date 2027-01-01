@@ -747,4 +747,20 @@ export class PlayerBody {
     this.backup.emissiveIntensity = curr.reversing ? 2.6 : 0;
     this.spoiler?.update(lerp(prev.speedKmh,curr.speedKmh,alpha), curr.braking, preview, time);
   }
+
+  dispose(): void {
+    this.root.removeFromParent();
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.MeshStandardMaterial>();
+    this.root.traverse(o => {
+      if (!(o instanceof THREE.Mesh)) return;
+      geometries.add(o.geometry);
+      materials.add(o.material);
+    });
+    for (const geometry of geometries) geometry.dispose();
+    for (const material of materials) {
+      if (material.map instanceof THREE.CanvasTexture && !material.map.userData.shared) material.map.dispose();
+      material.dispose();
+    }
+  }
 }

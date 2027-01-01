@@ -3,7 +3,7 @@ import { MathUtils, type Object3D, type Vector3 } from 'three';
 export const SU7_AERO_NODES = ['Spoiler', 'AeroFront', 'AeroRear'] as const;
 
 // 2026 款 P1 / P2 / P3。车库手动展开和高速制动都到 P3。
-function su7AeroStage(speed: number, braking: boolean, raised: boolean): 0 | 1 | 2 | 3 {
+export function su7AeroStage(speed: number, braking: boolean, raised: boolean): 0 | 1 | 2 | 3 {
   if (raised || speed >= 140 || (braking && speed >= 70)) return 3;
   return speed >= 100 ? 2 : speed >= 70 ? 1 : 0;
 }
@@ -50,6 +50,16 @@ export class Su7Spoiler {
     // 首次显示、回放跳转和减少动态效果时直接定位。中途反向从当前行程继续。
     const step = dt < 0 ? 3 : dt * 3;
     this.stage += MathUtils.clamp(target - this.stage, -step, step);
+    this.applyStage();
+  }
+
+  copyStateFrom(source: Su7Spoiler): void {
+    this.stage = source.stage;
+    this.lastTime = source.lastTime;
+    this.applyStage();
+  }
+
+  private applyStage(): void {
     const i = Math.min(2, Math.floor(this.stage));
     const t = this.stage - i;
     const blade = this.blade;
@@ -64,4 +74,5 @@ export class Su7Spoiler {
       part.rotation.x = Math.atan2(tip.z - guideZ, tip.y - this.guideHeight);
     }
   }
+
 }

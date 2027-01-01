@@ -90,6 +90,7 @@ export class QualityManager {
   private sampleSum = 0;
   private tierSampleCount = 0;
   private tierElapsedMs = 0;
+  private lateFrames = 0;
   private overloaded = false;
   private p95Ms = 0;
   private readonly frameSamplesMs: number[] = [];
@@ -109,7 +110,17 @@ export class QualityManager {
   }
 
   get targetBounds(): (refreshrate: number) => [number, number] {
-    return () => [DOWN_FPS + MONITOR_BIAS, UP_FPS + MONITOR_BIAS];
+    return () => {
+      if (this.mobileHigh) return [43 + MONITOR_BIAS, 54 + MONITOR_BIAS];
+      // 桌面恢复林带、近车和高清阴影前，先留出足够的帧率余量。
+      const restore = !this.isMobile && (this.currentTier === 'Q1' || this.currentTier === 'Q2');
+      return [DOWN_FPS + MONITOR_BIAS, (restore ? 46 : UP_FPS) + MONITOR_BIAS];
+    };
+  }
+
+  /** 触屏升档会同时提高像素比，只有能保持接近 45 FPS 才保留高档。 */
+  private get mobileHigh(): boolean {
+    return this.isMobile && (this.currentTier === 'Q2' || this.currentTier === 'Q3');
   }
 
   /** 分散的慢帧也要计入负载。只基于当前档位的完整观察窗做决定。 */
@@ -122,10 +133,15 @@ export class QualityManager {
     // 统计保留长帧，切档判断则限制单次加载、切视角等尖峰的权重。
     this.tierSampleCount++;
     this.tierElapsedMs += Math.min(80, ms);
+    if (ms > 37) this.lateFrames++;
     this.overloaded = false;
     if (this.tierElapsedMs >= 3000) {
-      this.overloaded = this.tierSampleCount * 1000 < DOWN_FPS * this.tierElapsedMs;
-      this.tierElapsedMs = this.tierSampleCount = 0;
+      const fps = this.tierSampleCount * 1000 / this.tierElapsedMs;
+      // 连续慢帧拖低流畅度时退一档。稳定的 30 FPS 和孤立加载尖峰不受影响。
+      const uneven = !this.isMobile && (this.currentTier === 'Q3' || this.currentTier === 'Q2') &&
+        fps < 37 && this.lateFrames > this.tierSampleCount * .08;
+      this.overloaded = uneven || fps < (this.mobileHigh ? 43 : DOWN_FPS);
+      this.tierElapsedMs = this.tierSampleCount = this.lateFrames = 0;
     }
     this.sampleSum += ms - (this.frameSamplesMs[this.nextSample] ?? 0);
     this.frameSamplesMs[this.nextSample] = ms;
@@ -147,7 +163,7 @@ export class QualityManager {
     if (direction > 0) this.lastIncreaseAt = now;
     this.lastSwitchAt = now;
     this.currentTier = next;
-    this.tierElapsedMs = this.tierSampleCount = 0;
+    this.tierElapsedMs = this.tierSampleCount = this.lateFrames = 0;
     this.overloaded = false;
     return true;
   }

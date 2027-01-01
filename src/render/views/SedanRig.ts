@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import type { VehicleDetail } from '../../app/Garage';
 import { DEFAULT_SEDAN_SPEC, type VehiclePose } from '../../core/types';
 import { surfaceGrain, type BodyDamage } from '../effects/BodyDamage';
+import { releaseDoorGeometry } from './GarageDoor';
 import type { RoadLight } from './Landscape';
 import { CockpitDriverHands } from './CockpitDriverHands';
 import { wheelAngle } from '../../app/DriverControls';
@@ -91,6 +93,7 @@ export function fitSedan(model: THREE.Object3D, length: number): number {
 export class SedanRig {
   readonly root = new THREE.Group();
   readonly eye = new THREE.Vector3();
+  readonly detail: VehicleDetail;
   private readonly wheels: THREE.Object3D[];
   private readonly calipers: (THREE.Object3D | undefined)[];
   private readonly steeringWheel: THREE.Object3D;
@@ -108,7 +111,9 @@ export class SedanRig {
   private readonly restingHub: number;
 
   constructor(template: THREE.Object3D, car: THREE.Group, damage: BodyDamage,
-    displays: SedanDisplays, plate: THREE.Texture, private readonly light: RoadLight) {
+    displays: SedanDisplays, plate: THREE.Texture, private readonly light: RoadLight,
+    detail: VehicleDetail = 'standard') {
+    this.detail = detail;
     const model = template.clone();
     this.wheels = sedanWheels(model);
     this.calipers = wheelNames.map(id=>model.getObjectByName(id.replace('Wheel_','BrakePad_')));
@@ -270,6 +275,28 @@ export class SedanRig {
         case 'Reverse': break;
         default: mat.emissiveIntensity = this.braking ? 5.2 : .41+1.1*running;
       }
+    }
+  }
+
+  /** 释放轿车克隆材质与可选几何体，保留共享仪表、车牌和后视镜材质。 */
+  dispose(disposeGeometries = false, sharedMirrorFeed?: THREE.Material): void {
+    this.root.removeFromParent();
+    this.driverHands.dispose();
+    this.setInside(false);
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>([this.dimmed]);
+    this.root.traverse(o => {
+      if (!(o instanceof THREE.Mesh)) return;
+      if (disposeGeometries && o.geometry) geometries.add(o.geometry);
+      const list = Array.isArray(o.material) ? o.material : [o.material];
+      for (const mat of list) {
+        if (mat && mat !== this.illuminated && mat !== sharedMirrorFeed) materials.add(mat);
+      }
+    });
+    for (const mat of materials) mat.dispose();
+    for (const geo of geometries) {
+      releaseDoorGeometry(geo);
+      geo.dispose();
     }
   }
 }

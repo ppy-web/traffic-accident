@@ -175,6 +175,12 @@ function buildGrippingHand(
  * `setWheelAngle(rad)` 接受逆时针（左转）为正的弧度角，与方向盘旋转实时同步。
  */
 export class CockpitDriverHands {
+  /** 手掌、手指和材质由各座舱共享，只有手臂的动态顶点缓冲按实例分配。 */
+  dispose(): void {
+    this.root.removeFromParent();
+    for (const arm of this.arms) arm.geometry.dispose();
+  }
+
   readonly root = new THREE.Group();
   readonly wheelFollowGroup = new THREE.Group();
   readonly leftHand: THREE.Group;

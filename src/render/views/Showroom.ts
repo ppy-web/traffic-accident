@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import type { Result } from '../../core/model';
-import { garageModel, type GaragePreview } from '../../app/Garage';
+import { garageModel, vehicleAssets, type GaragePreview } from '../../app/Garage';
 import type { GarageCue } from '../../app/VehicleCare';
 import { GarageBlend, arrivalTime, garageMotion } from './GarageMotion';
 import { garageBay } from './GarageBay';
@@ -57,6 +57,7 @@ export class Showroom {
   private readonly reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   private readonly lamps: {material: THREE.MeshStandardMaterial; kind: 'front' | 'tail' | 'koi'; intensity: number}[] = [];
   private model?: THREE.Group;
+  private mountedRevision = -1;
   private angle = 0;
   private readonly point = new THREE.Vector3();
   private readonly normal = new THREE.Vector3();
@@ -197,11 +198,14 @@ export class Showroom {
   }
 
   /** 仅在保存时离屏重绘。独立的高清缓冲避免默认画布被浏览器清空或受手机分辨率限制。 */
-  capture(renderer: THREE.WebGLRenderer, car: CarView, result: Result): HTMLCanvasElement {
-    if (!this.model || this.last !== result || renderer.getContext().isContextLost()) {
+  capture(renderer: THREE.WebGLRenderer, car: CarView, result?: Result): HTMLCanvasElement {
+    const photo = !result;
+    if (!this.model || (photo ? !this.preview || this.motion : this.last !== result) || renderer.getContext().isContextLost()) {
       throw Error('Showroom is not ready');
     }
-    const width = 1080, height = 720;
+    const aspect = this.camera.aspect;
+    const width = photo ? Math.round(1920 * Math.min(aspect,1)) : 1080;
+    const height = photo ? Math.round(1920 / Math.max(aspect,1)) : 720;
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
@@ -214,27 +218,30 @@ export class Showroom {
     const clear = renderer.getClearColor(new THREE.Color());
     const alpha = renderer.getClearAlpha();
     const camera = this.camera.clone();
-    this.frame(camera, car, width / height);
+    if (!photo) this.frame(camera, car, width / height);
     const bytes = new Uint8Array(width * height * 4);
     const z = this.model.position.z;
     const mechanicVisible = this.mechanic?.visible;
     const seated = this.driver?.visible;
     try {
-      this.model.position.z = 0;
-      this.door?.update(0);
-      if (this.driver) this.driver.visible = true;
-      if (this.mechanic) this.mechanic.visible = false;
-      if (this.bay) this.bay.visible = false;
+      if (!photo) {
+        this.model.position.z = 0;
+        this.door?.update(0);
+        if (this.driver) this.driver.visible = true;
+        if (this.mechanic) this.mechanic.visible = false;
+        if (this.bay) this.bay.visible = false;
+      }
       renderer.setRenderTarget(target);
-      renderer.setClearColor(0, 0);
+      renderer.setClearColor(photo ? 0x10191f : 0, photo ? 1 : 0);
       renderer.clear();
-      renderer.render(this.scene, camera);
+      if (photo) this.draw(renderer,null,false);
+      else renderer.render(this.scene, camera);
       renderer.readRenderTargetPixels(target, 0, 0, width, height, bytes);
     } finally {
       this.model.position.z = z;
       if (this.driver) this.driver.visible = !!seated;
       if (this.mechanic) this.mechanic.visible = !!mechanicVisible;
-      if (this.bay) this.bay.visible = true;
+      if (this.bay && !photo) this.bay.visible = true;
       renderer.setRenderTarget(previous);
       renderer.setClearColor(clear, alpha);
       target.dispose();
@@ -311,6 +318,7 @@ export class Showroom {
     }
     this.driver = undefined;
     this.model = this.last = this.preview = undefined;
+    this.mountedRevision = -1;
     this.wheels.length = this.lamps.length = this.aero.length = 0;
   }
 
@@ -331,6 +339,7 @@ export class Showroom {
   private mount(car: CarView, environment: THREE.Texture | null, result: Result | null): void {
     this.removeModel();
     this.last = result ?? undefined;
+    this.mountedRevision = car.modelRevision;
     if (!this.bay) {
       this.bay = garageBay(this.blend.opening);
       this.scene.add(this.bay);
@@ -367,6 +376,7 @@ export class Showroom {
     }
     this.scene.add(this.model);
     this.scene.environment = environment;
+    const lampMap = vehicleAssets[garageModel(id)].lamps;
     this.model.traverseVisible(o => {
       if (/^Wheel_[FRT][LR]$/.test(o.name)) {
         const sign = (id === 'sedan-v1' || id === 'police') && o.name.endsWith('L') ? -1 : 1;
@@ -375,18 +385,12 @@ export class Showroom {
       }
       if (!(o instanceof THREE.Mesh) || !(o.material instanceof THREE.MeshStandardMaterial)) return;
       if (this.lamps.some(lamp => lamp.material === o.material)) return;
-      const name = o.material.name;
-      if (name === 'Led' || name === 'LED' || name === 'Projector') {
-        this.lamps.push({material:o.material,kind:'front',intensity:0});
-      } else if (name === 'TailKoi') {
-        this.lamps.push({material:o.material,kind:'koi',intensity:0});
-      } else if (['Tail','LED_Red','Stop_lamp','Lens_Smoke'].includes(name)) {
-        this.lamps.push({material:o.material,kind:'tail',intensity:0});
-      }
+      const kind = lampMap[o.material.name];
+      if (kind) this.lamps.push({material:o.material,kind,intensity:0});
     });
   }
 
-  private draw(renderer: THREE.WebGLRenderer, canvas: DOMRect, braking: boolean): void {
+  private draw(renderer: THREE.WebGLRenderer, canvas: DOMRect | null, braking: boolean): void {
     for (const lamp of this.lamps) {
       lamp.intensity = lamp.material.emissiveIntensity;
       if (braking && lamp.kind === 'tail') {
@@ -404,7 +408,7 @@ export class Showroom {
       renderer.render(this.scene,this.camera);
     } finally {
       for (const lamp of this.lamps) lamp.material.emissiveIntensity = lamp.intensity;
-      renderer.setViewport(0,0,canvas.width,canvas.height);
+      if (canvas) renderer.setViewport(0,0,canvas.width,canvas.height);
     }
   }
 
@@ -448,8 +452,9 @@ export class Showroom {
     const requested = !!preview?.departing;
     const changed = this.preview?.vehicle !== preview?.vehicle || this.last !== (result ?? undefined);
     const sameCar = !fromRoad && this.idle?.vehicle === garageModel(car.spec.id);
-    // 车漆、车灯和保养进度仅改材质，不必克隆整车和重新定位相机。
-    if (!this.model || changed || (!this.aero.length && this.preview?.special !== preview?.special) ||
+    // 车漆、车灯和保养进度仅改材质，不必克隆整车和重新定位相机；按需加载或画质替换完成后原地重挂。
+    const modelSwapped = this.mountedRevision !== car.modelRevision;
+    if (!this.model || changed || modelSwapped || (!this.aero.length && this.preview?.special !== preview?.special) ||
         (this.preview?.finish === 'police') !== (preview?.finish === 'police')) {
       this.mount(car,environment,result);
       if (changed) {

@@ -125,6 +125,8 @@ npm run preview
 | `npm run test:sequence` | 浏览器中依次触发 A、B、C，回放、重试并核对原成绩 |
 | `npm run test:vehicles` | 浏览器中验证选车记忆、音乐与引擎增益、SU7 极速、车型特性、巡逻执法、倒车与双语称号 |
 | `npm run test:garage` | 四车预览、SU7 全色板、警用涂装、连戳奶蛙、试色保存、上下车与镜头过渡、出口和重撞自动结算、取消整备、战绩卡与日赛锁车 |
+| `npm run test:garage -- --assets` | 桌面按需加载、乱序请求、损坏模型与重试、画质切换、十轮资源回收 |
+| `npm run test:vehicle-profile` | 四款车 × 两种精度 × 两个机位，记录 GLB 大小、调用、三角面和 CPU/GPU 耗时，保存 16 张对照图 |
 | `npm run test:judge` | 拾取道具、追击逮捕、匝道结算和重试 |
 | `npm run test:daily` | 日期轮换、锁车、跨午夜结算、独立纪录、离线 PNG 与旋转角度 |
 | `npm run test:layout` | 9 种手机与平板尺寸 × 中英文 × 12 个状态，共 216 组。覆盖首页、设置、操作说明、驾驶、暂停、多条辅助提示同时出现、结算简报与详情、时间轴、回放、练习对比和历史 |
