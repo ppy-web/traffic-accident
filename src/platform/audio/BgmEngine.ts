@@ -1,6 +1,6 @@
 import { loadAudio } from './loadAudio';
 
-/** Redline · 150 BPM，60 小节。让音频线程处理采样级循环，不依赖游戏帧或定时器。 */
+/** 使用解码后的整曲长度循环，由音频线程调度，不依赖游戏帧或定时器。 */
 export class BgmEngine {
   private ctx?: AudioContext;
   private master?: GainNode;

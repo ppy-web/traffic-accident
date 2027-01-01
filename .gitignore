@@ -14,6 +14,7 @@ output/*.png
 output/*.mjs
 output/benchmark/
 output/qa/
+output/audio/
 # Blender 生成的工程、渲染与对照页。
 output/SU7/
 output/Sylphy/

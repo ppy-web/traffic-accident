@@ -81,9 +81,9 @@
 
 ## 6. 游戏音乐与音效
 
-以下站内音频位于 `assets/audio/`。背景音乐《Redline》和以下 23 个音效使用 OpenAI Sound 为本项目生成，经剪辑、均衡、音量校准和 MP3 编码后随游戏分发。
+以下站内音频位于 `assets/audio/`。驾驶、碰撞、道具和车库的 23 个音效使用 OpenAI Sound 为本项目生成，经剪辑、均衡、音量校准和 MP3 编码后随游戏分发。
 
-- `redline.mp3` 为 150 BPM、60 小节的立体声纯音乐循环。
+- `redline.mp3` 现为用户提供的 `3457513074.mp3` 试听版，沿用游戏原资源名。整曲约 132.74 秒，44.1 kHz 立体声，128 kbps，增益 −5.9 dB，首尾短淡化。来源标为 `user-provided`，项目未附该音乐的公开分发许可。
 - 驾驶与路面包括 `engine`、`asphalt`、`squeal`、`flyby`、`airhorn`、`splash`、`snow`、`slip`。
 - 撞击与故障包括 `dent`、`crash`、`metal`、`glass`、`snap`、`blowout`。
 - 道具与爆炸包括 `rocket`、`emp`、`blast`。
