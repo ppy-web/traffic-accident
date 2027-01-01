@@ -177,7 +177,7 @@ export class NightLights {
   }
 
   update(projection: RoadProjection, origin: number, night: number, rain: number, shelter: number,
-    contacts: RoadContacts, shelterAt: (s: number) => number, showroom: boolean, reduced: boolean): void {
+    contacts: RoadContacts, shelterAt: (s: number) => number, showroom: boolean, reduced: boolean, dusk = 0): void {
     this.root.visible = !showroom;
     if (!this.root.visible) return;
     this.updateTails(contacts,rain);
@@ -201,13 +201,14 @@ export class NightLights {
         this.halo(side*13.1,6.5,origin-s,true);
       }
     }
-    this.lamps.visible = projection.lamps.value>0 && night>.002;
-    (this.lamps.material as THREE.Material).opacity = THREE.MathUtils.smoothstep(night,.002,.35);
-    this.pools.visible = this.lamps.visible;
+    const lampLevel = night+.45*dusk;
+    this.lamps.visible = projection.lamps.value>0 && lampLevel>.002;
+    (this.lamps.material as THREE.Material).opacity = THREE.MathUtils.smoothstep(lampLevel,.002,.35);
+    this.pools.visible = this.lamps.visible && night>.002;
     (this.pools.material as THREE.ShaderMaterial).uniforms.amount!.value = night * .052 + rain * .06;
     this.lamps.count = this.pools.count = 0;
     const start = Math.floor(playerS / 40) * 40;
-    this.intensity.setRGB(.23,.43,.59).multiplyScalar(night);
+    this.intensity.setRGB(.23*night+.48*dusk,.43*night+.25*dusk,.59*night+.08*dusk);
     for (let i = -3; this.lamps.visible && i < 9; i++) {
       const s = start + 40 * i + 15;
       if (shelterAt(s) > .01) continue;

@@ -12,7 +12,7 @@ export function installBenchmark(ctx: PipelineContext, viewer: Viewer): void {
   if (new URLSearchParams(location.search).has('scene-profile')) ctx.quality.observe = () => false;
   Object.assign(window, {
     profileScene: (feature: Parameters<typeof profileScene>[2]) => profileScene(ctx,viewer,feature),
-    seekVisual(meters: number, cockpit = false, pursuit = false) {
+    seekVisual(meters: number, cockpit = false, pursuit = false, braking = false) {
       sim.resetDrive(128,5);
       sim.setSlowMode('off');
       sim.captureIncidentSnapshot('visual');
@@ -39,6 +39,14 @@ export function installBenchmark(ctx: PipelineContext, viewer: Viewer): void {
           {id:-2,x:position.x,s:meters+3,kind:'frog'});
       }
       for (let i=0;i<(pursuit ? 15 : 1);i++) sim.update(1/60);
+      if (braking) {
+        // 仅冻结验收镜头里的车流，依然由正式 TrafficView 绘制刹车灯和转向灯。
+        const cars = sim.getReadonlyState().traffic.filter(c=>c.direction===1 && !c.boss);
+        const lead = cars.find(c=>c.kind==='sedan')!;
+        const beside = cars.find(c=>c!==lead && c.kind==='truck') ?? cars.find(c=>c!==lead)!;
+        Object.assign(lead,{s:meters+13,prevS:meters+13,x:position.x,prevX:position.x,braking:true,indicator:1});
+        Object.assign(beside,{s:meters+17,prevS:meters+17,x:position.x+3.75,prevX:position.x+3.75,braking:true});
+      }
       sim.clock.timeScale = 0;
       ctx.cameraRig.setMode(cockpit ? 'cockpit' : 'chase');
       ctx.cameraRig.snapOrientation();

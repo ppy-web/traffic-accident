@@ -73,6 +73,15 @@ export class StaticBatch {
     this.indices.push(first,first+1,first+2,first,first+2,first+3);
   }
 
+  triangle(a: Point,b: Point,c: Point,color:number): void {
+    const start = this.positions.length/3;
+    rgb.setHex(color);
+    for (const p of [a,b,c]) this.vertex(v.fromArray(p),rgb,0,0);
+    v.set(b[0]-a[0],b[1]-a[1],b[2]-a[2]).cross(new THREE.Vector3(c[0]-a[0],c[1]-a[1],c[2]-a[2])).normalize();
+    for (let i=0;i<3;i++) this.normals.push(v.x,v.y,v.z);
+    this.indices.push(start,start+1,start+2);
+  }
+
   geometry(): THREE.BufferGeometry {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position',new THREE.Float32BufferAttribute(this.positions,3));

@@ -5,7 +5,7 @@ import type { VehicleKind } from '../../core/traffic/VehicleKinds';
 import type { CargoPose, PlayerVehicle, RoadHazard } from '../../core/types';
 import { ExtraTrafficMeshes } from './ExtraTrafficMeshes';
 import { RoadHazardView } from './RoadHazardView';
-import { greenPlate, TrafficModels, type DetailCandidate } from './TrafficModels';
+import { greenPlate, TrafficModels } from './TrafficModels';
 import { driftBoss, freightBoss } from './BossVehicles';
 import { PoliceLights } from './PoliceCar';
 import {
@@ -210,8 +210,6 @@ export class TrafficView {
   private readonly lamp = new THREE.Object3D();
   private readonly color = new THREE.Color();
   private readonly visibleCars: VisibleCarEntry[] = [];
-  private readonly sedanDetailCandidates: DetailCandidate[] = [];
-  private readonly truckDetailCandidates: DetailCandidate[] = [];
   readonly contacts = new RoadContacts();
 
   constructor() {
@@ -273,16 +271,10 @@ export class TrafficView {
       lamps.push(new THREE.BoxGeometry(0.49, 0.095, 0.08).rotateY(side * 0.22).translate(side * 0.554, 0.738, z - 0.022));
     }
     this.batches = [
-      new THREE.InstancedMesh(paint, new THREE.MeshStandardMaterial({
-        metalness:.52, roughness:.24, envMapIntensity:1.35,
-      }), capacity),
-      new THREE.InstancedMesh(mergeGeometries(gloss), new THREE.MeshStandardMaterial({
-        vertexColors:true, roughness:.14, metalness:.56, envMapIntensity:1.35,
-      }), capacity),
-      new THREE.InstancedMesh(mergeGeometries(lamps), new THREE.MeshBasicMaterial(), capacity),
-      plateTrim(matte, new THREE.MeshStandardMaterial({
-        vertexColors:true, roughness:.84, metalness:.12,
-      }), this.plateFlags),
+      new THREE.InstancedMesh(paint, new THREE.MeshLambertMaterial({flatShading:true}), capacity),
+      new THREE.InstancedMesh(mergeGeometries(gloss), new THREE.MeshLambertMaterial({flatShading:true,vertexColors:true}), capacity),
+      new THREE.InstancedMesh(mergeGeometries(lamps), new THREE.MeshBasicMaterial({toneMapped:false}), capacity),
+      plateTrim(matte, new THREE.MeshLambertMaterial({flatShading:true,vertexColors:true}), this.plateFlags),
     ];
     for (const batch of this.batches) {
       batch.layers.set(3);
@@ -312,7 +304,7 @@ export class TrafficView {
     this.extras.setShadowsEnabled(enabled);
   }
 
-  private addSedan(paint: number,braking: boolean,high: boolean,ds: number,green = false): void {
+  private addSedan(paint: number,braking: boolean,ds: number,green = false): void {
     this.dummy.updateMatrix();
     const mirror = this.mirrorPaint;
     if (ds < 12 && ds > -250 && mirror.count<capacity) {
@@ -321,7 +313,7 @@ export class TrafficView {
       mirror.setColorAt(mirror.count++,this.color.setHex(paint));
     }
     const body = this.batches[0]!;
-    if (high || ds < -20 || body.count>=capacity) return;
+    if (ds < -20 || body.count>=capacity) return;
     body.setMatrixAt(body.count,this.dummy.matrix);
     this.plateFlags.setX(body.count,+green);
     body.setColorAt(body.count,this.color.setHex(paint));
@@ -362,13 +354,9 @@ export class TrafficView {
       this.shadows.setMatrixAt(this.shadows.count++, this.shadow.matrix);
     }
 
-    // 第一阶段：可见性裁切 + 候选车型映射 + 就近高模槽位收集（复用缓存，零每帧数组分配）
+    // 第一阶段：可见性裁切 + 候选车型映射（复用缓存，零每帧数组分配）
     const backRange = unrestrictedView ? viewRange : Math.min(viewRange, 340);
     let visibleCount = 0;
-    let sedanDetailCount = 0;
-    let truckDetailCount = 0;
-    let patrolAbsDs: number | null = null;
-
     for (let idx = 0; idx < cars.length; idx++) {
       const car = cars[idx]!;
       const ds = car.s - playerS;
@@ -386,37 +374,16 @@ export class TrafficView {
         entry.candidate = candidate;
       }
       visibleCount++;
-
-      if (!car.boss) {
-        if (kind === 'police') {
-          patrolAbsDs = Math.abs(ds);
-        } else if (!candidate && car.direction === 1 && !car.smashed) {
-          if (kind === 'sedan') {
-            let slot = this.sedanDetailCandidates[sedanDetailCount];
-            if (!slot) this.sedanDetailCandidates.push(slot = { id: car.id, ds });
-            else { slot.id = car.id; slot.ds = ds; }
-            sedanDetailCount++;
-          } else if (kind === 'truck') {
-            let slot = this.truckDetailCandidates[truckDetailCount];
-            if (!slot) this.truckDetailCandidates.push(slot = { id: car.id, ds });
-            else { slot.id = car.id; slot.ds = ds; }
-            truckDetailCount++;
-          }
-        }
-      }
     }
-    this.sedanDetailCandidates.length = sedanDetailCount;
-    this.truckDetailCandidates.length = truckDetailCount;
-    this.models.planDetailSlots(this.sedanDetailCandidates, this.truckDetailCandidates, patrolAbsDs);
 
-    // 随画质档位温和收敛接触阴影、灯晕及候选车近景高模半径，兼顾观感与低端核显帧率
+    // 随画质档位温和收敛接触阴影、灯晕及候选车尾灯可见半径，兼顾观感与低端核显帧率
     const detailFactor = THREE.MathUtils.clamp((this.models.detailRange - 18) / (62 - 18), 0, 1);
     const shadowRange = 90 + detailFactor * 60;
     const glowRange = 80 + detailFactor * 25;
     const candidateHighRange = 75 + detailFactor * 65;
     const sedanPalette = playerVehicle === 'sedan-v1' ? PAINT_NO_DEFAULT : PAINT;
 
-    // 第二阶段：统一写入各实例化批次与近景高模
+    // 第二阶段：按车型统一写入车身和灯光实例
     this.mirrorPaint.count = this.batches[0]!.count = 0;
     for (let vIdx = 0; vIdx < visibleCount; vIdx++) {
       const { car, ds, kind, candidate } = this.visibleCars[vIdx]!;
@@ -505,19 +472,18 @@ export class TrafficView {
       }
 
       if (kind === 'police') {
-        const usedDetail = this.models.showPatrol(car, this.dummy, origin);
         const bar = this.patrolLights.root;
         bar.visible = true;
-        const roofY = usedDetail ? 1.37 : 1.48;
+        const roofY = 1.48;
         bar.position.set(0, roofY, 0).applyQuaternion(this.dummy.quaternion).add(this.dummy.position);
         bar.quaternion.copy(this.dummy.quaternion);
         this.patrolLights.update(simTime, reducedMotion, absDs, true, !!car.smashed || (car.knockTimer ?? 0) > 0);
-        this.addSedan(0xf3f7ff,car.braking,usedDetail,unrestrictedView ? 0 : ds);
+        this.addSedan(0xf3f7ff,car.braking,unrestrictedView ? 0 : ds);
         continue;
       }
 
       if (kind === 'truck') {
-        this.models.showTruck(car, this.dummy, origin);
+        this.models.showTruck(car, this.dummy);
         continue;
       }
 
@@ -528,7 +494,7 @@ export class TrafficView {
       }
 
       const paint = sedanPalette[car.id % sedanPalette.length]!;
-      this.addSedan(paint,car.braking,this.models.showSedan(car,this.dummy,paint,origin),unrestrictedView ? 0 : ds,greenPlate(car.id));
+      this.addSedan(paint,car.braking,unrestrictedView ? 0 : ds,greenPlate(car.id));
     }
 
     this.models.commit();

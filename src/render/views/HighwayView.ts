@@ -17,7 +17,7 @@ import { DynamicLife } from './DynamicLife';
 const {chunkLength,chunksAhead,chunksBehind} = HIGHWAY_SPEC;
 const visibilityBase = HIGHWAY_FOG_END + chunkLength/2 + 15;
 const visibilityMax = HIGHWAY_FOG_MAX + chunkLength/2 + 15;
-const MAX_CACHED_SECTIONS = 20;
+const MAX_CACHED_SECTIONS = 12;
 
 /** 根据绝对路段选择画面，回放、倒车和浮动原点切换时不闪变。 */
 export function billboardVariant(index: number, count: number): number {
@@ -28,8 +28,7 @@ export function billboardVariant(index: number, count: number): number {
 
 interface SectionEntry {
   group: THREE.Group;
-  forest: THREE.Mesh;
-  shrubs?: THREE.Object3D;
+  forest: THREE.InstancedMesh;
   solar?: THREE.Object3D;
   sign?: THREE.Group;
   billboard?: THREE.Group;
@@ -39,7 +38,7 @@ interface SectionEntry {
   disposableGeos: THREE.BufferGeometry[];
 }
 
-/** 使用绝对里程索引分段。S3 引入 20 段 LRU 缓存与空闲帧预建，支撑 0–30 km+ 多地貌路线剧本。 */
+/** 使用绝对里程索引分段。S3 引入 12 段 LRU 缓存与空闲帧预建，支撑 0–30 km+ 多地貌路线剧本。 */
 const GANTRY_Z = -38;
 
 export class HighwayView {
@@ -79,28 +78,29 @@ export class HighwayView {
 
   constructor(maps: Landscape = {}) {
     this.root.name = 'HighwayRoot';
-    this.exit = new ExitRamp(maps.asphalt);
+    this.exit = new ExitRamp();
     this.billboards = overheadBillboards([maps['billboard-gx-blue'],maps['billboard-gx-red'],maps['billboard-tts'],maps['billboard-frog-group']]
       .filter((map): map is THREE.Texture => !!map),this.light);
     this.root.add(this.exit.root, this.pit.root, this.dynamicLife.root);
-    this.asphalt = pavement(maps,this.light,this.projection);
-    this.terrain = new Terrain(maps,this.light);
-    this.scenery = new Scenery(maps.asphalt,maps['day-sky'],this.light);
+    this.asphalt = pavement(this.light,this.projection);
+    this.terrain = new Terrain();
+    this.scenery = new Scenery();
     this.etcProto = etcGantry(this.light);
     this.vmsProto = vmsGantry(this.vms, this.light);
     this.speedPoleProto = speedPole(this.light);
     this.distBarsProto = distanceConfirmationBars();
-    // 后视镜分辨率较小，同步显示同一套标线，省略微表面法线和多层沥青采样。
-    this.mirrorRoad = new THREE.Mesh(this.surfaces.open,new THREE.MeshLambertMaterial({
-      map:this.asphalt.map,color:0xededed,
+    // 后视镜复用主路几何与标线色。
+    const mirror = this.surfaces.open.clone();
+    mirror.setAttribute('color',mirror.getAttribute('paint'));
+    this.mirrorRoad = new THREE.Mesh(mirror,new THREE.MeshLambertMaterial({
+      vertexColors:true,
     }));
     this.mirrorRoad.position.y = 0.01;
     this.mirrorRoad.layers.set(4);
   }
 
-  setWeather(weather: import('../../core/world/WeatherTimeline').Weather,
+  setWeather(_weather: import('../../core/world/WeatherTimeline').Weather,
     car: THREE.Object3D, origin: number, lamps: boolean): void {
-    this.terrain.setLight(weather.night);
     this.projection.update(car,origin,lamps);
   }
 
@@ -143,6 +143,7 @@ export class HighwayView {
       const entry = this.sections.get(evictedKey)!;
       this.sections.delete(evictedKey);
       this.root.remove(entry.group);
+      entry.forest.dispose();
       for (const geo of entry.disposableGeos) geo.dispose();
     }
   }
@@ -223,8 +224,7 @@ export class HighwayView {
         section.billboard.visible = !this.exit.overlapsSign(z + section.billboard.position.z);
       }
       const nearestEdge = Math.max(0, Math.abs(z-playerZ)-chunkLength/2);
-      section.forest.visible = this.detail >= .6 && nearestEdge < visibility*.58;
-      if (section.shrubs) section.shrubs.visible = nearestEdge < (this.detail >= .6 ? 180 : 115);
+      section.forest.visible = nearestEdge < visibility*(this.detail >= .6 ? .86 : .62);
       if (section.solar) section.solar.visible = this.detail > .2;
     }
 
@@ -233,7 +233,7 @@ export class HighwayView {
     if (this.prebuiltFrom !== current) {
       this.prebuiltFrom = current;
       this.prebuildQueue.length = 0;
-      for (const offset of [3, -3, 4, 5, 6, 7, 8, 9]) {
+      for (const offset of [3, -3, 4, 5]) {
         const seg = segmentAt(current + offset);
         const centerS = (seg.chunkIndex + .5)*chunkLength;
         const stageCenter = distance === null ? null : distance + playerZ + centerS - origin;
@@ -285,13 +285,13 @@ export class HighwayView {
 
   private build(seg: RouteSegment, interchange: boolean, gap: boolean): SectionEntry {
     const { key, routeBiome } = seg;
-    const {group, forest} = this.terrain.build(key, interchange, routeBiome);
+    const {group, forest} = this.terrain.build(key, interchange);
     group.name = `Highway-${routeBiome}-${key}`;
 
-    // 仅回收此段新建的地形/景观几何体；跳过共享的 Layer 4 后视镜平面与道路表面
+    // 仅回收此段新建的地形/景观几何体；跳过共享的植被原型与道路表面
     const disposableGeos: THREE.BufferGeometry[] = [];
     group.traverse(obj => {
-      if (obj instanceof THREE.Mesh && obj.geometry instanceof THREE.BufferGeometry && obj.layers.mask !== (1 << 4)) {
+      if (obj instanceof THREE.Mesh && obj.geometry instanceof THREE.BufferGeometry && obj !== forest) {
         disposableGeos.push(obj.geometry);
       }
     });
@@ -307,7 +307,7 @@ export class HighwayView {
       : seg.hasFarmland ? this.hedges ??= barriers('all',true,this.light,true) : this.rails;
     group.add(road,this.mirrorRoad.clone(),rails.clone());
 
-    const sceneGroup = this.scenery.build(key, routeBiome, seg.hasSolarBarrier, interchange);
+    const sceneGroup = this.scenery.build(key, seg.hasSolarBarrier, interchange);
     sceneGroup.traverse(obj => {
       if (obj instanceof THREE.Mesh && obj.geometry instanceof THREE.BufferGeometry) {
         disposableGeos.push(obj.geometry);
@@ -357,6 +357,6 @@ export class HighwayView {
     }
 
     this.light.reflect(group);
-    return {group,forest,shrubs:group.getObjectByName('shrubs'),solar:group.getObjectByName('Solar'),sign,billboard,posterIndex: NaN,key,interchange,disposableGeos};
+    return {group,forest,solar:group.getObjectByName('Solar'),sign,billboard,posterIndex: NaN,key,interchange,disposableGeos};
   }
 }

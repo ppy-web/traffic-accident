@@ -1,54 +1,34 @@
 import * as THREE from 'three';
 
-// 天空与远景树带共用同一组混合权重，避免切到夜间时树梢出现日光白边。
-const factors = new WeakMap<THREE.Texture, THREE.Vector4>();
-export function skyFactors(map: THREE.Texture): THREE.Vector4 {
-  let value = factors.get(map);
-  if (!value) factors.set(map, value = new THREE.Vector4(0, 0, 0, 0));
-  return value;
-}
-
-/** xyz 分别是黄昏、夜间和极光的权重，w 是低速流动时钟。天空不随相机平移。 */
-export function stageSky(map: THREE.Texture, panorama: boolean): THREE.Mesh {
-  const sphere = new THREE.SphereGeometry(95, 48, 24);
-  const uv = sphere.getAttribute('uv');
-  for (let i = 0; i < uv.count; i++) {
-    uv.setXY(i, 1 - uv.getX(i), panorama ? Math.max(0, 2 * uv.getY(i) - 1) : uv.getY(i));
-  }
-  map.wrapS = THREE.RepeatWrapping;
+// 可见天球与主车的环境反射分开，保持昼夜和极光的时间线。
+export function stageSky(blend: THREE.Vector4): THREE.Mesh {
+  const sphere = new THREE.SphereGeometry(1, 32, 16);
   const sky = new THREE.Mesh(sphere, new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, toneMapped: false,
-    uniforms: { skyMap: { value: map }, weather: { value: skyFactors(map) } },
+    uniforms: { weather: { value: blend } },
     vertexShader: `
-      varying vec2 tex; varying vec3 dir;
+      varying vec3 dir;
       void main(){
-        tex = uv;
         dir = position;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
       }`,
     fragmentShader: `
-      varying vec2 tex; varying vec3 dir;
-      uniform sampler2D skyMap;
+      varying vec3 dir;
       uniform vec4 weather;
       void main(){
-        vec3 day = texture2D(skyMap, tex).rgb;
-        vec3 rgb = day * max(0., 1. - weather.x - weather.y);
         vec3 ray = normalize(dir);
-        float y = max(ray.y, 0.);
-        float cloud = smoothstep(.24,.8,day.r);
-        if (weather.x > 0.) {
-          float d = distance(ray, normalize(vec3(.205,.094,-1.)));
-          vec3 sky = mix(vec3(1.,.39,.14),vec3(.155,.135,.345),smoothstep(.01,.40,y));
-          sky = mix(sky,vec3(.082,.035,.155),smoothstep(.35,.88,y));
-          sky += (cloud-.48)*vec3(.31,.145,.09);
-          sky += vec3(1.,.48,.11)*exp(-d*7.);
-          sky += vec3(1.,.94,.71)*(1.-smoothstep(.031,.033,d));
-          rgb += weather.x * sky;
-        }
+        float y = max(ray.y,0.);
+        float d = distance(ray,normalize(vec3(.205,.131,-1.)));
+        vec3 lowSky = mix(vec3(1.,.73,.49),vec3(1.,.37,.105),weather.x);
+        vec3 midSky = mix(vec3(.32,.48,.74),vec3(.31,.21,.43),weather.x);
+        vec3 sky = mix(lowSky,midSky,smoothstep(.005,.34,y));
+        sky = mix(sky,vec3(.022,.083,.205),smoothstep(.3,.77,y));
+        sky += vec3(1.,.44,.105)*exp(-d*7.);
+        sky = mix(sky,vec3(1.,.93,.60),1.-smoothstep(.051,.053,d));
+        vec3 rgb = sky*(1.-weather.y);
         if (weather.y > 0.) {
           vec3 low = mix(vec3(.048,.091,.183),vec3(.024,.15,.172),weather.z);
           vec3 night = mix(low,vec3(.002,.004,.027),smoothstep(.0,.38,y));
-          night += (.1+cloud) * (1.-weather.z) * vec3(.009,.019,.045);
           rgb += weather.y * night;
         }
         if (weather.z > 0.) {

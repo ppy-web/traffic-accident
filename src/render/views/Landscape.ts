@@ -1,17 +1,16 @@
 import * as THREE from 'three';
 import { weatherAt, type Weather } from '../../core/world/WeatherTimeline';
-import { routeBackdropWeights } from '../../core/world/RouteScript';
 import { applyStageGrading, DuskSunFlare, setNeutralGrading } from '../effects/ColorGrading';
 import { Backdrop } from './Backdrop';
-import { stageSky, skyFactors } from './StageSky';
+import { stageSky } from './StageSky';
 import { makeDaylight, makeStageMaps } from './Daylight';
 
-const CORE_TEXTURES = ['day-sky','country-light','asphalt','asphalt-normal','embankment','roadside-trees','roadside-trees-2'] as const;
+const CORE_TEXTURES = ['country-light','roadside-trees'] as const;
 const BILLBOARD_TEXTURES = ['billboard-gx-blue','billboard-gx-red','billboard-tts','billboard-frog-group'] as const;
 export type Landscape = Partial<Record<typeof CORE_TEXTURES[number] | typeof BILLBOARD_TEXTURES[number], THREE.Texture>>;
 export const HIGHWAY_FOG_END = 320;
 export const HIGHWAY_FOG_MAX = 460;
-const haze = 0xc7d8e1;
+const haze = 0xffdeba;
 
 /** 单方向光下的各向同性 GGX 与 Schlick 近似，复用沥青与拉丝金属各自的粗糙度。 */
 const roadSpecular = /* glsl */ `
@@ -191,12 +190,7 @@ export async function loadLandscape(resolve: (id: string) => string | undefined)
     if (!url) return;
     try {
       const map = await loader.loadAsync(url);
-      if (id !== 'asphalt-normal') map.colorSpace = THREE.SRGBColorSpace;
-      if (id === 'asphalt' || id === 'asphalt-normal' || id === 'embankment') {
-        map.wrapS = map.wrapT = THREE.RepeatWrapping;
-        // 骨料与混凝土共用的细粒不需要车道线的高各向异性采样。
-        map.anisotropy = 2;
-      }
+      map.colorSpace = THREE.SRGBColorSpace;
       result[id] = map;
     } catch {
       console.warn('[Landscape] Using built-in fallback for',id);
@@ -224,52 +218,12 @@ export async function loadBillboards(resolve: (id: string) => string | undefined
   return loaded.filter((map): map is NonNullable<typeof map> => !!map);
 }
 
-/**
- * 山脊、远林和高楼的轮廓高于地平线。远端雾色在相同仰角过渡到天球颜色，
- * 避免使用单色雾时，已经到达雾尽头的树梢仍在云层前留下浅色剪影。
- */
-export function skyHaze(material: THREE.Material, map?: THREE.Texture, light?: RoadLight): void {
-  if (!map) return;
-  const base = material.onBeforeCompile.bind(material);
-  const program = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => program+'-skyHaze-v2';
-  material.onBeforeCompile = (shader, renderer) => {
-    base(shader,renderer);
-    shader.uniforms.horizon = {value:map};
-    shader.uniforms.skyBlend = { value: skyFactors(map) };
-    shader.uniforms.hazeSun = light?.sunDir ?? { value:new THREE.Vector3() };
-    shader.vertexShader = 'varying vec3 toHorizon;\n' + shader.vertexShader.replace('#include <fog_vertex>',`
-      #include <fog_vertex>
-      toHorizon = (modelMatrix*vec4(transformed,1.)).xyz - cameraPosition;
-    `);
-    shader.fragmentShader = 'uniform vec4 skyBlend; uniform vec3 hazeSun; uniform sampler2D horizon; varying vec3 toHorizon;\n' +
-      shader.fragmentShader.replace('#include <fog_fragment>',`
-        #include <fog_fragment>
-        #if defined(USE_FOG) && !defined(FOG_EXP2)
-          if (vFogDepth > fogNear && toHorizon.y > 0.) {
-            vec3 ray = normalize(toHorizon);
-            float farMix = smoothstep(.45,1.,vFogDepth/fogFar);
-            float mie = pow(max(dot(ray,hazeSun),0.),6.)*(1.-skyBlend.y)*(.10+.21*skyBlend.x);
-            gl_FragColor.rgb += vec3(1.,.55,.21)*mie*fogFactor*(1.-farMix);
-            float day = 1.-skyBlend.x-skyBlend.y;
-            if (farMix>0. && day>0.) {
-              vec2 uvSky = vec2(.5+atan(ray.z,ray.x)*.15915494,asin(ray.y)*.63661977);
-              vec3 sky = linearToOutputTexel(textureLod(horizon,uvSky,1.)).rgb;
-              gl_FragColor.rgb += (sky-fogColor)*day*fogFactor*farMix;
-            }
-          }
-        #endif
-      `);
-  };
-}
-
 export function daylight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, maps: Landscape, light = new RoadLight()) {
   const lightMap = maps['country-light'] ?? makeDaylight();
   lightMap.mapping = THREE.EquirectangularReflectionMapping;
-  const skyMap = maps['day-sky'] ?? lightMap;
-  const blend = skyFactors(skyMap);
+  const blend = new THREE.Vector4();
   scene.background = new THREE.Color(haze);
-  const sky = stageSky(skyMap, !!maps['day-sky']);
+  const sky = stageSky(blend);
   // 放在不透明几何之后，天空只填尚未写入深度的像素，尤其避免在洞内全屏着色。
   sky.geometry.computeBoundingSphere();
   const radius = sky.geometry.boundingSphere!.radius;
@@ -353,7 +307,7 @@ export function daylight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, maps
     fog.far = THREE.MathUtils.lerp(fog.far, targetFar, 0.12);
     fog.near = 53 + speedFactor * 22;
     backdrop.setVisible(!showroom);
-    if (!showroom) backdrop.update(s, fog.color, routeBackdropWeights(s));
+    if (!showroom) backdrop.update(s, fog.color);
     if (showroom) setNeutralGrading();
     else applyStageGrading(weather);
     if (camera) sunFlare.update(camera, light.sunDir.value, dusk, night, cover, showroom);

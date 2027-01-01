@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { themeAt } from './ScenicRoute';
 import { segmentAt } from '../../core/world/RouteScript';
 import type { Weather } from '../../core/world/WeatherTimeline';
 import { StaticBatch } from './StaticBatch';
@@ -133,17 +134,12 @@ export class DynamicLife {
       const seg = segmentAt(i);
       const z = origin - (i+.5)*200;
       if (seg.hasTunnel) continue;
-      if (seg.routeBiome === 'windhills') {
+      const theme = themeAt((i+.5)*200);
+      if (theme === 'terraces') {
         const x = (i%2 ? -1 : 1)*(76+seg.variant*5);
         this.turbines.setMatrixAt(this.turbines.count++,matrix.makeTranslation(x,52+seg.variant,z+seg.variant*8));
       }
-      if (weather.night > .25 && (seg.routeBiome === 'logistics' || seg.routeBiome === 'suburb')) {
-        for (const side of [-1,1]) {
-          this.lights.setMatrixAt(this.lights.count++,matrix.makeScale(4,4,1).setPosition(side*82,56.6,z+48));
-          if (seg.routeBiome === 'logistics') {
-            this.lights.setMatrixAt(this.lights.count++,matrix.makeScale(4,4,1).setPosition(side*95,48.4,z-20));
-          }
-        }
+      if (weather.night > .25 && theme === 'city') {
         if (weather.rain>.1) this.lights.setMatrixAt(this.lights.count++,
           matrix.makeRotationY(Math.PI/2).scale(ribbonSize).setPosition(110,16.2,z));
       }

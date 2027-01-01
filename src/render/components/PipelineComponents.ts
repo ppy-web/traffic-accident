@@ -355,7 +355,7 @@ export class PresenterComponent extends Component {
       carS, signalTime, speedKmh, studio ? 0 : weather.rain*(1-shelter),tier,screen.reducedMotion);
     this.weatherFx.updateSpray(contacts,signalTime,studio ? 0 : weather.rain,tier,screen.reducedMotion);
     this.lights.update(this.ctx.roadView.projection,state.originOffsetZ,weather.night,weather.rain,
-      shelter,contacts,shelterAt,studio,screen.reducedMotion);
+      shelter,contacts,shelterAt,studio,screen.reducedMotion,weather.dusk);
 
     this.ctx.updateLighting(carS, speedKmh, studio ? 0 : exposureBoost,
       studio ? weatherAt(0) : weather, state.simTime, studio);
