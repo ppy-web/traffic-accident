@@ -31,7 +31,8 @@ body:has(#garage[open]) :is(#home,#result-overlay,#gamepad-prompt-bar) { visibil
 #garage-index { font:italic 700 20px var(--font-display); margin-left:auto; color:var(--yellow); }
 #garage-stage {
   position:relative; touch-action:none; cursor:grab; outline:none;
-  background:linear-gradient(180deg,#06121cb3,transparent 30%,transparent 74%,#08141eb3);
+  background:radial-gradient(ellipse 38% 35% at 0% 0%,#04121ee0,transparent),
+    linear-gradient(0deg,#08141e96,transparent 22%);
 }
 #garage-stage:active { cursor:grabbing; }
 #garage-stage:focus-visible { box-shadow:inset 0 0 0 2px #f5d94e66; }

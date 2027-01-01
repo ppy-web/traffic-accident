@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import { canopy, diffuser, fittings } from './GarageLights';
+import { GarageFloor } from './GarageFloor';
 
 // 所有表面使用车位的局部坐标。灯带与地坪柔光烘焙在各自平面上，不随相机转动。
-function surface(width: number, height: number, draw: (ctx: CanvasRenderingContext2D) => void) {
+function texture(width: number, height: number, draw: (ctx: CanvasRenderingContext2D) => void) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -9,7 +11,11 @@ function surface(width: number, height: number, draw: (ctx: CanvasRenderingConte
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
-  return new THREE.MeshBasicMaterial({map, toneMapped:false});
+  return map;
+}
+
+function surface(width:number,height:number,draw:(ctx:CanvasRenderingContext2D)=>void) {
+  return new THREE.MeshBasicMaterial({map:texture(width,height,draw),toneMapped:false});
 }
 
 function ground(c: CanvasRenderingContext2D) {
@@ -30,6 +36,16 @@ function ground(c: CanvasRenderingContext2D) {
   }
   c.putImageData(pixels,0,0);
   c.translate(1024,1024);
+  for (const s of [-1,1]) {
+    // 两条排水槽留在人员操作区外侧。
+    c.fillStyle='#101c23';
+    c.fillRect(s*415-11,-643,22,1286);
+    c.fillStyle='#425361';
+    for (let i=-638;i<640;i+=8) c.fillRect(s*415-10,i,20,3);
+    c.fillStyle='#99aeb859';
+    c.fillRect(s*415-12,-644,2,1288);
+    c.fillRect(s*415+10,-644,2,1288);
+  }
   for (let side=0;side<4;side++) {
     for (let y=110;y<1024;y+=220) {
       c.fillStyle='#09192366';
@@ -63,7 +79,7 @@ function ground(c: CanvasRenderingContext2D) {
   c.fillText('07',0,375);
 }
 
-function wall(c: CanvasRenderingContext2D) {
+function wall(c: CanvasRenderingContext2D, rear = false) {
   c.scale(1,1.6);
   c.translate(0,-210);
   const rect = (color: string | CanvasGradient, x: number, y: number, w: number, h: number) => {
@@ -106,17 +122,21 @@ function wall(c: CanvasRenderingContext2D) {
     for (let i=0;i<5;i++) line('#e4c34a',12,x-34,432+17*i,x-6,411+17*i);
     lamp(x+21,255,x+21,470);
   }
-  for (const x of [38,1686]) {
-    rect('#111e28',x,356,196,174);
-    for (let y=370;y<520;y+=18) {
-      rect('#344956',x+6,y,184,14);
-      rect('#748994',x+57,y,82,2);
-    }
-    rect('#090f16',x-10,350,216,10);
+  rect(fade(210,380,'#cdf7ff88','#81d4ee19','#81d4ee00'),0,210,1920,170);
+  rect(fade(440,530,'#020b1000','#081117b8'),0,440,1920,90);
+  if (rear) {
+    rect('#14222e',495,245,930,237);
+    for (let x=500;x<1420;x+=11) rect('#213745',x,246,5,235);
+    rect(fade(246,473,'#b5eafa63','#24344314','#0f192399'),495,246,930,236);
+    c.font = 'italic 900 176px Arial';
+    c.textAlign = 'center';
+    c.fillStyle = '#dfeef3';
+    c.fillText('07',957,414);
+    for (const x of [522,1334]) for (let i=0;i<3;i++)
+      line('#e6c148',13,x+i*26,395,x+35+i*26,355);
+    lamp(564,249,1356,249);
+    return;
   }
-  c.font = 'italic 900 94px Arial';
-  c.fillStyle = '#e2f2f747';
-  c.fillText('07', 1640,328);
   lamp(545,242,1375,242);
   rect('#161f29',584,263,752,267);
   for (let y=269;y<524;y+=12) {
@@ -168,45 +188,27 @@ function driveway(side: THREE.Group, wall: THREE.MeshBasicMaterial, road: THREE.
 export function garageBay(road: THREE.Material) {
   const bay = new THREE.Group();
   bay.name = 'GarageBay';
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(18,18),surface(2048,2048,ground));
-  floor.rotation.x = -Math.PI/2;
-  bay.add(floor);
-  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(18,18),surface(512,512,c => {
-    c.fillStyle='#162734';
-    c.fillRect(0,0,512,512);
-    c.strokeStyle='#c3ebff';
-    c.lineWidth=4;
-    c.shadowBlur=14;
-    c.shadowColor='#90e6ff';
-    c.strokeRect(172,122,168,268);
-  }));
+  const floor = new GarageFloor(texture(2048,2048,ground));
+  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(18,18),surface(1536,1536,diffuser));
+  ceiling.name = 'Luminous canopy';
   ceiling.rotation.x = Math.PI/2;
-  ceiling.position.y = 5;
-  bay.add(ceiling);
+  ceiling.position.y = canopy.height;
+  bay.add(floor.mesh,ceiling);
   const panels = new THREE.PlaneGeometry(18,5);
   const concrete = surface(1920,512,wall);
-  const pillar = new THREE.BoxGeometry(.56,5,.56);
-  const steel = new THREE.MeshStandardMaterial({color:0x263845,roughness:.6});
-  const strip = new THREE.BoxGeometry(.05,3.4,.03);
-  const white = new THREE.MeshBasicMaterial({color:0xd5f5ff,toneMapped:false});
-  let open!: (amount: number) => void;
+  const feature = surface(1920,512,c=>wall(c,true));
+  let open!: (amount:number)=>void;
   for (let i=0;i<4;i++) {
     const side = new THREE.Group();
     side.rotation.y = i*Math.PI/2;
-    if (i === 0) open = driveway(side,concrete,road);
+    if (i===0) open = driveway(side,concrete,road);
     else {
-      const panel = new THREE.Mesh(panels,concrete);
+      const panel = new THREE.Mesh(panels,i===2 ? feature : concrete);
       panel.position.set(0,2.5,-9);
       side.add(panel);
     }
-    for (const x of [-4.25,4.25]) {
-      const column = new THREE.Mesh(pillar,steel);
-      column.position.set(x,2.5,-8.55);
-      const light = new THREE.Mesh(strip,white);
-      light.position.set(x,2.5,-8.25);
-      side.add(column,light);
-    }
     bay.add(side);
   }
-  return Object.assign(bay,{open});
+  fittings(bay);
+  return Object.assign(bay,{open,floor});
 }

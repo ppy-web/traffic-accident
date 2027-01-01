@@ -8,9 +8,19 @@ export const paintReflections = /* glsl */ `
   float grazing = 1.-clamp(dot(-eyeToPanel,normal),0.,1.);
   float gloss = (.31+grazing*.43)*(1.-.65*amount)*(1.-.91*dust);
   if (studio) {
-    // 展台只有静态软箱的轮廓，避免战绩卡出现悬空树影和道路灯具。
-    float softbox = 1.-smoothstep(.035,.19,abs(reflection.y-.54));
-    outgoingLight += vec3(.22,.26,.32)*softbox*gloss;
+    // 玻璃和清漆的镜面层投影到天幕和两侧灯槽。用车位坐标使开门和举升时光带仍留在原位。
+    vec3 localPanel = (cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz)*bodyScale.z;
+    vec2 topHit = abs(localPanel.xz+reflection.xz*(4.98-localPanel.y)/max(.001,reflection.y));
+    vec2 edge = 1.-smoothstep(vec2(6.45,7.05),vec2(6.88,7.36),topHit);
+    float pane = edge.x*edge.y*smoothstep(.09,.38,reflection.y);
+    float rail = 1.-smoothstep(.025,.16,abs(topHit.x-4.75));
+    float joint = 1.-smoothstep(.01,.09,abs(topHit.y-3.62));
+    vec2 sides = (vec2(8.36)-sign(reflection.xz)*localPanel.xz)/max(vec2(.001),abs(reflection.xz));
+    float distWall = min(sides.x,sides.y);
+    vec3 wallHit = localPanel+reflection*distWall;
+    float column = 1.-smoothstep(.03,.26,abs(min(abs(wallHit.x),abs(wallHit.z))-4.25));
+    float wallBand = column*smoothstep(.68,1.27,wallHit.y)*(1.-smoothstep(3.94,4.47,wallHit.y));
+    outgoingLight += vec3(.76,.89,1.)*gloss*(.29*pane*(1.-.78*rail-.13*joint)+.52*wallBand);
   } else {
     vec3 panel = cameraPosition - (vec4(vViewPosition,0.)*viewMatrix).xyz;
     panel.z -= originZ;

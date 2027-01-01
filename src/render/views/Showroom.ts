@@ -5,6 +5,7 @@ import { garageModel, vehicleAssets, type GarageInspection, type GaragePreview }
 import type { GarageCue } from '../../app/VehicleCare';
 import { GarageBlend, arrivalTime, garageMotion } from './GarageMotion';
 import { garageBay } from './GarageBay';
+import { studioLights } from './GarageLights';
 import { GarageMechanic } from './GarageMechanic';
 import { doorDuration, openDriverDoor, openGaragePanel } from './GarageDoor';
 import { bonnets, jambs } from './GaragePanelDetails';
@@ -13,6 +14,7 @@ import { rideHeight } from './vehicles/PlayerBody';
 import { SU7_AERO_NODES } from './vehicles/Su7Spoiler';
 
 const defaultElevation = THREE.MathUtils.degToRad(23);
+const garageElevation = THREE.MathUtils.degToRad(3.2);
 const defaultAngle = Math.PI - .91;
 const up = new THREE.Vector3(0,1,0);
 const { lerp, smoothstep } = THREE.MathUtils;
@@ -26,6 +28,7 @@ const anchors = {
 /** 与驾驶场景共享 WebGL 上下文、几何和损伤材质，相机绕固定车辆运行。 */
 export class Showroom {
   private readonly scene = new THREE.Scene();
+  private readonly scaleLights = studioLights(this.scene);
   private bay?: ReturnType<typeof garageBay>;
   private mechanic?: GarageMechanic;
   private driver?: THREE.Object3D;
@@ -72,12 +75,6 @@ export class Showroom {
   private readonly normal = new THREE.Vector3();
 
   constructor(private readonly cue: (kind?: GarageCue) => void) {
-    const key = new THREE.DirectionalLight(0xffefd9,3.35);
-    key.position.set(-3.4,5.2,4);
-    const rim = new THREE.DirectionalLight(0xb9deff,3.7);
-    rim.position.set(3,2.1,-5);
-    this.scene.environmentIntensity = .94;
-    this.scene.add(key,rim,new THREE.HemisphereLight(0xd8eaff,0xab9885,1.14));
     this.controls(this.stage);
     this.controls(this.slot);
     this.slot.addEventListener('showroom-rotate', e => {
@@ -114,7 +111,7 @@ export class Showroom {
     const d = this.last?.damage;
     this.angle = d ? (d.left >= d.right ? 1 : -1) * (d.rear > d.front ? .89 : Math.PI - .89) : defaultAngle;
     this.zoom = 1;
-    this.elevation = defaultElevation;
+    this.elevation = this.last ? defaultElevation : garageElevation;
     switch (this.preview?.inspect) {
       case 'cabin': this.angle = -.16; this.elevation = -.25; break;
       case 'wheels': this.angle = 1.88; this.elevation = .18; break;
@@ -132,7 +129,7 @@ export class Showroom {
       this.elevation = clamp(this.elevation+pitch,-.84,.44);
     } else {
       this.angle += yaw;
-      this.elevation = clamp(this.elevation+pitch,.09,1.14);
+      this.elevation = clamp(this.elevation+pitch,.012,1.14);
     }
   }
 
@@ -300,12 +297,15 @@ export class Showroom {
     angle = this.angle, pitch = this.elevation): void {
     const {id,chassisSize} = car.spec;
     const scale = chassisSize.length / 4.4;
-    const focus = id === 'heavy-truck' ? 1.52 : id === 'v800' ? .96 : .74;
+    // 整车位从略低于车窗的高度看向展车，保留顶棚与轮胎下方的空间。
+    // 抬高镜头时平滑回到原俯视取景。结算和透明战绩卡保持原构图。
+    const low = this.last || camera!==this.camera ? 0 : 1-smoothstep(pitch,garageElevation,defaultElevation);
+    const focus = (id === 'heavy-truck' ? 1.52 : id === 'v800' ? .96 : .74)+scale*low*.25;
     // 高俯角时给车头车尾留出空间，竖屏通过放宽视野取景，镜头始终位于墙内。
     const extra = Math.max(0,Math.sin(pitch)-Math.sin(defaultElevation));
-    const fit = Math.max((id === 'heavy-truck' ? 8.1 : 7.35) + extra*5, 11.65/aspect);
+    const fit = Math.max((id === 'heavy-truck' ? 8.1 : 7.35) + extra*5 + low*.88, 11.65/aspect);
     const ceiling = (4.87-focus/scale)/Math.max(.01,Math.sin(pitch));
-    const distance = THREE.MathUtils.clamp(fit/zoom,3.3,Math.min(7.85,ceiling));
+    const distance = THREE.MathUtils.clamp(fit*(1-low*.35)/zoom,3.3,Math.min(7.85,ceiling));
     const radius = scale * distance * Math.cos(pitch);
     // 战绩卡用独立的居中机位，不能继承结算页给成绩留出的偏移。
     if (camera.view?.enabled) camera.clearViewOffset();
@@ -454,6 +454,7 @@ export class Showroom {
     this.cue();
     this.motion = undefined;
     this.blend.release();
+    this.bay?.floor.release();
     this.ready = false;
     this.poke.disabled = true;
     this.dialog.style.removeProperty('--bay-opacity');
@@ -491,6 +492,7 @@ export class Showroom {
     this.bounds.min.set(-size.width/2,0,-size.length/2);
     this.bounds.max.set(size.width/2,roof,size.length/2);
     this.bay.scale.setScalar(car.spec.chassisSize.length/4.4);
+    this.scaleLights(this.bay.scale.x);
     // 撞击可能留下侧倾和腾空的姿态。展台另设水平地面，保留与海报共用的轮下阴影。
     const contact = this.model.getObjectByName('PlayerContact');
     if (contact) {
@@ -528,6 +530,9 @@ export class Showroom {
       }
     }
     try {
+      const animate = !!(this.motion || this.door || this.preview?.job ||
+        (this.preview?.special && this.preview.finish==='police'));
+      this.bay!.floor.update(renderer,this.scene,this.camera,this.bay!,this.model!,this.mechanic!,this.preview,animate);
       renderer.render(this.scene,this.camera);
     } finally {
       for (const lamp of this.lamps) lamp.material.emissiveIntensity = lamp.intensity;
@@ -590,7 +595,7 @@ export class Showroom {
       : Math.min(1.12,fit*Math.max(.14,lower-upper)*.18);
     const still = reduced || this.reduceMotion.matches;
     const t = still ? 0 : (now-this.orbitStart)*Math.PI/10000;
-    this.frame(this.camera,car,aspect,zoom,2.34+.35*Math.sin(t),.195+.051*Math.cos(t));
+    this.frame(this.camera,car,aspect,zoom,2.34+.35*Math.sin(t),garageElevation+.027*Math.cos(t));
     this.camera.setViewOffset(width,height,width*(.5-cx),height*(.5-cy),width,height);
     const color = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
     renderer.setClearColor(0x10191f,1);

@@ -230,7 +230,7 @@ export class BodyDamage {
           shader.uniforms.originZ = this.origin;
           shader.uniforms.paintWeather = this.weather;
           shader.uniforms.studio = this.studio;
-          shader.fragmentShader = 'uniform sampler2D treeStrip; uniform float cover, originZ; uniform vec4 paintWeather; uniform bool studio;\n'+
+          shader.fragmentShader = 'uniform sampler2D treeStrip; uniform float cover, originZ; uniform vec4 paintWeather; uniform bool studio; uniform vec3 bodyScale;\n'+
             shader.fragmentShader.replace('#include <opaque_fragment>',paintReflections+'\n#include <opaque_fragment>');
         }
       };
