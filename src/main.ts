@@ -112,6 +112,9 @@ async function bootstrap(): Promise<void> {
   const initialSeed = nextSeed();
 
   const uiStore = new UIStore();
+  const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let motionOptIn = false;
+  motionPreference.addEventListener('change', () => uiStore.patch({reducedMotion:motionOptIn || motionPreference.matches}));
   const paints = loadPaints();
   const i18n = new I18n();
   const assets = new AssetPipeline();
@@ -129,6 +132,7 @@ async function bootstrap(): Promise<void> {
   let slowModeCustom = false;
   try {
     const saved = JSON.parse(localStorage.getItem('cd_assists_v1') ?? '{}');
+    motionOptIn = saved.reducedMotion === true;
     if (saved.vehicle === 'police' && paints['sedan-v1'] !== 'police') {
       paints['sedan-v1'] = 'police';
       savePaints(paints);
@@ -140,18 +144,20 @@ async function bootstrap(): Promise<void> {
     const slowMode = savedSlow === 'manual' || savedSlow === 'off'
       ? savedSlow
       : (savedSlow === 'auto' && slowModeCustom ? 'auto' : 'manual');
+    const mirrorMode = saved.mirrorMode === 'always' || saved.mirrorMode === 'center' ? saved.mirrorMode : 'smart';
     audio.setBgmEnabled(bgm);
     audio.setItemSfxEnabled(itemSfx);
     uiStore.patch({
       warning: saved.warning !== false,
       distanceHint: saved.distanceHint === true,
       laneAssist: saved.laneAssist === true,
-      reducedMotion: saved.reducedMotion === true,
+      reducedMotion: motionOptIn || motionPreference.matches,
       bgm,
       itemSfx,
       vehicle: isPlayerVehicle(saved.vehicle) ? saved.vehicle : 'sedan-v1',
       gameMode: urlMode ?? 'arcade',
       slowMode,
+      mirrorMode,
     });
   } catch {
     if (urlMode) uiStore.patch({ gameMode: urlMode });
@@ -161,9 +167,9 @@ async function bootstrap(): Promise<void> {
   uiStore.patch({ paints, vehicle: requested === 'police' ? requested : drivingProfile(model, paints[model]) });
   const saveAssists = () => {
     try {
-      const { warning, distanceHint, laneAssist, reducedMotion, bgm, itemSfx, gameMode, slowMode } = uiStore.snapshot;
+      const { warning, distanceHint, laneAssist, bgm, itemSfx, gameMode, slowMode, mirrorMode } = uiStore.snapshot;
       localStorage.setItem('cd_assists_v1', JSON.stringify({
-        warning, distanceHint, laneAssist, reducedMotion, bgm, itemSfx, gameMode, slowMode, slowModeCustom,
+        warning, distanceHint, laneAssist, reducedMotion:motionOptIn, bgm, itemSfx, gameMode, slowMode, slowModeCustom, mirrorMode,
         vehicle: garageModel(session.preferredVehicle),
       }));
     } catch { /* storage is optional */ }
@@ -198,7 +204,10 @@ async function bootstrap(): Promise<void> {
     setAssist: (key, value) => {
       if (key === 'bgm') session.setBgm(value);
       else if (key === 'itemSfx') session.setItemSfx(value);
-      else uiStore.patch({ [key]: value });
+      else if (key === 'reducedMotion') {
+        motionOptIn = value;
+        uiStore.patch({reducedMotion:value || motionPreference.matches});
+      } else uiStore.patch({ [key]: value });
       saveAssists();
     },
     setGameMode: mode => {
@@ -213,6 +222,10 @@ async function bootstrap(): Promise<void> {
       slowModeCustom = true;
       session.setSlowMode(value);
       uiStore.patch({ slowMode: value });
+      saveAssists();
+    },
+    setMirrorMode: value => {
+      uiStore.patch({ mirrorMode: value });
       saveAssists();
     },
     slowmo: () => {
@@ -231,7 +244,7 @@ async function bootstrap(): Promise<void> {
     },
   };
 
-  const hud = new GameHud(uiStore, i18n, commands);
+  const hud = new GameHud(uiStore, i18n, commands, session.today);
   const toggleBgm = () => commands.setAssist('bgm', !uiStore.snapshot.bgm);
   const toggleSfx = () => commands.setAssist('itemSfx', !uiStore.snapshot.itemSfx);
   const gamepadNav = new GamepadUiNavigator({
@@ -564,6 +577,7 @@ async function bootstrap(): Promise<void> {
       mirrors,
       quality,
       uiStore,
+      i18n,
       updateLighting: (s, speedKmh, exposureBoost, weather, time, showroom) => {
         const cover = showroom ? 0 : roadView.shelterAt(s);
         const maxFar = Math.min(quality.preset.farClip * 0.85, 460);

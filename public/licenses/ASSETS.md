@@ -47,8 +47,9 @@
 | 名称 | 本地路径 | 许可 | 署名 / 许可文件 |
 |---|---|---|---|
 | Chakra Petch（BoldItalic / SemiBold） | `public/assets/fonts/ChakraPetch-*.ttf` | SIL Open Font License 1.1 (OFL) | 随包附带 `public/assets/fonts/OFL.txt` |
+| Noto Sans SC | `assets/fonts/JudgeSC-*.woff2`、`assets/wordmark.svg` | [SIL OFL 1.1](NotoSansSC-OFL.txt) | [原始字体](https://github.com/google/fonts/tree/main/ofl/notosanssc)，由 `scripts/art/subset-fonts.py` 按本地文案生成 550/900 字重子集和轮廓字标 |
 
-© 2018 The Chakra Petch Project Authors。[项目来源](https://github.com/m4rc1e/Chakra-Petch) · [OFL 原文](../assets/fonts/OFL.txt)。BoldItalic 80,828 字节，SemiBold 78,604 字节。中文使用设备字体。
+© 2018 The Chakra Petch Project Authors。[项目来源](https://github.com/m4rc1e/Chakra-Petch) · [OFL 原文](../assets/fonts/OFL.txt)。BoldItalic 80,828 字节，SemiBold 78,604 字节。
 
 ## 4. 解码器资产（站内托管，零外链）
 

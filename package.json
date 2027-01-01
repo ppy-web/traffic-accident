@@ -22,6 +22,7 @@
     "test:layout": "node tests/e2e/layout.mjs",
     "test:vehicles": "node tests/e2e/vehicles.mjs",
     "test:vehicle-profile": "node tests/e2e/vehicle-profile.mjs",
+    "test:scene-profile": "node tests/e2e/scene-profile.mjs",
     "test:garage": "node tests/e2e/garage.mjs",
     "test:e2e": "npm run build && node tests/e2e/acceptance.mjs",
     "test:perf": "node tests/e2e/benchmark.mjs",

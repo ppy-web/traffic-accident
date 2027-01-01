@@ -44,7 +44,7 @@
       "group": "critical",
       "critical": true,
       "licenseId": "project-internal",
-      "bytes": 30624
+      "bytes": 31684
     },
     {
       "id": "locale-en",
@@ -53,7 +53,7 @@
       "group": "critical",
       "critical": true,
       "licenseId": "project-internal",
-      "bytes": 29687
+      "bytes": 30664
     },
     {
       "id": "player-sedan",
@@ -274,6 +274,36 @@
       "fallback": "procedural-landscape",
       "licenseId": "project-internal",
       "bytes": 55228
+    },
+    {
+      "id": "wordmark",
+      "path": "./assets/wordmark.svg",
+      "type": "icon",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "system-ui",
+      "licenseId": "ofl-1.1",
+      "bytes": 2785
+    },
+    {
+      "id": "font-sc-body",
+      "path": "./assets/fonts/JudgeSC-Body.woff2",
+      "type": "font",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "system-ui",
+      "licenseId": "ofl-1.1",
+      "bytes": 134112
+    },
+    {
+      "id": "font-sc-display",
+      "path": "./assets/fonts/JudgeSC-Display.woff2",
+      "type": "font",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "system-ui",
+      "licenseId": "ofl-1.1",
+      "bytes": 10904
     },
     {
       "id": "font-bold-italic",

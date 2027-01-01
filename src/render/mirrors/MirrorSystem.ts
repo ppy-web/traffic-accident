@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Viewer } from '@xviewer.js/core';
+import { GRADE_UNIFORMS } from '../effects/ColorGrading';
 import type { QualityPreset } from '../quality/QualityManager';
 
 export interface MirrorSlots {
@@ -60,6 +61,7 @@ export class MirrorSystem {
   };
   private frameCounter = 0;
   private sideInterval = 1;
+  private readonly channelEnabled: Record<keyof MirrorSlots, boolean> = { left: true, center: true, right: true };
 
   private readonly tmpWorldPos = new THREE.Vector3();
   private readonly tmpWorldLook = new THREE.Vector3();
@@ -75,6 +77,7 @@ export class MirrorSystem {
 
     this.blitMaterial = new THREE.ShaderMaterial({
       uniforms: {
+        ...GRADE_UNIFORMS,
         centerMap: { value:null }, leftMap: { value:null }, rightMap: { value:null },
         rects: { value:this.rects }, viewport: { value:this.viewport },
       },
@@ -125,7 +128,8 @@ export class MirrorSystem {
       localPos: THREE.Vector3,
       localLookAt: THREE.Vector3,
     ): MirrorChannel => {
-      const cam = new THREE.PerspectiveCamera(fov, width / height, 0.25, Math.min(325,initialQuality.farClip * 0.65));
+      // 220 px 侧镜 175 m 外的轿车仅余约 2 px，保留近车和连续远景。
+      const cam = new THREE.PerspectiveCamera(fov,width / height,.25,key === 'center' ? 240 : 175);
       // 0 为共享主体，3 仅主摄像机，4 为后视镜专用替身。始终保留三路真实车流。
       cam.layers.set(0);
       cam.layers.enable(4);
@@ -166,6 +170,8 @@ export class MirrorSystem {
     // 轩逸三块镜面共用一个网格。局部 X 只选镜头，采样位置由各自的 GLB UV 决定。
     this.cabinFeed = new THREE.ShaderMaterial({
       uniforms: {
+        ...GRADE_UNIFORMS,
+        enabledSides: {value:new THREE.Vector2(1,1)},
         center: {value:this.channels[0]!.target.texture},
         left: {value:this.channels[1]!.target.texture},
         right: {value:this.channels[2]!.target.texture},
@@ -181,6 +187,7 @@ export class MirrorSystem {
         }
       `,
       fragmentShader: `
+        uniform vec2 enabledSides;
         uniform sampler2D center;
         uniform sampler2D left;
         uniform sampler2D right;
@@ -190,7 +197,9 @@ export class MirrorSystem {
           vec2 st = clamp(mirrorUV, 0., 1.);
           vec4 col = channel == 0 ? texture2D(center,st) :
             channel == 1 ? texture2D(left,st) : texture2D(right,st);
-          gl_FragColor = vec4(col.rgb*vec3(.91,.96,1.), 1.);
+          // 收起侧镜后同步熄灭座舱内的实时画面，不能残留上次渲染的车流。
+          float enabled = channel == 0 ? 1. : channel == 1 ? enabledSides.x : enabledSides.y;
+          gl_FragColor = vec4(mix(vec3(.045,.065,.084),col.rgb*vec3(.91,.96,1.),enabled), 1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
@@ -213,6 +222,15 @@ export class MirrorSystem {
   }
 
   invalidateRects(): void {
+    this.rectsDirty = true;
+  }
+
+  /** U4 情境后视镜：隐藏侧镜时跳过渲染与合成，每帧节省 1–2 次完整场景绘制。 */
+  setChannelVisibility(left: boolean, right: boolean): void {
+    if (this.channelEnabled.left === left && this.channelEnabled.right === right) return;
+    this.channelEnabled.left = left;
+    this.channelEnabled.right = right;
+    this.cabinFeed.uniforms.enabledSides!.value.set(+left,+right);
     this.rectsDirty = true;
   }
 
@@ -244,7 +262,7 @@ export class MirrorSystem {
     this.channels.forEach((channel,i) => {
       const r = this.slotRects[channel.key];
       const rect = this.rects[i]!;
-      if (!r || r.width<4 || r.height<4) rect.set(0,0,0,0);
+      if (!this.channelEnabled[channel.key] || !r || r.width<4 || r.height<4) rect.set(0,0,0,0);
       else rect.set(Math.floor(r.left-cRect.left),Math.floor(cRect.bottom-r.bottom),
         Math.ceil(r.width),Math.ceil(r.height));
     });
@@ -285,7 +303,7 @@ export class MirrorSystem {
       const w = ch.key === 'center' ? preset.mirrorWidthCenter : preset.mirrorWidthSide;
       const h = ch.key === 'center' ? preset.mirrorHeightCenter : preset.mirrorHeightSide;
       ch.target.setSize(w, h);
-      ch.camera.far = Math.min(325,preset.farClip*0.65);
+      ch.camera.far = ch.key === 'center' ? 240 : 175;
       ch.camera.updateProjectionMatrix();
     }
   }
@@ -338,6 +356,7 @@ export class MirrorSystem {
 
   private updateTargets(renderer: THREE.WebGLRenderer, carRoot: THREE.Object3D): void {
     for (const ch of this.channels) {
+      if (!this.channelEnabled[ch.key]) continue;
       const rect = this.slotRects[ch.key];
       if (!rect || rect.width < 4 || rect.height < 4) continue;
 

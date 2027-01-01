@@ -21,6 +21,7 @@ export class DriveSession {
   private makePhysics!: () => PhysicsAdapter;
   private readonly records = new RecordsStore();
   private readonly daily = new DailyStore();
+  readonly today = () => this.daily.get();
   private freeVehicle?: PlayerVehicle;
   private checkDayAt = 0;
   private driveId = '';
@@ -167,7 +168,8 @@ export class DriveSession {
       distanceKm: 0, damagePct: 0, avoidedCount: 0, slowRemaining: 0, gapMeters: null,
       braking: false, reversing: false, brakeFailed: false, nailPunctured: false, tireBlowout: false,
       skidding: false, skidKind: undefined, rearTruckHonking: false, darkAdapt: 0, glareAdapt: 0,
-      wrongWayMeters: 0, flipped: false, horn: false,
+      wrongWayMeters: 0, flipped: false, horn: false, passingEtc: false, targetOffscreen: null,
+      sideMirrors: { left: false, right: false }, targetGap: undefined,
       policeAlert: { status: 'none', remaining: 0, duration: 0, seq: 0 }, policeSiren: false });
     this.lastRecoverMs = -Infinity;
   }

@@ -373,7 +373,7 @@ export class ReviewScreens {
         this.overlay.classList.add('celebrating');
       }
       const elapsed = Math.max(0, now - started);
-      const fraction = 1 - (1 - Math.min(1, elapsed / 1150)) ** 3;
+      const fraction = 1 - (1 - Math.min(1, elapsed / 300)) ** 3;
       score.textContent = format.format(Math.round((result.judgeScore ?? 0) * fraction));
       if (elapsed >= 1900) this.stopCelebration();
       else this.animationFrame = requestAnimationFrame(tick);

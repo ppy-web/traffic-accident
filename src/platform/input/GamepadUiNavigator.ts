@@ -209,6 +209,12 @@ function getScrollContainer(scope: HTMLElement): HTMLElement | null {
 export class GamepadUiNavigator {
   private lastMode: 'keyboard' | 'gamepad' | null = null;
   private lastScreen: GamepadScreenKey | null = null;
+  private readonly padUses = new Map<string,number>();
+  private readonly drivingButtons = [
+    ['btn-pause','Menu','start'], ['btn-recover','View','select'], ['btn-siren','B','back'],
+    ['btn-horn','L3','l3'], ['btn-view','Y','view'], ['item-rack','LB','prevTab'],
+    ['touch-item','RB','nextTab'],
+  ] as const;
   private readonly hudKbdOriginals = new Map<string, string>();
   private readonly onPointerOrKey = (e: Event): void => {
     // 跳过由手柄导航器自己合成的按键事件，避免误切回键盘提示。
@@ -246,16 +252,7 @@ export class GamepadUiNavigator {
 
   /** 将桌面端 HUD 键帽在键盘按键与手柄按键之间原地切换，避免额外 DOM 造成窄屏溢出。 */
   private updateHudBadges(mode: 'keyboard' | 'gamepad'): void {
-    const map: Record<string, string> = {
-      'btn-pause': 'Menu',
-      'btn-recover': 'View',
-      'btn-siren': 'B',
-      'btn-horn': 'L3',
-      'btn-view': 'Y',
-      'item-rack': 'LB',
-      'touch-item': 'RB',
-    };
-    for (const [id, padLabel] of Object.entries(map)) {
+    for (const [id, padLabel] of this.drivingButtons) {
       const kbd = document.querySelector<HTMLElement>(`#${id} .hud-kbd`);
       if (!kbd) continue;
       if (!this.hudKbdOriginals.has(id)) {
@@ -263,12 +260,21 @@ export class GamepadUiNavigator {
       }
       const next = mode === 'gamepad' ? padLabel : this.hudKbdOriginals.get(id)!;
       if (kbd.textContent !== next) kbd.textContent = next;
+      kbd.dataset.pad = padLabel;
     }
   }
 
   /** 在非驾驶界面消费手柄导航事件；返回 true 表示本帧处于 UI 导航模式。 */
   update(nav: GamepadNavEvents, uiActive: boolean, dt: number): boolean {
     if (nav.anyActivity) this.setInputMode('gamepad');
+    if (!uiActive && nav.anyActivity) {
+      for (const [id,,edge] of this.drivingButtons) {
+        if (!nav[edge]) continue;
+        const uses = (this.padUses.get(id) ?? 0) + 1;
+        this.padUses.set(id, uses);
+        if (uses === 3) document.querySelector(`#${id} .hud-kbd`)?.classList.add('pad-faded');
+      }
+    }
     const scope = uiActive ? getActiveScope() : null;
     const screen = resolveScreenKey(scope, uiActive);
 

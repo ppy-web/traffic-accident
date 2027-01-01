@@ -1,7 +1,6 @@
 /* ==========================================================================
-   高速判官 · Highway Judge — 融合视觉 Design Tokens
-   视觉基底：ui/ 冷白半透明磨砂 + 45° 切角 + 公路黄 #F5D94E + Chakra Petch
-   交互增强：output/agyui/ 键帽提示 + 移动端单排三联镜 + 防误触踏板
+   高速判官 · Highway Judge — Design Tokens v3（克制的赛车仪表）
+   三层表面（无底/半透明按钮/实色菜单）+ 统一字号阶梯 + 动效规范
    ========================================================================== */
 
 @font-face {
@@ -20,29 +19,73 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: 'Judge SC';
+  src: url('/assets/fonts/JudgeSC-Body.woff2') format('woff2');
+  font-weight: 100 799;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Judge Display';
+  src: url('/assets/fonts/JudgeSC-Display.woff2') format('woff2');
+  font-weight: 700 1000;
+  font-display: swap;
+}
+
 :root {
-  --bg-deep: #10191f;
+  --bg-deep: #0d161d;
   --bg-dark: #12202a;
+
+  /* 三层表面层级 */
+  --surface-0: transparent;
+  --surface-1: rgba(14, 24, 34, 0.56);
+  --surface-2: #101c26;
+
   --glass-bg: rgba(246, 251, 255, 0.14);
   --glass-bg-strong: rgba(16, 25, 31, 0.52);
-  --glass-primary: rgba(246, 251, 255, 0.88);
-  --glass-line: rgba(241, 248, 255, 0.28);
-  --glass-line-strong: rgba(241, 248, 255, 0.48);
+  --glass-primary: rgba(246, 251, 255, 0.92);
+  --glass-line: rgba(241, 248, 255, 0.22);
+  --glass-line-strong: rgba(241, 248, 255, 0.44);
 
   --ink-white: #fbfdff;
-  --ink-muted: #c0cbcf;
-  --ink-dark: #12202a;
+  --ink-muted: #b7c8d2;
+  --ink-dark: #101c26;
 
+  /* 语义色与装饰色分离 */
   --accent-yellow: #f5d94e;
+  --accent-cyan: #5ce1e6;
   --accent-red: #ff8e78;
   --accent-green: #8ddbbb;
+  --danger: #ff453a;
 
-  --font-display: 'Chakra Petch', 'Bahnschrift', 'Segoe UI', sans-serif;
-  --font-sans: system-ui, 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  /* 字体族：西文与数字 Chakra Petch，中文优先现代无衬线 */
+  --font-display: 'Chakra Petch', 'Judge Display', 'Judge SC', 'Bahnschrift', 'Segoe UI', sans-serif;
+  --font-sans: 'Judge SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
   --font-mono: 'Consolas', 'JetBrains Mono', ui-monospace, monospace;
 
+  /* 6 档字号阶梯 */
+  --fs-xs: 11px;
+  --fs-sm: 13px;
+  --fs-md: 15px;
+  --fs-lg: 20px;
+  --fs-xl: 30px;
+  --fs-display: clamp(42px, 5.5vw, 62px);
+
+  /* 圆角与切角（切角仅用于主按钮、品牌与评级） */
+  --radius-sm: 6px;
+  --radius-md: 10px;
   --chamfer-sm: 8px;
   --chamfer-md: 12px;
+
+  /* 统一动效规范 */
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-slow: 320ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* 无底 HUD 可读阴影 */
+  --hud-text-shadow: 0 1px 3px rgba(4, 10, 16, 0.86), 0 2px 10px rgba(4, 10, 16, 0.55);
 }
 
 *,
@@ -71,13 +114,11 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* 通用 45° 切角冷白磨砂容器（ui/ 标志性几何语言） */
+/* 45° 切角容器：静态菜单保留轻度毛玻璃，驾驶 HUD 禁用 backdrop-filter（U6） */
 .chamfer,
 .chamfer-box {
   position: relative;
-  background: var(--glass-bg-strong);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: var(--surface-1);
   clip-path: polygon(
     var(--chamfer-sm) 0,
     100% 0,
@@ -86,7 +127,11 @@ body {
     0 100%,
     0 var(--chamfer-sm)
   );
+}
 
+:is(#home, #pause-overlay, #menu, #timeline, #result-overlay, #garage) .chamfer-box {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .chamfer::after,
@@ -95,7 +140,7 @@ body {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: var(--glass-line-strong);
+  background: var(--glass-line);
   --c: var(--chamfer-sm);
   clip-path: polygon(0 var(--c), var(--c) 0, 100% 0, 100% calc(100% - var(--c)),
     calc(100% - var(--c)) 100%, 0 100%, 0 var(--c),
@@ -111,6 +156,13 @@ html[data-input="gamepad"] :is(button, input, select, #showroom):focus {
   outline: 2px solid var(--accent-yellow);
   outline-offset: 2px;
   box-shadow: inset 0 0 0 3px var(--accent-yellow);
+}
+
+/* 输入源自适应按键提示（U2） */
+html:not([data-input-source="keyboard"]):not([data-input-source="gamepad"]) .hud-kbd,
+html[data-input-source="keyboard"] .hud-kbd.is-faded,
+html[data-input-source="gamepad"] .hud-kbd.pad-faded {
+  display: none !important;
 }
 
 /* 手柄提示元素默认隐藏，仅检测到手柄后（html.has-gamepad）显示 */
@@ -138,7 +190,7 @@ html:not(.has-gamepad) #gamepad-controls {
 }
 
 .pad-chip-dark {
-  color: #10191f;
+  color: var(--ink-dark);
   background: var(--accent-yellow);
   border-color: rgba(16, 25, 31, 0.3);
 }
@@ -152,25 +204,26 @@ html:not(.has-gamepad) #gamepad-controls {
   z-index: 60;
   pointer-events: none;
   padding: 8px 16px;
-  font: 700 13px/1.2 var(--font-sans), var(--font-display);
+  border-radius: var(--radius-sm);
+  font: 700 var(--fs-sm)/1.2 var(--font-sans), var(--font-display);
   color: #fffbe0;
-  background: rgba(16, 28, 38, 0.94);
+  background: var(--surface-2);
   border-left: 3px solid var(--accent-yellow);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
   width: max-content;
   text-align: center;
   overflow-wrap: anywhere;
-  transition: opacity 0.24s ease, transform 0.24s ease;
+  transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out);
 }
 
 #gamepad-toast[data-state="disconnected"] {
-  border-left-color: var(--accent-red);
+  border-left-color: var(--danger);
   color: #ffe2dc;
 }
 
 #gamepad-toast.is-leaving {
   opacity: 0;
-  transform: translate(-50%, -6px);
+  transform: translate(-50%, -12px);
 }
 
 #gamepad-prompt-bar {
@@ -186,10 +239,9 @@ html:not(.has-gamepad) #gamepad-controls {
   gap: 10px;
   max-width: calc(100vw - 24px);
   padding: 5px 12px;
-  background: rgba(10, 20, 28, 0.78);
-  border: 1px solid rgba(241, 248, 255, 0.22);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  border-radius: var(--radius-sm);
+  background: rgba(10, 20, 28, 0.82);
+  border: 1px solid rgba(241, 248, 255, 0.16);
   overflow: hidden;
 }
 
@@ -247,9 +299,11 @@ html:not(.has-gamepad) #gamepad-controls {
     gap: 7px;
     padding: 4px 10px;
   }
-  #gamepad-prompt-bar .pad-prompt { font-size: 11px; }
+  #gamepad-prompt-bar .pad-prompt { font-size: var(--fs-xs); }
 }
+
 :lang(en) button { font-family: var(--font-display); }
+
 .brand-slashes {
   display: inline-flex;
   gap: 3px;
@@ -261,4 +315,29 @@ html:not(.has-gamepad) #gamepad-controls {
   width: 4px;
   height: 16px;
   background: var(--accent-yellow);
+}
+
+/* 品牌 SVG 字标（首屏零中文字体依赖） */
+.brand-wordmark {
+  display: block;
+  width: min(72vw, 420px);
+  height: auto;
+  filter: drop-shadow(2px 4px 0 rgba(14, 24, 34, 0.78)) drop-shadow(0 8px 24px rgba(10, 22, 34, 0.55));
+}
+
+/* U6 减弱动效与 prefers-reduced-motion 统一退化 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+html.reduced-motion *,
+html.reduced-motion *::before,
+html.reduced-motion *::after {
+  transition-duration: 0.01ms !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
 }

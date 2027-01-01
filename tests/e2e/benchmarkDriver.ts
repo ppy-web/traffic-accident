@@ -2,12 +2,16 @@ import type { Viewer } from '@xviewer.js/core';
 import type { PipelineContext } from '../../src/render/components/PipelineComponents';
 import { routeBiomeAt } from '../../src/core/world/RouteScript';
 import { pilot } from '../support/pilot';
+import { profileScene } from '../support/scene-profile';
 
 /** 仅存在于单独的 benchmark 构建。固定种子用真实油门、制动让场景达到最高难度。 */
 export function installBenchmark(ctx: PipelineContext, viewer: Viewer): void {
   const { sim, input } = ctx;
   const sample = input.sample.bind(input);
+  // Only the dedicated A/B run locks Q3. The driving benchmark keeps adaptive quality.
+  if (new URLSearchParams(location.search).has('scene-profile')) ctx.quality.observe = () => false;
   Object.assign(window, {
+    profileScene: (feature: Parameters<typeof profileScene>[2]) => profileScene(ctx,viewer,feature),
     seekVisual(meters: number, cockpit = false, pursuit = false) {
       sim.resetDrive(128,5);
       sim.setSlowMode('off');

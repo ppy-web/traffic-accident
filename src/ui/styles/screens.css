@@ -490,3 +490,232 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 12px 24px; font
   .drive-notices { display: grid; grid-template-columns: auto auto; }
   #hazard-warning, #hazard-warning-secondary { grid-column: 1 / -1; }
 }
+
+/* ================= U5 首页左对齐展车布局、车辆属性条与每日挑战倒计时 ================= */
+.brand-wordmark {
+  display: block;
+  width: clamp(230px, 34vw, 390px);
+  height: auto;
+  margin-inline: auto;
+}
+
+.hero h1, .hero h1 span { transform: none; }
+.hero h1 span[lang] { font-size: .24em; letter-spacing: .14em; color: var(--accent-yellow); }
+.vehicle-options { gap: 3px; flex-wrap: nowrap; }
+.vehicle-options button {
+  display: grid;
+  grid-template-rows: auto 1.3em auto;
+  justify-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 6px 3px 9px;
+  gap: 4px;
+  font-size: clamp(11px, 1vw, 14px);
+  background: #153147a8;
+}
+.vehicle-options button img { width: 100%; height: clamp(38px, 7vh, 68px); object-fit: contain; }
+.vehicle-options button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.vehicle-stats { display: grid; width: 82%; gap: 3px; }
+.vehicle-stats i {
+  display: block;
+  width: 100%;
+  height: 3px;
+  background: linear-gradient(to right, currentColor var(--amount), #8aa4b544 var(--amount));
+}
+.vehicle-options button:not([aria-pressed=true]) .vehicle-stats { color: #91dfe6; }
+@media (min-width: 960px) and (min-height: 680px) {
+  .vehicle-options button .vehicle-stats {
+    --stat-label: 24px;
+    width: 94%;
+    gap: 0;
+    padding-left: var(--stat-label);
+  }
+  html:lang(en) .vehicle-options button .vehicle-stats { --stat-label: 43px; }
+  .vehicle-stats i {
+    position: relative;
+    margin-block: 5px;
+    height: 3px;
+  }
+  .vehicle-stats i::before {
+    content: attr(data-label);
+    position: absolute;
+    top: 50%;
+    right: 100%;
+    width: var(--stat-label);
+    transform: translateY(-50%);
+    text-align: left;
+    font: 600 10px/1 var(--font-sans);
+  }
+}
+#daily-summary { font-size: 11px; }
+#btn-daily { min-width: 0; padding: 6px 12px; flex: 1 0 40%; }
+#btn-daily .daily-copy { min-width: 0; gap: 2px; }
+.daily-copy small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.daily-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.15;
+}
+
+.daily-countdown {
+  font-size: 10px;
+  opacity: 0.82;
+  letter-spacing: 0.03em;
+}
+
+@media (min-width: 960px) and (min-height: 600px) {
+  #home {
+    background:
+      linear-gradient(102deg, rgba(7, 15, 24, 0.82) 0%, rgba(9, 20, 32, 0.44) 44%, rgba(7, 16, 24, 0.06) 72%, rgba(7, 16, 24, 0.25) 100%);
+  }
+  .hero {
+    left: max(4vw, 38px);
+    top: 45%;
+    transform: translateY(-50%);
+    text-align: left;
+    width: min(44vw, 490px);
+  }
+  .hero h1, .brand-wordmark {
+    margin-inline: 0;
+  }
+  .judge-intro {
+    margin-inline: 0;
+    max-width: 440px;
+  }
+  #home #vehicle-picker {
+    width: 100%;
+    margin: 14px 0 12px;
+    border-radius: var(--radius-md);
+    clip-path: none;
+    border: 1px solid rgba(210, 232, 248, 0.16);
+    backdrop-filter: blur(10px);
+  }
+  .drive-actions {
+    width: 100%;
+    justify-content: flex-start;
+    margin-inline: 0;
+  }
+  .home-nav {
+    left: max(4vw, 38px);
+    bottom: max(4.5vh, 24px);
+    width: min(44vw, 490px);
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+/* ================= U6 动效与转场规范：面板 12px 位移淡入 + 评级印章 ================= */
+@keyframes panelEnter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ratingStamp {
+  0% {
+    opacity: 0;
+    transform: scale(1.45) rotate(-8deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(0.95) rotate(-3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-3deg);
+  }
+}
+
+.menu-card,
+#result-sheet {
+  animation: panelEnter var(--dur-base) var(--ease-out) both;
+}
+
+/* 支持离散过渡时，关闭立即交还焦点，保留淡出所需的最后一帧。 */
+@supports (transition-behavior: allow-discrete) {
+  :is(#pause-overlay, #practice-result, #result-overlay, #menu, #timeline) {
+    transition: opacity var(--dur-base) var(--ease-out),
+      display var(--dur-base) allow-discrete, overlay var(--dur-base) allow-discrete;
+  }
+  :is(#pause-overlay, #practice-result, #result-overlay, #menu) :is(.menu-card, #result-sheet) {
+    animation: none;
+    transition: translate var(--dur-base) var(--ease-out);
+  }
+  #timeline { transition-property: opacity, display, overlay, translate; }
+  :is(#pause-overlay, #practice-result, #result-overlay)[hidden],
+  :is(#menu, #timeline):not([open]) {
+    opacity: 0;
+    pointer-events: none;
+  }
+  :is(#pause-overlay, #practice-result, #result-overlay)[hidden] *,
+  :is(#menu, #timeline):not([open]) * { pointer-events: none; }
+  :is(#pause-overlay, #practice-result, #result-overlay)[hidden] :is(.menu-card, #result-sheet),
+  #menu:not([open]) .menu-card, #timeline:not([open]) { translate: 0 12px; }
+  @starting-style {
+    :is(#pause-overlay, #practice-result, #result-overlay, #menu, #timeline) { opacity: 0; }
+    :is(#pause-overlay, #practice-result, #result-overlay, #menu) :is(.menu-card, #result-sheet),
+    #timeline { translate: 0 12px; }
+  }
+}
+
+#result-grade,
+#result-arcade-rank > b,
+.result-grade {
+  animation: ratingStamp var(--dur-slow) var(--ease-out) both;
+}
+
+html.reduced-motion .menu-card,
+html.reduced-motion #result-sheet,
+html.reduced-motion #result-grade,
+html.reduced-motion .result-grade {
+  animation: none !important;
+}
+
+@media (orientation: portrait) and (max-width: 640px) {
+  #home .hero { top: max(64px, calc(env(safe-area-inset-top) + 54px)); transform: none; }
+  .hero h1 { margin-top: 0; }
+  .brand-wordmark { width: min(62vw, 30vh); }
+  .hero .judge-intro { font-size: 11px; margin-top: 5px; }
+  .vehicle-options button { padding: 3px 1px 5px; font-size: clamp(10px,2.6vw,13px); gap: 2px; }
+  .vehicle-options button img { height: clamp(28px, 5vh, 44px); }
+  .vehicle-stats { gap: 2px; }
+  .vehicle-stats i { height: 2px; }
+  #btn-daily { flex-basis: 46%; max-width: 51%; padding-inline: 5px; }
+  #daily-summary { font-size: 10px; }
+  #btn-daily svg { display: none; }
+  #btn-start { padding-inline: 8px; }
+}
+@media (max-height: 550px) and (orientation: landscape) {
+  #home .hero { top: max(5px,env(safe-area-inset-top)); transform: none; }
+  .brand-wordmark { width: min(28vw,44vh); }
+  .hero h1 span[lang] { font-size: 10px; margin-top: 1px; }
+  #home .hero { width: min(94vw,720px); }
+  #home .vehicle-options { gap: 2px; }
+  #home .judge-intro { margin-top: 5px; }
+  #home #vehicle-picker { width: 65%; margin: 4px 0; }
+  .vehicle-options button { padding: 3px 2px; font-size: 11px; gap: 2px; }
+  .vehicle-options button img { height: 7vh; }
+  .vehicle-stats { gap: 2px; width: 74%; }
+  .vehicle-stats i { height: 2px; }
+  #vehicle-info { padding: 2px; font-size: 10px; }
+  .drive-actions { width: 65%; align-items: center; margin-left: 0; }
+  #btn-daily { flex-basis: 46%; padding: 3px 6px; font-size: 11px; }
+  #btn-daily svg { display: none; }
+  #daily-summary { font-size: 10px; }
+  #btn-start { padding-inline: 8px; font-size: 14px; }
+}
+@media (max-height: 360px) and (orientation: landscape) {
+  #menu.menu-card { padding: 10px 14px; gap: 5px; }
+  #menu #settings .setting-row { padding-block: 2px; }
+  #menu #settings select { padding-block: 2px; }
+  #menu #controls p, #menu #controls dl, #menu #controls dt { font-size: 11px; line-height: 1.15; }
+}
+@media (max-width: 340px) {
+  #menu #controls dl { row-gap: 3px; }
+  #menu #controls dt, #menu #controls dl, #menu #controls p { font-size: 12px; line-height: 1.18; }
+}

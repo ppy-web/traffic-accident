@@ -1,9 +1,13 @@
 import { PLAYER_VEHICLES, WRONG_WAY_LIMIT_METERS, type AppCommands, type HudSnapshot, type PlayerVehicle, type UIStore } from '../app/UIStore';
 import type { I18n } from '../platform/i18n/I18n';
 import { JudgeHud } from './JudgeHud';
+import { RollingNumber } from './RollingNumber';
+import { su7AeroStage } from '../render/views/vehicles/Su7Spoiler';
 import { GarageScreen } from './GarageScreen';
-import { drivingProfile, garageModel, type GarageModel } from '../app/Garage';
+import { drivingProfile, garageModel, vehicleAssets, type GarageModel } from '../app/Garage';
+import type { DailyProgress } from '../platform/storage/DailyStore';
 import { iconMarkup } from './icons';
+import { nextExit } from '../core/world/StageTimeline';
 
 import type { GamepadScreenKey } from '../platform/input/GamepadUiNavigator';
 import { element, ReviewScreens, segments } from './ReviewScreens';
@@ -32,6 +36,7 @@ export class GameHud {
   private readonly settingBgm = element('setting-bgm') as HTMLInputElement;
   private readonly settingItemSfx = element('setting-item-sfx') as HTMLInputElement;
   private readonly settingSlowmo = element('setting-slowmo') as HTMLSelectElement;
+  private readonly settingMirrors = element('setting-mirrors') as HTMLSelectElement;
   private readonly bgmLabel = element('bgm-pill-label');
   private readonly bgmBtn = element('btn-bgm');
   private readonly itemSfxLabel = element('item-sfx-pill-label');
@@ -47,6 +52,9 @@ export class GameHud {
   private readonly arrestOverlay = element('arrest-overlay');
   private readonly brakeWarn = element('hud-brake-warn');
   private readonly mirrorCenter = element('mirror-center');
+  private readonly mirrorLeft = element('mirror-left');
+  private readonly mirrorRight = element('mirror-right');
+  private readonly speedVignette = element('speed-vignette');
   private readonly visionAdapt = element('vision-adapt');
   private readonly reverseGear = element('reverse-gear');
   private readonly brakeLabel = element('brake-label');
@@ -63,6 +71,20 @@ export class GameHud {
   private readonly distanceHint = element('distance-hint');
   private readonly fallbackBanner = element('fallback-banner');
   private readonly speedBox = element('hud-speed-box');
+  private readonly speedArc = document.getElementById('hud-speed-arc') as SVGGeometryElement | null;
+  private readonly dmgZones = {
+    front: document.getElementById('dmg-zone-front'),
+    rear: document.getElementById('dmg-zone-rear'),
+    left: document.getElementById('dmg-zone-left'),
+    right: document.getElementById('dmg-zone-right'),
+  };
+  private readonly routeFill = document.getElementById('route-progress-fill');
+  private readonly routeProgress = element('route-progress');
+  private readonly routeExitDot = element('route-exit-dot');
+  private readonly etcPass = element('etc-pass');
+  private readonly routePitDot = document.getElementById('route-pit-dot');
+  private readonly routeTargetDot = document.getElementById('route-target-dot');
+  private readonly dailyCountdown = document.getElementById('daily-countdown');
   private readonly damageBarFill = document.querySelector<HTMLElement>('.hud-bar-fill')!;
   private readonly damageBox = document.querySelector<HTMLElement>('.hud-damage-box');
   private readonly tripKm = element('trip-km');
@@ -75,9 +97,18 @@ export class GameHud {
   private readonly btnEndLabel = element('btn-end-label');
   private readonly dragCaption = element('drag-caption');
   private lastDamagePct = -1;
+  private lastZones = { front: 0, rear: 0, left: 0, right: 0 };
   private lastSpeedBand = -1;
   private lastVeilMode: 'none' | 'glare' | 'dark' = 'none';
   private lastVeilOpacity = '0';
+  private lastVignetteOpacity = '0';
+  private readonly score = new RollingNumber();
+  private readonly powerLabel = element('power-label');
+  private readonly powerTicks = element('power-ticks');
+  private readonly notices = ['driving-alert','hazard-warning','hazard-warning-secondary','police-wanted',
+    'pursuit-notice','ramp-notice','item-picked','arcade-toast','slowmo-state','mission-badge','etc-pass'].map(id => element(id));
+  private lastCountdownCheck = 0;
+  private readonly kbdUsage = new Map<string, number>();
   private readonly judge: JudgeHud;
   private readonly reviews: ReviewScreens;
   private readonly widePause = matchMedia('(min-width: 940px) and (min-height: 560px)');
@@ -94,7 +125,7 @@ export class GameHud {
   private gamepadToastTimer = 0;
   private lastStoreSnap: HudSnapshot;
 
-  constructor(store: UIStore, private readonly i18n: I18n, private readonly commands: AppCommands) {
+  constructor(store: UIStore, private readonly i18n: I18n, private readonly commands: AppCommands, private readonly today: () => DailyProgress) {
     this.lastStoreSnap = store.snapshot;
     this.judge = new JudgeHud(i18n, commands);
     this.reviews = new ReviewScreens(i18n,commands);
@@ -131,6 +162,7 @@ export class GameHud {
       (element(id) as HTMLInputElement).addEventListener('change', e => commands.setAssist(key, (e.target as HTMLInputElement).checked));
     }
     (element('setting-slowmo') as HTMLSelectElement).addEventListener('change', e => commands.setSlowMode((e.target as HTMLSelectElement).value as 'auto' | 'manual' | 'off'));
+    this.settingMirrors.addEventListener('change', e => commands.setMirrorMode((e.target as HTMLSelectElement).value as 'always' | 'smart' | 'center'));
     click('btn-view', commands.toggleView);
     click('btn-retry-load', commands.retryBoot);
     click('btn-close', () => this.menu.close());
@@ -143,6 +175,7 @@ export class GameHud {
       btn.addEventListener('click', () => this.openMenuPanel(btn.dataset.panel as 'settings' | 'controls' | 'records'));
     });
     this.bindTouchPedals();
+    this.bindAdaptiveKeyHints();
     window.addEventListener('blur', () => this.resetPointers());
     i18n.onChange(() => {
       this.renderGamepadPrompts();
@@ -316,10 +349,32 @@ export class GameHud {
       speed: spec.maxSpeedKmh, sway: spec.swayAboveKmh ?? 0,
     });
     this.vehicleButtons.forEach(b => {
-      b.setAttribute('aria-pressed', String(b.dataset.vehicle === garageModel(id)));
-      if (b.dataset.vehicle === 'sedan-v1') {
-        b.textContent = this.i18n.t(id === 'police' ? 'vehiclePolice' : 'vehicleSedan');
-      }
+      const model = b.dataset.vehicle as GarageModel;
+      const police = model === 'sedan-v1' && id === 'police';
+      const car = PLAYER_VEHICLES[police ? 'police' : model];
+      b.setAttribute('aria-pressed', String(model === garageModel(id)));
+      const label = this.i18n.t(police ? 'vehiclePolice' : b.dataset.name!);
+      const thumb = document.createElement('img');
+      thumb.alt = '';
+      thumb.src = vehicleAssets[model].thumbnail;
+      const name = document.createElement('span');
+      name.textContent = label;
+      const bars = document.createElement('span');
+      bars.className = 'vehicle-stats';
+      const values = [car.maxSpeedKmh / 3.2, (car.steeringResponse ?? 1) * 64,
+        Math.min(100, Math.sqrt(car.massKg / 5800) * 100)];
+      const attributes = ['statSpeed','statHandling','statArmor'].map((key, i) => {
+        const bar = document.createElement('i');
+        const value = Math.min(100, Math.round(values[i]!));
+        bar.style.setProperty('--amount', value+'%');
+        bar.dataset.label = this.i18n.t(key);
+        bar.title = bar.dataset.label+' '+value;
+        bars.append(bar);
+        return bar.title;
+      });
+      b.title = label+' · '+attributes.join(' · ');
+      b.setAttribute('aria-label',b.title);
+      b.replaceChildren(thumb,name,bars);
       b.disabled = !!daily;
     });
     info.textContent = daily ? this.i18n.t('dailyStats', {
@@ -327,6 +382,7 @@ export class GameHud {
       count: daily.attempts, score: daily.bestScore.toLocaleString(this.i18n.current),
     }) : hint;
     info.title = hint;
+    this.lastCountdownCheck = 0;
     element('key-drive').textContent = this.i18n.t('keyThrottle');
     element('key-stop').textContent = this.i18n.t('keyReverse');
     const hideSirenKey = id !== 'police';
@@ -362,6 +418,25 @@ export class GameHud {
       this.home.inert = true;
       window.setTimeout(() => { if (this.home.inert) this.home.hidden = true; }, 280);
     }
+    if (snap.home && this.dailyCountdown) {
+      const nowMs = Date.now();
+      if (nowMs - this.lastCountdownCheck > 10000) {
+        this.lastCountdownCheck = nowMs;
+        const d = new Date(nowMs);
+        const remMin = Math.ceil((d.setHours(24,0,0,0)-nowMs) / 60000);
+        const today = this.today();
+        const model = garageModel(today.vehicle);
+        const key = today.vehicle === 'police' ? 'vehiclePolice' :
+          document.querySelector<HTMLButtonElement>('[data-vehicle="'+model+'"]')!.dataset.name!;
+        element('daily-summary').textContent = this.i18n.t('dailyCard', {
+          car: this.i18n.t(key), score: today.bestScore.toLocaleString(this.i18n.current),
+        });
+        const hh = String(Math.floor(remMin / 60)).padStart(2, '0');
+        const mm = String(remMin % 60).padStart(2, '0');
+        const label = this.i18n.t('dailyCountdown', { time: `${hh}:${mm}` });
+        if (this.dailyCountdown.textContent !== label) this.dailyCountdown.textContent = label;
+      }
+    }
     this.renderVehiclePicker(snap.vehicle);
     this.reviews.render(snap);
     this.judge.render(snap);
@@ -380,9 +455,11 @@ export class GameHud {
     if (this.settingDistance.checked !== snap.distanceHint) this.settingDistance.checked = snap.distanceHint;
     if (this.settingLane.checked !== snap.laneAssist) this.settingLane.checked = snap.laneAssist;
     if (this.settingReducedMotion.checked !== snap.reducedMotion) this.settingReducedMotion.checked = snap.reducedMotion;
+    document.documentElement.classList.toggle('reduced-motion', snap.reducedMotion);
     if (this.settingBgm.checked !== snap.bgm) this.settingBgm.checked = snap.bgm;
     if (this.settingItemSfx.checked !== snap.itemSfx) this.settingItemSfx.checked = snap.itemSfx;
     if (this.settingSlowmo.value !== snap.slowMode) this.settingSlowmo.value = snap.slowMode;
+    if (this.settingMirrors.value !== snap.mirrorMode) this.settingMirrors.value = snap.mirrorMode;
     const bgmText = this.i18n.t(snap.bgm ? 'bgmOn' : 'bgmOff');
     if (this.bgmLabel.textContent !== bgmText) this.bgmLabel.textContent = bgmText;
     this.bgmBtn.classList.toggle('is-on', snap.bgm);
@@ -398,15 +475,22 @@ export class GameHud {
     const faultDanger = snap.tireBlowout || snap.nailPunctured || snap.skidding;
     const danger = wrongWay || flipped || faultDanger || snap.brakeFailed;
     this.recoverBtn.classList.toggle('is-alert', flipped && !snap.home && !snap.paused && !snap.result);
+    element('btn-pause').setAttribute('aria-label', this.i18n.t('pause'));
+    element('btn-pause').title = this.i18n.t('pause');
+    this.recoverBtn.setAttribute('aria-label', this.i18n.t('recover'));
+    this.recoverBtn.title = this.i18n.t('recover');
     this.hornBtn.hidden = snap.replay;
     this.hornBtn.classList.toggle('is-on', snap.horn);
     this.hornBtn.setAttribute('aria-pressed', String(snap.horn));
     this.hornBtn.setAttribute('aria-label', this.i18n.t('hornBtn'));
+    this.hornBtn.title = this.i18n.t('hornBtn');
     this.sirenBtn.hidden = snap.vehicle !== 'police' || snap.replay;
     this.sirenBtn.classList.toggle('is-on', snap.policeSiren);
     this.sirenBtn.setAttribute('aria-pressed', String(snap.policeSiren));
     const sirenText = this.i18n.t(snap.policeSiren ? 'sirenOn' : 'sirenOff');
     if (this.sirenLabel.textContent !== sirenText) this.sirenLabel.textContent = sirenText;
+    this.sirenBtn.setAttribute('aria-label', sirenText);
+    this.sirenBtn.title = sirenText;
 
     const activePolice = !snap.home && !snap.paused && !snap.result && !snap.replay && !snap.highlight;
     const policeStatus = activePolice ? snap.policeAlert.status : 'none';
@@ -416,10 +500,14 @@ export class GameHud {
     this.arrestOverlay.hidden = policeStatus !== 'arrested';
 
     this.brakeWarn.hidden = !snap.brakeFailed || snap.home || (!!snap.result && !snap.replay);
-    this.mirrorCenter.classList.toggle(
-      'is-danger',
-      !snap.home && !snap.result && (snap.rearTruckHonking || snap.activeIncidents.some(i => i.type === 'rearTruck')),
-    );
+    const rearDanger = !snap.home && !snap.result && (snap.rearTruckHonking || snap.activeIncidents.some(i => i.type === 'rearTruck'));
+    this.mirrorCenter.classList.toggle('is-danger', rearDanger);
+    const showLeft = snap.mirrorMode === 'always' || (snap.mirrorMode === 'smart' && snap.sideMirrors.left);
+    const showRight = snap.mirrorMode === 'always' || (snap.mirrorMode === 'smart' && snap.sideMirrors.right);
+    this.mirrorLeft.classList.toggle('is-stowed', !showLeft);
+    this.mirrorRight.classList.toggle('is-stowed', !showRight);
+    this.mirrorLeft.classList.toggle('is-danger', rearDanger && showLeft);
+    this.mirrorRight.classList.toggle('is-danger', rearDanger && showRight);
 
     // I 险情：进隧道暗适应黑洞效应与出隧道强光闪眼慢慢恢复（仅模式或透明度变化时写入样式）
     const showVeil = !snap.home && (!snap.result || snap.replay) && !snap.highlight;
@@ -443,6 +531,14 @@ export class GameHud {
     if (nextVeilOpacity !== this.lastVeilOpacity) {
       this.lastVeilOpacity = nextVeilOpacity;
       this.visionAdapt.style.opacity = nextVeilOpacity;
+    }
+    // S2 速度感边缘暗角（0.15~0.35，减弱动效时固定 0.15）
+    const activeVignette = showVeil && !snap.garage;
+    const vigVal = !activeVignette ? 0 : snap.reducedMotion ? 0.15 : 0.15 + Math.max(0, Math.min(1, (snap.speedKmh - 80) / 140)) * 0.2;
+    const nextVigOpacity = vigVal.toFixed(2);
+    if (nextVigOpacity !== this.lastVignetteOpacity) {
+      this.lastVignetteOpacity = nextVigOpacity;
+      this.speedVignette.style.opacity = nextVigOpacity;
     }
 
     alert.hidden = !danger || snap.home || !!snap.result && !snap.replay;
@@ -534,9 +630,8 @@ export class GameHud {
       const multText = snap.arcade.combo > 1
         ? `${snap.arcade.speedMult.toFixed(1)}× · C${snap.arcade.combo}`
         : `${snap.arcade.speedMult.toFixed(1)}×`;
-      const ptsText = snap.arcade.funScore.toLocaleString();
       if (this.arcadeMult.textContent !== multText) this.arcadeMult.textContent = multText;
-      if (this.arcadePts.textContent !== ptsText) this.arcadePts.textContent = ptsText;
+      this.score.show(this.arcadePts, snap.arcade.funScore, snap.reducedMotion, this.i18n.current);
     }
     this.practiceBadge.hidden = !snap.practiceOriginal || !!snap.result;
     this.slowmoState.hidden = snap.slowRemaining <= 0 || snap.paused || !!snap.result;
@@ -550,9 +645,15 @@ export class GameHud {
       const distHintText = this.i18n.t(snap.gapMeters! < Math.max(10, snap.speedKmh / 3.6 * 1.5) ? 'distDanger' : 'distSafe', { meters: Math.round(snap.gapMeters!) });
       if (this.distanceHint.textContent !== distHintText) this.distanceHint.textContent = distHintText;
     }
+    // Keep two live entries, with safety-critical events first. Suppressed entries
+    // retain their simulation expiry and reappear only while still relevant.
+    this.etcPass.hidden = !snap.passingEtc || snap.home || snap.paused || (!!snap.result && !snap.replay);
+    let remaining = 2;
+    for (const entry of this.notices) entry.classList.toggle('queued', !entry.hidden && --remaining < 0);
     this.pause.hidden = !snap.paused;
     if (snap.paused || snap.home || snap.result) this.resetPointers();
-    this.fallbackBanner.classList.toggle('visible', (!snap.glbLoaded || snap.modelMode === 'fallback') && !snap.paused && !snap.result);
+    this.fallbackBanner.classList.toggle('visible', (!snap.glbLoaded || snap.modelMode === 'fallback') &&
+      snap.vehicleLoad?.status !== 'loading' && !snap.paused && !snap.result && !snap.garage);
     const cockpit = snap.cameraMode === 'cockpit';
     this.speedBox.classList.toggle('is-hidden', cockpit);
     const speedBand = snap.speedKmh >= 240 ? 3 : snap.speedKmh >= 200 ? 2 : snap.speedKmh >= 160 ? 1 : 0;
@@ -566,9 +667,72 @@ export class GameHud {
     const update = (el: HTMLElement, text: string) => {
       if (el.textContent !== text) el.textContent = text;
     };
-    update(this.view, this.i18n.t(cockpit ? 'view3rd' : 'view1st'));
+    const viewText = this.i18n.t(cockpit ? 'view3rd' : 'view1st');
+    update(this.view, viewText);
+    element('btn-view').setAttribute('aria-label', viewText);
+    element('btn-view').title = viewText;
     update(this.speed, String(snap.speedKmh));
+    const truck = snap.vehicle === 'heavy-truck';
+    const stage = snap.vehicle === 'su7' ? su7AeroStage(snap.speedKmh,snap.braking,false) : null;
+    const power = snap.boost ? this.i18n.t('hudBoost') : stage !== null ? 'P'+stage
+      : truck ? (PLAYER_VEHICLES[snap.vehicle].massKg/1000).toFixed(1)+' t' : '';
+    update(this.powerLabel,power);
+    this.powerLabel.hidden = !power;
+    this.powerTicks.style.display = truck || stage !== null ? '' : 'none';
+    this.powerTicks.style.strokeDasharray = ['0 100','18 100','18 5 18 100','18 5 18 5 18 100'][stage ?? 3]!;
+    this.powerLabel.classList.toggle('boosting',!!snap.boost);
+    if (this.speedArc) {
+      const maxSpd = Math.max(165, PLAYER_VEHICLES[snap.vehicle].maxSpeedKmh);
+      const ratio = Math.max(0, Math.min(1, snap.speedKmh / maxSpd));
+      this.speedArc.style.strokeDashoffset = (264 * (1 - ratio)).toFixed(1);
+    }
     update(this.distance, snap.distanceKm.toFixed(2) + ' km');
+    // U3: 1D 极简路线进度条（10 km 阶段进度 + 快修区/通缉目标刻度）
+    if (this.routeFill) {
+      const m = snap.distanceKm * 1000;
+      const stageBase = Math.floor(m / 10000) * 10000;
+      const pctStage = Math.max(0, Math.min(100, ((m - stageBase) / 10000) * 100));
+      this.routeFill.style.width = pctStage.toFixed(1) + '%';
+      const exit = snap.gameMode === 'arcade' ? nextExit(m) : null;
+      this.routeExitDot.hidden = exit === null;
+      const caption = exit === null ? this.i18n.t('routeDistance', { km:snap.distanceKm.toFixed(2) })
+        : this.i18n.t('routeExit', { km:(exit/1000).toFixed(0), remaining:Math.max(0,Math.ceil(exit-m)) });
+      if (this.routeProgress.title !== caption) {
+        this.routeProgress.title = caption;
+        this.routeProgress.setAttribute('aria-label',caption);
+      }
+      if (this.routePitDot) {
+        const pitM = snap.combat?.pit?.center;
+        const showPit = pitM !== undefined && pitM >= stageBase && pitM <= stageBase + 10000 && snap.combat?.pit?.servicedAt === undefined;
+        this.routePitDot.hidden = !showPit;
+        if (showPit) this.routePitDot.style.left = (((pitM - stageBase) / 10000) * 100).toFixed(1) + '%';
+      }
+      if (this.routeTargetDot) {
+        const activePursuit = snap.combat?.pursuit?.end === null && snap.targetGap !== undefined;
+        this.routeTargetDot.hidden = !activePursuit;
+        if (activePursuit) {
+          const tPct = Math.max(0, Math.min(100, pctStage + (snap.targetGap ?? 0) / 100));
+          this.routeTargetDot.style.left = tPct.toFixed(1) + '%';
+        }
+      }
+    }
+    // U3: 俯视车体四面损伤剪影 + 0.6s 撞击脉冲
+    for (const side of ['front', 'rear', 'left', 'right'] as const) {
+      const val = snap.damageZones[side];
+      const el = this.dmgZones[side];
+      if (!el) continue;
+      if (val !== this.lastZones[side]) {
+        const hit = val > this.lastZones[side] + 0.02;
+        this.lastZones[side] = val;
+        el.classList.toggle('dmg-warn', val > 0 && val < 25);
+        el.classList.toggle('dmg-crit', val >= 25);
+        if (hit && !snap.reducedMotion) {
+          el.classList.remove('is-hit');
+          void el.getBoundingClientRect();
+          el.classList.add('is-hit');
+        }
+      }
+    }
     if (snap.damagePct !== this.lastDamagePct) {
       this.lastDamagePct = snap.damagePct;
       update(this.damage, snap.damagePct + '%');
@@ -592,6 +756,7 @@ export class GameHud {
     }
     if (this.gamepadConnected) this.renderGamepadPrompts();
   }
+
 
   private resetPointers(): void {
     for (const {button, key} of this.pointers.values()) {
@@ -647,6 +812,36 @@ export class GameHud {
       btn.addEventListener('pointercancel', release);
       btn.addEventListener('lostpointercapture', release);
     }
+  }
+
+  private bindAdaptiveKeyHints(): void {
+    const root = document.documentElement;
+    const setSource = (src: 'keyboard' | 'pointer' | 'touch') => {
+      if (root.dataset.inputSource !== src) root.dataset.inputSource = src;
+    };
+    const codeToAction: Record<string, string> = {
+      Escape: 'pause',
+      KeyR: 'recover',
+      KeyH: 'siren',
+      KeyE: 'horn',
+      KeyC: 'switchView',
+      KeyQ: 'cycleItem',
+      KeyF: 'useItem',
+    };
+    window.addEventListener('keydown', e => {
+      if (e.repeat || (!e.isTrusted && root.dataset.inputSource === 'gamepad')) return;
+      setSource('keyboard');
+      const action = codeToAction[e.code];
+      if (!action || this.lastStoreSnap.home || this.lastStoreSnap.paused || this.lastStoreSnap.result) return;
+      const next = (this.kbdUsage.get(action) ?? 0) + 1;
+      this.kbdUsage.set(action, next);
+      if (next >= 3) {
+        document.querySelectorAll<HTMLElement>(`.hud-kbd[data-kbd-action="${action}"]`).forEach(el => el.classList.add('is-faded'));
+      }
+    }, { passive: true });
+    window.addEventListener('pointerdown', e => {
+      setSource(e.pointerType === 'touch' ? 'touch' : 'pointer');
+    }, { passive: true });
   }
 
   private injectIcons(): void {

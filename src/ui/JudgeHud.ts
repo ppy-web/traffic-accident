@@ -1,6 +1,7 @@
 import { nextExit, type AppCommands, type HudSnapshot, type ItemKind } from '../app/UIStore';
 import type { I18n } from '../platform/i18n/I18n';
 import { element } from './ReviewScreens';
+import { RollingNumber } from './RollingNumber';
 import './styles/judge.css';
 
 const icons: Record<ItemKind, string> = {
@@ -39,7 +40,16 @@ export class JudgeHud {
   private readonly mission = element('mission-badge');
   private readonly pursuit = element('pursuit-notice');
   private readonly ramp = element('ramp-notice');
+  private readonly edgeLeft = document.getElementById('target-offscreen-left');
+  private readonly edgeRight = document.getElementById('target-offscreen-right');
   private skipped = '';
+  private readonly picked = element('item-picked');
+  private readonly counts = [0,0,0];
+  private readonly bounty = new RollingNumber();
+  private readonly amount = document.createElement('b');
+  private lastTime = -1;
+  private missionUntil = 0;
+  private pickedUntil = 0;
 
   constructor(private readonly i18n: I18n, commands: AppCommands) {
     this.slots.forEach((slot, i) => slot.onclick = () => commands.selectItem(i));
@@ -62,22 +72,48 @@ export class JudgeHud {
     rack.hidden = !c || s.gameMode !== 'arcade' || s.home || (!!s.result && !s.replay);
     if (!c || rack.hidden) {
       this.skipped = '';
+      this.picked.hidden = true;
+      this.lastTime = -1;
+      this.bounty.reset();
       this.mission.hidden = this.banner.hidden = this.pursuit.hidden = this.ramp.hidden = true;
+      if (this.edgeLeft) this.edgeLeft.hidden = true;
+      if (this.edgeRight) this.edgeRight.hidden = true;
       return;
+    }
+    const reset = this.lastTime < 0 || s.simTime < this.lastTime || s.simTime-this.lastTime > 1;
+    this.lastTime = s.simTime;
+    if (reset) {
+      this.pickedUntil = 0;
+      this.missionUntil = s.simTime+3;
     }
     const m = c.mission;
     const done = m?.completedAt !== undefined;
     this.mission.hidden = !m || (done && s.simTime - m.completedAt! > 3);
-    if (m && !this.mission.hidden) {
+    if (m) {
       const text = done ? '★ ' + this.i18n.t('missionDone')
         : '◇ ' + this.i18n.t('mission-' + m.kind) + '  ' + m.progress + '/' + m.goal;
-      if (this.mission.textContent !== text) this.mission.textContent = text;
+      if (this.mission.textContent !== text) {
+        this.mission.textContent = text;
+        this.missionUntil = s.simTime+3;
+      }
+      if (!done) this.mission.hidden = s.simTime > this.missionUntil;
       this.mission.classList.toggle('earned', done);
     }
     this.slots.forEach((slot, i) => {
       const item = c.slots[i];
       const label = item ? `${this.i18n.t('judgeItem-' + item.kind)} ×${item.count}` : this.i18n.t('judgeSlotEmpty');
       const selected = i === c.selected;
+      const delta = (item?.count ?? 0)-this.counts[i]!;
+      this.counts[i] = item?.count ?? 0;
+      if (!reset && item && delta > 0 && !s.replay) {
+        this.picked.textContent = '◆ '+this.i18n.t('judgeItem-'+item.kind)+' +'+delta;
+        this.pickedUntil = s.simTime+2;
+      }
+      const shield = item?.kind === 'juggernaut' ? (c.shieldSec ?? 0)/5 : 0;
+      const supply = c.pit && c.pit.servicedAt === undefined ? c.pit.elapsed : 0;
+      const cooldown = shield || (supply > 0 && supply < 1 ? 1-supply : 0);
+      slot.classList.toggle('cooling',cooldown>0);
+      if (cooldown) slot.style.setProperty('--cooling',cooldown.toFixed(2)+'turn');
       if (slot.title !== label) {
         slot.title = label;
         slot.setAttribute('aria-label', label);
@@ -87,6 +123,7 @@ export class JudgeHud {
       }
       if (slot.getAttribute('aria-pressed') !== String(selected)) slot.setAttribute('aria-pressed', String(selected));
     });
+    this.picked.hidden = s.replay || s.simTime >= this.pickedUntil;
     const item = c.slots[c.selected];
     const shield = c.shieldSec ?? 0;
     rack.classList.toggle('shielded', shield > 0);
@@ -100,13 +137,28 @@ export class JudgeHud {
       this.banner.dataset.event = p.id;
       this.banner.classList.toggle('quiet', s.reducedMotion);
     }
+    this.pursuit.classList.toggle('boss',!!p?.boss);
+    this.pursuit.classList.toggle('truck',p?.kind==='truck');
     if (!p || p.end !== null) {
+      this.bounty.reset();
       notice(this.pursuit, p?.status === 'escaped' ? this.i18n.t('targetEscaped') : '', 0);
+      if (this.edgeLeft) this.edgeLeft.hidden = true;
+      if (this.edgeRight) this.edgeRight.hidden = true;
     } else {
       const gap = s.targetGap ?? 0;
-      const headline = this.i18n.t('targetWanted', { kind: this.i18n.t('target-' + (p.boss ?? p.kind)), bounty: p.bounty });
+      const headline = this.i18n.t('targetWanted', { kind: this.i18n.t('target-' + (p.boss ?? p.kind)), bounty: '#' });
       const detail = p.counter ? this.i18n.t('counter-' + p.counter) : (gap < 0 ? '▼ ' : '▲ ') + Math.abs(gap) + ' m';
-      notice(this.pursuit, headline + '  ·  ' + detail + '  ·  ' + Math.ceil(p.hp) + ' HP', p.hp / p.maxHp);
+      const [prefix,suffix] = headline.split('#');
+      const message = (suffix ?? '')+' · '+detail+' · '+Math.ceil(p.hp)+' HP';
+      const label = this.pursuit.firstElementChild!;
+      if (label.childNodes.length!==3 || label.firstChild?.textContent!==prefix) {
+        label.replaceChildren(prefix ?? '',this.amount,message);
+      } else if (label.lastChild?.textContent!==message) label.lastChild!.textContent = message;
+      this.bounty.show(this.amount,p.bounty,s.reducedMotion || s.replay,this.i18n.current);
+      this.pursuit.hidden = false;
+      this.pursuit.style.setProperty('--portion',String(Math.max(0,p.hp/p.maxHp)));
+      if (this.edgeLeft) this.edgeLeft.hidden = s.targetOffscreen !== 'left';
+      if (this.edgeRight) this.edgeRight.hidden = s.targetOffscreen !== 'right';
     }
 
     const meters = s.distanceKm * 1000;

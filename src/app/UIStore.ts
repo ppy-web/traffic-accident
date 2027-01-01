@@ -10,6 +10,7 @@ export type { ArcadePersona, ArcadeStats, GameMode, Incident, PoliceAlertState, 
 export type CameraMode = 'chase' | 'cockpit';
 export type QualityTier = 'Q3' | 'Q2' | 'Q1' | 'Q0';
 export type ModelMode = 'glb' | 'fallback';
+export type MirrorMode = 'always' | 'smart' | 'center';
 
 export { nextExit, stageAt } from '../core/world/StageTimeline';
 export type { ItemKind } from '../core/combat/CombatSystem';
@@ -30,6 +31,11 @@ export interface HudSnapshot {
   speedKmh: number;
   distanceKm: number;
   damagePct: number;
+  damageZones: { front: number; rear: number; left: number; right: number };
+  targetOffscreen: 'left' | 'right' | null;
+  sideMirrors: { left: boolean; right: boolean };
+  passingEtc: boolean;
+  mirrorMode: MirrorMode;
   cameraMode: CameraMode;
   modelMode: ModelMode;
   glbLoaded: boolean;
@@ -40,6 +46,7 @@ export interface HudSnapshot {
   snapshotKb: number;
   ringMb: number;
   braking: boolean;
+  boost?: boolean;
   vehicle: PlayerVehicle;
   reversing: boolean;
   brakeFailed: boolean;
@@ -113,6 +120,7 @@ export interface AppCommands {
   setGameMode(mode: GameMode): void;
   setVehicle(vehicle: PlayerVehicle): void;
   setSlowMode(value: SlowMode): void;
+  setMirrorMode(value: MirrorMode): void;
   slowmo(): void;
   recoverVehicle(): void;
   toggleSiren(): void;
@@ -134,6 +142,11 @@ export class UIStore {
     speedKmh: 80,
     distanceKm: 0,
     damagePct: 0,
+    damageZones: { front: 0, rear: 0, left: 0, right: 0 },
+    targetOffscreen: null,
+    sideMirrors: { left: false, right: false },
+    passingEtc: false,
+    mirrorMode: 'smart',
     cameraMode: 'chase',
     modelMode: 'fallback',
     glbLoaded: false,

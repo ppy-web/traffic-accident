@@ -127,6 +127,7 @@ npm run preview
 | `npm run test:garage` | 四车预览、SU7 全色板、警用涂装、连戳奶蛙、试色保存、上下车与镜头过渡、出口和重撞自动结算、取消整备、战绩卡与日赛锁车 |
 | `npm run test:garage -- --assets` | 桌面按需加载、乱序请求、损坏模型与重试、画质切换、十轮资源回收 |
 | `npm run test:vehicle-profile` | 四款车 × 两种精度 × 两个机位，记录 GLB 大小、调用、三角面和 CPU/GPU 耗时，保存 16 张对照图 |
+| `npm run test:scene-profile` | 1080p 冻结机位，单独切换远景、路侧、动态景物、草片和侧镜，交替采样 32 对 GPU 耗时 |
 | `npm run test:visual` | 独立 benchmark 构建，种子 5 的 12 个固定机位和新旧对照，输出到 `output/qa/visual/` |
 | `npm run test:visual -- --route` | 另拍 0–30 km 每 500 m 的 61 个机位，比较排除 HUD 后的相邻画面 |
 | `npm run test:judge` | 拾取道具、追击逮捕、匝道结算和重试 |

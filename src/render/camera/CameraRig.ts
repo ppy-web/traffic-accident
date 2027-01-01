@@ -22,6 +22,7 @@ export class CameraRig {
   private readonly tmpOffset = new THREE.Vector3();
   private initialized = false;
   private demo = 1;
+  private demoOrbit = 0;
   private reverse = 0;
   private readonly highlightOffset = new THREE.Vector3();
   private readonly highlightView = new THREE.Quaternion();
@@ -171,7 +172,14 @@ export class CameraRig {
     this.reverse = THREE.MathUtils.damp(this.reverse, reversing && !home ? 1 : 0, 5, dt);
     const demo = this.demo;
     const reverse = this.reverse * (reducedMotion ? .72 : 1);
-    const angle = demo * (portrait ? 0.205 : 0.54);
+    // U5: 首页展车 20s 缓慢环绕（减弱动效模式固定构图），同时保持右侧 60% 展车视觉焦点
+    if (home && !reducedMotion) {
+      this.demoOrbit = (this.demoOrbit + dt * ((Math.PI * 2) / 20)) % (Math.PI * 2);
+    } else if (!home) {
+      this.demoOrbit = 0;
+    }
+    const orbitSwing = home && !reducedMotion ? Math.sin(this.demoOrbit) * (portrait ? 0.14 : 0.28) : 0;
+    const angle = demo * ((portrait ? 0.205 : 0.58) + orbitSwing);
     const truck = spec.id === 'heavy-truck';
     const mpv = spec.id === 'v800';
     const extraRoom = mpv ? (portrait ? 1.58 : 2.84) : (spec.chassisSize.length - 4.4) * 1.22;
@@ -181,7 +189,7 @@ export class CameraRig {
     this.tmpOffset.set(
       spec.chaseCameraOffset.x + Math.sin(angle)*radius,
       THREE.MathUtils.lerp(spec.chaseCameraOffset.y - 0.23 + speedRatio * 0.16 - hyperRatio * 0.14 + reverse * 4.2,
-        truck ? 3.37 : mpv ? 1.82 : 1.56, demo),
+        (truck ? 3.37 : mpv ? 1.82 : 1.56) + (home && !reducedMotion ? Math.cos(this.demoOrbit) * 0.12 : 0), demo),
       Math.cos(angle)*radius,
     );
     this.tmpOffset.applyQuaternion(carRoot.quaternion);
@@ -201,6 +209,12 @@ export class CameraRig {
     this.chaseLook.set(-Math.sin(angle)*ahead,
       THREE.MathUtils.lerp(truck ? -.65 : portrait ? -.76 : -.28, (portrait ? 1.35 : 1.08) + demoRise, demo),
       -Math.cos(angle)*ahead);
+    if (camera.aspect >= 1.32 && typeof window !== 'undefined' &&
+        (window.innerWidth >= 960 && window.innerHeight >= 600 || window.innerHeight <= 550)) {
+      const shift = demo * Math.min(2.65, camera.aspect*1.26) * (truck ? 1.36 : 1);
+      this.chaseLook.x -= Math.cos(angle)*shift;
+      this.chaseLook.z += Math.sin(angle)*shift;
+    }
     this.chaseLook.applyQuaternion(carRoot.quaternion).add(carRoot.position);
 
     // 第一人称驾驶舱目标位置与观察点

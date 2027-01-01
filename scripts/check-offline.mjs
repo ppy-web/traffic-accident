@@ -84,7 +84,7 @@ const notices = {
   'project-internal': 'licenses/ASSETS.md',
   'user-provided': 'licenses/ASSETS.md',
 };
-const required = ['licenses/three-MIT.txt','licenses/xviewer-MIT.txt',...Object.values(notices)];
+const required = ['licenses/three-MIT.txt','licenses/xviewer-MIT.txt','licenses/NotoSansSC-OFL.txt',...Object.values(notices)];
 for (const file of new Set(required)) {
   if (!fs.statSync(path.join(distDir,file),{throwIfNoEntry:false})?.size) throw Error('Missing notice: ' + file);
 }

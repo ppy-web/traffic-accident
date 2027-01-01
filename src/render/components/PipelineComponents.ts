@@ -21,6 +21,9 @@ import type { Simulation, SimReadonlyState } from '../../core/Simulation';
 import type { InputSystem, UnifiedInputFrame } from '../../platform/input/InputSystem';
 import type { GamepadHaptics } from '../../platform/input/GamepadHaptics';
 import type { GamepadUiNavigator } from '../../platform/input/GamepadUiNavigator';
+import type { I18n } from '../../platform/i18n/I18n';
+import { nearestPit } from '../../core/world/PitStopTimeline';
+import { nextExit } from '../../core/world/StageTimeline';
 import { weatherAt, type Weather } from '../../core/world/WeatherTimeline';
 import type { CameraRig } from '../camera/CameraRig';
 import type { MirrorSystem } from '../mirrors/MirrorSystem';
@@ -41,6 +44,7 @@ export interface PipelineContext {
   mirrors: MirrorSystem;
   quality: QualityManager;
   uiStore: UIStore;
+  i18n?: I18n;
   updateLighting: (s: number, speedKmh: number, exposureBoost: number, weather: Weather, time: number, showroom: boolean) => void;
   latestInput: UnifiedInputFrame;
   latestSimState: SimReadonlyState;
@@ -88,6 +92,9 @@ export class InputComponent extends Component {
     this.ctx.latestInput = frame;
 
     const nav = this.ctx.input.latestGamepadNav;
+    if (nav.anyActivity && document.documentElement.dataset.inputSource !== 'gamepad') {
+      document.documentElement.dataset.inputSource = 'gamepad';
+    }
     if (nav.anyActivity && !this.padActive) this.ctx.onGamepadActivity?.();
     this.padActive = nav.anyActivity;
     this.ctx.gamepadNav?.update(nav, uiActive, dt);
@@ -152,11 +159,14 @@ export class PresenterComponent extends Component {
   order = 30;
   private readonly ctx: PipelineContext;
   private hudTimer = 0;
+  private leftMirrorHold = 0;
+  private rightMirrorHold = 0;
   private readonly pristine = cleanCar();
   private readonly appearance = cleanCar();
   private parked?: { preview: GaragePreview; pose: VehiclePose };
   private readonly guides = new THREE.Group();
   private readonly combat = new CombatView();
+  private readonly targetClip = new THREE.Vector4();
   private readonly weatherFx = new WeatherFx();
   private readonly lights = new NightLights();
   private readonly effects = new CollisionEffects();
@@ -276,6 +286,35 @@ export class PresenterComponent extends Component {
     const shelter = shelterAt(carS);
     const tier = this.ctx.quality.preset.tier;
     this.ctx.roadView.setWeather(weather,car.root,state.originOffsetZ,tier !== 'Q0');
+    // S6 动态生命层（高铁/风机/飞鸟/航空灯/城市光带）
+    this.ctx.roadView.dynamicLife.setReducedMotion(screen.reducedMotion);
+    this.ctx.roadView.dynamicLife.setLowDetail(tier === 'Q0');
+    this.ctx.roadView.dynamicLife.update(signalTime, carS, carZ, state.originOffsetZ, weather, shelter > 0.35);
+    // S4 LED 可变情报板动态文案
+    const tr = (key: string, params?: Record<string, string | number>) => this.ctx.i18n?.t(key, params) ?? key;
+    const distM = state.distanceMeters;
+    const nextPitM = nearestPit(distM) - distM;
+    const nextExitM = nextExit(distM);
+    const liveTarget = state.combat?.pursuit?.end === null
+      ? state.traffic.find(c => c.id === state.combat!.pursuit!.targetId)
+      : undefined;
+    const targetGap = liveTarget ? liveTarget.s - playerS : undefined;
+    const round50 = (m: number) => Math.max(50, Math.round(m / 50) * 50);
+    if (targetGap !== undefined && targetGap > 0) {
+      this.ctx.roadView.setVmsMessage(tr('vmsPursuit', { meters: round50(targetGap) }), '#ff5252');
+    } else if (state.combat && nextPitM > 0 && nextPitM <= 1000 && state.combat.pit?.servicedAt === undefined) {
+      this.ctx.roadView.setVmsMessage(tr('vmsPit', { meters: round50(nextPitM) }), '#4ade80');
+    } else if (nextExitM !== null && nextExitM - distM <= 800 && state.mode === 'arcade') {
+      this.ctx.roadView.setVmsMessage(tr('vmsExit', { meters: round50(nextExitM - distM) }), '#fbbf24');
+    } else if (weather.rain > 0.2) {
+      this.ctx.roadView.setVmsMessage(tr('vmsRain'), '#38bdf8');
+    } else if (weather.aurora > 0.3) {
+      this.ctx.roadView.setVmsMessage(tr('vmsAurora'), '#2dd4bf');
+    } else if (weather.dusk > 0.3) {
+      this.ctx.roadView.setVmsMessage(tr('vmsDusk'), '#fb923c');
+    } else {
+      this.ctx.roadView.setVmsMessage(tr('vmsDefault'), '#ffb020');
+    }
     this.ctx.trafficView.update(
       state.traffic,
       state.originOffsetZ,
@@ -288,7 +327,7 @@ export class PresenterComponent extends Component {
       state.roadHazards,
       weather.night,
       state.vehicle,
-      !!state.pose.reversing,
+      !!state.pose.reversing || screen.home || screen.highlight || state.flipped || Math.abs(car.root.quaternion.y) > .35,
       shelterAt,
     );
     const contacts = this.ctx.trafficView.contacts;
@@ -315,10 +354,54 @@ export class PresenterComponent extends Component {
     this.hudTimer += dt;
     const speedRounded = Math.round(state.pose.speedKmh);
     const rearTruckHonking = state.traffic.some(c => !!c.honking && !c.smashed);
+    // U4 情境后视镜：邻道 30m 内后车、变道转向或后方险情/追击触发 1.5s 侧镜滑入
+    const steerMag = this.ctx.latestInput.controls.steer;
+    const pxMirror = state.pose.position.x;
+    let nearLeft = steerMag < -0.15 || rearTruckHonking;
+    let nearRight = steerMag > 0.15 || rearTruckHonking;
+    for (let i = 0; i < state.traffic.length; i++) {
+      const c = state.traffic[i]!;
+      if (c.smashed) continue;
+      const behind = playerS - c.s;
+      if (behind <= 0 || behind > 30 || c.direction < 0) continue;
+      const dx = c.x - pxMirror;
+      if (dx < -1.2 && dx > -5.5) nearLeft = true;
+      else if (dx > 1.2 && dx < 5.5) nearRight = true;
+    }
+    if (state.activeIncidents.some(inc=>inc.type === 'rearTruck') || state.policeAlert.status === 'wanted') {
+      nearLeft = nearRight = true;
+    }
+    if (screen.home || screen.result && !screen.replay) {
+      this.leftMirrorHold = this.rightMirrorHold = 0;
+    } else if (!screen.paused) {
+      if (screen.replay && (state.simTime < screen.simTime || state.simTime-screen.simTime > .5)) {
+        this.leftMirrorHold = this.rightMirrorHold = 0;
+      }
+      this.leftMirrorHold = nearLeft ? 1.5 : Math.max(0, this.leftMirrorHold - dt);
+      this.rightMirrorHold = nearRight ? 1.5 : Math.max(0, this.rightMirrorHold - dt);
+    }
+    const mirrorMode = screen.mirrorMode;
+    const sideLeft = mirrorMode === 'always' || (mirrorMode === 'smart' && this.leftMirrorHold > 0);
+    const sideRight = mirrorMode === 'always' || (mirrorMode === 'smart' && this.rightMirrorHold > 0);
+    this.ctx.mirrors.setChannelVisibility(sideLeft, sideRight);
+    const mirrorChanged = sideLeft !== screen.sideMirrors.left || sideRight !== screen.sideMirrors.right;
+
+    // U3 通缉目标画面外方向提示
+    let targetOffscreen: 'left' | 'right' | null = null;
+    if (liveTarget) {
+      const camera = this.viewer.camera;
+      const clip = this.targetClip.set(liveTarget.x, 1, state.originOffsetZ-liveTarget.s, 1)
+        .applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix);
+      if (clip.w <= 0 || Math.abs(clip.x) > clip.w || Math.abs(clip.y) > clip.w || Math.abs(clip.z) > clip.w) {
+        targetOffscreen = clip.x < 0 ? 'left' : 'right';
+      }
+    }
+
     const adaptChanged = Math.abs(darkAdapt - screen.darkAdapt) > 0.015 || Math.abs(glareAdapt - screen.glareAdapt) > 0.015 ||
       (darkAdapt === 0 && screen.darkAdapt !== 0) || (glareAdapt === 0 && screen.glareAdapt !== 0);
     const shouldPushHud =
-      speedRounded !== this.ctx.uiStore.snapshot.speedKmh || this.hudTimer >= 0.1 || adaptChanged ||
+      speedRounded !== this.ctx.uiStore.snapshot.speedKmh || this.hudTimer >= 0.1 || adaptChanged || mirrorChanged ||
+      screen.targetOffscreen !== targetOffscreen ||
       screen.horn !== activeHorn ||
       screen.reversing !== !!state.pose.reversing || screen.brakeFailed !== !!state.pose.brakeFailed ||
       screen.nailPunctured !== !!state.pose.nailPunctured || screen.tireBlowout !== !!state.pose.tireBlowout ||
@@ -334,18 +417,22 @@ export class PresenterComponent extends Component {
     if (shouldPushHud) {
       if (this.hudTimer >= 0.1) this.hudTimer = 0;
       this.ctx.uiStore.patch({
-        speedKmh: speedRounded,
         glbLoaded: car.isGlbLoaded && this.ctx.trafficLoaded,
-        damagePct: Math.round(state.damagePct), incident: state.incident,
+        modelMode: car.currentMode,
+        speedKmh: speedRounded,
+        damagePct: Math.round(state.damagePct),
+        damageZones: { ...state.damage },
+        targetOffscreen,
+        sideMirrors: { left: sideLeft, right: sideRight },
+        passingEtc: this.ctx.roadView.passingEtc && !state.pose.reversing,
+        incident: state.incident,
         activeIncidents: state.activeIncidents,
         slowRemaining: state.slowRemaining, timeScale: state.timeScale,
         biome: state.biome, avoidedCount: state.avoidedCount,
         arcade: state.arcade,
         combat: state.combat,
         rampMeters: state.rampMeters,
-        targetGap: state.combat?.pursuit
-          ? Math.round((state.traffic.find(c => c.id === state.combat!.pursuit!.targetId)?.s ?? playerS) - playerS)
-          : undefined,
+        targetGap: targetGap === undefined ? undefined : Math.round(targetGap),
         simTime: state.simTime,
         gapMeters: (() => {
           const s = state.originOffsetZ - state.pose.position.z;
@@ -366,6 +453,7 @@ export class PresenterComponent extends Component {
         })(),
         distanceKm: state.distanceMeters / 1000,
         braking: state.pose.braking,
+        boost: !screen.replay && !!this.ctx.latestInput.controls.boost,
         reversing: !!state.pose.reversing,
         brakeFailed: !!state.pose.brakeFailed,
         nailPunctured: !!state.pose.nailPunctured,

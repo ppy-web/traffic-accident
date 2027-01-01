@@ -13,6 +13,17 @@
   display: block;
 }
 
+/* S2 速度感边缘暗角（CSS 径向渐变，零 GPU 片元开销） */
+#speed-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 52%, rgba(4, 10, 16, 0.88) 100%);
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+
 /* I 险情：进隧道暗适应黑洞效应与出隧道强光闪眼覆盖层（位于 HUD 下方，不遮挡操作与预警） */
 #vision-adapt {
   position: absolute;
@@ -180,20 +191,34 @@
   color: #ffd94a;
 }
 
-/* ================= HUD 顶层容器 ================= */
+/* ================= HUD 顶层容器（U2 降噪重排） ================= */
 .hud-layer {
   position: absolute;
   inset: 0;
   z-index: 10;
   pointer-events: none;
   padding:
-    max(16px, env(safe-area-inset-top))
-    max(20px, env(safe-area-inset-right))
-    max(18px, env(safe-area-inset-bottom))
-    max(20px, env(safe-area-inset-left));
+    max(14px, env(safe-area-inset-top))
+    max(18px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom))
+    max(18px, env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+}
+
+/* U2 底部 18% 渐变托底，替代杂乱信息框 */
+.hud-layer::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 20%;
+  min-height: 128px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent 0%, rgba(7, 14, 21, 0.56) 100%);
+  z-index: -1;
 }
 
 .hud-top-row {
@@ -207,7 +232,7 @@
 .hud-top-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
@@ -215,28 +240,53 @@
   justify-content: flex-end;
 }
 
+/* U2 顶部系统按钮：极简图标化、低不透明度、圆角容器 */
 .hud-btn {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  justify-content: center;
+  gap: 5px;
+  min-width: 36px;
   height: 36px;
-  padding: 0 13px;
+  padding: 0 9px;
   border: none;
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
   color: var(--ink-white);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 600;
+  opacity: 0.64;
+  clip-path: none;
   cursor: pointer;
-  transition: background 0.15s ease, transform 0.1s ease;
+  transition: opacity var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 
-.hud-btn:hover {
-  background: rgba(246, 251, 255, 0.24);
+.hud-btn::after {
+  display: none;
+}
+
+.hud-btn:hover,
+.hud-btn:focus-visible,
+.hud-btn.is-on,
+.hud-btn.is-pressed,
+.hud-btn.is-alert {
+  opacity: 1;
+  background: rgba(24, 38, 52, 0.78);
 }
 
 .hud-btn:active {
-  transform: scale(0.97);
+  transform: scale(0.96);
+}
+
+.hud-btn-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 @keyframes recoverAlertPulse {
@@ -286,8 +336,8 @@
 }
 
 .hud-btn svg {
-  width: 15px;
-  height: 15px;
+  width: 18px;
+  height: 18px;
   flex-shrink: 0;
 }
 
@@ -295,75 +345,85 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 22px;
-  height: 19px;
-  padding: 0 5px;
+  min-width: 19px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 3px;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10px;
   color: var(--accent-yellow);
-  background: rgba(16, 25, 31, 0.65);
+  background: rgba(10, 18, 26, 0.72);
   border: 1px solid rgba(245, 217, 78, 0.35);
 }
 
-/* ================= 三面实时后视镜框（透明洞口，WebGL 在下方直接裁切绘制） ================= */
+/* ================= 三面实时后视镜框（U2 细圆角车内镜 + U4 情境滑入） ================= */
 .mirror-frame {
   position: relative;
   background: transparent;
-  border: 2px solid #19242be0;
-  border-radius: 10px;
+  border: 1.5px solid rgba(20, 30, 38, 0.88);
+  border-radius: var(--radius-md);
   box-shadow:
-    0 0 0 1px #d2e2ed73,
-    inset 0 1px 5px #0c151c99,
-    0 4px 15px #0b16264d;
+    0 0 0 1px rgba(210, 226, 237, 0.28),
+    inset 0 1px 4px rgba(10, 18, 26, 0.6),
+    0 4px 14px rgba(6, 14, 24, 0.38);
   pointer-events: none;
+  transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out);
 }
 
 .mirror-center {
-  width: min(300px, 24vw);
-  height: 84px;
+  width: min(296px, 24vw);
+  height: 80px;
+  border-radius: 12px;
 }
 
 @keyframes mirrorDangerPulse {
   0%, 100% {
-    border-color: #ff453a;
+    border-color: var(--danger);
     box-shadow: 0 0 0 2px rgba(255, 69, 58, 0.72), 0 0 20px rgba(255, 69, 58, 0.55);
   }
   50% {
-    border-color: #ffd94a;
+    border-color: var(--accent-yellow);
     box-shadow: 0 0 0 3px rgba(255, 217, 74, 0.85), 0 0 28px rgba(255, 69, 58, 0.8);
   }
 }
 
-.mirror-center.is-danger {
+.mirror-center.is-danger,
+.mirror-side.is-danger {
   animation: mirrorDangerPulse 0.55s ease-in-out infinite;
 }
 
 .side-mirrors-row {
   position: absolute;
-  top: 138px;
-  left: max(20px, env(safe-area-inset-left));
-  right: max(20px, env(safe-area-inset-right));
+  top: 132px;
+  left: max(18px, env(safe-area-inset-left));
+  right: max(18px, env(safe-area-inset-right));
   display: flex;
   justify-content: space-between;
   pointer-events: none;
 }
 
 .mirror-side {
-  width: min(198px, 16vw);
-  height: 92px;
+  width: min(192px, 15.5vw);
+  height: 88px;
 }
 
+.mirror-side.is-stowed {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+#mirror-left.is-stowed {
+  transform: translateX(-6px);
+}
+
+#mirror-right.is-stowed {
+  transform: translateX(6px);
+}
+
+/* U2 去掉后视镜常驻文字标签，保持画面干净 */
 .mirror-tag {
-  position: absolute;
-  left: 7px;
-  bottom: 5px;
-  border-radius: 4px;
-  padding: 1px 6px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--ink-white);
-  background: rgba(16, 25, 31, 0.62);
-  letter-spacing: 0.04em;
+  display: none;
 }
 
 .fallback-banner {
@@ -401,14 +461,24 @@
   gap: 10px;
 }
 
+/* U2 无底 HUD：去切角框，靠大字号与阴影在底部渐变上建立层级 */
 .hud-speed-box {
-  min-width: 176px;
-  padding: 8px 18px 10px;
+  min-width: 164px;
+  padding: 4px 10px 6px;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  border-bottom: 3px solid var(--accent-yellow);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  background: var(--surface-0);
+  clip-path: none;
+  text-shadow: var(--hud-text-shadow);
+  border-bottom: 2px solid var(--accent-yellow);
+  transition: border-color var(--dur-base) var(--ease-out);
+}
+
+.hud-speed-box::after,
+.hud-dist-box::after,
+.hud-damage-box::after {
+  display: none;
 }
 
 .hud-speed-main {
@@ -514,12 +584,16 @@
 }
 
 .hud-damage-box {
-  min-width: 168px;
-  padding: 9px 14px;
+  min-width: 148px;
+  padding: 4px 8px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+  gap: 5px;
+  background: var(--surface-0);
+  clip-path: none;
+  text-shadow: var(--hud-text-shadow);
+  border-radius: var(--radius-sm);
+  transition: box-shadow var(--dur-base) var(--ease-out);
 }
 
 @keyframes damageCriticalPulse {
@@ -535,42 +609,47 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  font-size: 12px;
+  gap: 10px;
+  font-size: var(--fs-xs);
+  color: var(--ink-muted);
 }
 
 .hud-damage-val {
   font-family: var(--font-display);
   font-style: italic;
   font-weight: 700;
-  font-size: 18px;
+  font-size: var(--fs-lg);
   color: var(--accent-green);
 }
 
 .hud-bar-track {
   height: 4px;
-  background: rgba(246, 251, 255, 0.16);
+  border-radius: 2px;
+  background: rgba(246, 251, 255, 0.18);
   overflow: hidden;
 }
 
 .hud-bar-fill {
   height: 100%;
   width: 0%;
-  background: var(--accent-red);
+  background: var(--danger);
 }
 
 .hud-dist-box {
-  padding: 9px 14px;
+  padding: 4px 8px;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--ink-muted);
+  background: var(--surface-0);
+  clip-path: none;
+  text-shadow: var(--hud-text-shadow);
 }
 
 .hud-dist-val {
   font-family: var(--font-display);
-  font-size: 18px;
+  font-size: var(--fs-lg);
   font-weight: 700;
   color: var(--ink-white);
   white-space: nowrap;
@@ -761,4 +840,192 @@
     min-width: 104px;
     padding: 6px 10px;
   }
+}
+
+/* ================= U3 核心组件重做：270° 弧形速度表、四面车损剪影、1D 路线条 ================= */
+.speed-arc-wrap {
+  position: relative;
+  width: 124px;
+  height: 110px;
+  display: grid;
+  place-items: center;
+}
+
+.speed-arc-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.55));
+}
+
+.speed-arc-track {
+  stroke: rgba(244, 249, 252, 0.16);
+}
+
+.speed-arc-fill {
+  transition: stroke-dashoffset 80ms linear;
+}
+
+.speed-arc-wrap .hud-speed-main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  margin-top: 6px;
+}
+
+.speed-arc-wrap .hud-speed-val {
+  font-size: 46px;
+  line-height: 0.94;
+}
+
+.speed-arc-wrap .hud-speed-unit {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* 四面俯视车体损伤剪影 */
+.hud-damage-box {
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+}
+
+.hud-damage-info {
+  flex: 1 1 auto;
+  min-width: 84px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.car-damage-svg {
+  width: 24px;
+  height: 44px;
+  flex: 0 0 auto;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.5));
+}
+
+.car-damage-svg .dmg-zone {
+  stroke: rgba(244, 249, 252, 0.32);
+  transition: stroke var(--dur-base) var(--ease-out);
+}
+
+.car-damage-svg .dmg-zone.dmg-warn {
+  stroke: #f5d94e;
+}
+
+.car-damage-svg .dmg-zone.dmg-crit {
+  stroke: var(--danger);
+}
+
+@keyframes dmgZoneHit {
+  0% { stroke: #ffffff; stroke-width: 5.5; }
+  45% { stroke: var(--danger); stroke-width: 4.5; }
+  100% { stroke-width: 3.6; }
+}
+
+.car-damage-svg .dmg-zone.is-hit {
+  animation: dmgZoneHit 0.6s var(--ease-out);
+}
+
+/* 1D 极简路线进度条 */
+.route-progress {
+  position: relative;
+  width: 100%;
+  min-width: 108px;
+  height: 4px;
+  margin-top: 3px;
+  border-radius: 2px;
+  background: rgba(244, 249, 252, 0.16);
+  overflow: visible;
+}
+
+.route-progress-fill {
+  display: block;
+  position: relative;
+  height: 100%;
+  width: 0%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent-cyan), var(--accent-yellow));
+}
+
+.route-dot {
+  position: absolute;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.route-progress-fill::after {
+  position: absolute;
+  content: '';
+  right: -3px;
+  top: 5px;
+  border-inline: 3px solid transparent;
+  border-bottom: 4px solid white;
+}
+.route-dot.exit {
+  left: 100%;
+  border-radius: 1px;
+  width: 5px;
+  height: 9px;
+  background: repeating-conic-gradient(white 0 25%, #20323a 0 50%) 0 0 / 5px 5px;
+}
+.route-dot.pit {
+  background: #4ade80;
+  box-shadow: 0 0 6px rgba(74, 222, 128, 0.8);
+}
+
+.route-dot.target {
+  top: -2px;
+  background: var(--danger);
+  box-shadow: 0 0 8px rgba(255, 71, 87, 0.9);
+}
+
+@media (max-width: 640px) {
+  .speed-arc-wrap {
+    width: 92px;
+    height: 82px;
+  }
+  .speed-arc-wrap .hud-speed-val {
+    font-size: 32px;
+  }
+  .car-damage-svg {
+    width: 18px;
+    height: 34px;
+  }
+}
+
+#power-label {
+  position: absolute;
+  bottom: 4%;
+  color: var(--accent-yellow);
+  font: italic 700 12px/1 var(--font-display);
+  text-shadow: 0 1px 4px #111;
+}
+#power-ticks { color: var(--accent-yellow); }
+#power-label.boosting { color: var(--accent-cyan); }
+html[data-input-source="gamepad"] .hud-layer .hud-kbd {
+  display: inline-flex;
+  font: 700 11px/1.25 var(--font-display);
+  padding: 1px 4px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+}
+html[data-input-source="gamepad"] .hud-layer .hud-kbd:is([data-pad="Y"], [data-pad="B"]) {
+  border-radius: 50%;
+  min-width: 17px;
+}
+html[data-input-source="gamepad"] .hud-layer .hud-kbd[data-pad="B"] { color: #ff8d88; }
+html[data-input-source="gamepad"] .hud-layer.replaying #item-rack .hud-kbd { display: none; }
+html:not([data-input-source="gamepad"]) .hud-layer .pad-chip { display: none; }
+@media (max-width: 540px), (max-height: 550px) {
+  #power-label { font-size: 10px; bottom: -1px; }
 }

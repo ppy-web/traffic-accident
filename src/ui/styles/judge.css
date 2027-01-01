@@ -79,7 +79,7 @@
 }
 #item-rack #touch-item:disabled { color: #c2cdd1; cursor: default; }
 #item-rack button:active:enabled { transform: translateY(2px); }
-#mission-badge {
+#mission-badge, #etc-pass {
   grid-column: 1 / -1;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -89,12 +89,27 @@
   background: #14202ae8;
 }
 #mission-badge.earned { color: #163036; background: #ffdb64; }
-@media (min-width: 821px) and (min-height: 551px) {
-  .drive-notices #mission-badge {
-    position: absolute;
-    right: calc(50% - 50vw + max(20px, env(safe-area-inset-right)));
-    top: calc(max(16px, env(safe-area-inset-top)) + 48px - max(15vh, 112px));
-  }
+#item-picked { background: #062e32e6; color: #82fff2; }
+#etc-pass { background: #0d3538e8; color: #b9f8ec; border-color: var(--accent-cyan); }
+.drive-notices .queued { display: none !important; }
+#pursuit-notice:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: start;
+  background: linear-gradient(105deg,#7d1c2df5,#1b1924ed 70%);
+}
+#pursuit-notice svg { order: -1; width: 42px; flex-shrink: 0; fill: currentColor; }
+#pursuit-notice .target-boss, #pursuit-notice .target-truck, #pursuit-notice.truck .target-car { display: none; }
+#pursuit-notice.truck .target-truck, #pursuit-notice.boss .target-boss { display: block; }
+#pursuit-notice.boss svg { color: #ffd954; }
+#item-rack .item-slot.cooling::before {
+  position: absolute;
+  content: '';
+  inset: 1px;
+  background: conic-gradient(#80ffdc var(--cooling), transparent 0);
+  mask: radial-gradient(closest-side,transparent 83%,black 86% 97%,transparent);
+  pointer-events: none;
 }
 @media (max-height: 550px) and (orientation: landscape) {
   .drive-notices:has(#pursuit-notice:not([hidden]), #hazard-warning:not([hidden])) #mission-badge:not(.earned) {
@@ -171,7 +186,7 @@
 }
 @media (max-width: 540px) and (orientation: portrait) {
   #item-rack { right: 0; }
-  #item-rack #touch-item { margin-left: auto; min-width: 74px; }
+  #item-rack #touch-item { min-width: 68px; max-width: 78px; overflow: hidden; }
   .hud-layer:has(#item-rack:not([hidden])) .slowmo-button {
     right: max(12px, env(safe-area-inset-right));
     bottom: calc(max(12px, env(safe-area-inset-bottom)) + 227px);
@@ -197,6 +212,50 @@
 @media (max-width: 375px) {
   .judge-intro { font-size: 11px; }
   #pursuit-notice { font-size: 11px; padding: 6px; }
+}
+
+/* ================= U3 道具栏卡片动效与通缉目标画面外方向箭头 ================= */
+#item-rack .item-slot {
+  border-radius: var(--radius-sm);
+  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+
+#item-rack .item-slot[aria-pressed=true] {
+  transform: scale(1.1);
+  box-shadow: 0 0 14px rgba(245, 217, 78, 0.48);
+  z-index: 2;
+}
+
+.target-edge-arrow {
+  position: absolute;
+  top: 46%;
+  transform: translateY(-50%);
+  z-index: 7;
+  width: 34px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  background: rgba(156, 22, 34, 0.88);
+  color: #ffe28a;
+  font-size: 18px;
+  font-weight: 900;
+  box-shadow: 0 0 18px rgba(255, 56, 72, 0.65);
+  pointer-events: none;
+  animation: targetEdgePulse 0.8s ease-in-out infinite;
+}
+
+.target-edge-arrow.left {
+  left: max(12px, env(safe-area-inset-left));
+}
+
+.target-edge-arrow.right {
+  right: max(12px, env(safe-area-inset-right));
+}
+
+@keyframes targetEdgePulse {
+  0%, 100% { opacity: 0.72; transform: translateY(-50%) scale(1); }
+  50% { opacity: 1; transform: translateY(-50%) scale(1.1); }
 }
 @media (prefers-reduced-motion: reduce) {
   #capture-banner:not(.quiet) { animation: none; }
