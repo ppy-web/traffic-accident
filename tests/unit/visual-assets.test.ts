@@ -7,7 +7,7 @@ import {
 import { DEFAULT_SEDAN_SPEC, type VehiclePose } from '../../src/core/types';
 import { PLAYER_VEHICLES, wheelCenter, wheelRadiusAt } from '../../src/core/PlayerVehicles';
 import { VEHICLE_KIND_SPECS } from '../../src/core/traffic/VehicleKinds';
-import { BIOME_LENGTH, BIOMES } from '../../src/core/world/BiomeTimeline';
+import { routeBackdropWeights, segmentAt } from '../../src/core/world/RouteScript';
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../../src/core/world/HighwayConfig';
 import { driverSeatTransform, MILK_FROG_HEIGHT } from '../../src/render/views/CarView';
 import { DashboardBobblehead } from '../../src/render/views/DashboardBobblehead';
@@ -639,7 +639,7 @@ describe('道路流式分段', () => {
 
   it('广告按绝对路段稳定随机，长距离可见四种海报', () => {
     const choices = Array.from({length:120}, (_, i) => i)
-      .filter(i => billboardOffset(i % 12) !== null).map(i => billboardVariant(i, 4));
+      .filter(i => billboardOffset(i) !== null).map(i => billboardVariant(i, 4));
     expect(new Set(choices)).toEqual(new Set([0,1,2,3]));
     expect(billboardVariant(13, 4)).toBe(choices[3]);
     expect(billboardVariant(1, 0)).toBe(-1);
@@ -673,11 +673,16 @@ describe('道路流式分段', () => {
   });
 
   it('负里程后视镜、回放跳转和跨周期时地形连续，隧道光照可逆', () => {
-    const cycle = BIOME_LENGTH*BIOMES.length;
-    for (let s=-400;s<=cycle;s+=100) {
-      for (const x of [-93,19,67,120]) expect(terrainHeight(x,s+cycle)).toBeCloseTo(terrainHeight(x,s));
-      expect(tunnelCover(s)).toBeCloseTo(tunnelCover(s-cycle));
+    for (let key = -2; key <= 180; key++) {
+      const s = key * HIGHWAY_SPEC.chunkLength;
+      for (const x of [-93,19,67,120]) expect(terrainHeight(x,s-.001)).toBeCloseTo(terrainHeight(x,s+.001),2);
+      expect(routeBackdropWeights(s-.001).mountain).toBeCloseTo(routeBackdropWeights(s+.001).mountain,4);
+      expect(tunnelCover(s-.001)).toBeCloseTo(tunnelCover(s+.001),3);
+      expect(tunnelCover(s+100)).toBe(+segmentAt(key).hasTunnel);
     }
+    expect(segmentAt(5).isTunnelEntrance).toBe(true);
+    expect(segmentAt(17).hasTunnel).toBe(false);
+    expect(segmentAt(31).isTunnelEntrance).toBe(true);
     expect(tunnelCover(1100)).toBe(1);
     expect(tunnelCover(980)).toBe(0);
     expect(tunnelCover(1000)).toBeGreaterThan(0);

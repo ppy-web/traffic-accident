@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { Simulation } from '../../src/core/Simulation';
 import { RapierAdapter } from '../../src/core/physics/RapierAdapter';
-import { BIOMES } from '../../src/core/world/BiomeTimeline';
+import { routeBiomeAt } from '../../src/core/world/RouteScript';
 import { pilot } from '../support/pilot';
 
 /** 每个种子自然调度三轮，逐一还原快照，制动到练习结束，检查原局记录隔离。 */
@@ -61,20 +61,23 @@ export async function endurance() {
   await sim.init();
   try {
     sim.setSlowMode('off');
-    const biomes = new Set<string>();
+    const biomes = new Set<string>(), landscape = new Set<string>();
     let s = sim.getReadonlyState();
     let peak = 0;
     const budget = s.ringBytes;
-    for (let i = 0; i < 1300 * 60; i++) {
+    for (let i = 0; i < 4300 * 60 && (i < 1300*60 || s.distanceMeters < 32000); i++) {
       sim.setInput(pilot(s));
       s = sim.update(1/60);
       assert(!s.result, 'premature end');
       biomes.add(s.biome);
+      landscape.add(routeBiomeAt(s.originOffsetZ - s.pose.position.z));
       peak = Math.max(peak, s.traffic.length);
       assert(s.traffic.length <= 38 && s.ringBytes === budget);
       assert(s.snapshotCount === s.incidents.length);
     }
-    assert.deepEqual([...biomes], BIOMES);
+    assert(s.distanceMeters >= 32000, 'distance '+s.distanceMeters+' at '+s.simTime);
+    assert.deepEqual([...biomes], ['suburb','mountain','plain']);
+    assert.deepEqual([...landscape], ['suburb','mountain','plain','windhills','watertown','bridge','logistics','plateau']);
     assert(s.originOffsetZ > 10_000 && s.snapshotCount > 60 && peak === 38);
     const saved = sim.endDrive();
     const first = saved.incidents[0]!;
@@ -90,7 +93,7 @@ export async function endurance() {
     } finally { retry.dispose(); }
     assert.equal(sim.getReadonlyState().result,saved);
     const report = { seed: sim.seed, seconds: Math.round(s.simTime), distanceMeters: Math.round(s.distanceMeters),
-      biomes: [...biomes], originOffsetZ: Math.round(s.originOffsetZ), traffic: peak,
+      biomes: [...biomes], landscape: [...landscape], originOffsetZ: Math.round(s.originOffsetZ), traffic: peak,
       incidents: s.incidents.length, avoided: s.avoidedCount, snapshots: s.snapshotCount, physicsSnapshotBytes: s.snapshotBytes,
       replayBufferBytes: s.ringBytes, firstRetry: first.id };
     sim.resetDrive();

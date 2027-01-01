@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import { weatherAt, type Weather } from '../../core/world/WeatherTimeline';
+import { routeBackdropWeights } from '../../core/world/RouteScript';
+import { applyStageGrading, DuskSunFlare, setNeutralGrading } from '../effects/ColorGrading';
+import { Backdrop } from './Backdrop';
 import { stageSky, skyFactors } from './StageSky';
 import { makeDaylight, makeStageMaps } from './Daylight';
 
-const CORE_TEXTURES = ['day-sky','country-light','asphalt','asphalt-normal','embankment','roadside-trees'] as const;
+const CORE_TEXTURES = ['day-sky','country-light','asphalt','asphalt-normal','embankment','roadside-trees','roadside-trees-2'] as const;
 const BILLBOARD_TEXTURES = ['billboard-gx-blue','billboard-gx-red','billboard-tts','billboard-frog-group'] as const;
 export type Landscape = Partial<Record<typeof CORE_TEXTURES[number] | typeof BILLBOARD_TEXTURES[number], THREE.Texture>>;
 export const HIGHWAY_FOG_END = 320;
@@ -275,7 +278,9 @@ export function daylight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, maps
     const scale = (camera as THREE.PerspectiveCamera).far*.99/radius;
     sky.matrixWorld.makeScale(scale,scale,scale).copyPosition(camera.matrixWorld);
   };
-  scene.add(sky);
+  const backdrop = new Backdrop(light);
+  const sunFlare = new DuskSunFlare();
+  scene.add(sky, backdrop.root, sunFlare.root);
   const fog = new THREE.Fog(haze, 53, HIGHWAY_FOG_END);
   scene.fog = fog;
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -310,7 +315,7 @@ export function daylight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, maps
   const skyColors = colors(0xbad8ff, 0xffd6c4, 0x7bafff, 0x7dd6ff);
   const groundColors = colors(0x9c8e7c, 0xd09470, 0x786cb6, 0xa983c9);
   function update(position: THREE.Vector3, cover: number, s: number, speedKmh = 80, maxFar = HIGHWAY_FOG_MAX,
-    weather = weatherAt(0), time = 0, reducedMotion = false) {
+    weather = weatherAt(0), time = 0, reducedMotion = false, showroom = false, camera?: THREE.Camera) {
     const { dusk, night, aurora } = weather;
     light.time.value = reducedMotion ? 0 : time;
     light.wind.value = reducedMotion ? 0 : .055+.04*weather.rain;
@@ -347,7 +352,19 @@ export function daylight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, maps
     const targetFar = Math.min(maxFar, HIGHWAY_FOG_END + speedFactor * (HIGHWAY_FOG_MAX - HIGHWAY_FOG_END));
     fog.far = THREE.MathUtils.lerp(fog.far, targetFar, 0.12);
     fog.near = 53 + speedFactor * 22;
+    backdrop.setVisible(!showroom);
+    if (!showroom) backdrop.update(s, fog.color, routeBackdropWeights(s));
+    if (showroom) setNeutralGrading();
+    else applyStageGrading(weather);
+    if (camera) sunFlare.update(camera, light.sunDir.value, dusk, night, cover, showroom);
   }
   update(new THREE.Vector3(),0,0);
-  return {sun,fog,update,dispose:() => targets.forEach(target => target.dispose())};
+  return {
+    sun, fog, backdrop, sunFlare, update,
+    dispose: () => {
+      targets.forEach(target => target.dispose());
+      backdrop.dispose();
+      sunFlare.dispose();
+    },
+  };
 }

@@ -214,7 +214,8 @@ describe('E / D / K / F / I / J / L · 全部剩余 7 项险情完整闭环', ()
     expect(tunnelAccidentSite(1030, 30)).toBeNull();
     expect(tunnelAccidentSite(1500, 30)).toBeNull();
     expect(tunnelAccidentSite(1900, 30)?.s).toBe(2058);
-    expect(tunnelAccidentSite(3300, 30)?.s).toBe(3456);
+    expect(tunnelAccidentSite(3300, 30)).toBeFalsy();
+    expect(tunnelAccidentSite(6100, 30)?.s).toBe(6256);
   });
 
   it('I · SpeedFx 回放暂停、倒拖与换原点下隧道曝光和擦肩侧推保持一致，且尊重互通遮挡', () => {

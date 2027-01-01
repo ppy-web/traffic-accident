@@ -10,6 +10,7 @@ import { cleanCar, jobProgress, serviceCar } from '../../app/VehicleCare';
 import { wheelCenter } from '../../core/PlayerVehicles';
 import type { VehiclePose } from '../../core/types';
 import type { DriveSession } from '../../app/DriveSession';
+import { setNeutralGrading } from '../effects/ColorGrading';
 import { CollisionEffects } from '../effects/CollisionEffects';
 import { SpeedFx } from '../effects/SpeedFx';
 import { Showroom } from '../views/Showroom';
@@ -489,6 +490,7 @@ export class MirrorComponent extends Component {
     if (!result || result.score === null || highlight || replay || practiceOriginal) {
       throw Error('No scored result');
     }
+    setNeutralGrading();
     return this.showroom.capture(this.viewer.renderer, this.ctx.carView, result);
   }
 
@@ -512,6 +514,7 @@ export class MirrorComponent extends Component {
     const s = this.ctx.uiStore.snapshot;
     if (s.garage || inResultGarage(s)) {
       this.wasMirrorsVisible = false;
+      setNeutralGrading();
       this.ctx.showroomOpaque = this.showroom.render(this.viewer.renderer,this.ctx.carView,
         this.viewer.camera,this.viewer.scene.environment,s.garage ? null : s.result,s.garage,s.reducedMotion,
         this.ctx.cameraRig.returnCover);

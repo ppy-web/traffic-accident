@@ -25,6 +25,7 @@
     "test:garage": "node tests/e2e/garage.mjs",
     "test:e2e": "npm run build && node tests/e2e/acceptance.mjs",
     "test:perf": "node tests/e2e/benchmark.mjs",
+    "test:visual": "node tests/e2e/visual-shots.mjs",
     "test:watch": "vitest",
     "check:offline": "node scripts/check-offline.mjs",
     "sync:manifest": "node scripts/update-manifest.mjs",

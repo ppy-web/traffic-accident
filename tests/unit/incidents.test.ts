@@ -4,7 +4,7 @@ import { RapierAdapter } from '../../src/core/physics/RapierAdapter';
 import { Recorder } from '../../src/core/record/Recorder';
 import { emptyDamage } from '../../src/core/model';
 import { difficultyAt } from '../../src/core/scenarios/DifficultyCurve';
-import { biomeAt, BIOMES, BIOME_LENGTH, biomeWeight } from '../../src/core/world/BiomeTimeline';
+import { biomeAt, BIOMES, biomeWeight } from '../../src/core/world/BiomeTimeline';
 import { pilot } from '../support/pilot';
 
 let sim: Simulation;
@@ -31,12 +31,12 @@ afterEach(() => sim?.dispose());
 
 describe('T04 / T06 · 路段和真实车流中的随机险情', () => {
   it('各路段连续混合，跨越原点仍使用同一组全局坐标', () => {
-    expect([0,1,2,3,-1].map(i => biomeAt(BIOME_LENGTH * i))).toEqual([...BIOMES, 'plain', 'suburb']);
-    for (let i = -4; i <= 4; i++) {
-      const edge = BIOME_LENGTH * i;
+    expect([-50,0,1400,2100,5000,8000,16000,21000,32000].map(biomeAt))
+      .toEqual(['suburb','suburb','mountain','plain','suburb','mountain','plain','suburb','mountain']);
+    for (const edge of [-200, 0, 1000, 2000, 4400, 5400, 15000, 17800, 20000, 30000]) {
       const weights = BIOMES.map(b => biomeWeight(edge, b));
       expect(weights.reduce((a,b) => a + b)).toBeCloseTo(1);
-      for (const b of BIOMES) expect(biomeWeight(edge - 0.05,b)).toBeCloseTo(biomeWeight(edge + 0.05,b),5);
+      for (const b of BIOMES) expect(biomeWeight(edge - 0.0001,b)).toBeCloseTo(biomeWeight(edge + 0.0001,b),5);
     }
     expect(difficultyAt(0)).toEqual({ level: 0, cars: 24, minGapSec: 13 });
     expect(difficultyAt(7)).toEqual({ level: 7, cars: 38, minGapSec: 6 });

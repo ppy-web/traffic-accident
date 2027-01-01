@@ -266,6 +266,16 @@
       "bytes": 595492
     },
     {
+      "id": "roadside-trees-2",
+      "path": "./assets/textures/roadside-trees-2.webp",
+      "type": "texture",
+      "group": "firstDrive",
+      "critical": false,
+      "fallback": "procedural-landscape",
+      "licenseId": "project-internal",
+      "bytes": 55228
+    },
+    {
       "id": "font-bold-italic",
       "path": "./assets/fonts/ChakraPetch-BoldItalic.ttf",
       "type": "font",

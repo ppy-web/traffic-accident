@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { StaticBatch } from './StaticBatch';
 import { SeededRandom } from '../../core/rng/SeededRandom';
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../../core/world/HighwayConfig';
 import { RoadLight, type Landscape } from './Landscape';
@@ -87,6 +88,13 @@ function markings(): THREE.CanvasTexture {
     paint(at(shoulder),unit*0.17,'#e3e2dc');
     stripe(at(shoulder+0.135),unit*0.027,'#414141');
     paint(at(TOTAL_ROAD_WIDTH/2-0.15),unit*0.115,'#d4d2c8');
+    // 轻微沥青修补块与重刹轮胎印，增强路面质感而不破坏标线识别
+    for (let p = 0; p < 3; p++) {
+      const px = at(inner + (0.4 + rng.next() * (lanesPerDirection - 0.8)) * laneWidth);
+      const py = rng.range(80, canvas.height - 160);
+      g.fillStyle = p === 0 ? 'rgba(38,42,46,0.22)' : 'rgba(26,28,31,0.16)';
+      g.fillRect(px - unit * 0.7, py, unit * 1.4, rng.range(55, 130));
+    }
     // 不透明路面不使用混合，空闲 Alpha 存横向车辙权重，标线从同一采样的红通道提取。
     g.globalCompositeOperation = 'destination-out';
     for (let lane=0;lane<lanesPerDirection;lane++) {
@@ -167,6 +175,15 @@ export function pavement(maps: Landscape, light = new RoadLight(), projection = 
           pool = smoothstep(.109,.122,basin*.68+ripple*.32+track*.008)*(1.-.62*marking);
         }
       ` : 'pool = .32*track;'}
+      // 每 200 m 对三条车道独立错位。里程原点 3600 m 正好是 18 段。
+      float lane = floor((abs(pRoad.x)-1.2)/3.75);
+      float phase = fract(floor(s/200.)*7./18.+lane*.37);
+      float center = abs(pRoad.x)-(lane*3.75+3.075);
+      float ds = mod(s,200.)-24.-phase*95.;
+      float repairMask = 1.-smoothstep(.93,1.,max(abs(center-.19)/1.3,abs(ds)/(1.8+phase)));
+      float skid = (1.-smoothstep(.07,.135,abs(abs(center+.009*ds)-.78))) *
+        smoothstep(15.,18.,ds)*(1.-smoothstep(22.,42.,ds));
+      diffuseColor.rgb *= 1.-(.27*repairMask+.44*skid)*(1.-marking)*step(0.,lane)*step(lane,2.);
       float aa = max(.016,fwidth(s));
       float joint = 1.-smoothstep(.009,.024+aa,abs(mod(s+18.,36.)-18.));
       diffuseColor.rgb *= 1.-joint*.37*min(1.,.049/aa);
@@ -240,4 +257,44 @@ export function roadSurface(section: 'open'|'bridge'|'tunnel', portal?: 'entranc
   road.setAttribute('color',colors);
   road.setAttribute('shelter',shelter);
   return road;
+}
+
+/** 一张图集同时绘制四处半圆标线和路侧确认牌。中心点的间距为 50 / 50 / 100 m。 */
+export function distanceConfirmationBars(): THREE.Group {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  const pieces = new StaticBatch(), white = new THREE.Color(0xffffff);
+  ctx.textAlign = 'center';
+  for (const [i,m] of [0,50,100,200].entries()) {
+    const x = i*128 + 64, z = chunkLength/2-m;
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.arc(x,78,51,Math.PI,2*Math.PI);
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 32px sans-serif';
+    ctx.fillText(m+'m',x,110);
+    ctx.fillStyle = '#086542';
+    ctx.fillRect(x-61,132,122,120);
+    ctx.strokeRect(x-56,137,112,110);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 36px sans-serif';
+    ctx.fillText(m+'m',x,209);
+    const u = i/4;
+    for (let lane=0;lane<lanesPerDirection;lane++) {
+      const cx = medianWidth/2+(lane+.5)*laneWidth;
+      pieces.quad([cx-1.35,.025,z+2.2],[cx+1.35,.025,z+2.2],[cx+1.35,.025,z-2.2],[cx-1.35,.025,z-2.2],white,white,u,.5,u+.25,1);
+    }
+    pieces.quad([15.9,1.55,z],[17.6,1.55,z],[17.6,3.25,z],[15.9,3.25,z],white,white,u,0,u+.25,.5);
+    pieces.quad([16.69,-.3,z],[16.81,-.3,z],[16.81,1.6,z],[16.69,1.6,z],white,white,.013,.08,.014,.12);
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const group = new THREE.Group();
+  group.name = 'DistanceConfirmationBars';
+  group.add(pieces.mesh(new THREE.MeshBasicMaterial({map,alphaTest:.35,polygonOffset:true,polygonOffsetFactor:-2}),3));
+  return group;
 }

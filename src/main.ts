@@ -37,6 +37,7 @@ import {
 } from './render/components/PipelineComponents';
 import { MirrorSystem } from './render/mirrors/MirrorSystem';
 import { QUALITY_PRESETS, QualityManager } from './render/quality/QualityManager';
+import { installColorGrading } from './render/effects/ColorGrading';
 import { CarView } from './render/views/CarView';
 import { daylight, loadBillboards, loadLandscape } from './render/views/Landscape';
 import { HighwayView } from './render/views/HighwayView';
@@ -291,6 +292,7 @@ async function bootstrap(): Promise<void> {
     // WebGL 上下文创建后不能切换 MSAA。小屏按最高档的像素数估算，限制平板显存开销。
     const maxPixels = window.innerWidth * window.innerHeight *
       Math.min(window.devicePixelRatio || 1,QUALITY_PRESETS.Q3.maxDpr) ** 2;
+    installColorGrading();
     viewer = new Viewer({
       canvas,
       orientation: Orientation.AUTO,
@@ -299,7 +301,7 @@ async function bootstrap(): Promise<void> {
       antialias: !quality.isMobile || maxPixels <= 1920*1080,
       powerPreference: 'high-performance',
       colorSpace: THREE.SRGBColorSpace,
-      toneMapping: THREE.ACESFilmicToneMapping,
+      toneMapping: THREE.CustomToneMapping,
       toneMappingExposure: 1.05,
       dracoPath: './vendor/draco/',
       basisPath: './vendor/basis/',
@@ -445,6 +447,8 @@ async function bootstrap(): Promise<void> {
     quality.onChange((preset) => {
       mirrors?.applyQuality(preset);
       roadView.detail = preset.sceneryDetail;
+      light.backdrop.setLowDetail(preset.tier === 'Q0');
+      light.sunFlare.enabled = preset.tier === 'Q3' || preset.tier === 'Q2';
       trafficView.models.detailRange = preset.trafficModelRange;
       trafficView.setShadowsEnabled(preset.tier === 'Q3' || preset.tier === 'Q2');
       const nextDetail = vehicleDetail(quality.isMobile, preset.tier);
@@ -563,7 +567,7 @@ async function bootstrap(): Promise<void> {
       updateLighting: (s, speedKmh, exposureBoost, weather, time, showroom) => {
         const cover = showroom ? 0 : roadView.shelterAt(s);
         const maxFar = Math.min(quality.preset.farClip * 0.85, 460);
-        light.update(carView.root.position, cover, s, speedKmh, maxFar, weather, time, uiStore.snapshot.reducedMotion);
+        light.update(carView.root.position, cover, s, speedKmh, maxFar, weather, time, uiStore.snapshot.reducedMotion, showroom, viewer?.camera);
         if (viewer) viewer.renderer.toneMappingExposure = Math.max(0.32, Math.min(2.15, 1.05 + exposureBoost));
         carView.setReflections(cover,s,quality.preset.tier!=='Q0',uiStore.snapshot.reducedMotion,showroom);
       },

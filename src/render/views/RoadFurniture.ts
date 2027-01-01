@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH, getForwardLaneCenterX } from '../../core/world/HighwayConfig';
 import type { Biome } from '../../core/world/BiomeTimeline';
+import type { SignLegend } from '../../core/world/RouteScript';
 import { SeededRandom } from '../../core/rng/SeededRandom';
 import { RoadLight, roadShadows } from './Landscape';
 import { RoadProjection } from './Pavement';
@@ -37,7 +38,7 @@ function galvanized(): THREE.DataTexture {
 }
 
 /** 同一截面沿道路连续拉伸。正反面共用压弯的波形板，折边朝向路面。 */
-export function barriers(outer: 'all' | 'skipRight' | 'onlyRight' = 'all', splitMirrors = false, light?: RoadLight): THREE.Group {
+export function barriers(outer: 'all' | 'skipRight' | 'onlyRight' = 'all', splitMirrors = false, light?: RoadLight, green = false): THREE.Group {
   const group = new THREE.Group();
   const main = new StaticBatch(), posts = new StaticBatch(), studs = new StaticBatch();
   const metal = new THREE.MeshStandardMaterial({
@@ -110,7 +111,14 @@ export function barriers(outer: 'all' | 'skipRight' | 'onlyRight' = 'all', split
       }
     }
   }
-  for (let j=0;outer !== 'onlyRight' && j<length/1.6;j++) {
+  if (green && outer !== 'onlyRight') {
+    const bush = new THREE.IcosahedronGeometry(1,0);
+    for (let j=0;j<120;j++) {
+      const h = .82+.15*Math.sin(3.2*j);
+      posts.add(bush,j%3 ? 0x507635 : 0x375b31,0,h,-length/2+(j+.5)*length/120,.78,h,1.37);
+    }
+  }
+  for (let j=0;!green && outer !== 'onlyRight' && j<length/1.6;j++) {
     const z = -length/2+(j+0.5)*1.6;
     posts.box(0x395047,0,0.47,z,0.09,0.76,0.12);
     posts.box(0x36584a,0,1.195,z,0.49,0.85,0.053,-0.29);
@@ -147,13 +155,13 @@ export function barriers(outer: 'all' | 'skipRight' | 'onlyRight' = 'all', split
   return group;
 }
 
-const legends = {
-  plain: ['京沪高速','上海方向','Jinghu Expwy','Shanghai'],
-  mountain: ['青峰岭隧道','保持车距','Qingfengling Tunnel','Keep Distance'],
-  suburb: ['城北互通','上海方向','Chengbei Interchange','Shanghai'],
+const legends: Record<Biome, SignLegend> = {
+  plain: { code: 'G2', left: '京沪高速', right: '上海方向', en1: 'Jinghu Expwy', en2: 'Shanghai' },
+  mountain: { code: 'G2', left: '青峰岭隧道', right: '保持车距', en1: 'Qingfengling Tunnel', en2: 'Keep Distance' },
+  suburb: { code: 'G2', left: '城北互通', right: '上海方向', en1: 'Chengbei Interchange', en2: 'Shanghai' },
 };
 
-function board(biome: Biome): THREE.Texture {
+function boardFromLegend(legend: SignLegend): THREE.Texture {
   const canvas = document.createElement('canvas');
   canvas.width = 1536;
   canvas.height = 384;
@@ -174,8 +182,8 @@ function board(biome: Biome): THREE.Texture {
   g.font = '700 29px "Microsoft YaHei",sans-serif';
   g.fillText('国家高速',168,96);
   g.font = '700 87px Bahnschrift,sans-serif';
-  g.fillText('G2',168,194);
-  const [left,right,en1,en2] = legends[biome];
+  g.fillText(legend.code,168,194);
+  const { left, right, en1, en2 } = legend;
   g.font = '700 101px "Microsoft YaHei","PingFang SC",sans-serif';
   g.fillText(left!,605,151,583);
   g.fillText(right!,1203,151,536);
@@ -200,8 +208,8 @@ function board(biome: Biome): THREE.Texture {
   return map;
 }
 
-function signFace(biome: Biome,light: RoadLight,projection: RoadProjection): THREE.MeshLambertMaterial {
-  const mat = new THREE.MeshLambertMaterial({map:board(biome)});
+function signFace(legend: SignLegend,light: RoadLight,projection: RoadProjection): THREE.MeshLambertMaterial {
+  const mat = new THREE.MeshLambertMaterial({map:boardFromLegend(legend)});
   mat.customProgramCacheKey = () => 'retroreflective-sign-v1';
   mat.onBeforeCompile = shader => {
     Object.assign(shader.uniforms,{
@@ -232,7 +240,7 @@ function signFace(biome: Biome,light: RoadLight,projection: RoadProjection): THR
   return mat;
 }
 
-export function overheadSigns(light = new RoadLight(),projection = new RoadProjection()): Record<Biome,THREE.Group> {
+export function overheadSigns(light = new RoadLight(),projection = new RoadProjection()) {
   const frameParts = new StaticBatch();
   const column = new THREE.CylinderGeometry(0.18,0.225,8.25,12);
   for (const x of [0.54,edge+0.83]) {
@@ -252,15 +260,20 @@ export function overheadSigns(light = new RoadLight(),projection = new RoadProje
   const support = frameParts.mesh(new THREE.MeshStandardMaterial({vertexColors:true,metalness:0.42,roughness:0.54}),3);
   support.castShadow = true;
   const panel = new THREE.PlaneGeometry(11.25,2.82);
-  const make = (biome: Biome) => {
+  const make = (legend: SignLegend) => {
     const group = new THREE.Group();
-    const face = new THREE.Mesh(panel,signFace(biome,light,projection));
+    const face = new THREE.Mesh(panel,signFace(legend,light,projection));
     face.position.set(axis,7.12,0.545);
     face.layers.set(3);
     group.add(support.clone(),face);
     return group;
   };
-  return {plain:make('plain'),mountain:make('mountain'),suburb:make('suburb')};
+  return {
+    plain: make(legends.plain),
+    mountain: make(legends.mountain),
+    suburb: make(legends.suburb),
+    forLegend: make,
+  };
 }
 
 /** 四张 3:1 宽幅海报共用全跨门架。画面以两根立柱为中心，覆盖行车道和应急车道。 */
@@ -298,4 +311,152 @@ export function overheadBillboards(textures: readonly THREE.Texture[], light?: R
     group.add(support.clone(),face);
     return group;
   });
+}
+
+/** S4: 中国高速 ETC 自由流龙门架（横跨正向车道 + RSU 天线盒 + 蓝白标志牌）。 */
+export function etcGantry(light?: RoadLight): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'EtcGantry';
+  const left = 0.54, right = edge + 0.83;
+  const centerX = (left + right) / 2, span = right - left;
+  const parts = new StaticBatch();
+  const leds = new StaticBatch();
+  const col = new THREE.CylinderGeometry(0.18, 0.22, 7.6, 10);
+  for (const x of [left, right]) {
+    parts.add(col, steel, x, 3.8, 0);
+    parts.box(0x8e928b, x, 0.55, 0, 0.8, 1.1, 0.9);
+  }
+  for (const y of [6.15, 7.15]) {
+    parts.box(steel, centerX, y, -0.22, span, 0.14, 0.14);
+    parts.box(steel, centerX, y, 0.22, span, 0.14, 0.14);
+  }
+  for (let j = 0; j < 14; j++) {
+    const x0 = left + (j * span) / 14;
+    const x1 = left + ((j + 1) * span) / 14;
+    parts.beam(frame, [x0, j % 2 ? 6.15 : 7.15, 0], [x1, j % 2 ? 7.15 : 6.15, 0], 0.08);
+  }
+  // 每条正向车道上方悬挂 ETC RSU 天线盒与补光灯
+  for (const lane of [0, 1, 2] as const) {
+    const lx = getForwardLaneCenterX(lane);
+    parts.box(0xdce2e8, lx, 5.78, 0.36, 0.58, 0.42, 0.32);
+    parts.box(0x28323c, lx, 5.76, 0.53, 0.44, 0.26, 0.05);
+    leds.box(0x22d3ee, lx - 0.14, 5.66, 0.56, 0.08, 0.06, 0.04);
+    leds.box(0x4ade80, lx + 0.14, 5.66, 0.56, 0.08, 0.06, 0.04);
+  }
+  // 顶部蓝底白字 ETC 标牌背板
+  parts.box(0x1656a0, centerX, 7.52, 0.32, 4.2, 0.92, 0.1);
+  leds.box(0xf4f8ff, centerX, 7.52, 0.39, 3.8, 0.56, 0.03);
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.45, roughness: 0.5 });
+  if (light) {
+    mat.customProgramCacheKey = () => 'etc-gantry-v1';
+    mat.onBeforeCompile = shader => light.staticLighting(shader, 'steel');
+  }
+  const frameMesh = parts.mesh(mat, 3);
+  frameMesh.castShadow = true;
+  const ledMesh = leds.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), 3);
+  group.add(frameMesh, ledMesh);
+  return group;
+}
+
+/** S4: LED 可变情报板（VMS），共用单张 256×64 CanvasTexture，仅在文案或颜色变化时重绘。 */
+export class VmsController {
+  readonly texture: THREE.CanvasTexture;
+  private readonly canvas: HTMLCanvasElement;
+  private readonly ctx: CanvasRenderingContext2D;
+  private lastText = '';
+  private lastColor = '';
+
+  constructor() {
+    this.canvas = document.createElement('canvas');
+    this.canvas.width = 256;
+    this.canvas.height = 64;
+    this.ctx = this.canvas.getContext('2d')!;
+    this.texture = new THREE.CanvasTexture(this.canvas);
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+    this.texture.minFilter = THREE.LinearFilter;
+    this.texture.magFilter = THREE.LinearFilter;
+    this.setMessage('');
+  }
+
+  setMessage(text: string, color = '#ffb020'): void {
+    if (text === this.lastText && color === this.lastColor) return;
+    this.lastText = text;
+    this.lastColor = color;
+    const g = this.ctx;
+    const w = this.canvas.width, h = this.canvas.height;
+    g.fillStyle = '#090d12';
+    g.fillRect(0, 0, w, h);
+    // 微妙 LED 点阵底纹
+    g.fillStyle = 'rgba(255,255,255,0.035)';
+    for (let y = 4; y < h; y += 6) g.fillRect(0, y, w, 1);
+    g.strokeStyle = color;
+    g.lineWidth = 4;
+    g.strokeRect(3, 3, w - 6, h - 6);
+    g.fillStyle = color;
+    g.shadowColor = color;
+    g.shadowBlur = 4;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = '700 20px "Judge SC","Microsoft YaHei","PingFang SC",sans-serif';
+    g.fillText(text, w / 2, h / 2 + 1, w - 18);
+    g.shadowBlur = 0;
+    this.texture.needsUpdate = true;
+  }
+
+  dispose(): void {
+    this.texture.dispose();
+  }
+}
+
+export function vmsGantry(vms: VmsController, light?: RoadLight): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'VmsGantry';
+  const left = 0.54, right = edge + 0.83;
+  const centerX = (left + right) / 2, span = right - left;
+  const parts = new StaticBatch();
+  const col = new THREE.CylinderGeometry(0.18, 0.22, 7.4, 10);
+  for (const x of [left, right]) {
+    parts.add(col, steel, x, 3.7, 0);
+    parts.box(0x8e928b, x, 0.55, 0, 0.78, 1.1, 0.88);
+  }
+  parts.box(steel, centerX, 6.4, 0, span, 0.3, 0.28);
+  parts.box(0x161b22, centerX, 6.45, 0.34, 9.6, 2.45, 0.36);
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.42, roughness: 0.52 });
+  if (light) {
+    mat.customProgramCacheKey = () => 'vms-gantry-v1';
+    mat.onBeforeCompile = shader => light.staticLighting(shader, 'steel');
+  }
+  const support = parts.mesh(mat, 3);
+  support.castShadow = true;
+  const screen = new THREE.Mesh(
+    new THREE.PlaneGeometry(9.2, 2.15),
+    new THREE.MeshBasicMaterial({ map: vms.texture, toneMapped: false }),
+  );
+  screen.position.set(centerX, 6.45, 0.54);
+  screen.layers.set(3);
+  group.add(support, screen);
+  return group;
+}
+
+/** S4: 路侧测速/监控 L 型立杆。 */
+export function speedPole(light?: RoadLight): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'SpeedPole';
+  const parts = new StaticBatch();
+  const x = edge + 0.92;
+  parts.box(0x8a8f92, x, 0.42, 0, 0.54, 0.84, 0.54);
+  parts.box(steel, x, 3.6, 0, 0.16, 6.4, 0.16);
+  parts.box(steel, x - 2.1, 6.55, 0, 4.3, 0.14, 0.14);
+  // 枪机与补光灯盒
+  parts.box(0xe6ebf0, x - 2.2, 6.32, 0.18, 0.38, 0.24, 0.44);
+  parts.box(0xe6ebf0, x - 3.6, 6.32, 0.18, 0.38, 0.24, 0.44);
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.48, roughness: 0.48 });
+  if (light) {
+    mat.customProgramCacheKey = () => 'speed-pole-v1';
+    mat.onBeforeCompile = shader => light.staticLighting(shader, 'steel');
+  }
+  const mesh = parts.mesh(mat, 3);
+  mesh.castShadow = true;
+  group.add(mesh);
+  return group;
 }
