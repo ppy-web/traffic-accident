@@ -121,6 +121,8 @@ export interface VehicleSpec {
   highSpeedSteerScale?: number;
   swayAboveKmh?: number;
   fragileBrakes?: boolean;
+  /** 演示巡航、直接接管和重新发车使用同一标定。 */
+  startSpeedKmh: number;
   maxSpeedKmh: number;
   modelUrl: string;
   cabOffset?: Vec3;
@@ -152,6 +154,8 @@ export const DEFAULT_SEDAN_SPEC: VehicleSpec = {
   maxEngineForce: 5400,
   maxBrakeForce: 110,
   maxSteerRad: 0.42,
+  steeringResponse: 1.12,
+  startSpeedKmh: 80,
   maxSpeedKmh: 180,
   modelUrl: './assets/models/player-sedan-draco.glb',
   cockpitCameraOffset: { x: -0.38, y: 0.69, z: 0.15 },

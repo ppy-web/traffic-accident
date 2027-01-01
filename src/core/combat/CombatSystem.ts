@@ -193,9 +193,12 @@ export class CombatSystem {
   }
 
   /** 每个合并接触事件结算一次，避免持续贴车按帧刷分。 */
-  ram(car: TrafficCar, impulseRatio: number): void {
-    if (car.bounty && car.id === this.live.pursuit?.targetId && impulseRatio > 0) {
-      this.ramDamage = Math.max(this.ramDamage, Math.min(75, 10 + Math.round(impulseRatio * 2.4)));
+  ram(car: TrafficCar, impulseRatio: number, heavy = false): void {
+    const pursuit = this.live.pursuit;
+    if (pursuit && car.bounty && car.id === pursuit.targetId && impulseRatio > 0) {
+      // 重卡拦截也走正常的抓获、掉落和任务结算，不提前移除追击目标。
+      this.ramDamage = heavy ? pursuit.hp
+        : Math.max(this.ramDamage, Math.min(75, 10 + Math.round(impulseRatio * 2.4)));
     }
   }
 

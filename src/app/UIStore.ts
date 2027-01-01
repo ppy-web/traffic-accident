@@ -6,6 +6,8 @@ import type { PlayerVehicle, RoadHazardKind } from '../core/types';
 import { loadFleet, type Fleet, type GarageCue } from './VehicleCare';
 import { loadJournal, type VehicleJournal } from './VehicleJournal';
 export { PLAYER_VEHICLES, WRONG_WAY_LIMIT_METERS } from '../core/PlayerVehicles';
+export { ARCADE_DAMAGE_LIMIT, wreckReserve } from '../core/model';
+export type { VehicleSpec } from '../core/types';
 export { persona, personaValues, pickArcadePersona };
 export type { ArcadePersona, ArcadeStats, GameMode, Incident, PoliceAlertState, Result, Biome, PlayerVehicle };
 export type CameraMode = 'chase' | 'cockpit';
@@ -80,7 +82,7 @@ export interface HudSnapshot {
   records: Records | null;
   storageAvailable: boolean;
   replay: boolean;
-  archived?: Pick<import('./ReplayLibrary').ClipPlayback,'finish'|'rims'>;
+  archived?: Pick<import('./ReplayLibrary').ClipPlayback,'finish'|'rims'|'mode'>;
   replayPlaying: boolean;
   replayProgress: number;
   replaySeconds: number;

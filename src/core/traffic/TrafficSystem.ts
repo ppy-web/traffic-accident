@@ -11,6 +11,7 @@ export type BossKind = 'freight' | 'drift';
 interface RoadUser {
   boss?: BossKind;
   sirenActive?: boolean;
+  demo?: boolean;
   s: number;
   x: number;
   speed: number;
@@ -541,9 +542,11 @@ export class TrafficSystem {
         }
         if (override?.braking) a = Math.min(a, override.brakeDecel ?? -7);
         const yieldX = override ? undefined : this.yieldToSiren(car, player);
-        if (!override && yieldX === undefined) this.chooseLane(car, player, a);
-        car.braking = !override?.ignoreLeader && a < -0.8;
-        car.speed = Math.max(0, car.speed + a * h);
+        // 首页可长时间停留。让中车道按当前车型巡航，避免高速展车追上前车后带着碰撞接管。
+        if (!player.demo && !override && yieldX === undefined) this.chooseLane(car, player, a);
+        const pacing = player.demo && car.direction === 1 && car.lane === 1;
+        car.braking = !pacing && !override?.ignoreLeader && a < -0.8;
+        car.speed = pacing ? player.speed : Math.max(0, car.speed + a * h);
         car.s += car.direction * car.speed * h;
 
         const kindSpec = VEHICLE_KIND_SPECS[vehicleKind(car)];

@@ -110,7 +110,7 @@ export class DriveSession {
     const vehicle = daily?.vehicle ?? this.preferredVehicle;
     this.freeVehicle = daily ? s.vehicle : undefined;
     this.official.startDemo(daily?.seed ?? this.nextSeed(), PLAYER_VEHICLES[vehicle]);
-    this.store.patch({ daily, vehicle, policeSiren: false });
+    this.store.patch({ daily, vehicle, speedKmh: PLAYER_VEHICLES[vehicle].startSpeedKmh, policeSiren: false });
   };
 
   setGameMode(mode: GameMode): void {
@@ -126,7 +126,7 @@ export class DriveSession {
     const s = this.store.snapshot;
     if (!s.home || s.loading || s.daily || s.vehicle === vehicle) return;
     this.official.startDemo(this.official.seed, PLAYER_VEHICLES[vehicle]);
-    this.store.patch({ vehicle, policeSiren: false });
+    this.store.patch({ vehicle, speedKmh: PLAYER_VEHICLES[vehicle].startSpeedKmh, policeSiren: false });
   }
 
   toggleSiren = (): void => {
@@ -153,23 +153,26 @@ export class DriveSession {
     this.camera.setMode('chase');
     const daily = this.store.snapshot.daily ? (home ? this.daily.get() : this.daily.begin()) : undefined;
     const vehicle = daily?.vehicle ?? this.store.snapshot.vehicle;
+    const spec = PLAYER_VEHICLES[vehicle];
+    const speedKmh = spec.startSpeedKmh;
     if (home) {
-      this.official.startDemo(daily?.seed ?? this.nextSeed(), PLAYER_VEHICLES[vehicle]);
-      this.audio.setBgmContext({ ducked: true, speedKmh: 80 });
+      this.official.startDemo(daily?.seed ?? this.nextSeed(), spec);
+      this.audio.setBgmContext({ ducked: true, speedKmh });
     } else {
       this.departure = this.store.snapshot.fleet[garageModel(vehicle)] ?? pristine;
       this.startedOn = daily?.day ?? localDay();
       this.driveId = Date.now() + '-' + Math.random().toString(36).slice(2);
       this.audio.unlock();
-      this.audio.setBgmContext({ ducked: false, speedKmh: 80 });
+      this.audio.setBgmContext({ ducked: false, speedKmh });
       // 挑战从完整的固定步起点开局，不继承首页演示已驶过的时间或车流位置。
-      if (daily) this.official.resetDrive(80, daily.seed, PLAYER_VEHICLES[vehicle], true);
+      if (daily) this.official.resetDrive(speedKmh, daily.seed, spec, true);
       else if (takeover) this.official.takeOver();
-      else this.official.resetDrive(80, this.nextSeed());
+      else this.official.resetDrive(speedKmh, this.nextSeed(), spec);
     }
     this.store.patch({ home, daily, vehicle, paused: false, result: null, incident: null, activeIncidents: [], practiceOriginal: null,
-      replay: false, replayPlaying: false, highlight: false, cameraMode: 'chase', speedKmh: 80,
-      distanceKm: 0, damagePct: 0, avoidedCount: 0, slowRemaining: 0, gapMeters: null,
+      replay: false, replayPlaying: false, highlight: false, cameraMode: 'chase', speedKmh,
+      distanceKm: 0, damagePct: 0, damageZones: { front:0, rear:0, left:0, right:0 },
+      avoidedCount: 0, slowRemaining: 0, gapMeters: null,
       braking: false, reversing: false, brakeFailed: false, nailPunctured: false, tireBlowout: false,
       skidding: false, skidKind: undefined, rearTruckHonking: false, darkAdapt: 0, glareAdapt: 0,
       wrongWayMeters: 0, flipped: false, horn: false, passingEtc: false, targetOffscreen: null,
@@ -253,7 +256,8 @@ export class DriveSession {
     }
     const state = this.current.getReadonlyState();
     this.store.patch({ paused: !s.paused, distanceKm: state.distanceMeters / 1000,
-      biome: state.biome, avoidedCount: state.avoidedCount, damagePct: Math.round(state.damagePct) });
+      biome: state.biome, avoidedCount: state.avoidedCount, damagePct: Math.round(state.damagePct),
+      damageZones:{...state.damage} });
   };
 
   skipHighlight = (): void => {
@@ -305,7 +309,7 @@ export class DriveSession {
     this.camera.setMode('chase');
     this.camera.snapOrientation();
     this.store.patch({home:false,garage:undefined,vehicle:clip.vehicle,result:clip.result,
-      archived:{finish:clip.finish,rims:clip.rims},cameraMode:'chase',replay:true,replayPlaying:true,
+      archived:{finish:clip.finish,rims:clip.rims,mode:clip.mode},cameraMode:'chase',replay:true,replayPlaying:true,
       replayRate:1,replayStart:range.start,replayProgress:0,replaySeconds:0,replayDuration:range.end-range.start});
     return true;
   };
@@ -384,7 +388,7 @@ export class DriveSession {
       if (localDay() !== s.daily.day) {
         const daily = this.daily.get();
         this.official.startDemo(daily.seed, PLAYER_VEHICLES[daily.vehicle]);
-        this.store.patch({ daily, vehicle: daily.vehicle });
+        this.store.patch({ daily, vehicle: daily.vehicle, speedKmh:PLAYER_VEHICLES[daily.vehicle].startSpeedKmh });
       }
     }
     if (s.highlight) {

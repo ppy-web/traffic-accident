@@ -66,8 +66,22 @@ export interface ArcadeStats {
 }
 
 export const emptyDamage = (): Damage => ({ front: 0, rear: 0, left: 0, right: 0 });
+/** 极速模式车损满格后保留最后一段结构耐久。分区原值随快照和回放保存。 */
+export const ARCADE_DAMAGE_LIMIT = 180;
+export function damageLoad(damage:Damage):number {
+  return damage.front+damage.rear+damage.left+damage.right;
+}
+
+/** 回放帧存储为 float32，满损边界允许一个取整误差。 */
+export function wreckReserve(damage:Damage):number|null {
+  const load = damageLoad(damage);
+  if (load<100-1e-5) return null;
+  return Math.max(0,Math.ceil(ARCADE_DAMAGE_LIMIT-load-1e-5));
+}
+
+/** 评分、车况百分比和历史记录沿用 0–100。 */
 export function damageTotal(damage: Damage): number {
-  const total = damage.front + damage.rear + damage.left + damage.right;
+  const total = damageLoad(damage);
   return total >= 100 - 1e-9 ? 100 : total;
 }
 

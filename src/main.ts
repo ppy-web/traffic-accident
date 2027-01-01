@@ -165,8 +165,9 @@ async function bootstrap(): Promise<void> {
   }
   const requested = isPlayerVehicle(urlVehicle) ? urlVehicle : uiStore.snapshot.vehicle;
   const model = garageModel(requested);
+  const selected = requested === 'police' ? requested : drivingProfile(model, paints[model]);
   uiStore.patch({ paints, wheelStyles:loadWheelStyles(),
-    vehicle: requested === 'police' ? requested : drivingProfile(model, paints[model]) });
+    vehicle:selected, speedKmh:PLAYER_VEHICLES[selected].startSpeedKmh });
   const saveAssists = () => {
     try {
       const { warning, distanceHint, laneAssist, garageHome, bgm, itemSfx, gameMode, slowMode, mirrorMode } = uiStore.snapshot;
@@ -296,7 +297,7 @@ async function bootstrap(): Promise<void> {
     });
     activeSim.slowMode = uiStore.snapshot.slowMode;
     session.attach(activeSim, () => new RapierAdapter());
-    await activeSim.init(80);
+    await activeSim.init();
     activeSim.startDemo(initialSeed);
 
     // 3. 初始化 xviewer.js（显式锁定站内 Draco / Basis 解码器路径，Orientation.AUTO 不强制旋转）

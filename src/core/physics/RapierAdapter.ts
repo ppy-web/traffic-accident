@@ -457,6 +457,14 @@ export class RapierAdapter implements PhysicsAdapter {
     this.cargoBody = body;
   }
 
+  launchCargo(playerX:number, speedMs:number):void {
+    const box = this.cargoBody;
+    if (!box) return;
+    const side = box.translation().x < playerX ? -1 : 1;
+    box.setLinvel({x:side*7,y:12,z:-Math.max(26,speedMs+14)},true);
+    box.setAngvel({x:6,y:side*4,z:side*8},true);
+  }
+
   readCargo(origin: number): CargoPose | null {
     if (!this.cargoBody) return null;
     const { x, y, z } = this.cargoBody.translation();
@@ -468,13 +476,13 @@ export class RapierAdapter implements PhysicsAdapter {
     this.cargoBody = null;
   }
 
-  syncTraffic(cars: readonly TrafficCar[], origin: number, playerS: number, softRogue = false, shield = false): void {
+  syncTraffic(cars: readonly TrafficCar[], origin: number, playerS: number, softRogue = false, shield = false, ramAll = false): void {
     const world = this.requireWorld();
     const syncRange = Math.max(150, Math.abs(this.computeForwardSpeedMs()) * 3.5);
     for (const car of cars) {
       if (car.direction < 0) continue;
       let body = this.traffic.get(car.id);
-      const skipBody = (shield && car.kind !== 'police' && !car.bounty) || !!car.smashed || (softRogue && !!car.rogue) || Math.abs(car.s - playerS) > syncRange;
+      const skipBody = ramAll || (shield && car.kind !== 'police' && !car.bounty) || !!car.smashed || (softRogue && !!car.rogue) || Math.abs(car.s - playerS) > syncRange;
       const shape = car.boss ?? car.kind;
       if (skipBody || (body && body.userData !== shape)) {
         if (body) {

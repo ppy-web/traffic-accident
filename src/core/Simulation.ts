@@ -3,11 +3,14 @@ import { nearestPit, serviceStep } from './world/PitStopTimeline';
 import { CombatSystem, type CombatState, type PursuitState, emptyCombatState } from './combat/CombatSystem';
 import { EMPTY_POLICE_ALERT, PoliceEnforcement, POLICE_ARREST_BANNER_SEC, POLICE_ARREST_DELAY_SEC, POLICE_WANTED_SEC } from './enforcement/PoliceEnforcement';
 import { findSafeRecoverySpot, isPoseFlipped, resolveArcadeRogueSmashes, resolveRoadHazardStrikes } from './simulation/StepResolvers';
+import { appendRamContacts } from './simulation/TruckRam';
+import { identifyTarget } from './combat/JudgeLedger';
 import { advanceRamp, EXIT_CONFIRM_METERS } from './world/StageTimeline';
 import { DamageModel, type DamageApplyOptions } from './damage/DamageModel';
 import { EndConditionResolver } from './damage/EndConditionResolver';
 import { ImpactAggregator, type MergedImpact } from './damage/ImpactAggregator';
 import {
+  ARCADE_DAMAGE_LIMIT,
   damageTotal,
   type ArcadeStats,
   type Damage,
@@ -153,7 +156,7 @@ export class Simulation {
   private readonly traffic = new TrafficSystem();
   private readonly rng: SeededRandom;
   private readonly impacts = new ImpactAggregator(0.3);
-  private readonly damageModel = new DamageModel();
+  private readonly damageModel:DamageModel;
   private readonly endResolver = new EndConditionResolver();
   private readonly arcadeRewards = new ArcadeRewards();
   private readonly combat = new CombatSystem(this.traffic, this.arcadeRewards);
@@ -209,6 +212,7 @@ export class Simulation {
     this.physics = physics;
     this.vehicleSpec = spec;
     this.mode = options?.mode ?? 'classic';
+    this.damageModel = new DamageModel(this.mode === 'arcade' ? ARCADE_DAMAGE_LIMIT : 100);
     this.impacts.setWindow(this.mode === 'arcade' ? 1.2 : 0.3);
     this.currentSeed = (options?.seed ?? 1) >>> 0;
     this.rng = new SeededRandom(this.currentSeed);
@@ -259,6 +263,7 @@ export class Simulation {
     const forced = this.scheduler.forcedScenario;
     const multi = this.scheduler.forcedMultiHazard;
     this.mode = mode;
+    this.damageModel.limit = mode === 'arcade' ? ARCADE_DAMAGE_LIMIT : 100;
     this.impacts.setWindow(mode === 'arcade' ? 1.2 : 0.3);
     this.scheduler = this.createScheduler(forced, multi);
   }
@@ -291,14 +296,14 @@ export class Simulation {
     this.currentSeed = seed >>> 0;
   }
 
-  async init(initialSpeedKmh = 80): Promise<void> {
+  async init(initialSpeedKmh = this.spec.startSpeedKmh): Promise<void> {
     await this.physics.init();
     this.physics.createRoadGround(TOTAL_ROAD_WIDTH + 30, 5000);
     this.resetDrive(initialSpeedKmh);
   }
 
-  /** 按指定初速重置玩家小轿车到中车道（默认 80 km/h 一键接管，也支持 0 km/h 静止起步验证） */
-  resetDrive(initialSpeedKmh = 80, seed?: number, spec = this.spec, daily = false): void {
+  /** 显式初速优先，包含静止起步。切车型时从新车型读取默认值。 */
+  resetDrive(initialSpeedKmh?: number, seed?: number, spec = this.spec, daily = false): void {
     this.vehicleSpec = spec;
     if (seed !== undefined) this.currentSeed = seed >>> 0;
     this.rng.setState(this.currentSeed);
@@ -338,14 +343,14 @@ export class Simulation {
     this.originOffsetZ = 0;
 
     const startX = getForwardLaneCenterX(1);
-    this.physics.spawnPlayerVehicle(this.spec, { x: startX, y: 0, z: 0 }, initialSpeedKmh);
+    this.physics.spawnPlayerVehicle(this.spec, { x: startX, y: 0, z: 0 }, initialSpeedKmh ?? spec.startSpeedKmh);
     this.currentPose = this.physics.getVehiclePose();
     this.prevPose = this.currentPose;
     this.alpha = 1;
   }
 
   startDemo(seed?: number, spec = this.spec): void {
-    this.resetDrive(80, seed, spec);
+    this.resetDrive(spec.startSpeedKmh, seed, spec);
     this.demo = true;
   }
 
@@ -437,7 +442,7 @@ export class Simulation {
     return {
       time: this.clock.simTime, distance: this.distanceMeters,
       s: this.originOffsetZ - pose.position.z, x: pose.position.x,
-      speed: pose.forwardSpeedMs, damage: this.damageModel.total, incidents: this.scheduler.activeIncidents,
+      speed: pose.forwardSpeedMs, damage: this.damageModel.load, incidents: this.scheduler.activeIncidents,
     };
   }
 
@@ -445,7 +450,7 @@ export class Simulation {
     this.pursuits.push({
       id: p.id, type: 'pursuit', targetId: p.targetId, bounty: p.boss ? 3 : p.bounty === 4000 ? 2 : 1,
       start: p.start, firstVisible: p.start, firstInput: null, contact: null, end: null, outcome: 'active',
-      damageAtStart: this.damagePct, damageDelta: 0, speedKmh: this.currentPose.speedKmh,
+      damageAtStart: this.damageModel.load, damageDelta: 0, speedKmh: this.currentPose.speedKmh,
     });
     this.recorder.onIncidentStart(p.start);
   }
@@ -455,7 +460,7 @@ export class Simulation {
     const event = this.pursuits.at(-1);
     if (!p || !event || event.id !== p.id || event.end !== null) return false;
     event.firstInput = p.firstHit;
-    event.damageDelta = this.damagePct - event.damageAtStart;
+    event.damageDelta = Math.max(0,this.damageModel.load+(p.repaired ?? 0)-event.damageAtStart);
     if (p.end === null) return false;
     event.end = p.end;
     event.pursuitOutcome = p.status === 'capture' ? 'capture' : 'escaped';
@@ -488,7 +493,7 @@ export class Simulation {
       this.traffic.growTo(targetCount, playerS, this.rng, isArcade, biomeAt(playerS));
     }
     const announced = judging && !this.practice
-      ? this.combat.announce(this.distanceMeters, playerS, this.clock.simTime, this.damagePct, this.scheduler.activeIncidents)
+      ? this.combat.announce(this.distanceMeters, playerS, this.clock.simTime, this.damageModel.load, this.scheduler.activeIncidents)
       : null;
     if (announced) {
       this.registerPursuit(announced);
@@ -512,6 +517,7 @@ export class Simulation {
         s: playerS,
         x: this.prevPose.position.x,
         speed: -this.prevPose.linearVelocity.z,
+        demo: this.demo,
         sirenActive: this.spec.id === 'police' && this.input.sirenActive,
       },
       judging ? this.combat.beforeStep(h, this.combatContext(this.prevPose), overrides) : overrides,
@@ -519,7 +525,8 @@ export class Simulation {
     );
     this.physics.syncExitRamp?.(judging ? this.distanceMeters : null, this.prevPose.position.z);
     const shield = judging && !!this.combat.state.shieldSec;
-    this.physics.syncTraffic(this.traffic.cars, this.originOffsetZ, playerS, isArcade, shield);
+    const ramAll = !this.demo && this.spec.id === 'heavy-truck';
+    this.physics.syncTraffic(this.traffic.cars, this.originOffsetZ, playerS, isArcade, shield, ramAll);
     const activeInput = this.police.status === 'arrested'
       ? { throttle: 0, brake: this.spec.fragileBrakes ? 0 : 0.75, steer: 0 }
       : this.input;
@@ -538,7 +545,7 @@ export class Simulation {
     }
 
     // 街机模式“正义执行”：撞飞与空中延时爆炸判定
-    if (!this.demo && isArcade) {
+    if (judging && !ramAll) {
       const smashOutcome = resolveArcadeRogueSmashes(
         this.traffic,
         this.damageModel,
@@ -563,6 +570,7 @@ export class Simulation {
 
     if (!this.demo) {
       const contacts = this.physics.getImpacts();
+      if (ramAll) appendRamContacts(contacts, this.traffic.cars, this.spec, this.prevPose, steppedPose, this.originOffsetZ);
       const updates = this.impacts.ingest(this.clock.simTime, contacts, this.originOffsetZ);
       exact ||= updates.length > 0;
       for (const upd of updates) {
@@ -573,12 +581,13 @@ export class Simulation {
           s: playerS + (side === 'front' ? 2.16 : side === 'rear' ? -2.16 : 0),
         };
         if (upd.record.kind === 'debris') {
-          this.cargoBreakTime = upd.record.firstAt + (isArcade ? 0.05 : 0.18);
-          if (isArcade) {
+          this.cargoBreakTime = upd.record.firstAt + (ramAll ? 1.85 : isArcade ? .05 : .18);
+          if (isArcade || ramAll) {
             if (upd.isNew) {
-              if (!shield) this.damageModel.applyReducedScratch('front', 1.5);
-              this.arcadeRewards.onDebrisSmash(this.clock.simTime);
-              const boom = this.rng.next() < 0.35;
+              if (ramAll) this.physics.launchCargo?.(steppedPose.position.x, steppedPose.speedKmh/3.6);
+              if (!shield) this.damageModel.applyReducedScratch(side, ramAll ? .5 : 1.5);
+              if (isArcade) this.arcadeRewards.onDebrisSmash(this.clock.simTime);
+              const boom = !ramAll && this.rng.next() < 0.35;
               const cue: SmashCue = {
                 id: ++this.smashSeq,
                 at: this.clock.simTime,
@@ -594,7 +603,7 @@ export class Simulation {
             continue;
           }
         }
-        // 极速狂飙以好玩耐撞为主：单次撞普通车/大车最多 20%、蹭护栏最多 10%，扛 5 次以上重撞才会到 100% 报废
+        // 极速模式限制单次损伤，给玩家留出进站修车的机会。
         const damageOptions: DamageApplyOptions | undefined = isArcade
           ? upd.record.kind === 'guardrail'
             ? { maxSingleDamage: 10, scale: 0.75 }
@@ -603,13 +612,40 @@ export class Simulation {
         const hitCar = upd.record.kind === 'traffic' && upd.record.actorId !== undefined
           ? this.traffic.cars.find(c => c.id === upd.record.actorId)
           : undefined;
+        if (ramAll && hitCar) {
+          if (!upd.isNew || hitCar.smashed) continue;
+          const identity = identifyTarget(hitCar, activeIncidents);
+          const speed = steppedPose.speedKmh/3.6;
+          const kind = vehicleKind(hitCar);
+          const heavy = kind === 'truck' || kind === 'bus';
+          // 不让普通车与巡逻车刷连击。重卡撞警车仍会触发通缉警告。
+          if (identity === 'civilian' || identity === 'police') {
+            if (isArcade) this.arcadeRewards.onNormalCollision();
+            if (identity === 'police') this.triggerPoliceWanted();
+            if (!shield) {
+              const hit = this.damageModel.applyUpdate(upd, this.spec.massKg, {scale:.7, maxSingleDamage:heavy ? 6 : 4});
+              this.scheduler.onImpact(this.clock.simTime, hit.delta);
+            }
+          } else if (identity === 'wanted') {
+            // 由 CombatSystem 统一触发击飞、悬赏和掉落。
+            this.combat.ram(hitCar, 1, true);
+            continue;
+          } else if (!shield) {
+            upd.record.appliedDamage = this.damageModel.applyReducedScratch(side, heavy ? 1.5 : .65);
+          }
+          const power = (heavy ? 1.07 : 1.25)+Math.min(.27,speed*.006);
+          this.traffic.launchRogue(hitCar.id, Math.max(17,speed), steppedPose.position.x, undefined, true, power);
+          if (isArcade && (identity === 'intruder' || identity === 'rogue')) {
+            this.arcadeRewards.onRogueSmash(hitCar, this.clock.simTime);
+          }
+          const point = upd.record.position;
+          this.lastSmash = { id:++this.smashSeq, at:this.clock.simTime, x:point.x, y:point.y,
+            s:point.s, explosive:false, scale:heavy ? 2.1 : 1.55 };
+          continue;
+        }
         if (shield && hitCar?.kind !== 'police') {
           if (hitCar?.bounty && upd.isNew) this.combat.ram(hitCar, 20);
           continue;
-        }
-        if (damageOptions && this.spec.id === 'heavy-truck' && hitCar && hitCar.kind !== 'police' &&
-            (hitCar.rogue || vehicleKind(hitCar) === 'sedan')) {
-          damageOptions.factor = .5;
         }
         const applied = this.damageModel.applyUpdate(upd, this.spec.massKg, damageOptions);
         if (isArcade && hitCar && upd.isNew) {
@@ -684,7 +720,7 @@ export class Simulation {
           }
         }
         const arrestActive = this.police.isArrestActive;
-        // 街机模式只有累计车损满 100% 才结束游戏，撞一次大车不会直接结束；经典安全模式保留单次重撞终局
+        // 极速模式满损后进入残车阶段，经典模式保留单次重撞终局。
         // 若正在播警车撞飞逮捕流程，优先完成红光闪烁与「您已被逮捕」提示，不被提前截断
         if (applied.severe) {
           if (!isArcade && !isPatrol && !arrestActive) this.endResolver.markSevere();
@@ -693,7 +729,7 @@ export class Simulation {
         if (applied.totaled && !arrestActive) this.endResolver.markTotaled();
       }
     }
-    if (this.demo) this.physics.cruise(80 / 3.6);
+    if (this.demo) this.physics.cruise(this.spec.startSpeedKmh / 3.6);
 
     let nextPose = this.demo ? this.physics.getVehiclePose() : steppedPose;
     const deltaZ = this.prevPose.position.z - nextPose.position.z;
@@ -705,13 +741,13 @@ export class Simulation {
         const center = nearestPit(this.distanceMeters);
         const combat = this.combat.state;
         if (combat.pit?.center !== center) combat.pit = { center, elapsed: 0 };
-        if (this.damagePct < 100 && serviceStep(combat.pit, this.distanceMeters, nextPose.position.x,
+        if (!this.damageModel.exhausted && serviceStep(combat.pit, this.distanceMeters, nextPose.position.x,
           nextPose.speedKmh, deltaZ, h, this.clock.simTime)) {
-          const previousDamage = this.damagePct;
+          const previousDamage = this.damageModel.load;
           this.damageModel.repair(35);
           this.physics.repairVehicle?.();
           nextPose = this.physics.getVehiclePose();
-          this.combat.resupply(this.distanceMeters, previousDamage - this.damagePct);
+          this.combat.resupply(this.distanceMeters, previousDamage - this.damageModel.load);
           this.arcadeRewards.clearCombo();
           exact = true;
         }
@@ -771,7 +807,7 @@ export class Simulation {
       }
       if (fx.playerHit && !shield) {
         const damage = this.damageModel.clone();
-        damage.rear += Math.min(6, 100 - this.damagePct);
+        damage.rear += Math.min(6, Math.max(0,this.damageModel.limit-this.damageModel.load));
         this.damageModel.setDamage(damage);
         this.physics.triggerSkid('puddle', nextPose.position.x > getForwardLaneCenterX(1) ? -1 : 1, 0.65);
       }
@@ -862,7 +898,8 @@ export class Simulation {
     const arrestPending = this.police.isArrestPending;
     const enforcement = arrestDone ? 'policeCrash'
       : (!arrestPending && this.wrongWayMeters >= WRONG_WAY_LIMIT_METERS ? 'arrested' : undefined);
-    const endReason = arrestPending ? null : this.endResolver.resolve(this.damageModel.total, enforcement, this.rampMeters >= EXIT_CONFIRM_METERS);
+    const endReason = arrestPending ? null : this.endResolver.resolve(this.damageModel.load,
+      enforcement, this.rampMeters >= EXIT_CONFIRM_METERS, this.damageModel.limit);
     if (endReason) {
       this.endDrive(endReason);
     } else if (!arrestPending && this.practice && (this.pursuitPractice ? pursuitFinished : endedIncidents.length > 0 && !this.scheduler.active)) {
