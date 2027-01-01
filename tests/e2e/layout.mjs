@@ -64,6 +64,9 @@ try {
   });
   await page.locator('#result-scored').waitFor();
   await scan('result');
+  await tap('#btn-result-details');
+  await scan('result');
+  await tap('#btn-result-details');
   await tap('#btn-timeline');
   await scan('timeline');
   await tap('#btn-close-timeline');

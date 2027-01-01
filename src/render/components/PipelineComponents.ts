@@ -5,7 +5,7 @@ import { CombatView } from '../views/CombatView';
 import * as THREE from 'three';
 import { Component } from '@xviewer.js/core';
 import type { UIStore } from '../../app/UIStore';
-import { drivingProfile, finishColors, hasShowroom, type GaragePreview } from '../../app/Garage';
+import { drivingProfile, finishColors, inResultGarage, type GaragePreview } from '../../app/Garage';
 import { cleanCar, jobProgress, serviceCar } from '../../app/VehicleCare';
 import { wheelCenter } from '../../core/PlayerVehicles';
 import type { VehiclePose } from '../../core/types';
@@ -241,8 +241,7 @@ export class PresenterComponent extends Component {
       : this.ctx.session.roadAppearance(state, this.appearance);
     if (job && job.kind !== 'paint') condition = serviceCar(condition, job.kind, progress, this.appearance);
     car.syncDamage(condition.damage, condition.dirt, preview ? condition.damage.front : state.damage.front);
-    const showroom = !!preview || (!!screen.result && hasShowroom(screen.result) &&
-      !screen.highlight && !screen.replay && !screen.practiceOriginal);
+    const showroom = !!preview || inResultGarage(screen);
     const roadVisible = !showroom || !this.ctx.showroomOpaque || !!preview?.departing;
     this.ctx.carView.root.visible = this.ctx.roadView.root.visible = this.ctx.trafficView.root.visible = roadVisible;
     this.effects.count = this.ctx.quality.preset.shadowsEnabled ? 54 : 26;
@@ -429,7 +428,7 @@ export class CameraRigComponent extends Component {
         this.ctx.carView.cockpitEye,
         snap.reducedMotion,
         this.ctx.latestSimState.pose.reversing,
-        !!snap.result && !snap.replay && hasShowroom(snap.result) && !snap.practiceOriginal,
+        inResultGarage(snap),
       );
       this.ctx.carView.setCameraPerspective(this.ctx.cameraRig.inside,this.ctx.cameraRig.crossingRoof);
       const activeDrive = !snap.home && !snap.paused && !snap.highlight && (!snap.result || snap.replay);
@@ -498,7 +497,7 @@ export class MirrorComponent extends Component {
 
   update(): void {
     const s = this.ctx.uiStore.snapshot;
-    if ((s.garage || (s.result && !s.replay && !s.highlight)) && this.showroom.windowOnly) {
+    if ((s.garage || inResultGarage(s)) && this.showroom.windowOnly) {
       this.ctx.carView.root.visible = false;
     }
   }
@@ -508,7 +507,7 @@ export class MirrorComponent extends Component {
       this.ctx.executionOrderLog.push('MirrorRender(90)');
     }
     const s = this.ctx.uiStore.snapshot;
-    if (s.garage || (s.result && hasShowroom(s.result) && !s.highlight && !s.replay && !s.practiceOriginal)) {
+    if (s.garage || inResultGarage(s)) {
       this.wasMirrorsVisible = false;
       this.ctx.showroomOpaque = this.showroom.render(this.viewer.renderer,this.ctx.carView,
         this.viewer.camera,this.viewer.scene.environment,s.garage ? null : s.result,s.garage,s.reducedMotion,

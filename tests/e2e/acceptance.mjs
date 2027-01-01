@@ -240,7 +240,12 @@ try {
         await screenshot('pause');
         await click('#btn-end');
         await see('#result-unscored');
-        for (const s of ['#result-scored','#showroom','#btn-replay','#btn-timeline']) await hidden(s);
+        await see('#showroom');
+        for (const s of ['#result-scored','#result-details','#btn-replay','#btn-timeline']) await hidden(s);
+        await click('#btn-result-details');
+        await see('#result-unscored-note');
+        await page.keyboard.press('Escape');
+        await hidden('#result-details');
         assert.equal((await records()).recent.length,0);
         await click('#btn-restart');
         await see('#hud-speed-box');
@@ -273,7 +278,12 @@ try {
         assert.equal(original.recent.length,1);
         assert.equal(original.recent[0].damagePct,100);
         assert.equal(await el('#result-components > *').count(),5);
-        await assertLayout(['#showroom','#result-scored','#btn-result-home','#btn-restart','#btn-replay','#btn-timeline']);
+        await assertLayout(['#result-scored','#btn-result-details','#btn-result-home','#btn-restart','#btn-replay','#btn-timeline']);
+        await hidden('#result-details');
+        await click('#btn-result-details');
+        await see('#result-components');
+        await click('#btn-result-details');
+        await hidden('#result-components');
         await screenshot('result');
         const score = await value('#result-score');
         await click('#result-overlay [data-language]');

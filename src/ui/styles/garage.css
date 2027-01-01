@@ -19,7 +19,7 @@ body:has(#garage[open]) :is(#home,#result-overlay,#gamepad-prompt-bar) { visibil
   position:absolute; right:var(--gutter); bottom:max(24px,env(safe-area-inset-bottom));
   color:#fff; background:#081520cf; border:1px solid #d2e9fa66; font-size:14px;
 }
-.bay-header, .bay-trim, .bay-console footer, .bay-switches, #garage-paint, .bay-zoom, .bay-return {
+.bay-header, .bay-trim, .bay-console footer, .bay-switches, #garage-paint, .bay-zoom {
   display:flex; align-items:center; gap:10px;
 }
 .bay-header {
@@ -200,20 +200,6 @@ html[data-input=gamepad] .bay-service kbd { display:inline; }
 #garage-drive, #garage-apply { flex:none; min-height:48px; font-size:16px; }
 #garage-drive { width:clamp(180px,18vw,320px); }
 #garage-apply { background:#304654; }
-#showroom {
-  overflow:hidden;
-  background:linear-gradient(#05132399,transparent 26%,transparent 69%,#030d18ba);
-}
-#showroom .drag-label { right:10px; color:#effaff; }
-#showroom #drag-caption { color:inherit; }
-.bay-return {
-  position:absolute; bottom:0; left:0; right:0; padding:8px 10px;
-  justify-content:space-between; font-size:14px; text-shadow:0 1px 6px #000;
-}
-.bay-return b { color:var(--accent-yellow); }
-#btn-result-garage { background:#142a39e6; border-bottom:2px solid var(--accent-yellow); min-height:36px; padding:0 12px; }
-#result-overlay.unscored:has(#showroom:not([hidden])) { background:transparent; backdrop-filter:none; }
-.unscored:has(#showroom:not([hidden])) .report { background:transparent; width:min(100%,740px); }
 @media (max-width:850px) {
   #garage-cars { grid-auto-columns:max(112px,21vw); gap:5px; scrollbar-width:none; }
   #garage-cars button { font-size:12px; }
@@ -223,14 +209,9 @@ html[data-input=gamepad] .bay-service kbd { display:inline; }
   .bay-switches { gap:5px; }
   .bay-switches button,.bay-zoom button { font-size:12px; padding:0 8px; min-height:34px; }
   #garage-drive,#garage-apply { font-size:14px; padding:0 12px; }
-  .bay-return { font-size:12px; padding:3px 6px; }
-  #btn-result-garage { min-height:32px; padding:0 8px; font-size:12px; }
 }
 @media (max-width:600px) and (orientation:portrait) {
   .bay-trim { flex-direction:column; gap:7px; padding:8px 0; }
-  .bay-return { font-size:11px; }
-  #result-overlay .result-actions:has(#btn-timeline[hidden]):has(#btn-replay:not([hidden])) { grid-template-columns:1fr 1fr 1fr; }
-  #result-overlay .result-actions button { overflow-wrap:anywhere; }
   #garage-cars { scroll-padding-inline:8px; }
   .bay-switches { margin:auto; }
   .bay-switches button { min-width:116px; }
@@ -264,6 +245,4 @@ html[data-input=gamepad] .bay-service kbd { display:inline; }
   #garage-name { font-size:19px; }
   #garage-speed { font-size:13px; }
   #garage-paint-name { font-size:11px; }
-  .bay-return { padding:2px 6px; font-size:11px; }
-  #btn-result-garage { min-height:28px; font-size:12px; }
 }

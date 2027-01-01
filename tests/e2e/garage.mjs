@@ -274,6 +274,10 @@ try {
   await frame();
   assert.equal((await view()).clip,'Laugh');
   const before = await view();
+  assert.deepEqual(await page.locator('#showroom').boundingBox(),{x:0,y:0,width:1366,height:768});
+  assert.ok(await page.isHidden('#pin-front'));
+  await click('#btn-result-details');
+  await frame();
   assert.ok(await page.isVisible('#pin-front'));
   await drag('#showroom',280,0);
   const after = await view();
@@ -281,6 +285,9 @@ try {
   assert.notEqual(after.eye[2],before.eye[2]);
   assert.ok(await page.isHidden('#pin-front'));
   assert.ok((await view()).damage > 0);
+  await page.keyboard.press('Escape');
+  assert.ok(await page.isHidden('#result-details'));
+  assert.deepEqual((await snap()).result,wreck);
   await click('#btn-result-garage');
   await frame();
   const damaged = await view();

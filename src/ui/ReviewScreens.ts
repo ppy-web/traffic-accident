@@ -1,6 +1,6 @@
 import { persona, personaValues, pickArcadePersona, type AppCommands, type Biome, type HudSnapshot, type Incident, type Result } from '../app/UIStore';
 import { vehicles } from '../platform/i18n/VehicleNames';
-import { hasShowroom } from '../app/Garage';
+import { inResultGarage } from '../app/Garage';
 import type { I18n } from '../platform/i18n/I18n';
 import { iconMarkup } from './icons';
 
@@ -71,6 +71,10 @@ function stat(title: string, value: string) {
 
 export class ReviewScreens {
   private readonly timeline = element('timeline') as HTMLDialogElement;
+  private readonly overlay = element('result-overlay');
+  private readonly details = element('result-details');
+  private readonly toggle = element('btn-result-details');
+  private readonly sheet = element('result-sheet');
   private readonly seek = element('replay-seek') as HTMLInputElement;
   private readonly rate = element('replay-rate') as HTMLSelectElement;
   private shown: Result | null = null;
@@ -86,6 +90,13 @@ export class ReviewScreens {
     const click = (id: string, run: () => void) => element(id).addEventListener('click',run);
     click('btn-restart', commands.restart);
     click('btn-poster', () => void this.downloadPoster());
+    click('btn-result-details', () => this.showDetails(this.details.hidden));
+    window.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || this.overlay.hidden || this.details.hidden || document.querySelector('dialog[open]')) return;
+      e.preventDefault();
+      this.toggle.click();
+      this.toggle.focus({preventScroll:true});
+    });
     click('btn-result-home', commands.backHome);
     click('btn-skip', () => {
       if (this.shown?.reason === 'exit') this.celebrated = this.shown;
@@ -115,14 +126,23 @@ export class ReviewScreens {
 
   private t = (key: string, params?: Record<string, number | string>) => this.i18n.t(key,params);
 
+  private showDetails(open: boolean): void {
+    this.details.hidden = !open;
+    this.toggle.setAttribute('aria-expanded',String(open));
+    this.toggle.querySelector<HTMLElement>('[data-i18n="resultDetails"]')!.hidden = open;
+    this.toggle.querySelector<HTMLElement>('[data-i18n="resultCollapse"]')!.hidden = !open;
+    this.sheet.tabIndex = open ? 0 : -1;
+    this.sheet.scrollTop = 0;
+  }
+
   render(s: HudSnapshot): void {
     const result = s.result;
     if (!result && !s.practiceOriginal) this.celebrated = null;
     const comparison = !!s.practiceOriginal && !!result;
     const changed = this.shown !== result || this.shownLocale !== this.i18n.current;
     this.original = s.practiceOriginal;
-    const hidden = !result || s.replay || s.highlight || comparison;
-    element('result-overlay').hidden = hidden;
+    const hidden = !inResultGarage(s);
+    this.overlay.hidden = hidden;
     if (this.animationFrame && (hidden || changed || s.reducedMotion)) this.stopCelebration();
     element('practice-result').hidden = !comparison;
     element('replay-bar').hidden = !s.replay;
@@ -179,13 +199,19 @@ export class ReviewScreens {
     } finally { button.disabled = false; }
     if (this.shown !== result) return;
     caption.textContent = this.t(status);
+    button.classList.add('poster-status');
     window.clearTimeout(this.posterTimer);
-    this.posterTimer = window.setTimeout(() => { caption.textContent = this.t('posterSave'); }, 2400);
+    this.posterTimer = window.setTimeout(() => {
+      button.classList.remove('poster-status');
+      caption.textContent = this.t('posterSave');
+    }, 2400);
   }
 
   private posterTimer = 0;
 
   private summary(r: Result, s: HudSnapshot): void {
+    window.clearTimeout(this.posterTimer);
+    element('btn-poster').classList.remove('poster-status');
     element('poster-caption').textContent = this.t('posterSave');
     const scored = r.score !== null;
     const isArcade = r.gameMode === 'arcade';
@@ -194,55 +220,64 @@ export class ReviewScreens {
     const values = personaValues(r);
     const title = this.t(award.titleKey);
     const line = this.t(award.noteKey, values);
-    element('result-overlay').classList.toggle('unscored', !scored);
-    element('result-overlay').classList.toggle('still', s.reducedMotion);
-    element('result-overlay').classList.toggle('arcade-mode', scored && isArcade);
+    if (this.shown !== r) this.showDetails(false);
+    this.overlay.classList.toggle('still',s.reducedMotion);
     const heading = scored ? (isArcade ? 'judgeTitle' : 'resultTitle') : 'resultUnscoredTitle';
     const daily = s.daily;
-    const badge = element('daily-result');
-    badge.hidden = !daily;
-    if (daily) badge.textContent = this.t('dailyChallenge') + '  ·  ' + this.t('dailyStats', {
+    const badge = element('result-daily-stats');
+    badge.hidden = element('daily-result').hidden = !daily;
+    if (daily) badge.textContent = this.t('dailyStats', {
       day: daily.day.slice(4,6) + '/' + daily.day.slice(6),
       count: daily.attempts, score: daily.bestScore.toLocaleString(this.i18n.current),
     }) + (daily.saved ? '' : '  ·  ' + this.t('dailyTemporary'));
     element('btn-restart').querySelector('span')!.textContent = this.t(daily ? 'dailyAgain' : 'restartDrive');
     element('result-title').textContent = this.t(police ? 'gameOver' : heading);
+    element('result-reason').hidden = !scored;
     element('result-reason').textContent = [
       ...(r.stageReached ? [this.stageName(r.stageReached)] : []),
       this.t(reasons[r.reason], { km: r.exitedAt ?? '—' }),
     ].join(' · ');
     element('result-distance-label').textContent = this.t((r.highlights?.longestWrongWay ?? 0) >= 1 ? 'forwardDistance' : 'distance');
-    element('result-distance').textContent = km(r.distanceMeters);
+    element('result-distance').textContent = r.distanceMeters < 100
+      ? Math.round(r.distanceMeters) + ' m' : km(r.distanceMeters);
     element('result-damage').textContent = pct(r.damagePct);
     element('result-damage').classList.toggle('negative',r.damagePct > 0);
     element('result-avoided').textContent = String(r.avoidedCount);
-    for (const id of ['result-scored','avoided-stat','damage-zones','result-incident','btn-poster']) element(id).hidden = !scored;
-    element('showroom').hidden = !hasShowroom(r);
-    element('garage-result-name').textContent = this.t(vehicles[s.vehicle]);
+    for (const id of ['result-scored','avoided-stat','result-incident','result-persona-note','result-driving','btn-poster']) {
+      element(id).hidden = !scored;
+    }
+    element('garage-result-name').textContent = this.t(vehicles[r.vehicle ?? s.vehicle]);
     element('btn-result-garage').hidden = !!daily;
-    if (!scored) {
-      element('drag-caption').textContent = this.t('drag360');
-      for (const key of ['front','rear','left','right'] as const) {
-        element('pin-' + key).textContent = pct(r.damage[key]);
-      }
-    }
-    element('result-extras').hidden = element('result-driving-stats').hidden = !isArcade || !scored;
-    if (this.shown !== r) {
-      (element('result-driving') as HTMLDetailsElement).open = false;
-      element('result-overlay').scrollTop = 0;
-    }
-    element('result-unscored').hidden = scored;
+    element('result-extras').hidden = element('driving-stats').hidden = !isArcade || !scored;
+    element('result-unscored').hidden = element('result-unscored-note').hidden = scored;
     element('btn-replay').hidden = !r.replayAvailable;
     element('btn-timeline').hidden = !r.incidents.length;
+    element('replay-label').textContent = this.t(replayLabel(r));
+    element('btn-replay').title = this.t(replayLabel(r));
+    element('drag-caption').textContent = this.t(r.damagePct > 0 ? 'drag360' : 'drag360Clean');
+    const regions = { front: 'damageFront', left: 'damageLeft', right: 'damageRight', rear: 'damageRear' };
+    element('damage-zones').replaceChildren(...(Object.keys(regions) as (keyof typeof regions)[]).map(key => {
+      const amount = r.damage[key];
+      const label = this.t(regions[key]);
+      element('pin-' + key).textContent = label + ' ' + pct(amount);
+      const n = stat(label, pct(amount));
+      if (amount > 0) n.classList.add('negative');
+      return n;
+    }));
+    const [label,value,unit] = driveHighlight(r);
+    element('result-highlight-label').textContent = this.t(label);
+    element('result-highlight').replaceChildren(String(value), node('small',' ' + unit));
+    element('result-avg-speed').querySelector('strong')!.textContent = r.avgSpeedKmh === undefined ? '—' : r.avgSpeedKmh + ' km/h';
     const early = element('result-early-persona');
     early.hidden = scored || !(r.highlights?.brakeFailed || r.highlights?.swaySeconds ||
       (r.highlights?.reverseMeters ?? 0) >= 15 || r.highlights?.recovery === 'recovered');
     if (!early.hidden) early.replaceChildren(node('b', title), line);
     if (!scored) return;
     element('result-persona-note').replaceChildren(...(isArcade ? [] : [node('b', title)]), line);
-    element('replay-label').textContent = this.t(replayLabel(r));
     element('arcade-hero-panel').hidden = !isArcade;
     element('classic-score-panel').hidden = isArcade;
+    element('driving-components').hidden = !isArcade;
+    element('result-components').hidden = isArcade;
     element('result-score').textContent = String(r.score);
     element('result-grade').replaceChildren(node('b',r.grade!),node('span',police ? '' : this.t('grade' + r.grade)));
     if (isArcade) {
@@ -251,19 +286,16 @@ export class ReviewScreens {
       element('result-factor').textContent = funScore.toLocaleString(this.i18n.current) + ' × ' + (r.mission?.completedAt !== undefined
           ? '(' + (r.stageMultiplier! - .3).toFixed(1) + ' + 0.3★)' : (r.stageMultiplier ?? 1).toFixed(1));
       element('result-rating').textContent = this.t('judgeRating', { n: r.score! });
-      const newBests = s.records?.recent[0]?.newBests ?? [];
+      const newBests = daily ? [] : s.records?.recent[0]?.newBests ?? [];
       const badges = element('result-badges');
       badges.hidden = !newBests.length;
       badges.replaceChildren(node('b', this.t('judgeRecord')), newBests.map(k => this.t(bestLabels[k])).join(' · '));
-      const [label,value,unit] = driveHighlight(r);
-      element('result-highlight-label').textContent = this.t(label);
-      element('result-highlight').replaceChildren(String(value), node('small',' ' + unit));
-      element('result-avg-speed').textContent = this.t('avgSpeedLabel', { kmh: r.avgSpeedKmh ?? '—' });
       element('result-arcade-rank').replaceChildren(
         node('b', r.grade!),
         node('span', title),
       );
       const parts = r.judgeComponents;
+      element('judge-criteria').hidden = !parts;
       if (parts) {
         element('judge-criteria').replaceChildren(
           stat(this.t('judgeStrikes'), parts.strikes + ' / 40'),
@@ -278,21 +310,10 @@ export class ReviewScreens {
         stat(this.t('maxComboTitle'), (r.maxCombo ?? 1) + '×'),
       );
       element('driving-stats').replaceChildren(
-        stat(this.t('vehicleDriven'), this.t(vehicles[r.vehicle ?? 'sedan-v1'])),
-        stat(this.t('topSpeedTitle'), values.speed + ' km/h'),
+        ...(label === 'topSpeedTitle' ? [] : [stat(this.t('topSpeedTitle'), values.speed + ' km/h')]),
         stat(this.t('nearMissTitle'), String(r.nearMissCount ?? 0)),
       );
     }
-    element('drag-caption').textContent = this.t(r.damagePct > 0 ? 'drag360' : 'drag360Clean');
-    const regions = { front: 'damageFront', left: 'damageLeft', right: 'damageRight', rear: 'damageRear' };
-    element('damage-zones').replaceChildren(...(Object.keys(regions) as (keyof typeof regions)[]).map(key => {
-      const amount = r.damage[key];
-      const label = this.t(regions[key]);
-      element('pin-' + key).textContent = label + ' ' + pct(amount);
-      const n = stat(label, pct(amount));
-      if (amount > 0) n.classList.add('negative');
-      return n;
-    }));
     element(isArcade ? 'driving-components' : 'result-components').replaceChildren(...scoreRows.map(([label,max,penalty],i) => {
       const points = r.components[i]!;
       const delta = (max - points).toFixed(1);
@@ -314,7 +335,8 @@ export class ReviewScreens {
         ...(last.firstInput === null ? [] : [this.t(last.type === 'pursuit' ? 'judgeFirstHit' : 'retryReaction') + ' ' + reaction(last)])].join(' · ') :
       r.collisionCount > 0
         ? [this.t(impacts[r.lastImpact ?? 'unknown']), this.t('hitCount', { n: r.collisionCount })].join(' · ')
-        : this.t('arcadeFreeRun');
+        : '';
+    element('result-incident').hidden = !police && !baseLine;
     element('result-incident').textContent = police ? this.t(r.reason + 'Note', values) : baseLine;
     element('timeline-events').replaceChildren(...r.incidents.map((inc,index) => this.card(inc,index,!police && r.reason !== 'exit' && r.replayAvailable && inc.id === last?.id)));
   }
@@ -335,12 +357,21 @@ export class ReviewScreens {
       ribbon.style.animationDelay = i * 41 % 230 + 'ms';
       confetti.append(ribbon);
     }
-    element('result-overlay').classList.add('celebrating');
     element('btn-skip-celebration').hidden = false;
-    const started = performance.now();
+    let started: number | undefined;
     const format = new Intl.NumberFormat(this.i18n.current);
     score.textContent = '0';
     const tick = (now: number) => {
+      // 从高速回库时，先让成绩随车库淡入，纸带和计分留到玩家看得见时播放。
+      if (started === undefined) {
+        const opacity = this.overlay.style.getPropertyValue('--bay-opacity');
+        if (opacity && Number(opacity) < .65) {
+          this.animationFrame = requestAnimationFrame(tick);
+          return;
+        }
+        started = now;
+        this.overlay.classList.add('celebrating');
+      }
       const elapsed = Math.max(0, now - started);
       const fraction = 1 - (1 - Math.min(1, elapsed / 1150)) ** 3;
       score.textContent = format.format(Math.round((result.judgeScore ?? 0) * fraction));
@@ -353,7 +384,7 @@ export class ReviewScreens {
   private stopCelebration(): void {
     cancelAnimationFrame(this.animationFrame);
     this.animationFrame = 0;
-    element('result-overlay').classList.remove('celebrating');
+    this.overlay.classList.remove('celebrating');
     element('btn-skip-celebration').hidden = true;
     element('result-confetti').replaceChildren();
     element('result-fun-score').textContent = (this.celebrated?.judgeScore ?? 0).toLocaleString(this.i18n.current);

@@ -97,8 +97,15 @@ try {
   });
   await end();
   await visible('#daily-result');
+  assert.ok(await page.locator('#btn-result-garage').isHidden());
+  assert.ok(await page.locator('#result-daily-stats').isHidden());
   await shot('result');
   await check('result');
+  await click('#btn-result-details');
+  await visible('#result-daily-stats');
+  assert.match(await page.locator('#result-daily-stats').innerText(), /12\/27.*1.*最佳/);
+  await check('result');
+  await click('#btn-result-details');
   const score = await page.evaluate(() => window.__M0_DEBUG__.getSnapshot().result.judgeScore);
   assert.ok(score > 0);
   assert.equal((await today()).bestScore, score);

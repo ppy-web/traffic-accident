@@ -4,9 +4,28 @@ import { arrivalTime, departureTime, garageMotion } from '../../src/render/views
 import { doorDuration } from '../../src/render/views/GarageDoor';
 import { CameraRig } from '../../src/render/camera/CameraRig';
 import { PLAYER_VEHICLES } from '../../src/core/PlayerVehicles';
+import { scoreSession } from '../../src/core/scoring/ScoringEngine';
+import { inResultGarage } from '../../src/app/Garage';
 
 describe('出库和回库时间轴', () => {
   afterEach(() => vi.restoreAllMocks());
+
+  it('提前结束仍回到车库，回放、特写和练习期间不遮住原场景', () => {
+    const result = scoreSession({
+      distanceMeters: 6, damage: { front:0, left:0, rear:0, right:0 }, damagePct: 0,
+      incidents: [], impacts: [], reason: 'normal', replayAvailable: false,
+    });
+    const review = { result, replay: false, highlight: false, practiceOriginal: null };
+    expect(result.score).toBeNull();
+    expect(inResultGarage(review)).toBe(true);
+    expect(inResultGarage({ ...review, result: null })).toBe(false);
+    expect(inResultGarage({ ...review, replay: true })).toBe(false);
+    expect(inResultGarage({ ...review, highlight: true })).toBe(false);
+    expect(inResultGarage({ ...review, practiceOriginal: {
+      type: 'suddenBrake', id: 'practice', targetId: 1, start: 2, end: 3, firstVisible: 2,
+      firstInput: null, contact: null, outcome: 'avoided', damageAtStart: 0, damageDelta: 0,
+    }})).toBe(false);
+  });
 
   it('奶蛙坐稳关门后才前进，回库停稳后再下车', () => {
     expect(garageMotion(0,true)).toMatchObject({seated:false,expand:0,road:0,shutter:0});

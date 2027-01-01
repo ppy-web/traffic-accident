@@ -1,5 +1,5 @@
 import type { PlayerVehicle } from '../core/types';
-import type { Result } from '../core/model';
+import type { HudSnapshot } from './UIStore';
 import { isPlayerVehicle } from '../core/PlayerVehicles';
 
 // 卡布里蓝已烘焙在 SU7 的车身和尾翼中，保留 original，避免重复上色。
@@ -85,8 +85,9 @@ export interface GaragePreview {
   special: boolean;
 }
 
-export function hasShowroom(result: Result): boolean {
-  return result.score !== null || result.reason !== 'normal';
+/** 所有正式行程（含提前结束）都回到车库，练习只显示前后对比。 */
+export function inResultGarage(s: Pick<HudSnapshot,'result'|'highlight'|'replay'|'practiceOriginal'>): boolean {
+  return !!s.result && !s.highlight && !s.replay && !s.practiceOriginal;
 }
 
 // 旧版 SU7 使用通用色。只在读档时转换，预览或取消选车都不写回。

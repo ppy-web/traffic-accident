@@ -2,7 +2,7 @@ import { PLAYER_VEHICLES, WRONG_WAY_LIMIT_METERS, type AppCommands, type HudSnap
 import type { I18n } from '../platform/i18n/I18n';
 import { JudgeHud } from './JudgeHud';
 import { GarageScreen } from './GarageScreen';
-import { drivingProfile, garageModel, hasShowroom, type GarageModel } from '../app/Garage';
+import { drivingProfile, garageModel, type GarageModel } from '../app/Garage';
 import { iconMarkup } from './icons';
 
 import type { GamepadScreenKey } from '../platform/input/GamepadUiNavigator';
@@ -235,13 +235,14 @@ export class GameHud {
     }
     const s = this.lastStoreSnap;
     const screen = this.gamepadScreen;
+    const details = screen === 'result' && !element('result-details').hidden;
     const canCycleTabs = s.home || !!document.querySelector('#menu #settings');
     const cacheKey = [
       this.i18n.current,
       screen ?? '',
+      details ? 1 : 0,
       s.slowMode,
       s.daily ? 1 : 0,
-      s.result && hasShowroom(s.result) ? 1 : 0,
       s.vehicle,
       canCycleTabs ? 1 : 0,
       s.result?.incidents.length ? 1 : 0,
@@ -267,11 +268,8 @@ export class GameHud {
       items.push(['LS / ✚', 'padHintMove'], ['A', 'padHintConfirm'], ['RS', 'padHintScroll'],
         ['View', 'padHintLang'], ['B', 'padHintBack']);
     } else if (screen === 'result') {
-      items.push(['RS', 'padHintRotate'], ['RS ↕', 'padHintScroll']);
-      if (!s.daily && s.result && hasShowroom(s.result)) items.push(['L3','garage']);
-      if (s.result?.incidents.length) items.push(['X', 'padHintTimeline']);
-      if (s.result?.replayAvailable) items.push(['Y', 'padHintReplay']);
-      items.push(['View', 'padHintLang'], ['B', 'padHintHome'], ['Menu', 'padHintRestart']);
+      items.push(['LS / ✚', 'padHintMove'], ['A', 'padHintConfirm'], ['RS ↔', 'padHintRotate']);
+      if (details) items.push(['RS ↕', 'padHintScroll'], ['B', 'resultCollapse']);
     } else if (screen === 'timeline') {
       items.push(['LS / ✚', 'padHintMove'], ['RS ↕', 'padHintScroll'], ['A', 'padHintConfirm'],
         ['View', 'padHintLang'], ['B', 'padHintBack']);

@@ -114,7 +114,6 @@ html.has-gamepad #vehicle-picker { width: min(94vw, 750px); }
   .vehicle-options button { flex: 1 1 50%; min-height: 32px; }
   #btn-start { font-size: 16px; gap: 5px; }
   #btn-daily { gap: 5px; }
-  #daily-result { font-size: 12px; }
   .vehicle-options .pad-bumper { display: none; }
 }
 .vehicle-options button:hover, .vehicle-options button:focus-visible { background: #eef7ff22; }
@@ -168,7 +167,6 @@ button.main-action:hover::before { width: calc(100% - 24px); }
 .vehicle-options button:disabled { cursor: default; }
 .vehicle-options button:disabled:not([aria-pressed=true]) { color: #9aafbb; background: #0f2333; }
 #vehicle-picker:has(button:disabled) #vehicle-info { color: #8dffda; font-variant-numeric: tabular-nums; }
-#daily-result { padding: 6px 10px; margin-bottom: 8px; background: #133d38; color: #9bffdc; font-size: 13px; }
 #btn-start { width: min(72vw, 296px); min-width: 0; white-space: nowrap; padding-inline: 10px; height: clamp(48px, 7.6vh, 66px); }
 .home-nav {
   position: absolute;

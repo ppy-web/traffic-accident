@@ -74,9 +74,11 @@ try {
   await page.locator('.event-card footer button:last-child').click();
   assert.equal(await page.evaluate(() => window.retried), 'wanted');
   for (const details of [false, true]) {
-    if (details) await page.locator('#result-driving summary').click();
+    if (details) await page.locator('#btn-result-details').click();
+    assert.equal(await page.locator('#btn-result-details').getAttribute('aria-expanded'), String(details));
+    assert.equal(await page.locator('#result-details').isVisible(),details);
     assert.equal(await page.locator('#driving-components .score-row:visible').count(), details ? 5 : 0);
-    for (const [width,height] of sizes) {
+    for (const [width,height] of [[480,320],...sizes]) {
       await page.setViewportSize({ width,height });
       for (const lang of ['zh-CN', 'en']) {
         const layout = await page.evaluate(language => window.reviewLayout(language), lang);
@@ -84,8 +86,29 @@ try {
       }
     }
   }
+  await page.locator('#result-sheet').evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await page.locator('#btn-result-details').click();
+  assert.ok(await page.locator('#result-details').isHidden());
+  assert.equal(await page.locator('#result-fun-score').textContent(),'1,308,642');
+  const pad = await page.evaluate(async () => {
+    const { GamepadUiNavigator } = await import('/src/platform/input/GamepadUiNavigator.ts');
+    const { emptyNav } = await import('/src/platform/input/GamepadSupport.ts');
+    let homes = 0;
+    const navigator = new GamepadUiNavigator({ backHome: () => { homes++; }, suppressHeld: () => {}, feedback: () => {} });
+    const send = event => navigator.update({ ...emptyNav(), anyActivity: true, ...event }, true, .06);
+    const sheet = document.getElementById('result-sheet');
+    const details = document.getElementById('result-details');
+    send({ nextTab: true });
+    send({ rightStickY: 1 });
+    const opened = !details.hidden && sheet.scrollTop > 0;
+    send({ back: true });
+    const closed = details.hidden && !homes && sheet.scrollTop === 0;
+    send({ back: true });
+    return { opened, closed, homes };
+  });
+  assert.deepEqual(pad, { opened: true, closed: true, homes: 1 });
   assert.deepEqual(errors, []);
-  console.log('Judge report, record badges, pursuit timeline, reduced motion and 36 layouts passed');
+  console.log('Judge report, gamepad, record badges, pursuit timeline, reduced motion and 40 layouts passed');
 } finally {
   await browser?.close();
   await server.close();

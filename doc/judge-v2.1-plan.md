@@ -191,7 +191,9 @@ flowchart LR
 | 百吨王 | 改装漂移王 |
 | ![百吨王奶蛙挂车](visual/v21/freight.jpg) | ![改装漂移王](visual/v21/drift.jpg) |
 
-![结算页实拍](visual/v21/result.jpg)
+![全屏车库结算](visual/v21/result-garage.jpg)
+
+[查看展开详情与竖屏布局](visual/README.md#全屏车库结算) · [初版结算页](visual/v21/result.jpg)
 
 [查看原尺寸战绩卡](visual/v21/card.png)（1080 × 1920 PNG）。断网后从结算页点击保存，转动车辆再次导出，核对图片尺寸、文件类型及车身区域像素变化。英文 320 px 窄屏执行同一导出流程。
 

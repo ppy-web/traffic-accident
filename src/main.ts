@@ -455,7 +455,8 @@ async function bootstrap(): Promise<void> {
       const button = event.target instanceof Element ? event.target.closest('button') : null;
       if (!button || !button.closest('#home, #menu, #garage, #pause-overlay, #result-overlay, #replay-bar, #timeline')) return;
       if (button.matches('[data-paint],[data-car],#btn-garage,#btn-result-garage,#garage-repair,#garage-wash,#garage-poke')) return;
-      audio.feedback(button.matches('#btn-close,#btn-close-timeline,#garage-back,#btn-home,#btn-result-home') ? 'back' : 'click');
+      const back = button.matches('#btn-close,#btn-close-timeline,#garage-back,#btn-home,#btn-result-home,#btn-result-details[aria-expanded=false]');
+      audio.feedback(back ? 'back' : 'click');
     });
     window.addEventListener('pagehide', session.saveTrip);
     document.addEventListener('visibilitychange', () => {

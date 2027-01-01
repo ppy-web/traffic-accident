@@ -40,7 +40,8 @@ export interface GamepadUiCommands {
   onScreenChange?(screen: GamepadScreenKey | null): void;
 }
 
-const FOCUSABLE_SELECTOR = 'button, input:not([type="hidden"]), select, #showroom, [tabindex]:not([tabindex="-1"])';
+// 明细正文供键盘 Tab 翻页，手柄随时可用右摇杆滚动，焦点仅停在能操作的控件上。
+const FOCUSABLE_SELECTOR = 'button, input:not([type="hidden"]), select, #showroom, [tabindex]:not([tabindex="-1"],#result-sheet)';
 const REPLAY_SEEK_STEP = 0.025;
 const REPLAY_TRIGGER_SPEED = 0.48;
 const SHOWROOM_KEY_STEP = 0.2;
@@ -195,7 +196,7 @@ function getScrollContainer(scope: HTMLElement): HTMLElement | null {
   if (scope.id === 'menu') {
     return [...scope.querySelectorAll<HTMLElement>('section')].find(el => !el.hidden) ?? null;
   }
-  if (scope.id === 'result-overlay') return scope;
+  if (scope.id === 'result-overlay') return scope.querySelector<HTMLElement>('#result-sheet[tabindex="0"]');
   return null;
 }
 
@@ -307,7 +308,16 @@ export class GamepadUiNavigator {
       return true;
     }
 
-    // 结算页右摇杆 X 旋转 3D 展车；右摇杆 Y 平滑滚动结算页/时间轴/弹窗列表。
+    // 先收起详情，再允许 B 返回首页。RB 不占用复盘与回放的快捷键。
+    if (screen === 'result' && (nav.nextTab || nav.back)) {
+      const toggle = document.getElementById('btn-result-details');
+      if (toggle && (nav.nextTab || toggle.getAttribute('aria-expanded') === 'true')) {
+        toggle.click();
+        this.focusElement(toggle);
+        this.commands.suppressHeld();
+        return true;
+      }
+    }
     if (nav.l3 && (screen === 'home' || screen === 'result')) {
       const button = document.getElementById(screen === 'home' ? 'btn-garage' : 'btn-result-garage');
       if (button && isElementVisible(button)) button.click();

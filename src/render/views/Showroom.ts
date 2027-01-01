@@ -45,6 +45,7 @@ export class Showroom {
   private door?: ReturnType<typeof openDriverDoor>;
   private readonly camera = new THREE.PerspectiveCamera(30,1,0.1,32);
   private readonly slot = document.getElementById('showroom')!;
+  private readonly subject = document.getElementById('result-frame')!;
   private readonly stage = document.getElementById('garage-stage')!;
   private preview?: GaragePreview;
   private last?: Result;
@@ -89,7 +90,7 @@ export class Showroom {
     const { ray } = this.raycaster;
     const center = this.mechanic.center;
     const distance = ray.origin.distanceTo(center);
-    const pixel = 2*distance*Math.tan(THREE.MathUtils.degToRad(this.camera.fov/2))/rect.height;
+    const pixel = 2*distance/(rect.height*this.camera.projectionMatrix.elements[5]);
     if (!this.mechanic.hit(ray,Math.min(.15,pixel*(e.pointerType === 'touch' ? 10 : 3)))) return;
     // 从副驾一侧看过去时不穿透车身。
     if (ray.intersectBox(this.bounds,this.point) && this.point.distanceTo(ray.origin) < distance-.5) return;
@@ -153,7 +154,7 @@ export class Showroom {
     slot.addEventListener('pointercancel',release);
     slot.addEventListener('lostpointercapture',release);
     slot.addEventListener('pointerleave',() => { slot.style.cursor = ''; });
-    // 结算页保留滚轮翻阅成绩。
+    // 车库整备支持细看漆面。结算时只旋转展车，滚动留给成绩详情。
     if (slot === this.stage) slot.addEventListener('wheel', e => {
       e.preventDefault();
       this.zoomBy(-e.deltaY*.001);
@@ -258,6 +259,8 @@ export class Showroom {
     const fit = Math.max((id === 'heavy-truck' ? 8.1 : 7.35) + extra*5, 11.65/aspect);
     const distance = THREE.MathUtils.clamp(fit/zoom,3.3,7.85);
     const radius = scale * distance * Math.cos(pitch);
+    // 战绩卡用独立的居中机位，不能继承结算页给成绩留出的偏移。
+    if (camera.view?.enabled) camera.clearViewOffset();
     camera.aspect = aspect;
     camera.fov = THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(Math.PI/12)*fit/(distance*zoom)));
     camera.far = 32*scale;
@@ -503,8 +506,17 @@ export class Showroom {
     if (rect.width && rect.height) {
       const width = lerp(rect.width,canvas.width,expand);
       const height = lerp(rect.height,canvas.height,expand);
-      if (motion) this.trackCar(car,width/height,roadCamera,motion.chase,leaving ? smoothstep(time,0,.57) : 0);
-      else this.frame(this.camera,car,width/height,this.zoom);
+      // 结算保留完整车库视口。按成绩旁的空位取景，再向四边扩展视锥。
+      // 高速镜头交接时回到屏幕中心，车损标记和戳戳均使用同一投影。
+      const target = result ? this.subject.getBoundingClientRect() : null;
+      const framing = target?.width && target.height ? 1-(motion?.chase ?? 0) : 0;
+      const w = lerp(width,target?.width ?? width,framing);
+      const h = lerp(height,target?.height ?? height,framing);
+      if (motion) this.trackCar(car,w/h,roadCamera,motion.chase,leaving ? smoothstep(time,0,.57) : 0);
+      else this.frame(this.camera,car,w/h,this.zoom);
+      if (target && framing) {
+        this.camera.setViewOffset(w,h,(rect.left-target.left)*framing,(rect.top-target.top)*framing,width,height);
+      }
       renderer.setViewport((rect.left-canvas.left)*(1-expand),(canvas.bottom-rect.bottom)*(1-expand),width,height);
       this.draw(renderer,canvas,!!motion && !leaving);
       if (motion?.road) this.blend.mix(renderer,motion.road);

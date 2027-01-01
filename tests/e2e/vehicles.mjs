@@ -44,6 +44,8 @@ try {
   const rank = async name => {
     await visible('#result-scored');
     assert.equal(await text('#result-arcade-rank span'), name);
+    if (await page.locator('#result-details').isHidden()) await click('#btn-result-details');
+    await visible('#result-persona-note');
     assert.doesNotMatch(await text('#result-persona-note'), /\{|\}|undefined|persona[A-Z]/);
   };
   const straight = seconds => page.evaluate(async seconds => {

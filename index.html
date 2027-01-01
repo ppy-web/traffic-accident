@@ -334,89 +334,101 @@
         <button id="btn-skip" class="chamfer-box"><span data-i18n="skipHighlight"></span><kbd class="pad-chip">A / B</kbd></button>
       </section>
 
-      <section id="result-overlay" hidden>
+      <section id="result-overlay" aria-labelledby="result-title" hidden>
+        <div id="showroom" tabindex="0" aria-labelledby="garage-result-name" aria-describedby="drag-caption">
+          <span class="pin" id="pin-front" hidden></span><span class="pin" id="pin-rear" hidden></span>
+          <span class="pin" id="pin-left" hidden></span><span class="pin" id="pin-right" hidden></span>
+        </div>
         <div id="result-confetti" aria-hidden="true"></div>
-        <div class="report">
-          <header class="report-header">
+        <header class="result-header">
+          <div>
             <h2 id="result-title"></h2>
+            <span id="daily-result" data-i18n="dailyChallenge" hidden></span>
             <span id="result-reason"></span>
-            <button class="chamfer-box language" data-language><span data-icon="globe"></span><span data-i18n="langSwitch"></span><kbd class="pad-chip">View</kbd></button>
-          </header>
-          <div id="daily-result" hidden></div>
-          <div class="result-layout">
-            <section class="car-details">
-              <div class="result-stats">
+          </div>
+          <div class="result-tools">
+            <button id="btn-skip-celebration" class="chamfer-box" hidden>
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 4v16l12-8zM17 4h3v16h-3z"/></svg>
+              <span data-i18n="judgeSkip"></span>
+            </button>
+            <button id="btn-poster" type="button" class="chamfer-box" aria-labelledby="poster-caption">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>
+              </svg>
+              <span id="poster-caption" aria-live="polite" data-i18n="posterSave"></span>
+            </button>
+            <button class="chamfer-box language" data-language aria-labelledby="result-language"><span data-icon="globe"></span><span id="result-language" data-i18n="langSwitch"></span><kbd class="pad-chip">View</kbd></button>
+          </div>
+        </header>
+        <div class="result-stage">
+          <div id="result-frame" aria-hidden="true"></div>
+          <section id="result-panel">
+            <button id="btn-result-details" class="chamfer-box" aria-expanded="false" aria-controls="result-details">
+              <span data-i18n="resultDetails"></span><span data-i18n="resultCollapse" hidden></span>
+              <span data-icon="arrowRight"></span><kbd class="pad-chip">RB</kbd>
+            </button>
+            <div id="result-sheet" role="region" aria-labelledby="result-title" tabindex="-1">
+              <div id="result-scored">
+                <div id="arcade-hero-panel" hidden>
+                  <div data-i18n="funScoreTitle"></div>
+                  <strong id="result-fun-score">0</strong>
+                  <div id="result-arcade-rank"></div>
+                </div>
+                <div id="classic-score-panel">
+                  <div data-i18n="totalScore"></div>
+                  <strong id="result-score"></strong><small> / 100</small>
+                  <div id="result-grade"></div>
+                </div>
+              </div>
+              <p id="result-unscored" data-i18n="resultUnrated" hidden></p>
+              <div class="result-metrics">
                 <div><span id="result-distance-label"></span><strong id="result-distance"></strong></div>
                 <div><span data-i18n="damage"></span><strong id="result-damage"></strong></div>
-                <div id="avoided-stat"><span data-i18n="avoided"></span><strong id="result-avoided"></strong></div>
               </div>
-              <div id="showroom" tabindex="0" aria-labelledby="drag-caption">
-                <button id="btn-poster" type="button" class="chamfer-box">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>
-                  </svg>
-                  <span id="poster-caption" aria-live="polite" data-i18n="posterSave"></span>
-                </button>
-                <span class="drag-label"><span data-icon="rotate360"></span><span id="drag-caption"></span></span>
-                <div class="bay-return">
-                  <span><b data-i18n="garage"></b> / <span id="garage-result-name"></span></span>
-                  <button id="btn-result-garage" class="chamfer-box" data-i18n="garageChange"></button>
+              <div id="result-details" hidden>
+                <div id="result-daily-stats" hidden></div>
+                <div id="result-extras" hidden>
+                  <div id="result-badges" hidden></div>
+                  <div class="judge-formula"><span data-i18n="resultBasePoints"></span><strong id="result-factor"></strong></div>
+                  <strong id="result-rating"></strong>
+                  <div id="judge-criteria"></div>
+                  <div id="result-arcade-grid"></div>
                 </div>
-                <span class="pin" id="pin-front" hidden></span><span class="pin" id="pin-rear" hidden></span>
-                <span class="pin" id="pin-left" hidden></span><span class="pin" id="pin-right" hidden></span>
-              </div>
-              <div id="damage-zones"></div>
-              <div id="result-driving-stats" hidden>
-                <span id="result-highlight-label"></span>
-                <strong id="result-highlight" class="tnum"></strong>
-                <span id="result-avg-speed" class="arcade-sub-stat tnum"></span>
-              </div>
-            </section>
-            <section id="result-scored">
-              <div id="arcade-hero-panel" hidden>
-                <div class="arcade-hero-dual">
-                  <div class="arcade-hero-card primary">
-                    <span data-i18n="funScoreTitle"></span>
-                    <strong id="result-fun-score" class="tnum">0</strong>
-                    <span id="result-factor"></span>
-                  </div>
-                  <div class="arcade-hero-card distance">
-                    <span id="result-rating"></span>
-                    <span id="result-arcade-rank"></span>
-                  </div>
+                <p id="result-unscored-note" data-i18n="unscoredNote" hidden></p>
+                <p id="result-persona-note" hidden></p>
+                <p id="result-early-persona" hidden></p>
+                <div id="damage-zones"></div>
+                <div id="result-driving-stats">
+                  <div><span id="result-highlight-label"></span><strong id="result-highlight"></strong></div>
+                  <div id="avoided-stat"><span data-i18n="avoided"></span><strong id="result-avoided"></strong></div>
+                  <div id="result-avg-speed"><span data-i18n="avgSpeedLabel"></span><strong></strong></div>
                 </div>
-                <div id="judge-criteria"></div>
-                <div id="result-arcade-grid" class="arcade-grid"></div>
-              </div>
-              <div id="classic-score-panel">
-                <div class="score-heading">
-                  <div><span data-i18n="totalScore"></span><div><strong id="result-score"></strong><small> / 100</small></div></div>
-                  <span id="result-grade"></span>
+                <div id="driving-stats"></div>
+                <div id="result-driving">
+                  <h3 data-i18n="judgeDriving"></h3>
+                  <div id="driving-components"></div>
+                  <div id="result-components"></div>
                 </div>
-                <div id="result-components"></div>
+                <p id="result-incident"></p>
               </div>
-              <p id="result-persona-note" class="arcade-persona-note"></p>
-            </section>
-            <p id="result-early-persona" class="arcade-persona-note" hidden></p>
-            <p id="result-unscored" data-i18n="unscoredNote" hidden></p>
-          </div>
-          <div id="result-extras" hidden>
-            <span id="result-badges" hidden></span>
-            <button id="btn-skip-celebration" class="chamfer-box" data-i18n="judgeSkip" hidden></button>
-            <details id="result-driving">
-              <summary tabindex="0" data-i18n="judgeDriving"></summary>
-              <div id="driving-stats"></div>
-              <div id="driving-components"></div>
-            </details>
-          </div>
-          <p id="result-incident"></p>
-          <footer class="result-actions">
-            <button id="btn-timeline" class="chamfer-box"><span data-i18n="expandTimeline"></span><kbd class="pad-chip">X</kbd></button>
-            <button id="btn-replay" class="chamfer-box"><span data-icon="replay"></span><span id="replay-label"></span><kbd class="pad-chip">Y</kbd></button>
-            <button id="btn-result-home" class="chamfer-box"><span data-i18n="backHome"></span><kbd class="pad-chip">B</kbd></button>
-            <button id="btn-restart" class="chamfer-box main-action"><span data-i18n="restartDrive"></span><kbd class="pad-chip pad-chip-dark">Menu</kbd></button>
-          </footer>
+            </div>
+          </section>
         </div>
+        <footer class="result-footer">
+          <div class="result-car">
+            <div>
+              <strong id="garage-result-name"></strong>
+              <span class="drag-label"><span data-icon="rotate360"></span><span id="drag-caption"></span></span>
+            </div>
+            <button id="btn-result-garage" class="chamfer-box"><span data-i18n="garageChange"></span><kbd class="pad-chip">L3</kbd></button>
+          </div>
+          <div class="result-actions">
+            <button id="btn-timeline" class="chamfer-box"><span data-i18n="padHintTimeline"></span><kbd class="pad-chip">X</kbd></button>
+            <button id="btn-replay" class="chamfer-box"><span data-icon="replay"></span><span id="replay-label"></span><span class="brief" data-i18n="padHintReplay"></span><kbd class="pad-chip">Y</kbd></button>
+            <button id="btn-result-home" class="chamfer-box"><span data-i18n="backHome"></span><span class="brief" data-i18n="padHintHome"></span><kbd class="pad-chip">B</kbd></button>
+            <button id="btn-restart" class="chamfer-box main-action"><span data-i18n="restartDrive"></span><kbd class="pad-chip pad-chip-dark">Menu</kbd></button>
+          </div>
+        </footer>
       </section>
 
       <dialog id="timeline" aria-labelledby="timeline-title">
@@ -518,6 +530,8 @@
                 <dt>Menu</dt><dd data-i18n="pause"></dd>
                 <dt>R3</dt><dd data-i18n="keyBgm"></dd>
                 <dt>↓</dt><dd data-i18n="padHintSfx"></dd>
+                <dt>RB / B</dt><dd data-i18n="padReport"></dd>
+                <dt>RS</dt><dd data-i18n="padInspect"></dd>
                 <dt>L3</dt><dd data-i18n="padGarage"></dd>
                 <dt>X / Y</dt><dd data-i18n="padService"></dd>
                 <dt>LT / RT</dt><dd data-i18n="padPaint"></dd>

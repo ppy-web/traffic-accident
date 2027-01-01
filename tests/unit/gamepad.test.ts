@@ -226,6 +226,8 @@ describe('GamepadDriver 多手柄与防穿透', () => {
       cycleItem: true,
     });
     expect(frame1.nav.x).toBe(true);
+    expect(frame1.nav.nextTab).toBe(true);
+    expect(frame1.nav.back).toBe(true);
     expect(frame1.nav.select).toBe(true);
     expect(frame1.nav.r3).toBe(true);
     expect(frame1.nav.lt).toBeCloseTo(frame1.controls.brake, 5);
@@ -233,6 +235,8 @@ describe('GamepadDriver 多手柄与防穿透', () => {
 
     // 持续按住下一帧不应重复触发边沿动作。
     const frame2 = driver.sample(16);
+    expect(frame2.nav.nextTab).toBe(false);
+    expect(frame2.nav.back).toBe(false);
     expect(frame2.controls.boost).toBe(true);
     expect(frame2.actions).toEqual({
       switchView: false,
@@ -343,6 +347,7 @@ describe('空间导航与震动反馈', () => {
     expect(resolveScreenKey({ id: 'home' } as HTMLElement, true)).toBe('home');
     expect(resolveScreenKey({ id: 'pause-overlay' } as HTMLElement, true)).toBe('pause');
     expect(resolveScreenKey({ id: 'replay-bar' } as HTMLElement, true)).toBe('replay');
+    expect(resolveScreenKey({ id: 'result-overlay' } as HTMLElement, true)).toBe('result');
     const menuScope = {
       id: 'menu',
       querySelector: (sel: string) => ({ hidden: sel !== '#records' }),
