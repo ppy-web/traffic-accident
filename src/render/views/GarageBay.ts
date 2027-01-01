@@ -126,7 +126,46 @@ function wall(c: CanvasRenderingContext2D) {
   rect('#e2be51',595,496,730,5);
 }
 
-export function garageBay(): THREE.Group {
+/** 把前墙的卷帘裁成单独的滑动门。与墙面共用贴图，门洞后显示实际公路。 */
+function driveway(side: THREE.Group, wall: THREE.MeshBasicMaterial, road: THREE.Material) {
+  function panel(x: number, y: number, w: number, h: number) {
+    const g = new THREE.PlaneGeometry(w*18,h*5);
+    const uv = g.getAttribute('uv');
+    for (let i=0;i<4;i++) uv.setXY(i,x+w*uv.getX(i), y+h*uv.getY(i));
+    const mesh = new THREE.Mesh(g,wall);
+    mesh.position.set((x+w/2-.5)*18, (y+h/2)*5,-9);
+    side.add(mesh);
+    return mesh;
+  }
+  const edge = 594/1920, height = 261/320;
+  panel(0,0,edge,1);
+  panel(1-edge,0,edge,1);
+  panel(edge,height,1-2*edge,1-height);
+  const shutter = panel(edge,0,1-2*edge,height);
+  shutter.position.z -= .015;
+  const opening = new THREE.Mesh(new THREE.PlaneGeometry(7.2,4.35),road);
+  opening.position.set(0,2.04,-9.03);
+  const spill = new THREE.Mesh(new THREE.PlaneGeometry(10,7),surface(512,512,c => {
+    const glow = c.createRadialGradient(256,0,1,256,0,256);
+    glow.addColorStop(0,'#e0faffca');
+    glow.addColorStop(1,'#aedfff00');
+    c.scale(1,1.9);
+    c.fillStyle = glow;
+    c.fillRect(0,0,512,512);
+  }));
+  spill.material.transparent = true;
+  spill.material.depthWrite = false;
+  spill.rotation.x = -Math.PI/2;
+  spill.position.set(0,.004,-5.5);
+  side.add(opening,spill);
+  return (amount: number) => {
+    shutter.position.y = height*5*(.5+amount);
+    opening.visible = spill.visible = amount > 0;
+    spill.material.opacity = amount*.7;
+  };
+}
+
+export function garageBay(road: THREE.Material) {
   const bay = new THREE.Group();
   bay.name = 'GarageBay';
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(18,18),surface(2048,2048,ground));
@@ -150,12 +189,16 @@ export function garageBay(): THREE.Group {
   const steel = new THREE.MeshStandardMaterial({color:0x263845,roughness:.6});
   const strip = new THREE.BoxGeometry(.05,3.4,.03);
   const white = new THREE.MeshBasicMaterial({color:0xd5f5ff,toneMapped:false});
+  let open!: (amount: number) => void;
   for (let i=0;i<4;i++) {
     const side = new THREE.Group();
     side.rotation.y = i*Math.PI/2;
-    const panel = new THREE.Mesh(panels,concrete);
-    panel.position.set(0,2.5,-9);
-    side.add(panel);
+    if (i === 0) open = driveway(side,concrete,road);
+    else {
+      const panel = new THREE.Mesh(panels,concrete);
+      panel.position.set(0,2.5,-9);
+      side.add(panel);
+    }
     for (const x of [-4.25,4.25]) {
       const column = new THREE.Mesh(pillar,steel);
       column.position.set(x,2.5,-8.55);
@@ -165,5 +208,5 @@ export function garageBay(): THREE.Group {
     }
     bay.add(side);
   }
-  return bay;
+  return Object.assign(bay,{open});
 }

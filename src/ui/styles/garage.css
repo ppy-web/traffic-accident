@@ -12,13 +12,13 @@ body:has(#garage[open]) :is(#home,#result-overlay,#gamepad-prompt-bar) { visibil
 #garage::backdrop { background:transparent; }
 #garage[open] { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto; }
 .bay-console { min-width:0; }
-@media (prefers-reduced-motion:no-preference) {
-  #result-overlay:not([hidden],.unscored,.still)::after,#garage[open]:not(.still)::after {
-    content:''; position:fixed; inset:0; z-index:5; pointer-events:none;
-    animation:bay-arrival .44s ease-out both; background:#08121a;
-  }
+#garage[open] > :is(.bay-header,#garage-stage,.bay-console),#result-overlay {
+  opacity:var(--bay-opacity,1);
 }
-@keyframes bay-arrival { from {opacity:1} to {opacity:0} }
+#garage-skip {
+  position:absolute; right:var(--gutter); bottom:max(24px,env(safe-area-inset-bottom));
+  color:#fff; background:#081520cf; border:1px solid #d2e9fa66; font-size:14px;
+}
 .bay-header, .bay-trim, .bay-console footer, .bay-switches, #garage-paint, .bay-zoom, .bay-return {
   display:flex; align-items:center; gap:10px;
 }
@@ -35,13 +35,34 @@ body:has(#garage[open]) :is(#home,#result-overlay,#gamepad-prompt-bar) { visibil
 }
 #garage-stage:active { cursor:grabbing; }
 #garage-stage:focus-visible { box-shadow:inset 0 0 0 2px #f5d94e66; }
-.bay-spec,.bay-help,.bay-zoom { position:absolute; }
+.bay-spec,.bay-interact,.bay-zoom { position:absolute; }
 .bay-spec { top:5%; left:var(--gutter); pointer-events:none; text-shadow:0 2px 10px #09131e; }
 #garage-name { font-size:clamp(22px,3vw,48px); line-height:1.2; font-style:italic; }
 #garage-speed,#garage-paint-name { display:block; }
 #garage-speed { font:italic 700 clamp(14px,1.4vw,22px) var(--font-display); color:var(--yellow); }
 #garage-paint-name { margin-top:2px; font-size:clamp(12px,1.15vw,15px); color:#e4f1f9cc; }
-.bay-help { bottom:4%; left:var(--gutter); font-size:13px; color:#e4f1f9; pointer-events:none; }
+.bay-interact {
+  bottom:4%; left:var(--gutter); display:flex; gap:14px; align-items:center; max-width:calc(92% - 176px);
+}
+.bay-help { font-size:13px; color:#e4f1f9; pointer-events:none; text-shadow:0 1px 4px #081520; }
+#garage-poke {
+  display:flex; align-items:center; padding:0 12px; min-height:38px; gap:7px; white-space:nowrap;
+  font:700 14px var(--font-sans); color:var(--yellow); background:#0b1925e0; cursor:pointer;
+  border:1px solid #ffdf6f70; touch-action:manipulation;
+}
+#garage-poke:disabled { opacity:.5; cursor:default; }
+#garage-poke:active:not(:disabled) { background:#554313; }
+#garage-poke svg { width:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; }
+#garage-poke kbd { font:600 11px var(--font-sans); border:1px solid #fbe08870; padding:1px 4px; border-radius:3px; }
+html[data-input=gamepad] #garage-poke kbd { display:none; }
+html[data-input=gamepad] #garage-poke:focus::after { content:'A'; }
+@media (pointer:coarse), (max-width:850px), (max-height:540px) {
+  #garage-poke kbd { display:none; }
+  #garage-poke { font-size:12px; min-height:34px; padding-inline:8px; gap:5px; }
+}
+@media (max-width:600px) {
+  .bay-interact { max-width:calc(92% - 133px); gap:5px; align-items:flex-start; flex-direction:column-reverse; }
+}
 .bay-pad, html[data-input=gamepad] .bay-help:not(.bay-pad) { display:none; }
 @media (min-width:740px) and (min-height:541px) {
   html[data-input=gamepad] .bay-pad { display:block; }
@@ -80,7 +101,7 @@ html[data-input=gamepad] .bay-service kbd { display:inline; }
 }
 #garage:not(.still) #garage-job::after { animation:bay-work var(--duration) linear both; }
 @keyframes bay-work { from {transform:scaleX(0)} to {transform:scaleX(1)} }
-#garage:has(#garage-job:not([hidden])) .bay-help { visibility:hidden; }
+#garage:has(#garage-job:not([hidden])) .bay-interact { visibility:hidden; }
 #garage-paint button:disabled { opacity:.58; cursor:default; }
 @media (max-width:850px), (max-height:540px) {
   .bay-service { min-width:0; gap:4px; }
@@ -90,7 +111,7 @@ html[data-input=gamepad] .bay-service kbd { display:inline; }
   .bay-service svg { width:18px; }
   #garage-job { left:var(--gutter); transform:none; padding:6px 8px; font-size:12px; }
 }
-@media (max-width:600px) and (orientation:portrait) {
+@media (max-width:600px) and (orientation:portrait), (max-height:375px) and (orientation:landscape) {
   .bay-service { top:3%; display:flex; }
   .bay-service button { display:grid; grid-template-columns:auto auto; gap:1px; justify-items:center; padding:4px 6px; }
   .bay-service button span { display:contents; }
@@ -100,6 +121,15 @@ html[data-input=gamepad] .bay-service kbd { display:inline; }
   .bay-service kbd { grid-row:1; grid-column:1; margin:0; min-width:14px; font-size:11px; }
   #garage-name { max-width:48vw; font-size:18px; }
   #garage-paint-name { max-width:51vw; }
+}
+@media (max-width:360px) {
+  .bay-interact { max-width:calc(92% - 122px); }
+  #garage-poke { padding-inline:6px; gap:3px; }
+  #garage-poke svg { width:16px; }
+  .bay-service button { padding-inline:4px; }
+  .bay-spec { max-width:43vw; }
+  #garage-name { font-size:16px; }
+  #garage-speed { font-size:12px; }
 }
 .bay-console { background:linear-gradient(130deg,#142531,#0b151d); padding:0 var(--gutter) max(16px,env(safe-area-inset-bottom)); }
 .bay-trim { justify-content:space-between; padding:10px 0; }
@@ -205,7 +235,7 @@ html[data-input=gamepad] .bay-service kbd { display:inline; }
   .bay-switches { margin:auto; }
   .bay-switches button { min-width:116px; }
   .bay-header strong { font-size:16px; }
-  .bay-help { font-size:11px; max-width:44%; }
+  .bay-help { font-size:11px; max-width:100%; }
   .bay-zoom button { min-width:34px; }
   .bay-console footer { flex-wrap:wrap; justify-content:center; gap:7px; padding-top:6px; }
   #garage-info { flex-basis:100%; text-align:center; }

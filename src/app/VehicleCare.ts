@@ -47,7 +47,7 @@ export function roadCondition(base: VehicleCondition, damage: Damage, meters: nu
 }
 
 export type Service = 'repair' | 'wash';
-export type GarageCue = Service | 'step' | 'paint';
+export type GarageCue = Service | 'step' | 'paint' | 'depart' | 'arrive' | import('./FrogPoke').FrogPoke;
 export interface GarageJob {
   kind: Service | 'paint';
   started: number;

@@ -15,7 +15,17 @@ const fixture = {
         else sim.damageModel.damage.front = 85;
         sim.endDrive(reason);
       };
+      const showroom = mirrorComponent.showroom;
+      window.frogPoint = () => {
+        const actor = showroom.mechanic.actor;
+        const rect = (showroom.preview ? showroom.stage : showroom.slot).getBoundingClientRect();
+        const p = actor.localToWorld(actor.position.clone().set(0,1.15,.2)).project(showroom.camera);
+        return [rect.left+rect.width*(1+p.x)/2, rect.top+rect.height*(1-p.y)/2];
+      };
       window.garageView = () => ({
+        ready:showroom.ready,
+        hits:showroom.mechanic?.poke?.starts.length ?? 0,
+        transition:showroom.motion?.leaving ? 'out' : showroom.motion ? 'in' : null,
         car:carView.spec.id, paint:carView.paint, accent:carView.accentPaint,
         damage:carView.bodyDamage.wear.x,
         dirt:carView.bodyDamage.grime.value,
@@ -69,6 +79,27 @@ try {
   await page.locator('#btn-start').waitFor();
   await shot('home');
   await click('#btn-garage');
+  const waitIdle = () => page.waitForFunction(() => window.garageView().ready);
+  await waitIdle();
+  const point = () => page.evaluate(() => window.frogPoint());
+  const [px,py] = await point();
+  await page.mouse.move(px,py);
+  await page.mouse.down();
+  await page.mouse.move(px+60,py+2,{steps:4});
+  await page.mouse.up();
+  assert.equal((await view()).hits,0);
+  await click('#garage-reset');
+  await frame();
+  await page.touchscreen.tap(...await point());
+  await frame();
+  assert.equal((await view()).hits,1);
+  await page.keyboard.press('p');
+  await click('#garage-poke');
+  await frame();
+  assert.equal((await view()).hits,3);
+  assert.equal((await view()).clip,'Laugh');
+  await shot('laugh');
+  await page.waitForFunction(() => window.garageView().clip === 'Idle');
   const models = page.locator('#garage-cars button');
   assert.equal(await models.count(),4);
   assert.equal(await page.locator('[data-car="police"],[data-vehicle="police"]').count(),0);
@@ -218,12 +249,20 @@ try {
   await page.setViewportSize({width:844,height:390});
   await shot('landscape');
   await click('#garage-drive');
+  await page.waitForFunction(() => window.garageView().transition === 'out');
+  assert.equal((await snap()).home,true);
+  assert.equal((await view()).clip,'Board');
+  await page.waitForFunction(() => window.garageView().position?.[2] < -.15);
+  assert.equal((await view()).seated,true);
+  assert.equal((await view()).mechanic,false);
   await page.locator('#btn-pause').waitFor();
   await frame();
   assert.equal((await snap()).vehicle,'sedan-v1');
   assert.equal((await view()).paint,'#068c7d');
   await page.evaluate(() => window.finishGarageRun('severe'));
   await page.locator('#btn-result-garage').waitFor();
+  await page.waitForFunction(() => window.garageView().transition === 'in');
+  await waitIdle();
   await shot('wreck-wide');
   await page.setViewportSize({width:390,height:844});
   await shot('wreck-phone');
@@ -231,6 +270,9 @@ try {
   await shot('wreck');
   const wreck = (await snap()).result;
   assert.equal(wreck.reason,'severe');
+  await page.mouse.click(...await point());
+  await frame();
+  assert.equal((await view()).clip,'Laugh');
   const before = await view();
   assert.ok(await page.isVisible('#pin-front'));
   await drag('#showroom',280,0);
@@ -322,7 +364,7 @@ try {
     const issues = await page.evaluate(() => {
       const selectors = ['#garage-stage','#garage-drive','#garage-apply','#garage-index','#garage-lamps',
         '#garage-special','#garage-paint','[data-paint="police"]','#garage-back','#garage-cars [aria-pressed=true]',
-        '#garage-repair','#garage-wash','#garage-wear','#garage-dirt'];
+        '#garage-repair','#garage-wash','#garage-wear','#garage-dirt','#garage-poke'];
       return selectors.filter(sel => {
         const b = document.querySelector(sel).getBoundingClientRect();
         return b.left < -1 || b.right > innerWidth + 1 || b.bottom > innerHeight+1 || b.top < -1 || b.height < 1;
@@ -356,6 +398,7 @@ try {
   await click('[data-car="heavy-truck"]');
   await click('[data-paint="cobalt"]');
   await click('#garage-drive');
+  await click('#garage-skip');
   await page.locator('#btn-pause').waitFor();
   await checkCockpit('HOWOWheel','1466df');
   assert.deepEqual(errors,[]);

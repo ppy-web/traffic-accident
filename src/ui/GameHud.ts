@@ -359,6 +359,7 @@ export class GameHud {
       this.home.inert = false;
       this.home.classList.remove('leaving');
     } else if (!snap.home && !this.home.inert) {
+      if (snap.garage?.departing) this.home.hidden = true;
       this.home.classList.add('leaving');
       this.home.inert = true;
       window.setTimeout(() => { if (this.home.inert) this.home.hidden = true; }, 280);

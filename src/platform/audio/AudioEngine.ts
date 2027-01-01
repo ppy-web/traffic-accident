@@ -6,12 +6,13 @@ import { nextExit } from '../../core/world/StageTimeline';
 import { BgmEngine } from './BgmEngine';
 import { loadAudio } from './loadAudio';
 import type { GarageCue } from '../../app/VehicleCare';
+import { laughs, type FrogPoke } from '../../app/FrogPoke';
 import { HORN_IMPACT_SEC } from '../../app/DriverControls';
 
 const EFFECTS = [
   'engine', 'asphalt', 'dent', 'crash', 'metal', 'glass', 'blast', 'squeal', 'flyby',
   'airhorn', 'snap', 'blowout', 'splash', 'snow', 'slip', 'emp', 'rocket', 'capture', 'cheer', 'frog',
-  'garage-step', 'garage-paint', 'garage-repair', 'garage-wash',
+  'garage-step', 'garage-paint', 'garage-repair', 'garage-wash', 'garage-depart', 'garage-arrive',
 ] as const;
 
 const SPEECH = [
@@ -83,7 +84,8 @@ export class AudioEngine {
   private prevPlayerHorn = false;
   private hornHoldUntil = -Infinity;
   private lastSlapAt = -Infinity;
-  private pendingGarage?: {name: CueName; started: number};
+  private pendingGarage?: {name: CueName; started: number; poke?: FrogPoke};
+  private readonly laughs = new Map<number, AudioBufferSourceNode>();
   private lastPit?: number;
   private lastSlot?: number;
   private inReverse = false;
@@ -188,23 +190,59 @@ export class AudioEngine {
   cheer(): void { this.cue('cheer', 0.82); }
 
   garage(kind?: GarageCue): void {
-    this.stopCues('garage');
+    if (typeof kind !== 'object' || kind.starts.length === 1) this.stopCues('garage');
     if (!kind || !this.itemSfxEnabled) return;
     this.unlock();
     if (!this.ctx) return;
-    const name: CueName = `garage-${kind}`;
-    this.pendingGarage = {name, started:performance.now()};
+    this.pendingGarage = typeof kind === 'object' ? {name:'frog', started:kind.hit, poke:kind}
+      : {name:`garage-${kind}`, started:performance.now()};
     this.playPendingGarage();
+  }
+
+  private laugh(ctx: AudioContext, buffer: AudioBuffer, poke: FrogPoke): void {
+    const now = performance.now();
+    poke.starts.forEach((start, index) => {
+      const clip = laughs[index]!;
+      const full = index === 2;
+      const end = full ? poke.until : start + clip.duration;
+      if (end <= now) return;
+      const until = ctx.currentTime + (end-now)/1000;
+      const existing = this.laughs.get(index);
+      if (existing) {
+        // Web Audio 允许更新已排定的停止时间，连续戳时保留正在播的同一个声源。
+        if (full) existing.stop(until);
+        return;
+      }
+      const elapsed = Math.max(0,now-start) % clip.duration;
+      const when = ctx.currentTime + Math.max(0,start-now)/1000;
+      const gain = ctx.createGain();
+      const level = full ? .76 : index === 0 ? .52 : .64;
+      gain.gain.setValueAtTime(0,when);
+      gain.gain.linearRampToValueAtTime(level,Math.min(when+.016,until));
+      if (!full && until-when > .08) {
+        gain.gain.setValueAtTime(level,until-.055);
+        gain.gain.linearRampToValueAtTime(0,until);
+      }
+      const node = ctx.createBufferSource();
+      node.buffer = buffer;
+      node.loop = full;
+      node.connect(gain).connect(this.itemBus!);
+      this.track(node,'garage');
+      this.laughs.set(index,node);
+      node.start(when, (clip.offset+elapsed)/1000);
+      node.stop(until);
+    });
   }
 
   // 音频解码与浏览器播放许可可能先后到达，只补播当前动作的剩余部分。
   private playPendingGarage(): void {
     if (!this.pendingGarage || this.ctx?.state !== 'running') return;
-    const {name,started} = this.pendingGarage;
+    const {name,started,poke} = this.pendingGarage;
     const buffer = this.cues.get(name);
     if (!buffer) return;
     const offset = (performance.now()-started)/1000;
     this.pendingGarage = undefined;
+    if (poke) return this.laugh(this.ctx, buffer, poke);
     if (offset < buffer.duration) this.cue(name, .92, {group:'garage',offset});
   }
 
@@ -277,12 +315,16 @@ export class AudioEngine {
     this.playing.set(node, group);
     node.onended = () => {
       this.playing.delete(node);
+      if (group === 'garage') {
+        for (const [index,source] of this.laughs) if (source === node) this.laughs.delete(index);
+      }
       if (this.voiceNode === node) this.clearVoice();
     };
   }
 
   stopCues(which: 'all' | 'items' | 'garage' | 'exceptImpacts' = 'all'): void {
     this.pendingGarage = undefined;
+    this.laughs.clear();
     for (const [node, group] of this.playing) {
       if (which === 'garage' && group !== 'garage') continue;
       if (which === 'items' && group !== 'item' && group !== 'garage') continue;

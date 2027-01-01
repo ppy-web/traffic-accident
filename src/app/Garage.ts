@@ -78,6 +78,7 @@ export function drivingProfile(model: GarageModel, finish?: Finish): PlayerVehic
 
 export interface GaragePreview {
   job?: import('./VehicleCare').GarageJob;
+  departing?: boolean;
   vehicle: GarageModel;
   finish: Finish;
   lamps: 'off' | 'running' | 'full';
@@ -85,7 +86,7 @@ export interface GaragePreview {
 }
 
 export function hasShowroom(result: Result): boolean {
-  return result.score !== null || ['exit','severe','scrap'].includes(result.reason);
+  return result.score !== null || result.reason !== 'normal';
 }
 
 // 旧版 SU7 使用通用色。只在读档时转换，预览或取消选车都不写回。

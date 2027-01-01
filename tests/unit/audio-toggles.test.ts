@@ -3,6 +3,7 @@ import type { SimReadonlyState } from '../../src/core/Simulation';
 import { emptyCombatState } from '../../src/core/combat/CombatSystem';
 import { AudioEngine } from '../../src/platform/audio/AudioEngine';
 import { HORN_IMPACT_SEC } from '../../src/app/DriverControls';
+import { pokeFrog } from '../../src/app/FrogPoke';
 
 interface MockParam {
   value: number;
@@ -214,7 +215,7 @@ describe('游戏音乐与道具音效开关', () => {
     audio.setBgmEnabled(bgm);
     audio.unlock();
     const nodes = audio as unknown as {
-      ctx: { state: AudioContextState; onstatechange: () => void };
+      ctx: { state: AudioContextState; currentTime: number; onstatechange: () => void };
       bgm: { master: { gain: MockParam }; dialogue: { gain: MockParam }; source?: AudioBufferSourceNode };
       cues: Map<string, AudioBuffer>;
       voiceNode?: AudioBufferSourceNode;
@@ -271,6 +272,66 @@ describe('游戏音乐与道具音效开关', () => {
     expect(createdOscs).toHaveLength(count);
     audio.update(makeSimState(),true,.35);
     expect(nodes.engine?.gain.gain.lastTarget).toBeGreaterThan(0);
+  });
+
+  it('快速连戳依次播放两声、四声和完整原音，继续戳只延长正在播的笑声', async () => {
+    const { audio, nodes, createdSources } = setupAudio(false);
+    await vi.waitFor(() => expect(nodes.cues.has('frog')).toBe(true));
+    const clock = vi.spyOn(performance,'now').mockReturnValue(0);
+    nodes.cues.set('frog',{duration:2.59} as AudioBuffer);
+    const sounds = () => createdSources.filter(s=>s.buffer === nodes.cues.get('frog'));
+    let poke = pokeFrog(undefined,0);
+    audio.garage(poke);
+    const again = (at:number) => {
+      clock.mockReturnValue(at);
+      nodes.ctx.currentTime = 1+at/1000;
+      poke = pokeFrog(poke,at);
+      audio.garage(poke);
+    };
+    again(55);
+    again(140);
+    const [two,four,full] = sounds();
+    expect(sounds()).toHaveLength(3);
+    expect(two!.start).toHaveBeenCalledWith(1,.684);
+    expect(two!.stop.mock.calls[0]![0]).toBeCloseTo(1.356);
+    expect(four!.start.mock.calls[0]![0]).toBeCloseTo(1.356);
+    expect(four!.start.mock.calls[0]![1]).toBe(.523);
+    expect(four!.stop.mock.calls[0]![0]).toBeCloseTo(2.053);
+    expect(full!.start.mock.calls[0]![0]).toBeCloseTo(2.053);
+    expect(full!.start.mock.calls[0]![1]).toBe(0);
+    expect(full!.loop).toBe(true);
+    expect(full!.stop.mock.calls[0]![0]).toBeCloseTo(4.643);
+    again(2400);
+    expect(sounds()).toHaveLength(3);
+    expect(full!.start).toHaveBeenCalledTimes(1);
+    expect(full!.stop.mock.calls.at(-1)![0]).toBeCloseTo(7.233);
+    audio.setItemSfxEnabled(false);
+    expect(full!.stop).toHaveBeenLastCalledWith();
+    again(2600);
+    expect(sounds()).toHaveLength(3);
+  });
+
+  it('等待音频解锁时不重播过期的第一句，出库时打断笑声，跳过即停', async () => {
+    const { audio, nodes, createdSources } = setupAudio(false);
+    await vi.waitFor(() => expect(nodes.cues.has('garage-depart')).toBe(true));
+    const clock = vi.spyOn(performance,'now').mockReturnValue(0);
+    nodes.ctx.state = 'suspended';
+    const first = pokeFrog(undefined,0);
+    audio.garage(first);
+    clock.mockReturnValue(200);
+    audio.garage(pokeFrog(first,200));
+    clock.mockReturnValue(456);
+    nodes.ctx.state = 'running';
+    nodes.ctx.onstatechange();
+    const laughs = createdSources.filter(s=>s.buffer === nodes.cues.get('frog'));
+    expect(laughs).toHaveLength(1);
+    expect(laughs[0]!.start).toHaveBeenCalledWith(1,.623);
+    audio.garage('depart');
+    expect(laughs[0]!.stop).toHaveBeenLastCalledWith();
+    const depart = createdSources.at(-1)!;
+    expect(depart.buffer).toBe(nodes.cues.get('garage-depart'));
+    audio.garage();
+    expect(depart.stopped).toBe(true);
   });
 
   it('首次解码前取消，返回首页后不会突然响起洗车声', async () => {

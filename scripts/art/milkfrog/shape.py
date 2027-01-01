@@ -233,6 +233,37 @@ def face(eyes, s, suffix):
     x = s*37.5-3.4
     eyes.oval((x, surface(x, 82.7)+6.5, 82.7), (2, 2, 2), (1, .98, .86), group, segments=10, rows=6)
 
+    # Smile and Jaw rest underneath the skin, including on the unrigged item.
+    lid = []
+    for i in range(-5, 6):
+        t = i/5
+        x, row = s*36 + 16*t, 83 + 10*t*t
+        r = 3.7*(1-.81*t*t)
+        lid.append((x, surface(x, row)-30.2, row, r, r))
+    eyes.tube(lid, lambda t, row: (INK, "Smile"), 2, 8)
+    eyes.oval((s*45, surface(45, 108)-30, 108), (10, 2.2, 5.2),
+              (.996, .248, .106), "Smile", s*.86, segments=16, rows=6)
+
+
+def grin(skin):
+    # A curved rim around the dark mouth, with a coral tongue at its base.
+    rings = []
+    for i in range(-12, 13):
+        u = i/12
+        x = 36*u
+        top, bottom = 121-6*u*u, 148-33*u*u
+        front = 116-27*u*u-32
+        height = max(1, bottom-top)
+        tongue = min(.96, .70+.59*u*u)
+        ring = []
+        for t, relief in [(0, -5), (0, 0), (.04, 1), (.25, 2), (.55, 1), (tongue-.04, 0),
+                          (tongue, 0), (.5+.5*tongue, -.4), (.99, -1), (1, -2), (1, -6)]:
+            color = (.98, .13, .116) if tongue <= t < 1 and abs(u) < .7 else (.043, .007, .013)
+            falloff = smooth(.42, 1, t) * (7-5*u*u)
+            ring.append(skin.vertex((x, front+relief-falloff, top+t*height), color, "Jaw"))
+        rings.append(ring)
+    skin.loft(rings)
+
 
 def arm(skin, s, suffix):
     # One continuous shoulder, elbow, wrist and palm. Blend across both joints.
@@ -318,6 +349,7 @@ def relax_hips(skin):
 def build(rig):
     skin, eyes = Skin(), Skin()
     waist, bridge = torso(skin)
+    grin(skin)
     for s, suffix in [(-1, "_R"), (1, "_L")]:
         leg(skin, s, suffix, waist, bridge)
     relax_hips(skin)

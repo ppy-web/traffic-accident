@@ -44,7 +44,7 @@
       "group": "critical",
       "critical": true,
       "licenseId": "project-internal",
-      "bytes": 30169
+      "bytes": 30216
     },
     {
       "id": "locale-en",
@@ -53,7 +53,7 @@
       "group": "critical",
       "critical": true,
       "licenseId": "project-internal",
-      "bytes": 29231
+      "bytes": 29281
     },
     {
       "id": "player-sedan",
@@ -821,6 +821,26 @@
       "bytes": 39920
     },
     {
+      "id": "garage-arrive",
+      "path": "./assets/audio/garage-arrive.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 14613
+    },
+    {
+      "id": "garage-depart",
+      "path": "./assets/audio/garage-depart.mp3",
+      "type": "audio",
+      "group": "deferred",
+      "critical": false,
+      "fallback": "visual-cue",
+      "licenseId": "project-internal",
+      "bytes": 39645
+    },
+    {
       "id": "milk-frog",
       "path": "./assets/models/milk-frog.glb",
       "type": "gltf",
@@ -828,7 +848,7 @@
       "critical": false,
       "fallback": "procedural-frog",
       "licenseId": "project-internal",
-      "bytes": 152668
+      "bytes": 200080
     }
   ]
 }

@@ -28,14 +28,17 @@ function skeleton(index: number): THREE.Group {
 
 describe('奶蛙骨骼与动作', () => {
   it('身体和眼睛都有权重，剪辑长度与车库时间轴吻合', () => {
-    expect(gltf.skins[0]!.joints).toHaveLength(19);
+    const bones = gltf.skins[0]!.joints.map(index => gltf.nodes[index]!.name);
+    expect(bones).toHaveLength(21);
+    expect(bones).toEqual(expect.arrayContaining(['Smile','Jaw']));
     expect(gltf.meshes).toHaveLength(2);
     for (const mesh of gltf.meshes) {
       const attrs = mesh.primitives[0]!.attributes;
       for (const key of ['POSITION','JOINTS_0','WEIGHTS_0','COLOR_0']) expect(attrs).toHaveProperty(key);
     }
     for (const [name,frames] of Object.entries({
-      Idle:96,Step:21,Exit:36,Spray:jobFrames.paint,Wrench:jobFrames.repair,Wash:jobFrames.wash,
+      Idle:96,Step:21,Exit:36,Board:36,Laugh:24,
+      Spray:jobFrames.paint,Wrench:jobFrames.repair,Wash:jobFrames.wash,
     })) {
       const clip = gltf.animations.find(c=>c.name===name)!;
       const seconds = Math.max(...clip.samplers.map(s=>gltf.accessors[s.input]!.max[0]!));

@@ -79,12 +79,13 @@
 
 ## 6. 游戏音乐与音效
 
-以下站内音频位于 `assets/audio/`。背景音乐《Redline》和以下 21 个音效使用 OpenAI Sound 为本项目生成，经剪辑、均衡、音量校准和 MP3 编码后随游戏分发。
+以下站内音频位于 `assets/audio/`。背景音乐《Redline》和以下 23 个音效使用 OpenAI Sound 为本项目生成，经剪辑、均衡、音量校准和 MP3 编码后随游戏分发。
 
 - `redline.mp3` 为 150 BPM、60 小节的立体声纯音乐循环。
 - 驾驶与路面包括 `engine`、`asphalt`、`squeal`、`flyby`、`airhorn`、`splash`、`snow`、`slip`。
 - 撞击与故障包括 `dent`、`crash`、`metal`、`glass`、`snap`、`blowout`。
 - 道具与爆炸包括 `rocket`、`emp`、`blast`。
 - 车库开关门与落脚、喷漆罐、棘轮扳手和水枪分别为 `garage-step`、`garage-paint`、`garage-repair`、`garage-wash`。
+- 出库和回库的卷帘门、起步和停车声为 `garage-depart`、`garage-arrive`。出库声中混入了 `garage-step` 的脚步和车门声。
 
-`frog`、`cheer` 和 `capture` 由原项目音效重新剪辑并校准音量。中英文出口提示及驾驶播报沿用项目原录音。Web Audio 实时合成动力谐波、风噪、车流、警笛、鸣笛、警报与奖励提示，并根据驾驶状态混合采样。
+`frog`、`cheer` 和 `capture` 由原项目音效重新剪辑并校准音量。戳奶蛙时从道具发射原音 `frog` 取两声、四声和完整笑声。中英文出口提示及驾驶播报沿用项目原录音。Web Audio 实时合成动力谐波、风噪、车流、警笛、鸣笛、警报与奖励提示，并根据驾驶状态混合采样。

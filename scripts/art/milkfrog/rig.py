@@ -25,6 +25,8 @@ def skeleton():
     bone("Pelvis", None, (0, 0, 500), 80)
     bone("Chest", "Pelvis", (0, 0, 374), 80)
     bone("Head", "Chest", (0, 0, 189), 50)
+    bone("Smile", "Head", (0, 70, 87), 12)
+    bone("Jaw", "Head", (0, 80, 123), 12)
     for s, suffix in [(-1, "_R"), (1, "_L")]:
         bone("Eye"+suffix, "Head", (37*s, 76, 87), 12)
         bone("Arm"+suffix, "Chest", (98*s, 4, 242), 58)
@@ -56,9 +58,9 @@ def animations(rig):
         action.use_fake_user = True
         rig.animation_data.action = action
         for b in bones:
-            b.location = (0, 0, 0)
-            b.rotation_euler = (0, 0, 0)
-            b.scale = (1, 1, 1)
+            # Scrubbing from Laugh to Board must also restore the eyelids,
+            # cheeks and jaw when the editor keeps unkeyed properties.
+            key(b.name, 0)
 
     start("Idle")
     for frame, breath, glance in [(0, 0, 0), (25, 1, -1), (46, 0, -.7), (69, .84, 1), (96, 0, 0)]:
@@ -103,6 +105,48 @@ def animations(rig):
             key("Leg"+side, frame, -48*tuck+s*12*spread,
                 -s*6*spread, 0, shift=(0, 0, 36*crouch))
             key("Foot"+side, frame, 34*tuck-s*8*spread)
+
+    # Turn to the door, dip, push off, then lead with the inside leg and
+    # pull the second leg off the sill. The garage drives the root trajectory.
+    start("Board")
+    for frame, dip, turn, reach, inside, outside in [
+        (0, 0, 0, 0, 0, 0), (5, .2, .85, .32, 0, 0), (9, 1, 1, .82, .1, 0),
+        (12, -.23, 1, 1, .53, -.12), (16, .08, .98, 1, .94, .25),
+        (20, .53, .64, .96, 1, .66), (24, .91, .34, .9, 1, .92),
+        (29, .16, .1, .7, 1, 1), (33, -.08, 0, .4, 1, 1), (36, 0, 0, 0, 1, 1),
+    ]:
+        key("Pelvis", frame, shift=(0, 0, -35*dip))
+        key("Chest", frame, 15*dip, 4*turn, -6*reach, scale=(1, 1, 1-.05*dip))
+        key("Head", frame, -10*dip-6*reach, -3*turn, -19*turn)
+        for s, side in [(-1, "_R"), (1, "_L")]:
+            tuck = inside if s == 1 else outside
+            grip = reach if s == 1 else .4*reach
+            key("Arm"+side, frame, -34*grip-10*tuck, -s*12*turn, s*18*turn)
+            key("Forearm"+side, frame, -12*grip, 0, s*8*turn)
+            key("Palm"+side, frame, 15*grip, 0, -s*9*turn)
+            key("Leg"+side, frame, -48*tuck, -s*7*turn, shift=(0, 0, 35*dip))
+            key("Foot"+side, frame, 34*tuck)
+
+    # Pose ramp sampled in sync with the two, four and full laugh recordings.
+    # The feet stay planted while the hips sit back and both palms hug the bib.
+    start("Laugh")
+    for frame, smile, bend, dip, hug, jaw in [
+        (0, 0, 0, 0, 0, 1), (3, 1, -3, .05, .22, .56), (7, 1, -7, -.11, .38, .72),
+        (12, 1, -10, -.22, .65, .88), (16, 1, 10, .21, .87, .72),
+        (20, 1, 30, .65, 1, .88), (24, 1, 42, 1, 1.12, 1),
+    ]:
+        key("Pelvis", frame, shift=(0, 29*dip, -36*dip))
+        key("Chest", frame, bend, scale=(1+.054*dip, 1+.035*dip, 1-.079*dip))
+        key("Head", frame, -6*smile-.44*bend)
+        key("Smile", frame, shift=(0, -32*smile, 0))
+        key("Jaw", frame, shift=(0, -32*smile, 0), scale=(1, 1, jaw))
+        for s, side in [(-1, "_R"), (1, "_L")]:
+            key("Eye"+side, frame, shift=(0, 23*smile, 0), scale=(1, 1, 1-.92*smile))
+            key("Leg"+side, frame, shift=(0, -29*dip, 36*dip))
+            key("Arm"+side, frame, -6*hug, -s*4*hug, s*4*hug)
+            key("Forearm"+side, frame, -4*hug-49*dip, 0, -s*7*hug)
+            key("Palm"+side, frame, 7*dip, 0, -s*10*hug)
+            key("Fingers"+side, frame, 0, 0, 12*s*hug)
 
     # Reach past the belly, close the three fingers and oppose the thumb.
     for name, strokes in [

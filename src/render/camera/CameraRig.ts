@@ -23,6 +23,47 @@ export class CameraRig {
   private initialized = false;
   private demo = 1;
   private reverse = 0;
+  private readonly highlightOffset = new THREE.Vector3();
+  private readonly highlightView = new THREE.Quaternion();
+  private highlightFov = 0;
+  private alignStart?: number;
+  private cockpitExit?: number;
+
+  /** 对齐期间暂缓进库。第一人称保留最后一张座舱画面，溶接到车外跟车位。 */
+  get returnCover(): number | undefined {
+    if (this.cockpitExit !== undefined) return this.cockpitExit;
+    return this.highlightFov || this.blend ? 0 : undefined;
+  }
+
+  private rememberHighlight(root: THREE.Object3D, camera: THREE.PerspectiveCamera): void {
+    this.initialized = false;
+    this.blend = 0;
+    this.alignStart = undefined;
+    this.highlightOffset.subVectors(camera.position,root.position);
+    this.highlightView.copy(camera.quaternion);
+    this.highlightFov = camera.fov;
+  }
+
+  /** 从特写沿车外的圆弧绕回跟车位。回放跳到终局帧时，以车辆为锚点。 */
+  private align(root: THREE.Object3D, camera: THREE.PerspectiveCamera): void {
+    const now = performance.now();
+    this.alignStart ??= now;
+    const t = THREE.MathUtils.smoothstep(now-this.alignStart,0,580);
+    if (t === 1) {
+      this.highlightFov = 0;
+      return;
+    }
+    const a = this.highlightOffset;
+    const b = camera.position.sub(root.position);
+    const start = Math.atan2(a.x,a.z);
+    const delta = Math.atan2(b.x,b.z)-start;
+    const angle = start+Math.atan2(Math.sin(delta),Math.cos(delta))*t;
+    const r = THREE.MathUtils.lerp(Math.hypot(a.x,a.z),Math.hypot(b.x,b.z),t);
+    b.set(Math.sin(angle)*r,THREE.MathUtils.lerp(a.y,b.y,t),Math.cos(angle)*r).add(root.position);
+    camera.quaternion.slerp(this.highlightView,1-t);
+    camera.fov = THREE.MathUtils.lerp(this.highlightFov,camera.fov,t);
+    camera.updateProjectionMatrix();
+  }
 
   get inside(): boolean {
     return this.blend >= 0.72;
@@ -57,7 +98,7 @@ export class CameraRig {
     camera.lookAt(root.position.x, root.position.y + 0.3, root.position.z + end * 1.55);
     camera.fov = camera.aspect < 0.9 ? 79 : 52;
     camera.updateProjectionMatrix();
-    this.initialized = false;
+    this.rememberHighlight(root,camera);
   }
 
   exitHighlight(root: THREE.Object3D, camera: THREE.PerspectiveCamera, progress: number,
@@ -71,7 +112,7 @@ export class CameraRig {
     camera.lookAt(root.position.x + .18, root.position.y + .4, root.position.z - .65);
     camera.fov = portrait ? 68 : 43;
     camera.updateProjectionMatrix();
-    this.initialized = false;
+    this.rememberHighlight(root,camera);
   }
 
   snap(carRoot: THREE.Object3D, camera: THREE.PerspectiveCamera, spec: VehicleSpec): void {
@@ -96,9 +137,23 @@ export class CameraRig {
     eye?: THREE.Vector3,
     reducedMotion = false,
     reversing = false,
+    returning = false,
   ): void {
-    const targetBlend = this.mode === 'cockpit' ? 1 : 0;
-    const step = dt / this.transitionSec;
+    if (!returning || reducedMotion) {
+      this.cockpitExit = undefined;
+      this.highlightFov = 0;
+    } else if (this.blend >= .97 && this.cockpitExit === undefined) {
+      this.cockpitExit = 1;
+      this.alignStart = performance.now();
+      return;
+    } else if (this.cockpitExit !== undefined) {
+      const t = THREE.MathUtils.smoothstep(performance.now()-this.alignStart!,0,440);
+      this.cockpitExit = t === 1 ? undefined : 1-t;
+      // 直接从车顶之外起步，避免过渡时只剩车影。
+      this.blend = .36*(1-t);
+    }
+    const targetBlend = !returning && this.mode === 'cockpit' ? 1 : 0;
+    const step = this.cockpitExit === undefined ? dt / this.transitionSec : 0;
     if (this.blend < targetBlend) {
       this.blend = Math.min(targetBlend, this.blend + step);
     } else if (this.blend > targetBlend) {
@@ -170,5 +225,6 @@ export class CameraRig {
       camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-8 * dt));
       camera.updateProjectionMatrix();
     }
+    if (this.highlightFov) this.align(carRoot,camera);
   }
 }

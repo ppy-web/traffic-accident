@@ -454,7 +454,7 @@ async function bootstrap(): Promise<void> {
     window.addEventListener('click', event => {
       const button = event.target instanceof Element ? event.target.closest('button') : null;
       if (!button || !button.closest('#home, #menu, #garage, #pause-overlay, #result-overlay, #replay-bar, #timeline')) return;
-      if (button.matches('[data-paint],[data-car],#btn-garage,#btn-result-garage,#garage-repair,#garage-wash')) return;
+      if (button.matches('[data-paint],[data-car],#btn-garage,#btn-result-garage,#garage-repair,#garage-wash,#garage-poke')) return;
       audio.feedback(button.matches('#btn-close,#btn-close-timeline,#garage-back,#btn-home,#btn-result-home') ? 'back' : 'click');
     });
     window.addEventListener('pagehide', session.saveTrip);
@@ -502,7 +502,7 @@ async function bootstrap(): Promise<void> {
       onToggleSiren: commands.toggleSiren,
       onToggleBgm: toggleBgm,
       onEmptyItem: () => audio.feedback('empty'),
-      onGarageEntry: () => audio.garage('step'),
+      onGarageCue: commands.garageSound,
       // 手柄在部分浏览器不一定被视为音频手势，因此不提前移除指针/键盘解锁监听。
       onGamepadActivity: unlockFromPad,
     };

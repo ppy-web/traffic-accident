@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import type { Result } from '../../core/model';
-import type { GaragePreview } from '../../app/Garage';
+import { garageModel, type GaragePreview } from '../../app/Garage';
+import type { GarageCue } from '../../app/VehicleCare';
+import { GarageBlend, arrivalTime, garageMotion } from './GarageMotion';
 import { garageBay } from './GarageBay';
 import { GarageMechanic } from './GarageMechanic';
 import { doorDuration, openDriverDoor } from './GarageDoor';
@@ -10,6 +12,10 @@ import { rideHeight } from './vehicles/PlayerBody';
 
 const defaultElevation = THREE.MathUtils.degToRad(23);
 const defaultAngle = Math.PI - .91;
+const up = new THREE.Vector3(0,1,0);
+const { lerp, smoothstep } = THREE.MathUtils;
+const turn = (from: number, to: number, t: number) =>
+  from + Math.atan2(Math.sin(to-from), Math.cos(to-from))*t;
 
 const anchors = {
   front: [0,0.05,-2.04], left: [-0.89,0.02,0], right: [0.89,0.02,0], rear: [0,0.08,2.01],
@@ -18,8 +24,24 @@ const anchors = {
 /** 与驾驶场景共享 WebGL 上下文、几何和损伤材质，相机绕固定车辆运行。 */
 export class Showroom {
   private readonly scene = new THREE.Scene();
-  private bay?: THREE.Group;
+  private bay?: ReturnType<typeof garageBay>;
   private mechanic?: GarageMechanic;
+  private driver?: THREE.Object3D;
+  private readonly wheels: {hub:THREE.Object3D; radius:number; pitch:number; sign:number}[] = [];
+  private readonly blend = new GarageBlend();
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly bounds = new THREE.Box3();
+  private readonly cursor = new THREE.Vector2();
+  private readonly poke = document.getElementById('garage-poke') as HTMLButtonElement;
+  private readonly dialog = document.getElementById('garage')!;
+  private readonly review = document.getElementById('result-overlay')!;
+  private motion?: { leaving:boolean; start:number };
+  private stepPending = false;
+  private covering = false;
+  private idle?: GaragePreview;
+  private ready = false;
+  private readonly inverse = new THREE.Quaternion();
+  private readonly view = new THREE.Quaternion();
   private door?: ReturnType<typeof openDriverDoor>;
   private readonly camera = new THREE.PerspectiveCamera(30,1,0.1,32);
   private readonly slot = document.getElementById('showroom')!;
@@ -36,7 +58,7 @@ export class Showroom {
   private readonly point = new THREE.Vector3();
   private readonly normal = new THREE.Vector3();
 
-  constructor() {
+  constructor(private readonly cue: (kind?: GarageCue) => void) {
     const key = new THREE.DirectionalLight(0xffefd9,3.35);
     key.position.set(-3.4,5.2,4);
     const rim = new THREE.DirectionalLight(0xb9deff,3.7);
@@ -52,6 +74,27 @@ export class Showroom {
     document.getElementById('garage-reset')!.onclick = () => this.resetCamera();
     document.getElementById('garage-plus')!.onclick = () => this.zoomBy(.2);
     document.getElementById('garage-minus')!.onclick = () => this.zoomBy(-.2);
+    this.poke.onclick = () => this.tickle(0);
+  }
+
+  private tickle(side: number): void {
+    if (this.ready && this.mechanic) this.cue(this.mechanic.tickle(side));
+  }
+
+  private hit(slot: HTMLElement, e: PointerEvent): number | undefined {
+    if (!this.ready || !this.mechanic || slot !== (this.preview ? this.stage : this.slot)) return;
+    const rect = slot.getBoundingClientRect();
+    this.cursor.set((e.clientX-rect.left)*2/rect.width-1, 1-(e.clientY-rect.top)*2/rect.height);
+    this.raycaster.setFromCamera(this.cursor,this.camera);
+    const { ray } = this.raycaster;
+    const center = this.mechanic.center;
+    const distance = ray.origin.distanceTo(center);
+    const pixel = 2*distance*Math.tan(THREE.MathUtils.degToRad(this.camera.fov/2))/rect.height;
+    if (!this.mechanic.hit(ray,Math.min(.15,pixel*(e.pointerType === 'touch' ? 10 : 3)))) return;
+    // 从副驾一侧看过去时不穿透车身。
+    if (ray.intersectBox(this.bounds,this.point) && this.point.distanceTo(ray.origin) < distance-.5) return;
+    this.point.copy(center).project(this.camera);
+    return this.cursor.x - this.point.x;
   }
 
   private resetCamera(): void {
@@ -66,7 +109,9 @@ export class Showroom {
   }
 
   private controls(slot: HTMLElement): void {
+    slot.addEventListener('garage-poke',() => this.tickle(0));
     const pointers = new Map<number, THREE.Vector2>();
+    let tap: {id:number; time:number; side:number} | undefined;
     const distance = () => {
       const [a,b] = pointers.values();
       return a && b ? a.distanceTo(b) : 0;
@@ -75,10 +120,18 @@ export class Showroom {
       if ((e.target as Element).closest('button')) return;
       slot.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId,new THREE.Vector2(e.clientX,e.clientY));
+      const side = e.button === 0 && pointers.size === 1 ? this.hit(slot,e) : undefined;
+      tap = side !== undefined ? {id:e.pointerId,time:e.timeStamp,side} : undefined;
     });
     slot.addEventListener('pointermove', e => {
       const p = pointers.get(e.pointerId);
-      if (!p) return;
+      if (!p) {
+        if (e.pointerType === 'mouse') slot.style.cursor = this.hit(slot,e) === undefined ? '' : 'pointer';
+        return;
+      }
+      if (tap && Math.hypot(e.clientX-p.x,e.clientY-p.y) < 7) return;
+      tap = undefined;
+      slot.style.cursor = '';
       const before = distance();
       if (pointers.size === 1) {
         this.angle += (e.clientX - p.x) * .011;
@@ -87,7 +140,19 @@ export class Showroom {
       p.set(e.clientX,e.clientY);
       if (before > 0 && slot === this.stage) this.zoomBy((distance()-before)*.006);
     });
-    slot.addEventListener('lostpointercapture',e => pointers.delete(e.pointerId));
+    const release = (e: PointerEvent) => {
+      if (tap?.id === e.pointerId) tap = undefined;
+      pointers.delete(e.pointerId);
+    };
+    slot.addEventListener('pointerup',e => {
+      const p = pointers.get(e.pointerId);
+      if (tap?.id === e.pointerId && e.timeStamp-tap.time < 600 && p &&
+        Math.hypot(e.clientX-p.x,e.clientY-p.y)<7) this.tickle(tap.side);
+      release(e);
+    });
+    slot.addEventListener('pointercancel',release);
+    slot.addEventListener('lostpointercapture',release);
+    slot.addEventListener('pointerleave',() => { slot.style.cursor = ''; });
     // 结算页保留滚轮翻阅成绩。
     if (slot === this.stage) slot.addEventListener('wheel', e => {
       e.preventDefault();
@@ -95,7 +160,9 @@ export class Showroom {
     },{passive:false});
     slot.addEventListener('keydown', e => {
       if (e.target !== slot) return;
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') this.angle += e.key === 'ArrowLeft' ? -.16 : .16;
+      if (e.key === 'Enter' || e.key === ' ') {
+        if (!e.repeat) this.tickle(0);
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') this.angle += e.key === 'ArrowLeft' ? -.16 : .16;
       else if (slot === this.stage && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
         this.zoomBy(e.key === 'ArrowUp' ? .12 : -.12);
       }
@@ -146,7 +213,14 @@ export class Showroom {
     const camera = this.camera.clone();
     this.frame(camera, car, width / height);
     const bytes = new Uint8Array(width * height * 4);
+    const z = this.model.position.z;
+    const mechanicVisible = this.mechanic?.visible;
+    const seated = this.driver?.visible;
     try {
+      this.model.position.z = 0;
+      this.door?.update(0);
+      if (this.driver) this.driver.visible = true;
+      if (this.mechanic) this.mechanic.visible = false;
       if (this.bay) this.bay.visible = false;
       renderer.setRenderTarget(target);
       renderer.setClearColor(0, 0);
@@ -154,6 +228,9 @@ export class Showroom {
       renderer.render(this.scene, camera);
       renderer.readRenderTargetPixels(target, 0, 0, width, height, bytes);
     } finally {
+      this.model.position.z = z;
+      if (this.driver) this.driver.visible = !!seated;
+      if (this.mechanic) this.mechanic.visible = !!mechanicVisible;
       if (this.bay) this.bay.visible = true;
       renderer.setRenderTarget(previous);
       renderer.setClearColor(clear, alpha);
@@ -171,12 +248,12 @@ export class Showroom {
     return canvas;
   }
 
-  private frame(camera: THREE.PerspectiveCamera, car: CarView, aspect: number, zoom = 1, angle = this.angle): void {
+  private frame(camera: THREE.PerspectiveCamera, car: CarView, aspect: number, zoom = 1,
+    angle = this.angle, pitch = this.elevation): void {
     const {id,chassisSize} = car.spec;
     const scale = chassisSize.length / 4.4;
     const focus = id === 'heavy-truck' ? 1.52 : id === 'v800' ? .96 : .74;
     // 高俯角时给车头车尾留出空间，竖屏通过放宽视野取景，镜头始终位于墙内。
-    const pitch = this.elevation;
     const extra = Math.max(0,Math.sin(pitch)-Math.sin(defaultElevation));
     const fit = Math.max((id === 'heavy-truck' ? 8.1 : 7.35) + extra*5, 11.65/aspect);
     const distance = THREE.MathUtils.clamp(fit/zoom,3.3,7.85);
@@ -189,127 +266,267 @@ export class Showroom {
     camera.updateProjectionMatrix();
   }
 
-  reset(): void {
+  /** 先绕至驾驶侧，再沿车身旋转到真实高速镜头。在车体局部坐标中匹配构图。 */
+  private trackCar(car: CarView, aspect: number, road: THREE.Camera, chase: number, settle: number): void {
+    const cam = this.camera;
+    const scale = car.spec.chassisSize.length / 4.4;
+    const z = this.model!.position.z;
+    this.inverse.copy(car.root.quaternion).invert();
+    this.point.copy(road.position).sub(car.root.position).applyQuaternion(this.inverse);
+    this.view.copy(this.inverse).multiply(road.quaternion);
+    const exterior = road instanceof THREE.PerspectiveCamera && this.point.z > 3 && this.point.y > .6;
+    if (!exterior) this.point.set(0,car.spec.chaseCameraOffset.y,car.spec.chaseCameraOffset.z);
+    const bearing = Math.atan2(-this.point.x,this.point.z);
+    const angle = turn(turn(this.angle,defaultAngle,settle),bearing,chase);
+    const zoom = lerp(this.zoom,1,settle);
+    this.frame(cam,car,aspect,zoom,angle,lerp(this.elevation,defaultElevation,settle));
+    // 极端俯角、驾驶舱和翻车画面不直接套用在车库内。
+    const radius = lerp(Math.hypot(cam.position.x,cam.position.z),
+      Math.min(11*scale,Math.hypot(this.point.x,this.point.z)),chase);
+    cam.position.set(-Math.sin(angle)*radius,
+      lerp(cam.position.y,this.point.y+rideHeight(car.spec),chase),Math.cos(angle)*radius+z);
+    cam.lookAt(0,car.spec.id === 'heavy-truck' ? 1.52 : car.spec.id === 'v800' ? .96 : .74,z);
+    if (exterior) {
+      // 保持镜头与车尾的相对角度。直接混合世界旋转会把车推到竖屏边缘。
+      this.view.premultiply(this.inverse.setFromAxisAngle(up,bearing-angle));
+      cam.quaternion.slerp(this.view,smoothstep(chase,.42,1));
+    }
+    // 竖屏绕过后轮时为长货厢留出余量，两端的构图保持不变。
+    const margin = Math.max(0,1-aspect/.9)*Math.sin(chase*Math.PI);
+    cam.fov = lerp(cam.fov,exterior ? road.fov : 55,chase)+12*margin;
+    cam.updateProjectionMatrix();
+  }
+
+  private removeModel(): void {
     this.door?.close();
     this.door = undefined;
-    if (this.mechanic) this.mechanic.visible = false;
-    if (this.model) this.scene.remove(this.model);
+    if (this.model) {
+      this.scene.remove(this.model);
+      this.model.traverse(o => { if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose(); });
+    }
+    this.driver = undefined;
     this.model = this.last = this.preview = undefined;
-    this.lamps.length = 0;
+    this.wheels.length = this.lamps.length = 0;
+  }
+
+  reset(): void {
+    if (!this.model && !this.covering) return;
+    this.covering = false;
+    this.review.style.removeProperty('--bay-opacity');
+    this.removeModel();
+    this.mechanic?.reset();
+    this.cue();
+    this.motion = undefined;
+    this.blend.release();
+    this.ready = false;
+    this.poke.disabled = true;
+    this.dialog.style.removeProperty('--bay-opacity');
+  }
+
+  private mount(car: CarView, environment: THREE.Texture | null, result: Result | null): void {
+    this.removeModel();
+    this.last = result ?? undefined;
+    if (!this.bay) {
+      this.bay = garageBay(this.blend.opening);
+      this.scene.add(this.bay);
+    }
+    car.setCameraPerspective(false);
+    // 两个场景溶接时都有驾驶员，骨骼矩阵不能互相覆盖。
+    this.model = clone(car.root) as THREE.Group;
+    this.model.visible = true;
+    this.model.position.set(0,rideHeight(car.spec),0);
+    this.model.quaternion.identity();
+    if (!this.mechanic) {
+      this.mechanic = new GarageMechanic(car.frog);
+      this.scene.add(this.mechanic);
+    }
+    this.driver = this.model.getObjectByName('MilkFrogDriverRig');
+    if (this.driver) this.mechanic.leaveSeat(this.driver);
+    const {id,chassisSize:size,wheelRadius,rearWheelRadius} = car.spec;
+    this.idle = { vehicle:garageModel(id), finish:'original', special:false, lamps:'running' };
+    const roof = id === 'heavy-truck' ? 3.1 : id === 'v800' ? 1.86 : 1.43;
+    this.bounds.min.set(-size.width/2,0,-size.length/2);
+    this.bounds.max.set(size.width/2,roof,size.length/2);
+    this.bay.scale.setScalar(car.spec.chassisSize.length/4.4);
+    // 撞击可能留下侧倾和腾空的姿态。展台另设水平地面，保留与海报共用的轮下阴影。
+    const contact = this.model.getObjectByName('PlayerContact');
+    if (contact) {
+      contact.quaternion.identity();
+      contact.position.y = .012-this.model.position.y;
+    }
+    this.scene.add(this.model);
+    this.scene.environment = environment;
+    this.model.traverseVisible(o => {
+      if (/^Wheel_[FRT][LR]$/.test(o.name)) {
+        const sign = (id === 'sedan-v1' || id === 'police') && o.name.endsWith('L') ? -1 : 1;
+        this.wheels.push({hub:o,sign,pitch:o.rotation.x,
+          radius:o.name.startsWith('Wheel_F') ? wheelRadius : rearWheelRadius ?? wheelRadius});
+      }
+      if (!(o instanceof THREE.Mesh) || !(o.material instanceof THREE.MeshStandardMaterial)) return;
+      if (this.lamps.some(lamp => lamp.material === o.material)) return;
+      const name = o.material.name;
+      if (name === 'Led' || name === 'LED' || name === 'Projector') {
+        this.lamps.push({material:o.material,kind:'front',intensity:0});
+      } else if (name === 'TailKoi') {
+        this.lamps.push({material:o.material,kind:'koi',intensity:0});
+      } else if (['Tail','LED_Red','Stop_lamp','Lens_Smoke'].includes(name)) {
+        this.lamps.push({material:o.material,kind:'tail',intensity:0});
+      }
+    });
+  }
+
+  private draw(renderer: THREE.WebGLRenderer, canvas: DOMRect, braking: boolean): void {
+    for (const lamp of this.lamps) {
+      lamp.intensity = lamp.material.emissiveIntensity;
+      if (braking && lamp.kind === 'tail') {
+        lamp.material.emissiveIntensity = 3.25;
+      } else if (!this.preview) continue;
+      else if (this.preview.lamps === 'full') {
+        lamp.material.emissiveIntensity = lamp.kind === 'front' ? 4 : lamp.kind === 'koi' ? 2.2 : 2.4;
+      } else if (this.preview.lamps === 'running') {
+        lamp.material.emissiveIntensity = lamp.kind === 'front' ? .8 : lamp.kind === 'koi' ? 1.35 : 0;
+      } else {
+        lamp.material.emissiveIntensity = 0;
+      }
+    }
+    try {
+      renderer.render(this.scene,this.camera);
+    } finally {
+      for (const lamp of this.lamps) lamp.material.emissiveIntensity = lamp.intensity;
+      renderer.setViewport(0,0,canvas.width,canvas.height);
+    }
+  }
+
+  private pins(result: Result, car: CarView, moving: boolean): void {
+    const size = car.spec.chassisSize;
+    for (const region of Object.keys(anchors) as (keyof typeof anchors)[]) {
+      const element = document.getElementById('pin-' + region)!;
+      this.normal.fromArray(anchors[region]);
+      this.normal.z *= size.length / 4.4;
+      this.normal.x *= size.width / 1.8;
+      // 车损点在车身坐标中固定，按相机所在侧判断可见性。
+      const eye = this.camera.position;
+      const facing = this.normal.x*eye.x + this.normal.z*eye.z;
+      element.hidden = moving || result.damage[region] <= 0 || facing <= 0;
+      if (element.hidden) continue;
+      this.point.copy(this.normal).add(this.model!.position).project(this.camera);
+      element.style.left = (1 + this.point.x) * 50 + '%';
+      element.style.top = (1 - this.point.y) * 50 + '%';
+    }
+  }
+
+  /** 相机尚未对齐时只透过门洞看公路，避免门外出现另一辆玩家车。 */
+  get windowOnly(): boolean {
+    if (!this.motion) return false;
+    const {shutter,road} = garageMotion((performance.now()-this.motion.start)/1000,this.motion.leaving);
+    return shutter > 0 && road === 0;
   }
 
   /** 首帧绘制完才开始下车计时并通知音效，避免首次着色器编译耗掉半段动作。 */
-  render(renderer: THREE.WebGLRenderer, car: CarView, environment: THREE.Texture | null,
-    result: Result | null, preview?: GaragePreview, reduced = false): boolean {
+  render(renderer: THREE.WebGLRenderer, car: CarView, roadCamera: THREE.Camera, environment: THREE.Texture | null,
+    result: Result | null, preview?: GaragePreview, reduced = false, cover?: number): boolean {
+    const still = reduced || this.reduceMotion.matches;
+    const fromRoad = !this.model;
+    if (result && fromRoad && !still && cover !== undefined) {
+      this.covering = true;
+      this.review.style.setProperty('--bay-opacity','0');
+      if (cover === 1) this.blend.saveRoad(renderer,1);
+      else if (cover > 0) this.blend.mix(renderer,cover);
+      return false;
+    }
+    const requested = !!preview?.departing;
     const changed = this.preview?.vehicle !== preview?.vehicle || this.last !== (result ?? undefined);
+    const sameCar = !fromRoad && this.idle?.vehicle === garageModel(car.spec.id);
     // 车漆、车灯和保养进度仅改材质，不必克隆整车和重新定位相机。
     if (!this.model || changed || this.preview?.special !== preview?.special ||
         (this.preview?.finish === 'police') !== (preview?.finish === 'police')) {
-      this.reset();
-      this.last = result ?? undefined;
-      if (!this.bay) {
-        this.bay = garageBay();
-        this.scene.add(this.bay);
-      }
-      car.setCameraPerspective(false);
-      // 车库隐藏座椅角色。结算展车要独立骨架，不能引用道路上另一位置的骨骼矩阵。
-      this.model = preview ? car.root.clone() : clone(car.root) as THREE.Group;
-      this.model.visible = true;
-      this.model.position.set(0,rideHeight(car.spec),0);
-      this.model.quaternion.identity();
-      if (preview) {
-        if (!this.mechanic) {
-          this.mechanic = new GarageMechanic(car.frog);
-          this.scene.add(this.mechanic);
-        }
-        const seated = this.model.getObjectByName('MilkFrogDriverRig');
-        if (seated) this.mechanic.leaveSeat(seated);
-        this.mechanic.visible = true;
-      }
-      this.bay.scale.setScalar(car.spec.chassisSize.length/4.4);
-      // 撞击可能留下侧倾和腾空的姿态。展台另设水平地面，保留与海报共用的轮下阴影。
-      const contact = this.model.getObjectByName('PlayerContact');
-      if (contact) {
-        contact.quaternion.identity();
-        contact.position.y = .012-this.model.position.y;
-      }
-      this.scene.add(this.model);
-      this.scene.environment = environment;
-      if (preview) this.model.traverseVisible(o => {
-        if (!(o instanceof THREE.Mesh) || !(o.material instanceof THREE.MeshStandardMaterial)) return;
-        const name = o.material.name;
-        if (name === 'Led' || name === 'LED' || name === 'Projector') {
-          this.lamps.push({material:o.material,kind:'front',intensity:0});
-        } else if (name === 'TailKoi') {
-          this.lamps.push({material:o.material,kind:'koi',intensity:0});
-        } else if (['Tail','LED_Red','Stop_lamp','Lens_Smoke'].includes(name)) {
-          this.lamps.push({material:o.material,kind:'tail',intensity:0});
-        }
-      });
+      this.mount(car,environment,result);
       if (changed) {
         this.resetCamera();
-        this.entrance = performance.now();
+        this.motion = fromRoad && !still ? {leaving:false,start:performance.now()} : undefined;
+        this.stepPending = !sameCar && !preview?.job && !still;
+        this.entrance = sameCar ? -3000 : performance.now() + (this.motion ? arrivalTime*1000 : 0);
+        this.mechanic!.reset();
+        this.dialog.style.removeProperty('--bay-opacity');
+        this.review.style.removeProperty('--bay-opacity');
       }
     }
     this.preview = preview;
     const now = performance.now();
-    const still = reduced || this.reduceMotion.matches;
-    if (preview && this.mechanic) {
-      const age = (now-this.entrance)/1000;
-      if (preview.job || still || age >= doorDuration) {
-        this.door?.close();
-        this.door = undefined;
-      } else if (car.currentMode === 'glb') {
-        this.door ??= openDriverDoor(this.model,preview.vehicle);
-        this.door?.update(age);
-      }
-      this.mechanic.update(preview,car.spec,now,this.entrance,still,!!this.door);
+    const person = preview ?? this.idle!;
+    const overlay = preview ? this.dialog : this.review;
+    // 下车中途点出发时先让脚落稳。操作已锁定，仍可按跳过直接接管。
+    const leaving = requested && (fromRoad || still || this.motion?.leaving ||
+      now >= this.entrance + doorDuration*1000);
+    if (leaving && !this.motion?.leaving) {
+      this.motion = {leaving:true,start:now};
+      this.stepPending = false;
+      this.cue('depart');
+    } else if (person.job || still) {
+      if (!leaving) this.motion = undefined;
+      this.entrance = -3000;
+      this.stepPending = false;
     }
-    const progress = still ? 1 : THREE.MathUtils.smoothstep(now-this.entrance,0,600);
-    const angle = this.angle + .25*(1-progress);
+    const time = this.motion ? (now-this.motion.start)/1000 : 0;
+    const motion = this.motion ? garageMotion(still ? 4 : time,leaving) : undefined;
+    const age = leaving ? time : (now-this.entrance)/1000;
+    const distance = (motion?.z ?? 0)*car.spec.chassisSize.length/4.4;
+    this.model!.position.z = distance;
+    for (const {hub,radius,sign,pitch} of this.wheels) hub.rotation.x = pitch+sign*distance/radius;
+    this.bay!.open(motion?.shutter ?? 0);
+    const seated = !!motion?.seated;
+    if (this.driver) this.driver.visible = seated;
+    this.mechanic!.visible = !seated;
+    this.ready = !person.job && !requested && (still || age >= doorDuration);
+    const disabled = !this.ready || !preview;
+    if (this.poke.disabled !== disabled) this.poke.disabled = disabled;
+    if (seated || person.job || still || age >= doorDuration) {
+      this.door?.close();
+      this.door = undefined;
+    } else if (car.currentMode === 'glb') {
+      this.door ??= openDriverDoor(this.model!,person.vehicle);
+      this.door?.update(age);
+    }
+    if (!seated) this.mechanic!.update(person,car.spec,now,age,still,
+      leaving ? 'Board' : this.door ? 'Exit' : undefined);
+    const expand = motion?.expand ?? 0;
+    if (motion) overlay.style.setProperty('--bay-opacity', String(1-smoothstep(expand,0,.76)));
+    else if (overlay.style.getPropertyValue('--bay-opacity')) overlay.style.removeProperty('--bay-opacity');
     const rect = (preview ? this.stage : this.slot).getBoundingClientRect();
     const canvas = renderer.domElement.getBoundingClientRect();
     const prev = renderer.getClearColor(new THREE.Color());
     const alpha = renderer.getClearAlpha();
+    if (motion?.shutter) this.blend.saveRoad(renderer,motion.chase);
+    else this.blend.release();
     renderer.setClearColor(0x10191f,1);
     renderer.clear();
     if (rect.width && rect.height) {
-      const size = car.spec.chassisSize;
-      this.frame(this.camera, car, rect.width / rect.height, this.zoom*(.9+.1*progress),angle);
-      renderer.setViewport(rect.left - canvas.left,canvas.bottom - rect.bottom,rect.width,rect.height);
-      for (const lamp of this.lamps) {
-        lamp.intensity = lamp.material.emissiveIntensity;
-        if (preview?.lamps === 'full') {
-          lamp.material.emissiveIntensity = lamp.kind === 'front' ? 4 : lamp.kind === 'koi' ? 2.2 : 2.4;
-        } else if (preview?.lamps === 'running') {
-          lamp.material.emissiveIntensity = lamp.kind === 'front' ? .8 : lamp.kind === 'koi' ? 1.35 : 0;
-        } else {
-          lamp.material.emissiveIntensity = 0;
-        }
-      }
-      try {
-        renderer.render(this.scene,this.camera);
-      } finally {
-        for (const lamp of this.lamps) lamp.material.emissiveIntensity = lamp.intensity;
-        renderer.setViewport(0,0,canvas.width,canvas.height);
-      }
-      if (result) for (const region of Object.keys(anchors) as (keyof typeof anchors)[]) {
-        const element = document.getElementById('pin-' + region)!;
-        this.normal.fromArray(anchors[region]);
-        this.normal.z *= size.length / 4.4;
-        this.normal.x *= size.width / 1.8;
-        // 车损点在车身坐标中固定，按相机所在侧判断可见性。
-        const eye = this.camera.position;
-        const facing = this.normal.x*eye.x + this.normal.z*eye.z;
-        element.hidden = result.damage[region] <= 0 || facing <= 0;
-        if (element.hidden) continue;
-        this.point.copy(this.normal).add(this.model.position).project(this.camera);
-        element.style.left = (1 + this.point.x) * 50 + '%';
-        element.style.top = (1 - this.point.y) * 50 + '%';
-      }
+      const width = lerp(rect.width,canvas.width,expand);
+      const height = lerp(rect.height,canvas.height,expand);
+      if (motion) this.trackCar(car,width/height,roadCamera,motion.chase,leaving ? smoothstep(time,0,.57) : 0);
+      else this.frame(this.camera,car,width/height,this.zoom);
+      renderer.setViewport((rect.left-canvas.left)*(1-expand),(canvas.bottom-rect.bottom)*(1-expand),width,height);
+      this.draw(renderer,canvas,!!motion && !leaving);
+      if (motion?.road) this.blend.mix(renderer,motion.road);
+      if (result) this.pins(result,car,!!motion);
     }
     renderer.setClearColor(prev,alpha);
-    if (changed) this.entrance = performance.now();
-    return changed && !!preview && !preview.job && !still;
+    if (changed && !sameCar && !still && !person.job && !leaving) {
+      this.entrance = performance.now();
+      if (this.motion) {
+        this.motion.start = this.entrance;
+        this.entrance += arrivalTime*1000;
+        this.cue('arrive');
+      }
+    }
+    if (this.stepPending && !seated) {
+      this.stepPending = false;
+      this.cue('step');
+    }
+    if (motion?.finished) {
+      this.motion = undefined;
+      if (leaving) this.dialog.dispatchEvent(new Event('garage-departed'));
+    }
+    return !motion?.shutter;
   }
 }

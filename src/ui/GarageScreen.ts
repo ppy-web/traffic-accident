@@ -81,11 +81,19 @@ export class GarageScreen {
     });
     this.dialog.oncancel = e => {
       e.preventDefault();
-      this.cancel();
+      if (store.snapshot.garage?.departing) this.handoff();
+      else this.cancel();
     };
     this.dialog.onclose = () => { if (!this.dialog.open && store.snapshot.garage) this.cancel(); };
     this.dialog.addEventListener('garage-step', e => this.step((e as CustomEvent<number>).detail));
+    this.dialog.addEventListener('garage-departed', () => this.handoff());
+    element('garage-skip').onclick = () => this.handoff();
     this.dialog.onkeydown = e => {
+      if (store.snapshot.garage?.departing) return;
+      if (e.code === 'KeyP' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat) {
+        element('garage-poke').click();
+        e.preventDefault();
+      }
       if (e.key === 'PageUp' || e.key === 'PageDown') {
         e.preventDefault();
         this.step(e.key === 'PageUp' ? -1 : 1);
@@ -136,8 +144,28 @@ export class GarageScreen {
   private cancel(): void {
     // 原生 close 事件在下一帧才送达。先同步撤销，避免快速重新进库时沿用旧工单。
     this.stop();
+    if (this.store.snapshot.garage?.departing) this.departing(false);
     this.store.patch({garage:undefined});
     this.dialog.close();
+  }
+
+  private handoff(): void {
+    if (!this.store.snapshot.garage?.departing) return;
+    this.stop();
+    this.commands.startDrive();
+    this.store.patch({garage:undefined});
+    this.dialog.close();
+    this.departing(false);
+  }
+
+  private departing(active: boolean): void {
+    this.dialog.classList.toggle('departing',active);
+    for (const el of this.dialog.querySelectorAll<HTMLElement>('.bay-header,#garage-stage,.bay-console')) {
+      el.inert = active;
+    }
+    const skip = element('garage-skip');
+    skip.hidden = !active;
+    if (active) skip.focus({preventScroll:true});
   }
 
   private begin(kind: GarageJob['kind'], change: Partial<GaragePreview> = {}): void {
@@ -171,16 +199,19 @@ export class GarageScreen {
 
   private confirm(drive: boolean): void {
     const {garage, paints, result, daily} = this.store.snapshot;
-    if (!garage || daily || !this.dialog.open) return;
+    if (!garage || daily || garage.departing || !this.dialog.open) return;
     this.stop();
     this.finish();
     const next = {...paints, [garage.vehicle]: garage.finish};
     savePaints(next);
-    this.dialog.close();
-    this.store.patch({garage:undefined, paints:next});
+    const animate = drive && !this.dialog.classList.contains('still');
+    if (animate) this.departing(true);
+    if (!drive) this.dialog.close();
+    this.store.patch({garage:drive ? {...garage,job:undefined,departing:true} : undefined, paints:next});
     if (result) this.commands.backHome();
     this.commands.setVehicle(drivingProfile(garage.vehicle,garage.finish));
-    if (drive) this.commands.startDrive();
+    // 倒计时、碰撞与计分从镜头交接开始。过场只使用首页演示的公路。
+    if (drive && !animate) this.handoff();
   }
 
   private render(): void {

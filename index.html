@@ -139,9 +139,16 @@
           <div class="bay-zoom">
             <button id="garage-plus">+</button><button id="garage-reset" data-i18n="garageReset"></button><button id="garage-minus">−</button>
           </div>
-          <span class="bay-help" data-i18n="garageHelp"></span>
-          <span class="bay-help bay-pad" data-i18n="padBayHelp"></span>
+          <div class="bay-interact">
+            <button id="garage-poke" aria-keyshortcuts="P" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10a5 5 0 1 1 6-1M10 17V6a1.5 1.5 0 0 1 3 0v6l5.8 1.5a2 2 0 0 1 1.4 2.4l-1.1 4.5A2 2 0 0 1 17 22h-5a3 3 0 0 1-2.3-1L5 16a1.5 1.5 0 0 1 2.1-2.1Z"/></svg>
+              <span data-i18n="garagePoke"></span><kbd>P</kbd>
+            </button>
+            <span class="bay-help" data-i18n="garageHelp"></span>
+            <span class="bay-help bay-pad" data-i18n="padBayHelp"></span>
+          </div>
         </section>
+        <button id="garage-skip" class="chamfer-box" data-i18n="padHintSkip" hidden></button>
         <div class="bay-console">
           <div class="bay-trim">
             <div id="garage-paint" role="group"></div>

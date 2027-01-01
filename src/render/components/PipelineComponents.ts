@@ -50,7 +50,8 @@ export interface PipelineContext {
   onToggleSiren: () => void;
   onToggleBgm?: () => void;
   onEmptyItem?: () => void;
-  onGarageEntry?: () => void;
+  onGarageCue?: (kind?: import('../../app/VehicleCare').GarageCue) => void;
+  showroomOpaque?: boolean;
   onGamepadActivity?: () => void;
   session: DriveSession;
   effects?: CollisionEffects;
@@ -203,10 +204,11 @@ export class PresenterComponent extends Component {
     const progress = job ? THREE.MathUtils.smoothstep(jobProgress(job, performance.now()), .16, .84) : 1;
     car.setPaint(paint.body, paint.accent, job?.kind === 'paint' ? job.from : undefined, progress);
     const sirenLightsOn = screen.home || state.sirenActive || screen.policeSiren || state.policeAlert.status !== 'none';
-    const coasting = screen.highlight && screen.result?.reason === 'exit';
+    const coasting = screen.result?.reason === 'exit' && !screen.replay && !preview &&
+      (screen.highlight || !this.ctx.showroomOpaque);
     const pose = coasting ? exitCoast(state.pose, state.distanceMeters, this.ctx.session.highlightProgress,
       this.ctx.sim.spec.wheelRadius, this.ctx.sim.spec.rearWheelRadius) : state.pose;
-    if (preview) {
+    if (preview && !preview.departing) {
       // 预览不改模拟状态。使用当前展示车型的静态轮心，避免继承上局翻滚和悬架形变。
       if (this.parked?.preview !== preview) {
         const suspensionLength = car.spec.suspensionRestLength - .073;
@@ -241,7 +243,8 @@ export class PresenterComponent extends Component {
     car.syncDamage(condition.damage, condition.dirt, preview ? condition.damage.front : state.damage.front);
     const showroom = !!preview || (!!screen.result && hasShowroom(screen.result) &&
       !screen.highlight && !screen.replay && !screen.practiceOriginal);
-    this.ctx.carView.root.visible = this.ctx.roadView.root.visible = this.ctx.trafficView.root.visible = !showroom;
+    const roadVisible = !showroom || !this.ctx.showroomOpaque || !!preview?.departing;
+    this.ctx.carView.root.visible = this.ctx.roadView.root.visible = this.ctx.trafficView.root.visible = roadVisible;
     this.effects.count = this.ctx.quality.preset.shadowsEnabled ? 54 : 26;
     const viewOffset = this.ctx.cameraRig.inside ? car.cockpitEye ?? car.spec.cockpitCameraOffset : car.spec.chaseCameraOffset;
     this.combat.update(state, screen.reducedMotion, !showroom && !screen.highlight, viewOffset.z);
@@ -293,14 +296,15 @@ export class PresenterComponent extends Component {
         (spec.axleCenterZ ?? 0)+spec.wheelBaseHalf+(state.vehicle==='heavy-truck' ? 1.08 : 0),
         spec.chassisSize.width*.345,spec.chassisSize.length*.5);
     }
+    const studio = showroom && !roadVisible;
     this.weatherFx.update(car, this.ctx.cameraRig.inside && !this.ctx.cameraRig.crossingRoof,
-      carS, signalTime, speedKmh, showroom ? 0 : weather.rain*(1-shelter),tier,screen.reducedMotion);
-    this.weatherFx.updateSpray(contacts,signalTime,showroom ? 0 : weather.rain,tier,screen.reducedMotion);
+      carS, signalTime, speedKmh, studio ? 0 : weather.rain*(1-shelter),tier,screen.reducedMotion);
+    this.weatherFx.updateSpray(contacts,signalTime,studio ? 0 : weather.rain,tier,screen.reducedMotion);
     this.lights.update(this.ctx.roadView.projection,state.originOffsetZ,weather.night,weather.rain,
-      shelter,contacts,shelterAt,showroom,screen.reducedMotion);
+      shelter,contacts,shelterAt,studio,screen.reducedMotion);
 
-    this.ctx.updateLighting(carS, speedKmh, showroom ? 0 : exposureBoost,
-      showroom ? weatherAt(0) : weather, state.simTime, showroom);
+    this.ctx.updateLighting(carS, speedKmh, studio ? 0 : exposureBoost,
+      studio ? weatherAt(0) : weather, state.simTime, studio);
 
     // 采集真实帧耗时与 P95，并以 10 Hz 节流推送非车速 HUD 数据
     const perf = this.ctx.quality.recordFrame(dt);
@@ -421,10 +425,11 @@ export class CameraRigComponent extends Component {
         this.ctx.sim.spec,
         this.ctx.latestSimState.pose.speedKmh,
         dt,
-        snap.home,
+        snap.home && !snap.garage?.departing,
         this.ctx.carView.cockpitEye,
         snap.reducedMotion,
         this.ctx.latestSimState.pose.reversing,
+        !!snap.result && !snap.replay && hasShowroom(snap.result) && !snap.practiceOriginal,
       );
       this.ctx.carView.setCameraPerspective(this.ctx.cameraRig.inside,this.ctx.cameraRig.crossingRoof);
       const activeDrive = !snap.home && !snap.paused && !snap.highlight && (!snap.result || snap.replay);
@@ -469,7 +474,7 @@ export class SpeedPostComponent extends Component {
  */
 export class MirrorComponent extends Component {
   order = 90;
-  private readonly showroom = new Showroom();
+  private readonly showroom: Showroom;
   private readonly ctx: PipelineContext;
   private wasMirrorsVisible = false;
 
@@ -488,6 +493,14 @@ export class MirrorComponent extends Component {
   constructor(ctx: PipelineContext) {
     super();
     this.ctx = ctx;
+    this.showroom = new Showroom(cue => ctx.onGarageCue?.(cue));
+  }
+
+  update(): void {
+    const s = this.ctx.uiStore.snapshot;
+    if ((s.garage || (s.result && !s.replay && !s.highlight)) && this.showroom.windowOnly) {
+      this.ctx.carView.root.visible = false;
+    }
   }
 
   render(): void {
@@ -497,12 +510,13 @@ export class MirrorComponent extends Component {
     const s = this.ctx.uiStore.snapshot;
     if (s.garage || (s.result && hasShowroom(s.result) && !s.highlight && !s.replay && !s.practiceOriginal)) {
       this.wasMirrorsVisible = false;
-      const entered = this.showroom.render(this.viewer.renderer, this.ctx.carView, this.viewer.scene.environment,
-        s.garage ? null : s.result, s.garage, s.reducedMotion);
-      if (entered) this.ctx.onGarageEntry?.();
+      this.ctx.showroomOpaque = this.showroom.render(this.viewer.renderer,this.ctx.carView,
+        this.viewer.camera,this.viewer.scene.environment,s.garage ? null : s.result,s.garage,s.reducedMotion,
+        this.ctx.cameraRig.returnCover);
       return;
     }
-    if (!s.result && !s.practiceOriginal) this.showroom.reset();
+    this.ctx.showroomOpaque = false;
+    this.showroom.reset();
     if (s.home || s.highlight || (s.result && !s.replay)) {
       this.wasMirrorsVisible = false;
       return;

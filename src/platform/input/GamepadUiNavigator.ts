@@ -285,6 +285,13 @@ export class GamepadUiNavigator {
     const dialogOpen = scope.tagName === 'DIALOG';
     const scopeId = scope.id;
     const safeDt = Math.max(dt, 1 / 120);
+    if (scopeId === 'garage' && scope.classList.contains('departing')) {
+      if (nav.confirm || nav.start || nav.back) {
+        document.getElementById('garage-skip')?.click();
+        this.commands.suppressHeld();
+      }
+      return true;
+    }
 
     // 全局背景音乐开关（R3，对应键盘 M）。
     if (nav.r3) {
@@ -317,7 +324,7 @@ export class GamepadUiNavigator {
       if (nav.x || nav.view || nav.l3) {
         const id = nav.x ? 'garage-repair' : nav.view ? 'garage-wash' : 'garage-reset';
         const button = document.getElementById(id);
-        this.focusElement(button);
+        this.focusElement(nav.l3 ? document.getElementById('garage-stage') : button);
         button?.click();
         this.commands.suppressHeld();
         return true;
@@ -408,6 +415,11 @@ export class GamepadUiNavigator {
       ) {
         const delta = nav.direction === 'right' ? SHOWROOM_KEY_STEP : -SHOWROOM_KEY_STEP;
         active.dispatchEvent(new CustomEvent('showroom-rotate', { detail: delta }));
+      } else if (active.id === 'garage-poke' && nav.direction === 'right') {
+        this.focusElement(document.getElementById('garage-plus'));
+      } else if (active.id === 'garage-plus' && nav.direction === 'left' &&
+        scope.querySelector('#garage-poke:enabled')) {
+        this.focusElement(document.getElementById('garage-poke'));
       } else {
         const next = findNextFocusable(active, getFocusable(scope), nav.direction);
         if (next) {
@@ -481,7 +493,10 @@ export class GamepadUiNavigator {
         this.focusElement(target);
         if (target instanceof HTMLSelectElement) {
           this.cycleSelect(target);
-        } else if (target.id !== 'showroom' && target.id !== 'replay-seek') {
+        } else if (target.id === 'showroom' || target.id === 'garage-stage') {
+          target.dispatchEvent(new Event('garage-poke'));
+          this.commands.suppressHeld();
+        } else if (target.id !== 'replay-seek') {
           target.click();
           this.commands.suppressHeld();
         }
