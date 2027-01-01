@@ -1,4 +1,4 @@
-import { PLAYER_VEHICLES, WRONG_WAY_LIMIT_METERS, type AppCommands, type HudSnapshot, type PlayerVehicle, type UIStore } from '../app/UIStore';
+import { nextExit, PLAYER_VEHICLES, WRONG_WAY_LIMIT_METERS, type AppCommands, type HudSnapshot, type PlayerVehicle, type UIStore } from '../app/UIStore';
 import type { I18n } from '../platform/i18n/I18n';
 import { JudgeHud } from './JudgeHud';
 import { RollingNumber } from './RollingNumber';
@@ -7,7 +7,6 @@ import { GarageScreen } from './GarageScreen';
 import { drivingProfile, garageModel, vehicleAssets, type GarageModel } from '../app/Garage';
 import type { DailyProgress } from '../platform/storage/DailyStore';
 import { iconMarkup } from './icons';
-import { nextExit } from '../core/world/StageTimeline';
 
 import type { GamepadScreenKey } from '../platform/input/GamepadUiNavigator';
 import { element, ReviewScreens, segments } from './ReviewScreens';
