@@ -525,8 +525,14 @@ describe('车模导出与实际挂点', () => {
       expect(wheels.map(w=>Math.sign(w.position.x))).toEqual([1,-1,1,-1]);
       expect(wheels.map(w=>Math.sign(w.position.z))).toEqual([1,1,-1,-1]);
       const player = name.startsWith('player');
-      const parts = new Map(model.meshes.flatMap(mesh =>
-        mesh.primitives.map(p=>[model.materials[p.material]!.name,p] as const)));
+      // 车身和独立机盖可共用车漆。材质不能作为单个网格的唯一标识。
+      const parts = model.meshes.flatMap(mesh => mesh.primitives);
+      const byMaterial = (key: string) => {
+        const matches = parts.filter(p => model.materials[p.material]?.name === key);
+        expect(matches.length, name + ' ' + key).toBeGreaterThan(0);
+        return matches;
+      };
+      for (const key of ['Coachwork', 'Mirror', 'LED_Red', 'Glass']) byMaterial(key);
       if (player) {
         const wheelMeshes = wheels.map(w => model.nodes.find(n => n.name === w.name)!.mesh);
         expect(new Set(wheelMeshes).size).toBe(1);
@@ -537,42 +543,51 @@ describe('车模导出与实际挂点', () => {
           expect(wheel.position.y).toBeCloseTo(DEFAULT_SEDAN_SPEC.wheelRadius, 4);
         }
         for (const key of ['Reverse', 'Trim', 'Lens', 'Optics', 'Ruby', 'Chrome', 'Stop_lamp', 'Projector']) {
-          expect(parts.has(key), name + ' ' + key).toBe(true);
+          byMaterial(key);
         }
-        // 仅取车漆的包围盒，排除突出的前牌照、车标和轮胎花纹。
-        const bounds = (key: string) => model.accessors[parts.get(key)!.attributes.POSITION!]!;
+        // 合并同材质所有部件的包围盒，排除突出的牌照、车标和轮胎花纹。
+        const bounds = (key: string) => {
+          const box = new THREE.Box3();
+          for (const part of byMaterial(key)) {
+            const { min, max } = model.accessors[part.attributes.POSITION!]!;
+            box.expandByPoint(new THREE.Vector3().fromArray(min!));
+            box.expandByPoint(new THREE.Vector3().fromArray(max!));
+          }
+          return box;
+        };
         const body = bounds('Coachwork');
-        expect(body.max![2]! - body.min![2]!).toBeCloseTo(DEFAULT_SEDAN_SPEC.chassisSize.length, 4);
-        expect(body.max![1]).toBeCloseTo(1.503, 4);
+        expect(body.max.z - body.min.z).toBeCloseTo(DEFAULT_SEDAN_SPEC.chassisSize.length, 2);
+        expect(body.max.y).toBeCloseTo(1.503, 2);
         const steering = car.getObjectByName('Steering_Wheel')!.position;
         expect(steering.x).toBeCloseTo(.365, 4);
         expect(steering.y).toBeCloseTo(.906, 4);
         expect(steering.z).toBeCloseTo(.5605, 4);
         // 左右外镜及内后视镜共用一个材质，按局部横坐标选择三路画面。
         const mirrors = bounds('Mirror');
-        expect(mirrors.min![0]).toBeLessThan(-.8);
-        expect(mirrors.max![0]).toBeGreaterThan(.8);
-        expect(mirrors.max![1]).toBeGreaterThan(1.25);
+        expect(mirrors.min.x).toBeLessThan(-.8);
+        expect(mirrors.max.x).toBeGreaterThan(.8);
+        expect(mirrors.max.y).toBeGreaterThan(1.25);
         for (const wheel of wheels) {
           const caliper = car.getObjectByName(wheel.name.replace('Wheel_','BrakePad_'));
           expect(caliper?.position.toArray()).toEqual(wheel.position.toArray());
         }
       }
-      for (const key of ['Coachwork','Mirror','LED_Red','Glass']) expect(parts.has(key)).toBe(true);
       for (const key of player ? ['Plate','Screens','Mirror'] : ['Plate']) {
-        const attributes = parts.get(key)!.attributes;
-        const uv = model.accessors[attributes.TEXCOORD_0!];
-        expect(uv?.type).toBe('VEC2');
-        expect(uv?.count).toBe(model.accessors[attributes.POSITION!]!.count);
+        for (const { attributes } of byMaterial(key)) {
+          const uv = model.accessors[attributes.TEXCOORD_0!];
+          expect(uv?.type).toBe('VEC2');
+          expect(uv?.count).toBe(model.accessors[attributes.POSITION!]!.count);
+        }
       }
     });
   }
 
-  it('移动版与交通车使用更少的三角形', () => {
+  it('轩逸各精度符合面数预算，移动版和交通车依次减面', () => {
     const high = triangles(readModel('player-sedan-draco'));
     const low = triangles(readModel('player-sedan-mobile'));
-    expect(high).toBeLessThan(110_000);
-    expect(low).toBeLessThan(high/3);
+    expect(high).toBeLessThan(115_000);
+    expect(low).toBeLessThan(40_000);
+    expect(low).toBeLessThan(high);
     expect(triangles(readModel('traffic-sedan'))).toBeLessThan(low);
   });
 

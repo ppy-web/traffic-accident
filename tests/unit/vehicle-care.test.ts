@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ARCADE_DAMAGE_LIMIT } from '../../src/core/model';
 import { garageModel } from '../../src/app/Garage';
 import {
   cleanCar, damagePercent, loadFleet, roadCondition, saveCondition, serviceCar,
@@ -11,18 +12,27 @@ afterEach(() => vi.unstubAllGlobals());
 describe('车库跨局车况', () => {
   it('发车时固定基准，渲染、切后台、回放、结算不会叠加同一段里程', () => {
     const departure = roadCondition(cleanCar(), impact, 400);
-    const out = cleanCar();
+    const originalDirt = departure.dirt;
     const now = {...impact, left:5};
+    const once = roadCondition(departure, now, 1200);
+    const out = cleanCar();
     for (let i = 0; i < 10; i++) roadCondition(departure, now, 1200, out);
+    expect(out).toEqual(once);
     expect(out.damage).toEqual({front:40, rear:8, left:5, right:12});
-    expect(out.dirt).toBeCloseTo(40 + .28*65);
+    expect(out.dirt).toBeGreaterThan(originalDirt);
     expect(departure.damage).toEqual(impact);
-    expect(departure.dirt).toBeCloseTo(10 + .28*30);
+    expect(departure.dirt).toBe(originalDirt);
     expect(now.left).toBe(5);
-    const severe = roadCondition(out,{...impact, front:90},8500);
-    expect(severe.damage.front).toBe(100);
+  });
+
+  it('满损后保留分区损伤，车况百分比与泥污仍封顶 100', () => {
+    const base = { damage: { ...impact, front: 100 }, dirt: 90 };
+    const severe = roadCondition(base, impact, 8500);
+    expect(severe.damage.front).toBe(base.damage.front + impact.front);
     expect(damagePercent(severe)).toBe(100);
     expect(severe.dirt).toBe(100);
+    const capped = roadCondition(base, { ...impact, front: ARCADE_DAMAGE_LIMIT }, 8500);
+    expect(capped.damage.front).toBe(ARCADE_DAMAGE_LIMIT);
   });
 
   it('扳手只修车，水枪只洗泥；预览不改原始车况', () => {
@@ -39,10 +49,14 @@ describe('车库跨局车况', () => {
   });
 
   it('按底盘单独保存，警用涂装沿用轩逸车况，损坏数据安全降级', () => {
-    let data = '{"su7":{"damage":{"front":-4,"rear":156,"right":"80"},"dirt":12},"unknown":{},"police":{}}';
+    const rear = ARCADE_DAMAGE_LIMIT - 1;
+    let data = JSON.stringify({
+      su7: { damage: { front: -4, rear, left: ARCADE_DAMAGE_LIMIT + 1, right: '80' }, dirt: 12 },
+      unknown: {}, police: {},
+    });
     vi.stubGlobal('localStorage',{getItem:()=>data, setItem:(_:string,v:string)=>{data=v;}});
     const fleet = loadFleet();
-    expect(fleet).toEqual({su7:{damage:{front:0,rear:100,left:0,right:0},dirt:12}});
+    expect(fleet).toEqual({su7:{damage:{front:0,rear,left:ARCADE_DAMAGE_LIMIT,right:0},dirt:12}});
     const next = saveCondition(fleet, garageModel('police'), {damage:impact,dirt:12});
     saveCondition(next,'v800',cleanCar());
     expect(loadFleet()['sedan-v1']).toEqual({damage:impact,dirt:12});

@@ -186,18 +186,31 @@ describe('道具箱与判定', () => {
     expect(traffic.cars[1]!.s).toBeLessThan(36);
   });
 
-  it.each([true, false])('重卡实撞车损减半，违规目标为 %s', async rogue => {
-    const sim = new Simulation(new RapierAdapter(), PLAYER_VEHICLES['heavy-truck'], { mode: 'arcade', seed: 9 });
-    try {
-      await sim.init(125);
-      sim.captureIncidentSnapshot('truck');
-      sim.snapshots.get('truck')!.traffic = [car(1, 10, { speed: 0, cruise: 0, kind: rogue ? 'tractor' : 'sedan', rogue })];
-      sim.restoreIncidentSnapshot('truck');
-      for (let i = 0; i < 24; i++) sim.update(h);
-      const state = sim.getReadonlyState();
-      expect(state.traffic[0]?.smashed).toBe(true);
-      expect(state.damagePct).toBeCloseTo(rogue ? 1.5 : 10);
-    } finally { sim.dispose(); }
+  it('同速冲撞时重卡能撞飞目标且比轿车受损轻，撞违规车损伤更低', async () => {
+    async function collide(vehicle: 'heavy-truck' | 'sedan-v1', target: 'sedan' | 'tractor') {
+      const drive = new Simulation(new RapierAdapter(), PLAYER_VEHICLES[vehicle], { mode: 'arcade', seed: 9 });
+      try {
+        await drive.init(125);
+        drive.setSlowMode('off');
+        drive.captureIncidentSnapshot('ram');
+        drive.snapshots.get('ram')!.traffic = [car(1, 10, { speed: 0, cruise: 0, kind: target })];
+        drive.restoreIncidentSnapshot('ram');
+        let state = drive.getReadonlyState();
+        for (let i = 0; i < 60 && !state.damagePct; i++) state = drive.update(h);
+        if (vehicle === 'heavy-truck') {
+          expect(state.traffic.find(c => c.id === 1)?.smashed).toBe(true);
+          expect(state.arcade.rogueClearedCount).toBe(target === 'tractor' ? 1 : 0);
+        }
+        return state.damagePct;
+      } finally { drive.dispose(); }
+    }
+
+    const sedan = await collide('sedan-v1', 'sedan');
+    const truck = await collide('heavy-truck', 'sedan');
+    const againstRogue = await collide('heavy-truck', 'tractor');
+    expect(againstRogue).toBeGreaterThan(0);
+    expect(againstRogue).toBeLessThan(truck);
+    expect(truck).toBeLessThan(sedan);
   });
 
   it('实车穿过普通车时金钟罩保速免伤、弹飞目标，快照复现结果', async () => {

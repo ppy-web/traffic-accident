@@ -158,7 +158,7 @@ describe('G2.2 / G2.4 · 按需加载、去重、防竞态、降级重试与 LRU
     gFailLight.resolve(false);
     expect(await p2).toBe(false);
     expect(h.manager.getStatus('su7')).toBe('error');
-    expect(h.notices.at(-1)).toEqual({ vehicle: 'su7', status: 'error' });
+    expect(h.notices.at(-1)).toMatchObject({ vehicle: 'su7', status: 'error' });
 
     h.pending.delete('su7:standard');
     h.pending.delete('su7:light');

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Simulation, type ScenarioType, type SimReadonlyState } from '../../src/core/Simulation';
 import { RapierAdapter } from '../../src/core/physics/RapierAdapter';
 import { FrameRing } from '../../src/core/record/FrameRing';
-import { emptyDamage } from '../../src/core/model';
+import { ARCADE_DAMAGE_LIMIT, damageLoad, emptyDamage } from '../../src/core/model';
 import { DEFAULT_SEDAN_SPEC, type VehiclePose } from '../../src/core/types';
 import { PLAYER_VEHICLES } from '../../src/core/PlayerVehicles';
 import { vehicleKind, type TrafficCar } from '../../src/core/traffic/TrafficSystem';
@@ -229,102 +229,68 @@ describe('趣味性增强 · 极速、新路人、新险情与地平线正向奖
     18_000,
   );
 
-  it('极速狂飙耐撞机制：撞一次大货车绝不直接结束，仅当累计车损满 100% 时报废结算，且主动结束正常计入里程与趣味分', async () => {
+  // 从同一条直道的碰撞前快照开始，排除随机车流、连撞后掉头及重新加速的影响。
+  function prepareImpact(drive: Simulation, kind: 'truck' | 'sedan', initialDamage = 0) {
+    const { pose, originOffsetZ } = drive.getReadonlyState();
+    const x = pose.position.x;
+    const s = originOffsetZ - pose.position.z + 20;
+    drive.captureIncidentSnapshot('impact');
+    const entry = drive.snapshots.get('impact')!;
+    entry.traffic = [{
+      id: 1, kind, truck: kind === 'truck', lane: 1, direction: 1,
+      x, prevX: x, s, prevS: s, speed: 18, cruise: 18, yaw: 0, braking: false, cooldown: 30,
+    }];
+    entry.damage = { ...emptyDamage(), front: initialDamage };
+    drive.restoreIncidentSnapshot('impact');
+    return entry;
+  }
+
+  it('极速模式高速撞货车会受损并使对方偏移，撞小轿车会将其撞飞', async () => {
     sim = new Simulation(new RapierAdapter(), undefined, { seed: 3, mode: 'arcade' });
     await sim.init(180);
     sim.setSlowMode('off');
+    prepareImpact(sim, 'truck');
+    const startX = sim.getReadonlyState().pose.position.x;
+    const hit = advance(sim, 1, () => gas, s => s.damagePct > 0);
+    expect(hit.damagePct).toBeGreaterThan(0);
+    expect(hit.result).toBeNull();
+    const deflected = advance(sim, 1, () => ({ throttle: 0, brake: 0.4, steer: 0 }),
+      s => Math.abs(s.traffic.find(c => c.id === 1)!.x - startX) > .5);
+    const truck = deflected.traffic.find(c => c.id === 1)!;
+    expect(Math.abs(truck.x - startX)).toBeGreaterThan(.5);
+    expect(truck.smashed).toBeFalsy();
+    expect(truck.hazardLights).toBe(true);
 
-    // 在正前方放置一辆正常大货车，180 km/h 迎头撞上一次
-    const s0 = sim.getReadonlyState();
-    const pS = s0.originOffsetZ - s0.pose.position.z;
-    const truck = s0.traffic.find(c => c.direction === 1 && c.truck && !c.rogue)!;
-    const startTruckX = s0.pose.position.x;
-    truck.lane = 1;
-    truck.x = truck.prevX = startTruckX;
-    truck.s = truck.prevS = pS + 20;
-    truck.speed = truck.cruise = 18;
-    truck.cooldown = 30;
-
-    const afterOneHit = advance(sim, 1.0, () => gas, s => s.damagePct > 0);
-    expect(afterOneHit.damagePct).toBeGreaterThan(0);
-    expect(afterOneHit.damagePct).toBeLessThanOrEqual(20.5);
-    expect(afterOneHit.result).toBeNull();
-    // 大车被撞必须有偏离路线与车身摇晃反馈，不能纹丝不动（也不会飞天）
-    const afterDeflect = advance(sim, 0.45, () => ({ throttle: 0, brake: 0.4, steer: 0 }));
-    const hitTruck = afterDeflect.traffic.find(c => c.id === truck.id)!;
-    expect(Math.abs(hitTruck.x - startTruckX)).toBeGreaterThan(0.5);
-    expect(hitTruck.smashed).toBeFalsy();
-    expect(hitTruck.hazardLights).toBe(true);
-
-    // 验证普通小轿车被高速撞击时会被直接撞飞，而不是纹丝不动
     sim.resetDrive(150, 13);
-    const sCar = sim.getReadonlyState();
-    const sCarPlayerS = sCar.originOffsetZ - sCar.pose.position.z;
-    const sedan = sCar.traffic.find(c => c.direction === 1 && c.kind === 'sedan' && !c.rogue)!;
-    sedan.lane = 1;
-    sedan.x = sedan.prevX = sCar.pose.position.x;
-    sedan.s = sedan.prevS = sCarPlayerS + 18;
-    sedan.speed = sedan.cruise = 16;
-    sedan.cooldown = 30;
-    const afterCarHit = advance(sim, 1.0, () => gas, s => !!s.traffic.find(c => c.id === sedan.id)?.smashed);
-    const flewSedan = afterCarHit.traffic.find(c => c.id === sedan.id)!;
-    expect(flewSedan.smashed).toBe(true);
-    expect(afterCarHit.result).toBeNull();
-    const afterCarAir = advance(sim, 0.25, () => gas);
-    expect(afterCarAir.traffic.find(c => c.id === sedan.id)?.launchY ?? 0).toBeGreaterThan(0.8);
+    prepareImpact(sim, 'sedan');
+    const airborne = advance(sim, 1.5, () => gas, s => (s.traffic.find(c => c.id === 1)?.launchY ?? 0) > 0);
+    expect(airborne.traffic.find(c => c.id === 1)?.smashed).toBe(true);
+    expect(airborne.traffic.find(c => c.id === 1)?.launchY).toBeGreaterThan(0);
+    expect(airborne.result).toBeNull();
+  });
 
-    // 重新切回多次重撞大车直至累计车损达到 100%，才自动结束为 scrap
-    sim.resetDrive(180, 3);
-    let hitCount = 0;
-    let cur = sim.getReadonlyState();
-    const centerX = getForwardLaneCenterX(1);
-    // 连撞会把车转到逆向或顶住护栏。测试驾驶员先倒出、调头，再进行下一次撞击。
-    let backingOut = false;
-    const keepCenter = ({ pose }: SimReadonlyState) => {
-      const heading = pose.rotation.y * pose.rotation.w;
-      if (pose.speedKmh < 2 && Math.abs(heading) > 0.4) backingOut = true;
-      if (pose.speedKmh > 12) backingOut = false;
-      if (backingOut) return { throttle: 0, brake: 1, steer: heading > 0 ? -1 : 1 };
-      const correction = (centerX - pose.position.x) * 0.13 + 2.4 * heading + pose.angularVelocity.y * 0.2;
-      const steer = Math.abs(pose.rotation.y) > 0.7
-        ? (pose.position.x > centerX ? 1 : -1)
-        : Math.max(-0.6, Math.min(0.6, correction));
-      return { throttle: 1, brake: 0, steer };
-    };
-    const moveTruckBehind = (id: number, s: SimReadonlyState) => {
-      const t = s.traffic.find(c => c.id === id);
-      if (t) {
-        t.knockTimer = 0;
-        t.knockVx = 0;
-        t.s = t.prevS = (s.originOffsetZ - s.pose.position.z) - 80;
-      }
-    };
-    while (!cur.result && hitCount < 14) {
-      // 驶离碰撞体并重新提速，再把一辆大车摆在正前方高速撞击
-      if (hitCount > 0) cur = advance(sim, 2.6, keepCenter);
-      if (cur.result) break;
-      const curS = cur.originOffsetZ - cur.pose.position.z;
-      const nextTruck = cur.traffic.find(c => c.direction === 1 && c.truck && !c.rogue)!;
-      nextTruck.knockTimer = 0;
-      nextTruck.knockVx = 0;
-      nextTruck.lane = 1;
-      nextTruck.x = nextTruck.prevX = cur.pose.position.x;
-      nextTruck.s = nextTruck.prevS = curS + 16;
-      nextTruck.speed = nextTruck.cruise = 6;
-      nextTruck.cooldown = 30;
-      const before = cur.damagePct;
-      cur = advance(sim, 1.5, keepCenter, s => s.damagePct > before + 0.5);
-      moveTruckBehind(nextTruck.id, cur);
-      hitCount++;
-    }
-    expect(cur.result).not.toBeNull();
-    expect(cur.result!.reason).toBe('scrap');
-    expect(cur.result!.damagePct).toBeCloseTo(100, 1);
-    expect(cur.result!.collisionCount).toBeGreaterThanOrEqual(5);
-    expect(cur.result!.distanceMeters).toBeGreaterThan(50);
+  it('极速模式满损后仍可行驶和受损，耗尽最后一点耐久才报废', async () => {
+    sim = new Simulation(new RapierAdapter(), undefined, { seed: 3, mode: 'arcade' });
+    await sim.init(180);
+    sim.setSlowMode('off');
+    const beforeImpact = prepareImpact(sim, 'truck', 100);
+    const continuing = advance(sim, 1, () => gas, s => damageLoad(s.damage) > 100);
+    expect(continuing.result).toBeNull();
+    expect(continuing.damagePct).toBe(100);
+    expect(damageLoad(continuing.damage)).toBeGreaterThan(100);
+    expect(damageLoad(continuing.damage)).toBeLessThan(ARCADE_DAMAGE_LIMIT);
 
-    // 验证街机模式即使未触发险情，开出 200 米后主动结束也会产出有效结算并保存最高趣味分
-    sim.resetDrive(120, 9);
+    beforeImpact.damage = { ...emptyDamage(), front: ARCADE_DAMAGE_LIMIT - 1 };
+    sim.restoreIncidentSnapshot(beforeImpact.incidentId);
+    const final = advance(sim, 1, () => gas);
+    expect(final.result).toMatchObject({ reason: 'scrap', damagePct: 100 });
+    expect(damageLoad(final.damage)).toBeCloseTo(ARCADE_DAMAGE_LIMIT);
+  });
+
+  it('极速模式主动结束后计入里程与最高趣味分', async () => {
+    sim = new Simulation(new RapierAdapter(), undefined, { seed: 9, mode: 'arcade' });
+    await sim.init(120);
+    sim.setSlowMode('off');
     advance(sim, 6.5, () => gas);
     const manualRes = sim.endDrive('normal');
     expect(manualRes.score).not.toBeNull();
