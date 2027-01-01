@@ -177,6 +177,7 @@ async function bootstrap(): Promise<void> {
   let vehicleManager: VehicleAssetManager | null = null;
   const commands: AppCommands = {
     garageSound: cue => audio.garage(cue),
+    captureGaragePhoto: () => mirrorComponent.captureGaragePhoto(),
     retryVehicleLoad: () => { void vehicleManager?.retryCurrent({ cockpit: true }); },
     retryBoot: () => window.location.reload(),
     startDrive: session.start,

@@ -719,6 +719,14 @@ export class Simulation {
       if (deltaZ < -0.001) this.wrongWayMeters -= deltaZ;
       else if (deltaZ > 0.005) this.wrongWayMeters = 0;
       recordHighlights(this.highlights, this.spec, this.prevPose, nextPose, h, this.wrongWayMeters, this.impacts.records.length > 0);
+      if (deltaZ > 0 && !nextPose.reversing) {
+        for (const other of this.traffic.cars) {
+          if (other.direction !== 1 || other.smashed || other.reversing || other.s < other.prevS) continue;
+          if (other.prevS >= playerS && other.s < playerS + deltaZ) {
+            this.highlights.overtakes = (this.highlights.overtakes ?? 0) + 1;
+          }
+        }
+      }
     }
 
     // 浮动原点：每前进超过 2000 m 将物理世界拉回原点附近，消除大坐标浮点抖动

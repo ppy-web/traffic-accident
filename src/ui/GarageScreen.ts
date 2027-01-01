@@ -9,6 +9,8 @@ import type { I18n } from '../platform/i18n/I18n';
 import { vehicleAssetUrl } from '../platform/assets/AssetPipeline';
 import { vehicles } from '../platform/i18n/VehicleNames';
 import { element } from './ReviewScreens';
+import { GarageExtras } from './GarageExtras';
+import { vehicleProgress } from '../app/VehicleJournal';
 import './styles/garage.css';
 
 const ids = Object.keys(vehicleAssets) as GarageModel[];
@@ -29,8 +31,10 @@ export class GarageScreen {
   private readonly cars = new Map<GarageModel, HTMLButtonElement>();
   private readonly paints = new Map<Finish, HTMLButtonElement>();
   private timer?: number;
+  private readonly extras: GarageExtras;
 
   constructor(private store: UIStore, private i18n: I18n, private commands: AppCommands) {
+    this.extras = new GarageExtras(store,i18n,commands,color=>this.paints.get(color)?.click());
     for (const id of ids) {
       const button = document.createElement('button');
       button.dataset.car = id;
@@ -81,6 +85,7 @@ export class GarageScreen {
     });
     this.dialog.oncancel = e => {
       e.preventDefault();
+      if (this.extras.back()) return;
       if (store.snapshot.garage?.departing) this.handoff();
       else this.cancel();
     };
@@ -89,7 +94,7 @@ export class GarageScreen {
     this.dialog.addEventListener('garage-departed', () => this.handoff());
     element('garage-skip').onclick = () => this.handoff();
     this.dialog.onkeydown = e => {
-      if (store.snapshot.garage?.departing) return;
+      if (store.snapshot.garage?.departing || this.extras.active) return;
       if (e.code === 'KeyP' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat) {
         element('garage-poke').click();
         e.preventDefault();
@@ -99,7 +104,7 @@ export class GarageScreen {
         this.step(e.key === 'PageUp' ? -1 : 1);
       }
     };
-    element('garage-back').onclick = () => this.cancel();
+    element('garage-back').onclick = () => { if (!this.extras.back()) this.cancel(); };
     element('garage-drive').onclick = () => this.confirm(true);
     element('garage-apply').onclick = () => this.confirm(false);
     element('garage-repair').onclick = () => this.begin('repair');
@@ -149,6 +154,7 @@ export class GarageScreen {
   }
 
   private cancel(): void {
+    this.extras.back();
     // 原生 close 事件在下一帧才送达。先同步撤销，避免快速重新进库时沿用旧工单。
     this.stop();
     if (this.store.snapshot.garage?.departing) this.departing(false);
@@ -205,6 +211,7 @@ export class GarageScreen {
   }
 
   private confirm(drive: boolean): void {
+    if (this.extras.active) return;
     const {garage, paints, result, daily} = this.store.snapshot;
     if (!garage || daily || garage.departing || !this.dialog.open) return;
     this.stop();
@@ -254,15 +261,22 @@ export class GarageScreen {
     action.textContent = t(assets.action === 'wing' ? 'garageWing' : 'garagePolice');
     action.setAttribute('aria-pressed',String(special));
     const palette = element('garage-paint');
+    const journal = this.store.snapshot.journal;
+    const {rewards} = vehicleProgress(journal,vehicle);
+    this.extras.render();
     palette.dataset.model = vehicle;
     palette.setAttribute('aria-label', t('garagePaint'));
     for (const [id,button] of this.cars) {
       button.lastElementChild!.textContent = t(vehicles[id]);
+      button.classList.toggle('favorite',!!journal.cars[id]?.favorite);
       button.setAttribute('aria-pressed',String(id === vehicle));
     }
     for (const [color, button] of this.paints) {
       button.disabled = busy;
-      button.hidden = !isFinishForVehicle(vehicle, color);
+      const reward = rewards.find(r=>r.finish===color);
+      button.hidden = !isFinishForVehicle(vehicle, color) ||
+        (!!reward && reward.value < reward.goal && color !== finish);
+      if (button.hidden) button.disabled = true;
       button.title = t(paintI18nKey(color, vehicle));
       if (color === 'original') {
         const {body,accent} = assets.original;

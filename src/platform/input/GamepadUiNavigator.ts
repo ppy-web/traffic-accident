@@ -330,7 +330,19 @@ export class GamepadUiNavigator {
       this.commands.suppressHeld();
       return true;
     }
-    if (scopeId === 'garage') {
+    if (scopeId === 'garage' && scope.classList.contains('photo-mode')) {
+      if (nav.rightStickX || nav.rightStickY) {
+        document.getElementById('garage-stage')?.dispatchEvent(new CustomEvent('garage-camera', {
+          detail:[nav.rightStickX * SHOWROOM_STICK_SPEED * safeDt,-nav.rightStickY * safeDt],
+        }));
+      }
+      if (nav.start) {
+        document.getElementById('photo-save')?.click();
+        this.commands.suppressHeld();
+        return true;
+      }
+    }
+    if (scopeId === 'garage' && !scope.matches('.photo-mode,.journal-mode')) {
       if (nav.prevTab || nav.nextTab) {
         scope.dispatchEvent(new CustomEvent('garage-step', {detail: nav.nextTab ? 1 : -1}));
         this.focusElement(scope.querySelector('#garage-cars [aria-pressed=true]'));

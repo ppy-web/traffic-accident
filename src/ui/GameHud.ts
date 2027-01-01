@@ -117,6 +117,7 @@ export class GameHud {
   private pickerLocale = '';
   private pickerDaily?: HudSnapshot['daily'];
   private pickerMode?: HudSnapshot['gameMode'];
+  private pickerJournal?: HudSnapshot['journal'];
   private picked?: PlayerVehicle;
   private lastToastId = 0;
   private gamepadConnected = false;
@@ -332,7 +333,8 @@ export class GameHud {
   private renderVehiclePicker(id: PlayerVehicle): void {
     const { daily, gameMode } = this.lastStoreSnap;
     if (this.picked === id && this.pickerLocale === this.i18n.current &&
-        this.pickerDaily === daily && this.pickerMode === gameMode) return;
+        this.pickerDaily === daily && this.pickerMode === gameMode && this.pickerJournal === this.lastStoreSnap.journal) return;
+    this.pickerJournal = this.lastStoreSnap.journal;
     this.pickerDaily = daily;
     this.pickerMode = gameMode;
     const button = element('btn-daily');
@@ -372,7 +374,9 @@ export class GameHud {
         bars.append(bar);
         return bar.title;
       });
-      b.title = label+' · '+attributes.join(' · ');
+      const starred = !!this.lastStoreSnap.journal.cars[model]?.favorite;
+      b.classList.toggle('favorite',starred);
+      b.title = label+' · '+attributes.join(' · ')+(starred ? ' · '+this.i18n.t('journalStarred') : '');
       b.setAttribute('aria-label',b.title);
       b.replaceChildren(thumb,name,bars);
       b.disabled = !!daily;

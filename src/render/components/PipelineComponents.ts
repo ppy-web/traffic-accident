@@ -573,6 +573,12 @@ export class MirrorComponent extends Component {
     this.showroom.prepare(renderer,this.ctx.carView,scene.environment);
   }
 
+  captureGaragePhoto(): HTMLCanvasElement {
+    if (!this.ctx.uiStore.snapshot.garage) throw Error('Garage is not open');
+    setNeutralGrading();
+    return this.showroom.capture(this.viewer.renderer,this.ctx.carView);
+  }
+
   captureCar(): HTMLCanvasElement {
     const { result, highlight, replay, practiceOriginal } = this.ctx.uiStore.snapshot;
     if (!result || result.score === null || highlight || replay || practiceOriginal) {

@@ -2,6 +2,8 @@ import type { VehiclePose, VehicleSpec } from '../types';
 
 /** 仅由物理步积累。结算、读档和练习各自持有副本，播放录像不会改变经历。 */
 export interface DrivingHighlights {
+  /** 从后向前越过同向车中心的次数。旧快照没有此字段。 */
+  overtakes?: number;
   travelledMeters: number;
   reverseMeters: number;
   reverseWrongWayMeters: number;
@@ -19,7 +21,7 @@ export function emptyHighlights(): DrivingHighlights {
   return {
     travelledMeters: 0, reverseMeters: 0, reverseWrongWayMeters: 0, longestWrongWay: 0, returnedToLane: false,
     reversing: false, brakeFailed: false,
-    metersWithoutBrakes: 0, swaySeconds: 0, recovery: 'none', peakKmh: 0,
+    metersWithoutBrakes: 0, swaySeconds: 0, recovery: 'none', peakKmh: 0, overtakes: 0,
   };
 }
 

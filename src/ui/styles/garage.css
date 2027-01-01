@@ -257,3 +257,60 @@ html[data-input=gamepad] .bay-service kbd { display:inline; }
   #garage-speed { font-size:13px; }
   #garage-paint-name { font-size:11px; }
 }
+
+/* 车辆档案与拍照均沿用当前展台的镜头和涂装。 */
+#garage-journal, #garage-photo, #garage-dossier button, #photo-tools button {
+  background:#203543; color:#f5fafc; min-height:38px; padding:7px 14px;
+  font-size:14px; border-radius:var(--radius-sm); white-space:nowrap;
+}
+#garage-journal[aria-expanded=true], #garage-dossier #journal-favorite[aria-pressed=true],
+#photo-tools #photo-save { background:var(--yellow); color:#12202a; }
+:is(.vehicle-options,#garage-cars) button.favorite { position:relative; }
+:is(.vehicle-options,#garage-cars) button.favorite::after {
+  content:'★'; color:#ffdf63; position:absolute; top:3px; right:4px;
+  font:700 14px/1 var(--font-sans); text-shadow:0 1px 3px #081520;
+}
+#garage.journal-mode #garage-stage { grid-area:2/1; }
+#garage.journal-mode .bay-console { grid-area:3/1; }
+#garage-dossier {
+  grid-area:2/1/4/2; z-index:6; justify-self:end; width:min(100%,446px);
+  min-height:0; overflow:auto; overscroll-behavior:contain;
+  padding:clamp(14px,3vw,28px) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom));
+  background:linear-gradient(160deg,#172e3d,#091720 80%); box-shadow:-15px 0 60px #0006;
+  font-variant-numeric:tabular-nums; animation:panelEnter var(--dur-base) var(--ease-out) both;
+}
+#garage-dossier header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+#journal-car { font:italic 700 clamp(18px,3vw,24px)/1.2 var(--font-sans); }
+#journal-stats { display:grid; grid-template-columns:1fr 1fr; gap:14px 10px; margin:22px 0; }
+#journal-stats dt, #garage-dossier small, #journal-note { color:#b7d1df; font-size:12px; line-height:1.5; }
+#journal-stats dd { margin:0; font:700 19px/1.35 var(--font-display); }
+#garage-dossier h3 { color:var(--accent-cyan); font-size:14px; }
+#journal-rewards { display:grid; gap:6px; margin:9px 0; }
+#garage-dossier #journal-rewards button {
+  display:grid; grid-template-columns:30px minmax(0,1fr); gap:1px 12px;
+  text-align:start; justify-items:start; white-space:normal;
+}
+#journal-rewards button::before {
+  content:''; grid-row:1/3; align-self:center; width:30px; height:30px; border-radius:50%;
+  background:linear-gradient(145deg,#fff5,transparent 40%,#08152045),var(--swatch);
+}
+#journal-rewards button:disabled { opacity:.78; cursor:default; }
+#journal-rewards button[aria-pressed=true] { box-shadow:inset 3px 0 var(--yellow); }
+#journal-note { margin:12px 0; }
+#garage.photo-mode[open] { display:block; }
+#garage.photo-mode :is(.bay-header,.bay-console), #garage.photo-mode #garage-stage > * { display:none; }
+#garage.photo-mode #garage-stage { width:100%; height:100%; background:none; box-shadow:none; }
+#photo-tools {
+  position:absolute; display:flex; gap:12px; align-items:center; z-index:7;
+  bottom:max(16px,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%);
+  max-width:94%; width:max-content; background:#061521d9; border-radius:var(--radius-md);
+  padding:8px; font-size:12px; transition:opacity var(--dur-base);
+}
+#photo-tools.concealed { opacity:0; pointer-events:none; }
+#photo-status { min-width:0; text-align:center; }
+@media(max-width:620px), (max-height:430px) {
+  #garage .bay-header strong { display:none; }
+  #garage .bay-header button, #photo-tools button { font-size:12px; padding:4px 8px; min-height:34px; }
+  #garage-index { font-size:14px; }
+  #photo-tools { gap:6px; font-size:11px; }
+}

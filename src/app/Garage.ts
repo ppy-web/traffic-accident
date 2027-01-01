@@ -24,6 +24,7 @@ const su7Paints = {
 };
 
 export const finishes = {
+  reward_coast: '#1cabc4', reward_sunset: '#e46641', reward_aurora: '#604fc0',
   original: '', pearl: '#e4edf2', graphite: '#252c38', cobalt: '#1466df',
   jade: '#068c7d', amber: '#ffad19', ruby: '#d91b35', police: '',
   ...su7Paints,
@@ -104,7 +105,8 @@ export function vehicleFinishes(model: GarageModel): readonly Finish[] {
 }
 
 export function isFinishForVehicle(model: GarageModel, finish: Finish): boolean {
-  return vehicleFinishes(model).includes(finish);
+  return vehicleFinishes(model).includes(finish) ||
+    finish === 'reward_coast' || finish === 'reward_sunset' || finish === 'reward_aurora';
 }
 
 export function finishColors(finish: Finish): { body: string; accent: string } {

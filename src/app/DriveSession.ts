@@ -10,6 +10,7 @@ import { DailyStore, localDay } from '../platform/storage/DailyStore';
 import { RecordsStore } from '../platform/storage/RecordsStore';
 import type { UIStore } from './UIStore';
 import { garageModel } from './Garage';
+import { completeTrip } from './VehicleJournal';
 import { cleanCar, roadCondition, saveCondition, type VehicleCondition } from './VehicleCare';
 
 const pristine = cleanCar();
@@ -205,7 +206,10 @@ export class DriveSession {
     let daily = this.store.snapshot.daily;
     if (!this.practice && daily) daily = this.daily.finish(daily.day, result.judgeScore);
     else if (!daily) this.records.finish(this.driveId, result, this.practice ? 'practice' : 'official');
-    this.store.patch({ paused: false, result, daily, highlight, incident: result.incident,
+    const snapshot = this.store.snapshot;
+    const journal = this.practice ? snapshot.journal : completeTrip(snapshot.journal,
+      garageModel(result.vehicle ?? snapshot.vehicle),this.driveId,result,!!daily);
+    this.store.patch({ paused: false, result, daily, journal, highlight, incident: result.incident,
       policeAlert: { status: 'none', remaining: 0, duration: 0, seq: 0 }, policeSiren: false,
       damagePct: Math.round(result.damagePct), distanceKm: result.distanceMeters / 1000,
       records: this.records.snapshot, storageAvailable: this.records.available });

@@ -4,6 +4,7 @@ import type { Biome } from '../core/world/BiomeTimeline';
 import type { Records } from '../platform/storage/RecordsStore';
 import type { PlayerVehicle, RoadHazardKind } from '../core/types';
 import { loadFleet, type Fleet, type GarageCue } from './VehicleCare';
+import { loadJournal, type VehicleJournal } from './VehicleJournal';
 export { PLAYER_VEHICLES, WRONG_WAY_LIMIT_METERS } from '../core/PlayerVehicles';
 export { persona, personaValues, pickArcadePersona };
 export type { ArcadePersona, ArcadeStats, GameMode, Incident, PoliceAlertState, Result, Biome, PlayerVehicle };
@@ -17,6 +18,7 @@ export type { ItemKind } from '../core/combat/CombatSystem';
 
 export interface HudSnapshot {
   fleet: Fleet;
+  journal: VehicleJournal;
   garage?: import('./Garage').GaragePreview;
   vehicleLoad?: import('../platform/assets/VehicleAssetManager').VehicleLoadNotice;
   paints?: import('./Garage').Paints;
@@ -97,6 +99,7 @@ export interface HudSnapshot {
 
 export interface AppCommands {
   garageSound(cue?: GarageCue): void;
+  captureGaragePhoto(): HTMLCanvasElement;
   retryVehicleLoad(): void;
   retryBoot(): void;
   toggleView(): void;
@@ -135,6 +138,7 @@ export interface AppCommands {
 export class UIStore {
   private state: HudSnapshot = {
     fleet: loadFleet(),
+    journal: loadJournal(),
     loading: true,
     loadingProgress: 0,
     loadingStatus: 'boot',
