@@ -40,6 +40,13 @@ export interface ReplaySample {
   input: ControlInput;
 }
 
+/** 只导出有效采样。每帧索引依次记录时间、原点、里程和对象数。 */
+export interface ReplayFrames {
+  index: Float64Array;
+  values: Float32Array;
+  combat: (CombatState | undefined)[];
+}
+
 const FLOATS_PER_ACTOR = 10; // id, x, y, z, qx, qy, qz, qw, speedMs, flags
 const DAMAGE_FLOATS = 4; // front, rear, left, right
 const WHEELS_OFFSET = 19; // 转角、车速、接地位掩码、输入(3)、货物(9)、逆行距离、世界速度(3)
@@ -674,6 +681,79 @@ export class FrameRing {
 
   get frameCount(): number {
     return this.count;
+  }
+
+  exportFrames(): ReplayFrames {
+    const index = new Float64Array(this.count*4);
+    const combat: ReplayFrames['combat'] = [];
+    let length = this.count*(DAMAGE_FLOATS+PLAYER_EXTRA_FLOATS);
+    for (let i=0;i<this.count;i++) {
+      const slot = this.slotAt(i), actors = this.actorCounts[slot]!;
+      index.set([this.timestamps[slot]!,this.originOffsets[slot]!,this.distances[slot]!,actors],i*4);
+      length += actors*FLOATS_PER_ACTOR;
+      combat.push(this.combat[slot]);
+    }
+    const values = new Float32Array(length);
+    let at = 0;
+    const append = (array:Float32Array, start:number, size:number) => {
+      values.set(array.subarray(start,start+size),at);
+      at += size;
+    };
+    for (let i=0;i<this.count;i++) {
+      const slot = this.slotAt(i);
+      append(this.damages,slot*DAMAGE_FLOATS,DAMAGE_FLOATS);
+      append(this.playerExtra,slot*PLAYER_EXTRA_FLOATS,PLAYER_EXTRA_FLOATS);
+      append(this.data,slot*this.maxActors*FLOATS_PER_ACTOR,this.actorCounts[slot]!*FLOATS_PER_ACTOR);
+    }
+    return {index,values,combat};
+  }
+
+  /** v1 保存 30 Hz、最多 45 秒容量的片段。长险情沿用原始稀疏时间戳，仍可二分定位。 */
+  static fromFrames({index,values,combat}:ReplayFrames): FrameRing {
+    const count = index.length/4;
+    const invalid = () => new Error('Invalid replay frames');
+    if (!(index instanceof Float64Array) || !(values instanceof Float32Array) ||
+      !Number.isInteger(count) || count<2 || count>1350 ||
+      !Array.isArray(combat) || combat.length!==count) throw invalid();
+    let maxActors = 1, total = 0;
+    for (let i=0;i<count;i++) {
+      const time = index[i*4]!, actors = index[i*4+3]!;
+      if (!Number.isFinite(time) || time<0 || (i>0 && time<=index[i*4-4]!) ||
+          !Number.isFinite(index[i*4+1]) || !Number.isFinite(index[i*4+2]) ||
+          !Number.isInteger(actors) || actors<1 || actors>44) throw invalid();
+      maxActors = Math.max(maxActors,actors);
+      total += DAMAGE_FLOATS+PLAYER_EXTRA_FLOATS+actors*FLOATS_PER_ACTOR;
+    }
+    if (values.length!==total) throw invalid();
+    // 与原录像使用同样的阶跃车损，长险情降采样后也不提前显示碰撞。
+    const ring = new FrameRing({durationSec:Math.ceil(count/30),maxActors,preserveStart:true});
+    let at = 0;
+    const copy = (array:Float32Array, start:number, size:number) => {
+      array.set(values.subarray(at,at+size),start);
+      at += size;
+    };
+    for (let i=0;i<count;i++) {
+      const actors = index[i*4+3]!;
+      ring.timestamps[i] = index[i*4]!;
+      ring.originOffsets[i] = index[i*4+1]!;
+      ring.distances[i] = index[i*4+2]!;
+      ring.actorCounts[i] = actors;
+      const state = combat[i];
+      ring.combat[i] = state ? copyCombat(state) : undefined;
+      copy(ring.damages,i*DAMAGE_FLOATS,DAMAGE_FLOATS);
+      copy(ring.playerExtra,i*PLAYER_EXTRA_FLOATS,PLAYER_EXTRA_FLOATS);
+      copy(ring.data,i*maxActors*FLOATS_PER_ACTOR,actors*FLOATS_PER_ACTOR);
+    }
+    if (!ring.data.every(Number.isFinite) || !ring.damages.every(Number.isFinite)) throw invalid();
+    for (let i=0;i<ring.playerExtra.length;i++) {
+      const field = i%PLAYER_EXTRA_FLOATS;
+      // 没有轮姿的旧采样允许悬挂长度使用 NaN，其余字段必须为有限值。
+      if (field>WHEELS_OFFSET && field<HAZARDS_OFFSET && (field-WHEELS_OFFSET)%2===1) continue;
+      if (!Number.isFinite(ring.playerExtra[i])) throw invalid();
+    }
+    ring.count = count;
+    ring.writeIndex = count%ring.capacity;
+    return ring;
   }
 
   /** 精确估算 TypedArray 占用字节数 */

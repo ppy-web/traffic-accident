@@ -16,7 +16,7 @@
 | 语言与构建 | **TypeScript + Vite** | Vite 8 / TS 5.x+ | ⚠️ plan 建议原生 ES Modules。xviewer 使用裸模块导入与 `Addons.js`，打包后仍输出静态多文件，满足部署要求 |
 | 界面 | 原生 DOM + CSS 变量（`ui/` 冷白磨砂切角视觉 + `output/agyui/` 6 项交互增强） | — | 不引入 React/Vue。界面状态少、刷新频率高，原生 DOM 更轻；复用两套稿的字体、图标与词条资产 |
 | 声音 | Web Audio API | — | 自写轻量音频总线 |
-| 存储 | localStorage（带版本号与内存降级） | — | 符合 §6.6 |
+| 存储 | localStorage 保存设置、车况、档案和战绩。IndexedDB 保存玩家主动收藏的回放片段 | — | 片段读写失败仍可回看本局 |
 | 测试 | Vitest（逻辑单测）+ Playwright（离线冒烟、截图） | — | 覆盖 T01–T17 中可自动化的部分 |
 
 ---
@@ -341,6 +341,10 @@ flowchart LR
 - 结果只存稳定标识（`grade: 'B'`、`commentKey: 'grade.B'`），显示时再查语言表。同时为五项得分和每次险情输出结构化扣分明细（`reasonKey` + 数值参数，如平均反应耗时、单项扣分值），供结算页与时间轴展示大白话扣分说明。
 
 ### 5.7 记录、回放与重试 `record/`（最关键的子系统）
+
+**跨局收藏**　[ReplayLibrary](../src/app/ReplayLibrary.ts) 只导出正式回放的有效帧。v1 按时间顺序写入时间戳、浮动原点、里程、对象数和紧凑运动数据，附带道具、车况、外观与本段的事件标记。每个底盘限一段，每段数据限 4 MiB、1,350 个采样和每帧 44 个对象。长险情使用采集时保留的稀疏时间戳。
+
+[ReplayStorage](../src/platform/storage/ReplayStorage.ts) 把小索引和数据放在同一笔 IndexedDB 事务中。替换与删除前校验原行程 ID。格式不兼容的片段保留删除入口。播放时由 `DriveSession` 使用独立的只读帧源，退出后恢复之前的车库、预览和正式对局。跨局片段不包含可重试的物理世界快照。
 
 三种数据，各管一件事：
 

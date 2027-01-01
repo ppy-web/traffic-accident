@@ -124,6 +124,7 @@
           <button id="garage-back" class="chamfer-box"><span aria-hidden="true">←</span><span data-i18n="garageBack"></span></button>
           <strong data-i18n="garage"></strong>
           <span id="garage-index" class="tnum"></span>
+          <button id="garage-inspect" type="button" data-i18n="garageInspect" aria-controls="garage-details" aria-expanded="false"></button>
           <button id="garage-journal" type="button" data-i18n="journalTitle" aria-controls="garage-dossier" aria-expanded="false"></button>
           <button id="garage-photo" type="button" data-i18n="garagePhoto"></button>
         </header>
@@ -171,6 +172,21 @@
               <button id="garage-special"></button>
             </div>
           </div>
+          <div id="garage-details" hidden>
+            <div id="garage-views" role="group" aria-labelledby="garage-inspect">
+              <button type="button" data-view="cabin" data-i18n="garageCabin"></button>
+              <button type="button" data-view="door" data-i18n="garageDoor"></button>
+              <button type="button" data-view="hood" data-i18n="garageHood"></button>
+              <button type="button" data-view="slider" data-i18n="garageSlider"></button>
+              <button type="button" data-view="bed" data-i18n="garageBed"></button>
+            </div>
+            <div id="garage-rims" role="group" aria-labelledby="garage-rim-title">
+              <span id="garage-rim-title" data-i18n="garageRims"></span>
+              <button type="button" data-rim="factory" data-i18n="garageFactory"></button>
+              <button type="button" data-rim="split" data-i18n="garageSplit"></button>
+              <button type="button" data-rim="aero" data-i18n="garageAero"></button>
+            </div>
+          </div>
           <div id="garage-cars" role="group" aria-labelledby="vehicle-title"></div>
           <footer>
             <p id="garage-info"></p>
@@ -183,6 +199,14 @@
           <dl id="journal-stats"></dl>
           <h3 data-i18n="journalFinishes"></h3>
           <div id="journal-rewards"></div>
+          <div id="journal-clip">
+            <h3 data-i18n="clipTitle"></h3>
+            <p id="clip-info" role="status"></p>
+            <div>
+              <button id="clip-play" type="button" data-i18n="clipPlay" hidden></button>
+              <button id="clip-delete" type="button" hidden></button>
+            </div>
+          </div>
           <p id="journal-note"></p>
           <button id="journal-close" type="button" data-i18n="garageBack"></button>
         </section>
@@ -287,6 +311,11 @@
                   <circle class="speed-arc-track" cx="70" cy="70" r="56" fill="none" stroke-width="7" stroke-linecap="round" stroke-dasharray="264 360" transform="rotate(135 70 70)"/>
                   <circle id="hud-speed-arc" class="speed-arc-fill" cx="70" cy="70" r="56" fill="none" stroke="url(#speed-arc-grad)" stroke-width="7" stroke-linecap="round" stroke-dasharray="264 360" stroke-dashoffset="200" transform="rotate(135 70 70)"/>
                   <path id="power-ticks" fill="none" stroke-width="5" stroke="currentColor" d="M12 43 A64 64 0 0 1 64 6"/>
+                  <g id="axle-load" fill="none" stroke-width="4" stroke-linecap="round" style="display:none">
+                    <path d="M12 43 A64 64 0 0 1 64 6 M128 43 A64 64 0 0 0 76 6" stroke="#d5ebff40"/>
+                    <path id="load-front" pathLength="100" d="M12 43 A64 64 0 0 1 64 6" stroke="var(--accent-yellow)"/>
+                    <path id="load-rear" pathLength="100" d="M128 43 A64 64 0 0 0 76 6" stroke="var(--accent-cyan)"/>
+                  </g>
                 </svg>
                 <div class="hud-speed-main">
                   <span id="reverse-gear" hidden>R</span>
@@ -528,7 +557,10 @@
         <header>
           <div class="replay-stats"><span id="replay-badge"></span><strong id="replay-speed"></strong>
             <span><span data-i18n="damage"></span> <b id="replay-damage"></b></span></div>
-          <button id="btn-replay-exit" class="chamfer-box"><span data-i18n="exitReplay"></span><kbd class="pad-chip">B</kbd></button>
+          <div class="replay-actions">
+            <button id="clip-save" type="button" aria-live="polite"></button>
+            <button id="btn-replay-exit" class="chamfer-box"><span data-i18n="exitReplay"></span><kbd class="pad-chip">B</kbd></button>
+          </div>
         </header>
         <div class="player">
           <div class="seek-wrap">
@@ -563,6 +595,7 @@
             <label class="setting-row"><span data-i18n="distanceHintTitle"></span><input id="setting-distance" type="checkbox"></label>
             <label class="setting-row"><span data-i18n="laneAssistTitle"></span><input id="setting-lane" type="checkbox"></label>
             <label class="setting-row setting-motion-row"><span data-i18n="reducedMotionTitle"></span><input id="setting-reduced-motion" type="checkbox"></label>
+            <label class="setting-row setting-garage-row"><span data-i18n="garageHomeTitle"></span><input id="setting-garage-home" type="checkbox"></label>
             <label class="setting-row setting-bgm-row"><span data-i18n="bgmTitle"></span><input id="setting-bgm" type="checkbox" checked></label>
             <label class="setting-row setting-item-sfx-row"><span data-i18n="itemSfxTitle"></span><input id="setting-item-sfx" type="checkbox" checked></label>
             <label class="setting-row"><span data-i18n="slowmoModeTitle"></span><select id="setting-slowmo"><option value="auto" data-i18n="slowmoAuto"></option><option value="manual" selected data-i18n="slowmoManual"></option><option value="off" data-i18n="slowmoOff"></option></select></label>

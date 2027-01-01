@@ -8,7 +8,8 @@ import type { InputSystem } from '../platform/input/InputSystem';
 import type { CameraRig } from '../render/camera/CameraRig';
 import { DailyStore, localDay } from '../platform/storage/DailyStore';
 import { RecordsStore } from '../platform/storage/RecordsStore';
-import type { UIStore } from './UIStore';
+import type { HudSnapshot, UIStore } from './UIStore';
+import { clipState, saveClip, type ClipPlayback, type ClipWrite } from './ReplayLibrary';
 import { garageModel } from './Garage';
 import { completeTrip } from './VehicleJournal';
 import { cleanCar, roadCondition, saveCondition, type VehicleCondition } from './VehicleCare';
@@ -19,6 +20,7 @@ const pristine = cleanCar();
 export class DriveSession {
   private official!: Simulation;
   private practice?: Simulation;
+  private archive?: { clip:ClipPlayback; previous:HudSnapshot };
   private makePhysics!: () => PhysicsAdapter;
   private readonly records = new RecordsStore();
   private readonly daily = new DailyStore();
@@ -32,6 +34,7 @@ export class DriveSession {
   /** 车库维修不改写结算、海报、回放中的发车快照。 */
   roadAppearance(state: SimReadonlyState, out: VehicleCondition): VehicleCondition {
     const s = this.store.snapshot;
+    if (this.archive) return roadCondition(this.archive.clip.departure,state.damage,state.distanceMeters,out);
     if (s.home) return s.daily ? pristine : s.fleet[garageModel(state.vehicle)] ?? pristine;
     if (s.daily || this.practice) return roadCondition(pristine, state.damage, state.distanceMeters, out);
     return roadCondition(this.departure, state.damage, state.distanceMeters, out);
@@ -97,7 +100,7 @@ export class DriveSession {
 
   /** 切换挑战只临时借用指定车型，不改动自由驾驶的车辆偏好。 */
   get preferredVehicle(): PlayerVehicle {
-    return this.freeVehicle ?? this.store.snapshot.vehicle;
+    return this.freeVehicle ?? this.archive?.previous.vehicle ?? this.store.snapshot.vehicle;
   }
 
   toggleDaily = (): void => {
@@ -179,8 +182,8 @@ export class DriveSession {
     if (this.official && this.store.snapshot.home && !this.store.snapshot.loading) this.reset(false, true);
   };
 
-  restart = (): void => { if (this.official && !this.practice) this.reset(false, false); };
-  home = (): void => { if (this.official && !this.practice) this.reset(true, false); };
+  restart = (): void => { if (this.official && !this.practice && !this.archive) this.reset(false, false); };
+  home = (): void => { if (this.official && !this.practice && !this.archive) this.reset(true, false); };
 
   end = (): void => {
     if (!this.current || this.store.snapshot.home || this.store.snapshot.result) return;
@@ -267,6 +270,7 @@ export class DriveSession {
   get impactTail(): number { return Math.max(0, this.highlightTime - this.highlightEnd); }
 
   startReplay = (): void => {
+    if (this.archive) return;
     const range = this.official.getReplayRange();
     if (!range || this.practice || this.store.snapshot.highlight || !this.store.snapshot.result) return;
     this.camera.setMode('chase');
@@ -275,8 +279,49 @@ export class DriveSession {
       replayProgress: 0, replaySeconds: 0, cameraMode: 'chase', replayDuration: range.end - range.start });
   };
 
+  saveReplay = async (expected?:string):Promise<ClipWrite> => {
+    const s = this.store.snapshot;
+    if (!s.replay || !s.result || this.practice || this.archive || !this.driveId) return {status:'failed'};
+    const frames = this.official.exportReplay();
+    if (!frames) return {status:'failed'};
+    const state = this.official.getReadonlyState();
+    const id = garageModel(state.vehicle);
+    return saveClip({
+      vehicle:state.vehicle,mode:state.mode,trip:this.driveId,duration:s.replayDuration,
+      result:s.result,impacts:state.impacts,arcade:state.arcade,rampMeters:state.rampMeters,
+      finish:state.vehicle==='police' ? 'police' : s.paints?.[id] ?? 'original',
+      rims:s.wheelStyles?.[id] ?? 'factory',departure:s.daily ? pristine : this.departure,
+    },frames,expected);
+  };
+
+  playClip = (clip:ClipPlayback):boolean => {
+    const s = this.store.snapshot;
+    const range = clip.ring.getRange();
+    if (!range || !s.garage || s.garage.vehicle!==garageModel(clip.vehicle) ||
+        s.garage.departing || s.garage.job || this.practice || s.daily || s.highlight || s.replay) return false;
+    this.archive = {clip,previous:s};
+    this.input.clear();
+    this.audio.reset();
+    this.camera.setMode('chase');
+    this.camera.snapOrientation();
+    this.store.patch({home:false,garage:undefined,vehicle:clip.vehicle,result:clip.result,
+      archived:{finish:clip.finish,rims:clip.rims},cameraMode:'chase',replay:true,replayPlaying:true,
+      replayRate:1,replayStart:range.start,replayProgress:0,replaySeconds:0,replayDuration:range.end-range.start});
+    return true;
+  };
+
   exitReplay = (): void => {
     if (!this.store.snapshot.replay) return;
+    if (this.archive) {
+      const {home,vehicle,garage,result,cameraMode,incident,activeIncidents} = this.archive.previous;
+      this.archive = undefined;
+      this.input.clear();
+      this.camera.setMode(cameraMode);
+      this.camera.snapOrientation();
+      this.store.patch({home,vehicle,garage,result,cameraMode,incident,activeIncidents,
+        archived:undefined,replay:false,replayPlaying:false});
+      return;
+    }
     this.official.exitReplay();
     this.store.patch({ replay: false, replayPlaying: false });
   };
@@ -293,7 +338,7 @@ export class DriveSession {
     if (!s.replay || !Number.isFinite(progress)) return;
     const value = Math.max(0, Math.min(1,progress));
     const seconds = value * s.replayDuration;
-    this.official.seekReplay(s.replayStart + seconds);
+    if (!this.archive) this.official.seekReplay(s.replayStart + seconds);
     this.store.patch({ replayProgress: value, replaySeconds: seconds, replayPlaying: value < 1 && s.replayPlaying });
   };
 
@@ -348,6 +393,10 @@ export class DriveSession {
       else this.official.seekHighlight(Math.min(this.highlightTime, this.highlightEnd));
     } else if (s.replay && s.replayPlaying) {
       this.seekReplay(s.replayProgress + dt * s.replayRate / Math.max(s.replayDuration, 0.001));
+    }
+    if (this.archive) {
+      const {replayStart,replaySeconds} = this.store.snapshot;
+      return clipState(this.archive.clip,replayStart+replaySeconds);
     }
     const state = this.current.update(dt);
     if (!s.home && !s.result && !s.paused) {

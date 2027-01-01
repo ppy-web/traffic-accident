@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { DriveSession } from './app/DriveSession';
 import {
-  drivingProfile, garageModel, loadPaints, savePaints, vehicleAssets, vehicleDetail,
+  drivingProfile, garageModel, loadPaints, loadWheelStyles, savePaints, vehicleAssets, vehicleDetail,
   type GarageModel,
 } from './app/Garage';
 import { AudioEngine } from './platform/audio/AudioEngine';
@@ -151,6 +151,7 @@ async function bootstrap(): Promise<void> {
       warning: saved.warning !== false,
       distanceHint: saved.distanceHint === true,
       laneAssist: saved.laneAssist === true,
+      garageHome: saved.garageHome === true,
       reducedMotion: motionOptIn || motionPreference.matches,
       bgm,
       itemSfx,
@@ -164,12 +165,13 @@ async function bootstrap(): Promise<void> {
   }
   const requested = isPlayerVehicle(urlVehicle) ? urlVehicle : uiStore.snapshot.vehicle;
   const model = garageModel(requested);
-  uiStore.patch({ paints, vehicle: requested === 'police' ? requested : drivingProfile(model, paints[model]) });
+  uiStore.patch({ paints, wheelStyles:loadWheelStyles(),
+    vehicle: requested === 'police' ? requested : drivingProfile(model, paints[model]) });
   const saveAssists = () => {
     try {
-      const { warning, distanceHint, laneAssist, bgm, itemSfx, gameMode, slowMode, mirrorMode } = uiStore.snapshot;
+      const { warning, distanceHint, laneAssist, garageHome, bgm, itemSfx, gameMode, slowMode, mirrorMode } = uiStore.snapshot;
       localStorage.setItem('cd_assists_v1', JSON.stringify({
-        warning, distanceHint, laneAssist, reducedMotion:motionOptIn, bgm, itemSfx, gameMode, slowMode, slowModeCustom, mirrorMode,
+        warning, distanceHint, laneAssist, garageHome, reducedMotion:motionOptIn, bgm, itemSfx, gameMode, slowMode, slowModeCustom, mirrorMode,
         vehicle: garageModel(session.preferredVehicle),
       }));
     } catch { /* storage is optional */ }
@@ -192,6 +194,8 @@ async function bootstrap(): Promise<void> {
       await saveResultPoster(mirrorComponent.captureCar(), result, run, i18n);
     },
     startReplay: session.startReplay,
+    saveReplay: session.saveReplay,
+    playClip: session.playClip,
     exitReplay: session.exitReplay,
     toggleReplay: session.toggleReplay,
     seekReplay: session.seekReplay,

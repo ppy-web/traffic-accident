@@ -985,6 +985,11 @@ export class Simulation {
     return this.recorder.getReplayRange();
   }
 
+  exportReplay() {
+    if (!this.result || this.practice || this.recorder.clip.frameCount<2) return;
+    return this.recorder.clip.exportFrames();
+  }
+
   seekReplay(time: number): boolean {
     if (!this.result || !this.recorder.hasReplay) return false;
     this.replaySample = this.recorder.sampleReplay(time, this.spec);

@@ -21,7 +21,7 @@
 
 @font-face {
   font-family: 'Judge SC';
-  src: url('/assets/fonts/JudgeSC-Body.woff2') format('woff2');
+  src: url('/assets/fonts/JudgeSC-Body.woff2?v=136264') format('woff2');
   font-weight: 100 799;
   font-display: swap;
 }

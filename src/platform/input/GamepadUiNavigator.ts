@@ -349,7 +349,7 @@ export class GamepadUiNavigator {
         this.commands.suppressHeld();
         return true;
       }
-      if (nav.x || nav.view || nav.l3) {
+      if (nav.l3 || ((nav.x || nav.view) && !scope.classList.contains('inspecting'))) {
         const id = nav.x ? 'garage-repair' : nav.view ? 'garage-wash' : 'garage-reset';
         const button = document.getElementById(id);
         this.focusElement(nav.l3 ? document.getElementById('garage-stage') : button);
@@ -358,7 +358,8 @@ export class GamepadUiNavigator {
         return true;
       }
       if (nav.prevPaint || nav.nextPaint) {
-        const paints = [...scope.querySelectorAll<HTMLButtonElement>('#garage-paint button')].filter(isElementVisible);
+        const selector = scope.classList.contains('inspecting') ? '#garage-rims button' : '#garage-paint button';
+        const paints = [...scope.querySelectorAll<HTMLButtonElement>(selector)].filter(isElementVisible);
         const index = paints.findIndex(el => el.getAttribute('aria-pressed') === 'true');
         if (index >= 0) {
           const paint = paints[(index + paints.length + (nav.nextPaint ? 1 : -1)) % paints.length]!;

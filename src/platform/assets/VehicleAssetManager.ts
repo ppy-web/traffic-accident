@@ -5,6 +5,8 @@ export type VehicleLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 export interface VehicleLoadNotice {
   vehicle: GarageModel;
   status: 'loading' | 'error';
+  bodyReady?: boolean;
+  cockpitReady?: boolean;
 }
 
 export interface VehicleLoaderDeps {
@@ -93,7 +95,9 @@ export class VehicleAssetManager {
     }
     const status = this.getStatus(this.desired.model);
     if (status === 'loading' || status === 'error') {
-      this.deps.onNotice({ vehicle: this.desired.model, status });
+      const vehicle = this.desired.model;
+      this.deps.onNotice({ vehicle, status, bodyReady:this.deps.hasBody(vehicle),
+        cockpitReady:this.deps.hasCockpit(vehicle) });
     } else {
       this.deps.onNotice(undefined);
     }

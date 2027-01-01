@@ -14,9 +14,10 @@ import { wheelAngle } from '../../app/DriverControls';
 import { BlenderBody, type BlenderVehicle } from './vehicles/BlenderBody';
 import { PlayerBody, rideHeight } from './vehicles/PlayerBody';
 import { BlenderCockpit } from './vehicles/BlenderCockpit';
+import { VehicleRims } from './VehicleRims';
 import { plateTexture, SedanDisplays } from './SedanDisplays';
 import type { ModelMode } from '../../app/UIStore';
-import { finishColors, garageModel, type Finish, type GarageModel, type VehicleDetail } from '../../app/Garage';
+import { finishColors, garageModel, type Finish, type GarageModel, type RimStyle, type VehicleDetail } from '../../app/Garage';
 import { BodyDamage } from '../effects/BodyDamage';
 import type { Damage, SimReadonlyState } from '../../core/Simulation';
 import type { PlayerVehicle, VehiclePose, VehicleSpec } from '../../core/types';
@@ -191,6 +192,7 @@ export class CarView {
   private detail: VehicleDetail = 'standard';
   private readonly sedanRigs: Partial<Record<VehicleDetail, SedanRig>> = {};
   private _modelRevision = 0;
+  private readonly rims = new VehicleRims();
   private manualFallback = false;
   private lastPose?: { prev: VehiclePose; curr: VehiclePose; alpha: number; preview: boolean; time?: number };
   private inside = false;
@@ -332,6 +334,11 @@ export class CarView {
     return this._modelRevision;
   }
 
+  setRimStyle(style: RimStyle): void {
+    const owner = this.visibleSedan?.root ?? (this.body instanceof BlenderBody ? this.body.root : undefined);
+    if (this.rims.apply(owner,garageModel(this.vehicle),style)) this._modelRevision++;
+  }
+
   get activeDetail(): VehicleDetail | 'fallback' {
     if (this.vehicle === 'sedan-v1' || this.vehicle === 'police') {
       return this.mode === 'glb' && this.activeSedanRig ? this.activeSedanRig.detail : 'fallback';
@@ -426,7 +433,10 @@ export class CarView {
     cockpit.setPaint(this.paint, this.accentPaint);
     this.cockpits.set(id, cockpit);
     this.root.add(cockpit.root);
-    if (this.vehicle === id) this.setCameraPerspective(this.inside);
+    if (this.vehicle === id) {
+      this.setCameraPerspective(this.inside);
+      this._modelRevision++;
+    }
     return cockpit;
   }
 
@@ -452,6 +462,8 @@ export class CarView {
     if (garageModel(this.vehicle) === id) return;
     if (id === 'sedan-v1') {
       for (const detail of ['standard', 'light'] as const) {
+        const rig = this.sedanRigs[detail];
+        if (rig) this.rims.detach(rig.root);
         this.sedanPolicePaint[detail]?.dispose();
         this.sedanRigs[detail]?.dispose(disposeGeometries, this.mirrorFeed);
         delete this.sedanRigs[detail];
@@ -463,7 +475,10 @@ export class CarView {
     this.bodies.delete(id);
     const variants = this.importedBodies.get(id);
     if (variants) {
-      for (const body of Object.values(variants)) body?.dispose(disposeGeometries);
+      for (const body of Object.values(variants)) {
+        if (body) this.rims.detach(body.root);
+        body?.dispose(disposeGeometries);
+      }
       this.importedBodies.delete(id);
     }
     const cockpit = this.cockpits.get(id);
@@ -483,6 +498,7 @@ export class CarView {
     if (id === 'sedan-v1') {
       if (!this.sedanRigs[detail] || !this.sedanRigs[other]) return;
       if (garageModel(this.vehicle) === 'sedan-v1' && this.activeSedanRig === this.sedanRigs[detail]) return;
+      this.rims.detach(this.sedanRigs[detail]!.root);
       this.sedanPolicePaint[detail]?.dispose();
       this.sedanRigs[detail]!.dispose(disposeGeometries, this.mirrorFeed);
       delete this.sedanRigs[detail];
@@ -492,6 +508,7 @@ export class CarView {
     const variants = this.importedBodies.get(id);
     if (!variants?.[detail] || !variants[other]) return;
     if (this.body === variants[detail]) return;
+    this.rims.detach(variants[detail]!.root);
     variants[detail]!.dispose(disposeGeometries);
     delete variants[detail];
   }
@@ -547,11 +564,12 @@ export class CarView {
     this._modelRevision++;
   }
 
-  setCameraPerspective(isCockpit: boolean, inTransit = false): void {
+  setCameraPerspective(isCockpit: boolean, inTransit = false, studio = false): void {
     this.inside = isCockpit;
     const cockpit = this.activeCockpit;
     const useSedanGlb = !!this.visibleSedan;
-    this.cockpits.get(this.vehicle)?.setVisible(!!cockpit && isCockpit && !inTransit, this.mirrorFeed);
+    const feed = studio ? undefined : this.mirrorFeed;
+    this.cockpits.get(this.vehicle)?.setVisible(!!cockpit && isCockpit && !inTransit, feed);
     this.bobble.root.visible = isCockpit && !inTransit;
     if (cockpit) this.bobble.root.position.copy(cockpit.dashboardMount);
     else {
@@ -559,7 +577,7 @@ export class CarView {
       else this.bobble.root.position.set(0.11, 0.386, -0.94);
       this.bobble.root.position.add(this.glbWrapper.position);
     }
-    this.edge.visible = this.showEdge && isCockpit && !inTransit;
+    this.edge.visible = !studio && this.showEdge && isCockpit && !inTransit;
     if (this.edge.visible) {
       const eye = this.cockpitEye ?? this.spec.cockpitCameraOffset;
       this.edge.position.set(0,eye.y-(useSedanGlb || cockpit ? .24 : .32),eye.z-1.16);
@@ -572,8 +590,9 @@ export class CarView {
     if (this.body) this.body.root.visible = !inTransit && !isCockpit;
     this.glbWrapper.visible = !inTransit && useSedanGlb && !cockpit && (!this.body || isCockpit);
     this.fallbackGroup.visible = !this.body && !inTransit && !isCockpit && !useSedanGlb;
-    this.activeSedanRig?.setInside(useSedanGlb && isCockpit && !inTransit,this.mirrorFeed);
-    this.bodyDamage.setView(isCockpit && !inTransit, useSedanGlb || !!cockpit, cockpit?.eye);
+    this.activeSedanRig?.setInside(useSedanGlb && isCockpit && !inTransit,feed);
+    if (isCockpit && !inTransit && this.hands) this.hands.root.visible = !studio;
+    this.bodyDamage.setView(!studio && isCockpit && !inTransit, useSedanGlb || !!cockpit, cockpit?.eye);
   }
 
   /** 仅预编译已载入的车型，不再在启动时提前实例化未选中的备用车身。 */

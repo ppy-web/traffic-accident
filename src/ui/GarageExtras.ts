@@ -4,6 +4,7 @@ import type { AppCommands, UIStore } from '../app/UIStore';
 import { vehicles } from '../platform/i18n/VehicleNames';
 import type { I18n } from '../platform/i18n/I18n';
 import { element } from './ReviewScreens';
+import { ClipShelf } from './ReplayClips';
 
 /** 两种查看方式沿用当前预览，不改选车、车况或出库状态。 */
 export class GarageExtras {
@@ -12,10 +13,12 @@ export class GarageExtras {
   private readonly tools = element('photo-tools');
   private readonly stage = element('garage-stage');
   private readonly save = element('photo-save') as HTMLButtonElement;
+  private readonly clips:ClipShelf;
   private pointer?: {x:number; y:number};
 
   constructor(private readonly store: UIStore, private readonly i18n: I18n,
     private readonly commands: AppCommands, private readonly tryPaint: (paint: Finish)=>void) {
+    this.clips = new ClipShelf(store,i18n,commands);
     element('garage-journal').onclick = () => this.mode(this.panel.hidden ? 'journal' : null);
     element('garage-photo').onclick = () => this.mode('photo');
     element('journal-close').onclick = element('photo-close').onclick = () => this.mode(null);
@@ -50,6 +53,7 @@ export class GarageExtras {
   private mode(value: 'journal'|'photo'|null): void {
     const wasPhoto = !this.tools.hidden;
     const photo = value==='photo', journal = value==='journal';
+    if (!journal) this.clips.hide();
     this.panel.hidden = !journal;
     this.tools.hidden = !photo;
     this.tools.classList.remove('concealed');
@@ -71,6 +75,7 @@ export class GarageExtras {
   render(): void {
     const {garage,journal} = this.store.snapshot;
     if (!garage || this.panel.hidden) return;
+    this.clips.render();
     const {stats,rewards} = vehicleProgress(journal,garage.vehicle);
     const t = (key:string) => this.i18n.t(key);
     const format = (n:number) => n.toLocaleString(this.i18n.current,{maximumFractionDigits:2});

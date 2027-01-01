@@ -52,6 +52,11 @@ const V800_FINISHES: readonly Finish[] = [
 
 export type GarageModel = Exclude<PlayerVehicle, 'police'>;
 export type Paints = Partial<Record<GarageModel, Finish>>;
+export const rimStyles = ['factory', 'split', 'aero'] as const;
+export type RimStyle = typeof rimStyles[number];
+export type WheelStyles = Partial<Record<GarageModel, RimStyle>>;
+export type GaragePanel = 'door' | 'hood' | 'slider' | 'bed';
+export type GarageInspection = 'exterior' | 'cabin' | 'wheels' | GaragePanel;
 
 export type VehicleDetail = 'standard' | 'light';
 interface VehicleAssets {
@@ -63,6 +68,7 @@ interface VehicleAssets {
   finishes: readonly Finish[];
   paintParts: readonly string[];
   lamps: Record<string, 'front' | 'tail' | 'koi'>;
+  panels: readonly GaragePanel[];
   action?: 'wing' | 'police';
 }
 
@@ -74,25 +80,26 @@ export const vehicleAssets: Record<GarageModel, VehicleAssets> = {
     models:{standard:'player-sedan', light:'player-sedan-mobile'},
     original:{body:'#f0f0eb'}, finishes:SEDAN_FINISHES, paintParts:['Coachwork'],
     lamps:{...commonLamps, LED:'front', Projector:'front', LED_Red:'tail', Stop_lamp:'tail', Lens_Smoke:'tail'},
-    action:'police',
+    action:'police', panels:['door','hood'],
   },
   su7: {
     thumbnail:'./assets/garage/su7.webp',
     models:{standard:'player-su7', light:'player-su7-mobile'}, cockpit:'player-su7-cockpit',
     original:{body:SU7_ORIGINAL_SWATCH}, finishes:SU7_FINISHES, paintParts:['Coachwork','Spoiler'],
-    lamps:commonLamps, action:'wing',
+    lamps:commonLamps, action:'wing', panels:['door','hood'],
   },
   v800: {
     thumbnail:'./assets/garage/v800.webp',
     models:{standard:'player-v800', light:'player-v800-mobile'}, cockpit:'player-v800-cockpit',
     original:{body:V800_ORIGINAL_SWATCH.bottom, accent:V800_ORIGINAL_SWATCH.top},
     finishes:V800_FINISHES, paintParts:['Coachwork','Accent'],
-    lamps:{...commonLamps, TailKoi:'koi'}, lampMap:'v800-koi',
+    lamps:{...commonLamps, TailKoi:'koi'}, lampMap:'v800-koi', panels:['door','hood','slider'],
   },
   'heavy-truck': {
     thumbnail:'./assets/garage/heavy-truck.webp',
     models:{standard:'player-howo', light:'player-howo-mobile'}, cockpit:'player-howo-cockpit',
     original:{body:'#f46721'}, finishes:COMMON_FINISHES, paintParts:['Coachwork'], lamps:commonLamps,
+    panels:['door','bed'],
   },
 };
 
@@ -125,6 +132,8 @@ export function drivingProfile(model: GarageModel, finish?: Finish): PlayerVehic
 export interface GaragePreview {
   job?: import('./VehicleCare').GarageJob;
   departing?: boolean;
+  inspect?: GarageInspection;
+  rims?: RimStyle;
   vehicle: GarageModel;
   finish: Finish;
   lamps: 'off' | 'running' | 'full';
@@ -159,4 +168,20 @@ export function loadPaints(): Paints {
 
 export function savePaints(paints: Paints): void {
   try { localStorage.setItem(key, JSON.stringify(paints)); } catch { /* 保留本次会话的颜色。 */ }
+}
+
+const rimKey = 'hj_rims_v1';
+export function loadWheelStyles(): WheelStyles {
+  const styles: WheelStyles = {};
+  try {
+    const saved = JSON.parse(localStorage.getItem(rimKey) ?? '{}');
+    for (const id of Object.keys(vehicleAssets) as GarageModel[]) {
+      if (rimStyles.includes(saved[id])) styles[id] = saved[id];
+    }
+  } catch { /* 无有效存档时保留原厂轮毂。 */ }
+  return styles;
+}
+
+export function saveWheelStyles(styles: WheelStyles): void {
+  try { localStorage.setItem(rimKey, JSON.stringify(styles)); } catch { /* 当前会话仍可换装。 */ }
 }

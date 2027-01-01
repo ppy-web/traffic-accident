@@ -94,6 +94,16 @@ button.chamfer-box.language { padding: 0 12px; gap: 6px; min-height: 38px; font-
   top:max(16px,env(safe-area-inset-top)); left:max(20px,env(safe-area-inset-left)); right:max(20px,env(safe-area-inset-right));
 }
 .replay-stats { background:#0b1925da; padding:8px 12px; font-size:14px; display:grid; grid-template-columns: auto auto; gap:4px 16px; }
+.replay-actions { display:flex; gap:8px; align-items:stretch; justify-content:flex-end; }
+#clip-save { padding:6px 13px; color:var(--accent-cyan); background:#0b1925e8; border:1px solid #78dce455; border-radius:var(--radius-sm); font-size:14px; }
+#clip-save:disabled { color:#d0e2e9; cursor:default; }
+@media(max-width:630px) {
+  .replay-actions { flex-direction:column-reverse; gap:4px; }
+  #clip-save { padding:5px 9px; min-height:32px; font-size:12px; }
+}
+@media(max-width:380px) {
+  #replay-bar .replay-stats { display:grid; grid-template-columns:1fr; padding:6px; gap:3px; }
+}
 #replay-badge { grid-column:span 2; color:var(--accent-yellow); font-weight:600; }
 .player {
   position:absolute; bottom:max(18px,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); padding:12px 22px 16px;

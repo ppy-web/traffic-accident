@@ -3,6 +3,7 @@ import { vehicles } from '../platform/i18n/VehicleNames';
 import { inResultGarage } from '../app/Garage';
 import type { I18n } from '../platform/i18n/I18n';
 import { iconMarkup } from './icons';
+import { ReplaySave } from './ReplayClips';
 
 export const element = (id: string) => document.getElementById(id)!;
 export const segments: Record<Biome, string> = { plain: 'segPlains', mountain: 'segMountain', suburb: 'segSuburb' };
@@ -81,12 +82,14 @@ export class ReviewScreens {
   private shownLocale = '';
   private shownMode = '';
   private previousReplay = false;
+  private readonly clipSave:ReplaySave;
   private original: Incident | null = null;
   private savedRecords: HudSnapshot['records'] = null;
   private celebrated: Result | null = null;
   private animationFrame = 0;
 
   constructor(private readonly i18n: I18n, private readonly commands: AppCommands) {
+    this.clipSave = new ReplaySave(i18n,commands);
     const click = (id: string, run: () => void) => element(id).addEventListener('click',run);
     click('btn-restart', commands.restart);
     click('btn-poster', () => void this.downloadPoster());
@@ -150,7 +153,7 @@ export class ReviewScreens {
     if (this.savedRecords !== s.records || this.shownLocale !== this.i18n.current || this.shownMode !== s.gameMode) {
       this.history(s);
     }
-    if (changed) {
+    if (changed && !s.archived) {
       if (comparison && result.incident) {
         const attempt = result.incidents.find(i => i.id === s.practiceOriginal!.id) ?? result.incident;
         this.compare(s.practiceOriginal!, attempt, result);
@@ -458,7 +461,8 @@ export class ReviewScreens {
     show('replay-damage',pct(s.damagePct));
     show('replay-play-label',this.t(s.replayPlaying ? 'pause' : 'play'));
     if (!refresh) return;
-    show('replay-badge',this.t(replayLabel(r)));
+    this.clipSave.show(s);
+    show('replay-badge',this.t(s.archived ? 'clipTitle' : replayLabel(r)));
     const i = stoppedByPolice(r) ? null : r.incident;
     const markers = element('replay-markers');
     const ticks = element('replay-ticks');

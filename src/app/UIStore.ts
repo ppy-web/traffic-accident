@@ -22,6 +22,7 @@ export interface HudSnapshot {
   garage?: import('./Garage').GaragePreview;
   vehicleLoad?: import('../platform/assets/VehicleAssetManager').VehicleLoadNotice;
   paints?: import('./Garage').Paints;
+  wheelStyles?: import('./Garage').WheelStyles;
   daily?: import('../platform/storage/DailyStore').DailyProgress;
   combat?: import('../core/combat/CombatSystem').CombatState;
   rampMeters?: number;
@@ -49,6 +50,7 @@ export interface HudSnapshot {
   ringMb: number;
   braking: boolean;
   boost?: boolean;
+  axleLoad?: { front:number; rear:number };
   vehicle: PlayerVehicle;
   reversing: boolean;
   brakeFailed: boolean;
@@ -78,6 +80,7 @@ export interface HudSnapshot {
   records: Records | null;
   storageAvailable: boolean;
   replay: boolean;
+  archived?: Pick<import('./ReplayLibrary').ClipPlayback,'finish'|'rims'>;
   replayPlaying: boolean;
   replayProgress: number;
   replaySeconds: number;
@@ -87,6 +90,7 @@ export interface HudSnapshot {
   warning: boolean;
   distanceHint: boolean;
   laneAssist: boolean;
+  garageHome: boolean;
   reducedMotion: boolean;
   bgm: boolean;
   itemSfx: boolean;
@@ -112,6 +116,8 @@ export interface AppCommands {
   restart(): void;
   savePoster(): Promise<void>;
   startReplay(): void;
+  saveReplay(expected?:string): Promise<import('./ReplayLibrary').ClipWrite>;
+  playClip(clip:import('./ReplayLibrary').ClipPlayback): boolean;
   exitReplay(): void;
   toggleReplay(): void;
   seekReplay(progress: number): void;
@@ -119,7 +125,7 @@ export interface AppCommands {
   skipHighlight(): void;
   retryIncident(id: string): void;
   exitPractice(): void;
-  setAssist(key: 'warning' | 'distanceHint' | 'laneAssist' | 'reducedMotion' | 'bgm' | 'itemSfx', value: boolean): void;
+  setAssist(key: 'warning' | 'distanceHint' | 'laneAssist' | 'garageHome' | 'reducedMotion' | 'bgm' | 'itemSfx', value: boolean): void;
   setGameMode(mode: GameMode): void;
   setVehicle(vehicle: PlayerVehicle): void;
   setSlowMode(value: SlowMode): void;
@@ -173,7 +179,7 @@ export class UIStore {
     replayStart: 0, replayDuration: 0, replayRate: 1,
     biome: 'plain', avoidedCount: 0, slowRemaining: 0, timeScale: 1,
     practiceOriginal: null, highlight: false, records: null, storageAvailable: true,
-    warning: true, distanceHint: false, laneAssist: false, reducedMotion: false, bgm: true, itemSfx: true, gameMode: 'arcade',
+    warning: true, distanceHint: false, laneAssist: false, garageHome:false, reducedMotion: false, bgm: true, itemSfx: true, gameMode: 'arcade',
     slowMode: 'manual', gapMeters: null, simTime: 0,
     arcade: {
       funScore: 0, combo: 1, maxCombo: 1, comboTimer: 0, speedBand: 0, speedMult: 1,

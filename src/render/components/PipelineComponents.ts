@@ -5,8 +5,9 @@ import { CombatView } from '../views/CombatView';
 import * as THREE from 'three';
 import { Component } from '@xviewer.js/core';
 import type { UIStore } from '../../app/UIStore';
-import { drivingProfile, finishColors, inResultGarage, type GaragePreview } from '../../app/Garage';
+import { drivingProfile, finishColors, garageModel, inResultGarage, type GaragePreview } from '../../app/Garage';
 import { cleanCar, jobProgress, serviceCar } from '../../app/VehicleCare';
+import { suspensionLoad } from '../../app/DriverControls';
 import { wheelCenter } from '../../core/PlayerVehicles';
 import type { VehiclePose } from '../../core/types';
 import type { DriveSession } from '../../app/DriveSession';
@@ -163,7 +164,7 @@ export class PresenterComponent extends Component {
   private rightMirrorHold = 0;
   private readonly pristine = cleanCar();
   private readonly appearance = cleanCar();
-  private parked?: { preview: GaragePreview; pose: VehiclePose };
+  private parked?: { preview?: GaragePreview; vehicle: SimReadonlyState['vehicle']; pose: VehiclePose };
   private readonly guides = new THREE.Group();
   private readonly combat = new CombatView();
   private readonly targetClip = new THREE.Vector4();
@@ -208,10 +209,12 @@ export class PresenterComponent extends Component {
     const screen = this.ctx.uiStore.snapshot;
     const signalTime = screen.home ? state.realTime : state.simTime;
     const preview = screen.garage;
+    const lobby = screen.home && screen.garageHome && !preview && !screen.loading;
     const car = this.ctx.carView;
     car.setVehicle(preview ? drivingProfile(preview.vehicle, preview.finish) : state.vehicle);
+    car.setRimStyle(preview?.rims ?? screen.archived?.rims ?? screen.wheelStyles?.[garageModel(car.spec.id)] ?? 'factory');
     const finish = state.vehicle === 'police' ? 'police' : screen.paints?.[state.vehicle] ?? 'original';
-    const paint = finishColors(preview?.finish ?? finish);
+    const paint = finishColors(preview?.finish ?? screen.archived?.finish ?? finish);
     const job = preview?.job;
     const progress = job ? THREE.MathUtils.smoothstep(jobProgress(job, performance.now()), .16, .84) : 1;
     car.setPaint(paint.body, paint.accent, job?.kind === 'paint' ? job.from : undefined, progress);
@@ -220,11 +223,13 @@ export class PresenterComponent extends Component {
       (screen.highlight || !this.ctx.showroomOpaque);
     const pose = coasting ? exitCoast(state.pose, state.distanceMeters, this.ctx.session.highlightProgress,
       this.ctx.sim.spec.wheelRadius, this.ctx.sim.spec.rearWheelRadius) : state.pose;
-    if (preview && !preview.departing) {
+    if ((preview && !preview.departing) || lobby) {
+      // 克隆独立展台前先点亮静止车辆的仪表，避免沿用上一局的读数和后视镜。
+      if (preview?.inspect === 'cabin') car.setCameraPerspective(true,false,true);
       // 预览不改模拟状态。使用当前展示车型的静态轮心，避免继承上局翻滚和悬架形变。
-      if (this.parked?.preview !== preview) {
+      if (!this.parked || this.parked.preview !== preview || this.parked.vehicle !== car.spec.id) {
         const suspensionLength = car.spec.suspensionRestLength - .073;
-        this.parked = { preview, pose: {
+        this.parked = { preview, vehicle:car.spec.id, pose: {
           ...pose, speedKmh: 0,
           braking: false, reversing: false, steerAngle: 0,
           wheels: [0,1,2,3].map(i => ({
@@ -234,8 +239,8 @@ export class PresenterComponent extends Component {
         }};
       }
       const parked = this.parked.pose;
-      car.syncPose(parked, parked, 1, 0, performance.now() / 1000, screen.reducedMotion, preview.special,
-        preview.vehicle === 'su7' && preview.special);
+      car.syncPose(parked, parked, 1, 0, performance.now() / 1000, screen.reducedMotion, preview?.special ?? false,
+        preview?.vehicle === 'su7' && preview.special);
     } else car.syncPose(
       coasting ? pose : state.prevPose,
       pose,
@@ -254,7 +259,7 @@ export class PresenterComponent extends Component {
       : this.ctx.session.roadAppearance(state, this.appearance);
     if (job && job.kind !== 'paint') condition = serviceCar(condition, job.kind, progress, this.appearance);
     car.syncDamage(condition.damage, condition.dirt, preview ? condition.damage.front : state.damage.front);
-    const showroom = !!preview || inResultGarage(screen);
+    const showroom = !!preview || lobby || inResultGarage(screen);
     const roadVisible = !showroom || !this.ctx.showroomOpaque || !!preview?.departing;
     this.ctx.carView.root.visible = this.ctx.roadView.root.visible = this.ctx.trafficView.root.visible = roadVisible;
     this.effects.count = this.ctx.quality.preset.shadowsEnabled ? 54 : 26;
@@ -437,7 +442,7 @@ export class PresenterComponent extends Component {
         gapMeters: (() => {
           const s = state.originOffsetZ - state.pose.position.z;
           const px = state.pose.position.x;
-          const halfPlayerLen = this.ctx.sim.spec.chassisSize.length / 2;
+          const halfPlayerLen = car.spec.chassisSize.length / 2;
           let minGap = Infinity;
           for (let i = 0; i < state.traffic.length; i++) {
             const c = state.traffic[i]!;
@@ -454,6 +459,9 @@ export class PresenterComponent extends Component {
         distanceKm: state.distanceMeters / 1000,
         braking: state.pose.braking,
         boost: !screen.replay && !!this.ctx.latestInput.controls.boost,
+        axleLoad: state.vehicle==='heavy-truck' && !preview ? {
+          front:suspensionLoad(spec,state.pose,0), rear:suspensionLoad(spec,state.pose,2),
+        } : undefined,
         reversing: !!state.pose.reversing,
         brakeFailed: !!state.pose.brakeFailed,
         nailPunctured: !!state.pose.nailPunctured,
@@ -513,7 +521,7 @@ export class CameraRigComponent extends Component {
       this.ctx.cameraRig.update(
         this.ctx.carView.root,
         cam,
-        this.ctx.sim.spec,
+        snap.archived ? this.ctx.carView.spec : this.ctx.sim.spec,
         this.ctx.latestSimState.pose.speedKmh,
         dt,
         snap.home && !snap.garage?.departing,
@@ -522,7 +530,8 @@ export class CameraRigComponent extends Component {
         this.ctx.latestSimState.pose.reversing,
         inResultGarage(snap),
       );
-      this.ctx.carView.setCameraPerspective(this.ctx.cameraRig.inside,this.ctx.cameraRig.crossingRoof);
+      if (snap.garage?.inspect === 'cabin') this.ctx.carView.setCameraPerspective(true,false,true);
+      else this.ctx.carView.setCameraPerspective(this.ctx.cameraRig.inside,this.ctx.cameraRig.crossingRoof);
       const activeDrive = !snap.home && !snap.paused && !snap.highlight && (!snap.result || snap.replay);
       this.ctx.speedFx?.applyCameraMotion(
         cam,
@@ -606,6 +615,13 @@ export class MirrorComponent extends Component {
       this.ctx.executionOrderLog.push('MirrorRender(90)');
     }
     const s = this.ctx.uiStore.snapshot;
+    if (s.home && s.garageHome && !s.garage && !s.loading) {
+      this.wasMirrorsVisible = false;
+      setNeutralGrading();
+      this.showroom.renderLobby(this.viewer.renderer,this.ctx.carView,this.viewer.scene.environment,s.reducedMotion);
+      this.ctx.showroomOpaque = true;
+      return;
+    }
     if (s.garage || inResultGarage(s)) {
       this.wasMirrorsVisible = false;
       setNeutralGrading();

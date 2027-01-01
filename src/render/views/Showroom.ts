@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import type { Result } from '../../core/model';
-import { garageModel, vehicleAssets, type GaragePreview } from '../../app/Garage';
+import { garageModel, vehicleAssets, type GarageInspection, type GaragePreview } from '../../app/Garage';
 import type { GarageCue } from '../../app/VehicleCare';
 import { GarageBlend, arrivalTime, garageMotion } from './GarageMotion';
 import { garageBay } from './GarageBay';
 import { GarageMechanic } from './GarageMechanic';
-import { doorDuration, openDriverDoor } from './GarageDoor';
+import { doorDuration, openDriverDoor, openGaragePanel } from './GarageDoor';
+import { bonnets, jambs } from './GaragePanelDetails';
 import type { CarView } from './CarView';
 import { rideHeight } from './vehicles/PlayerBody';
 import { SU7_AERO_NODES } from './vehicles/Su7Spoiler';
@@ -36,6 +37,11 @@ export class Showroom {
   private readonly cursor = new THREE.Vector2();
   private readonly poke = document.getElementById('garage-poke') as HTMLButtonElement;
   private readonly dialog = document.getElementById('garage')!;
+  private readonly homePicker = document.getElementById('vehicle-picker')!;
+  private readonly homeActions = document.querySelector<HTMLElement>('#home .drive-actions')!;
+  private readonly homeNav = document.querySelector<HTMLElement>('#home .home-nav')!;
+  private lobbyVehicle?:CarView['spec']['id'];
+  private orbitStart = 0;
   private readonly review = document.getElementById('result-overlay')!;
   private motion?: { leaving:boolean; start:number };
   private stepPending = false;
@@ -45,6 +51,9 @@ export class Showroom {
   private readonly inverse = new THREE.Quaternion();
   private readonly view = new THREE.Quaternion();
   private door?: ReturnType<typeof openDriverDoor>;
+  private panel?: ReturnType<typeof openGaragePanel>;
+  private panelProgress = 0;
+  private panelFrame = 0;
   private readonly camera = new THREE.PerspectiveCamera(30,1,0.1,32);
   private readonly slot = document.getElementById('showroom')!;
   private readonly subject = document.getElementById('result-frame')!;
@@ -106,10 +115,29 @@ export class Showroom {
     this.angle = d ? (d.left >= d.right ? 1 : -1) * (d.rear > d.front ? .89 : Math.PI - .89) : defaultAngle;
     this.zoom = 1;
     this.elevation = defaultElevation;
+    switch (this.preview?.inspect) {
+      case 'cabin': this.angle = -.16; this.elevation = -.25; break;
+      case 'wheels': this.angle = 1.88; this.elevation = .18; break;
+      case 'door': this.angle = 1.06; this.elevation = .26; break;
+      case 'slider': this.angle = -1.89; this.elevation = .23; break;
+      case 'hood': this.angle = 2.78; this.elevation = .58; break;
+      case 'bed': this.angle = 1.86; this.elevation = .24; break;
+    }
+  }
+
+  private rotate(yaw:number, pitch=0): void {
+    const clamp = THREE.MathUtils.clamp;
+    if (this.preview?.inspect === 'cabin') {
+      this.angle = clamp(this.angle+yaw,-1.37,1.19);
+      this.elevation = clamp(this.elevation+pitch,-.84,.44);
+    } else {
+      this.angle += yaw;
+      this.elevation = clamp(this.elevation+pitch,.09,1.14);
+    }
   }
 
   private zoomBy(delta: number): void {
-    this.zoom = THREE.MathUtils.clamp(this.zoom + delta,.75,2.35);
+    this.zoom = THREE.MathUtils.clamp(this.zoom + delta,.75,this.preview?.inspect === 'cabin' ? 1.95 : 2.35);
   }
 
   private controls(slot: HTMLElement): void {
@@ -138,8 +166,8 @@ export class Showroom {
       slot.style.cursor = '';
       const before = distance();
       if (pointers.size === 1) {
-        this.angle += (e.clientX - p.x) * .011;
-        this.elevation = THREE.MathUtils.clamp(this.elevation + (e.clientY - p.y)*.004,.09,1.14);
+        const cabin = this.preview?.inspect === 'cabin';
+        this.rotate((e.clientX-p.x)*(cabin ? .005 : .011),(e.clientY-p.y)*.004);
       }
       p.set(e.clientX,e.clientY);
       if (before > 0 && slot === this.stage) this.zoomBy((distance()-before)*.006);
@@ -166,18 +194,27 @@ export class Showroom {
       if (e.target !== slot) return;
       if (e.key === 'Enter' || e.key === ' ') {
         if (!e.repeat) this.tickle(0);
-      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') this.angle += e.key === 'ArrowLeft' ? -.16 : .16;
-      else if (slot === this.stage && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-        this.zoomBy(e.key === 'ArrowUp' ? .12 : -.12);
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        const yaw = e.key === 'ArrowLeft' ? -.16 : .16;
+        this.rotate(this.preview?.inspect === 'cabin' ? -yaw : yaw);
       }
+      else if (slot === this.stage && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        const delta = e.key === 'ArrowUp' ? .12 : -.12;
+        if (this.preview?.inspect === 'cabin') this.rotate(0,delta);
+        else this.zoomBy(delta);
+      }
+      else if (slot === this.stage && (e.key === '+' || e.key === '=' || e.key === '-')) this.zoomBy(e.key === '-' ? -.12 : .12);
       else if (e.key === 'Home') this.resetCamera();
       else return;
       e.preventDefault();
     });
     slot.addEventListener('garage-camera',e => {
       const [x,y] = (e as CustomEvent<[number,number]>).detail;
-      this.angle += x;
-      this.zoomBy(y);
+      if (this.preview?.inspect === 'cabin') this.rotate(-x,y);
+      else {
+        this.rotate(x);
+        this.zoomBy(y);
+      }
     });
   }
 
@@ -200,7 +237,8 @@ export class Showroom {
   /** 仅在保存时离屏重绘。独立的高清缓冲避免默认画布被浏览器清空或受手机分辨率限制。 */
   capture(renderer: THREE.WebGLRenderer, car: CarView, result?: Result): HTMLCanvasElement {
     const photo = !result;
-    if (!this.model || (photo ? !this.preview || this.motion : this.last !== result) || renderer.getContext().isContextLost()) {
+    if (!this.model || this.lobbyVehicle || this.mountedRevision!==car.modelRevision ||
+        (photo ? !this.preview || this.motion : this.last !== result) || renderer.getContext().isContextLost()) {
       throw Error('Showroom is not ready');
     }
     const aspect = this.camera.aspect;
@@ -266,15 +304,71 @@ export class Showroom {
     // 高俯角时给车头车尾留出空间，竖屏通过放宽视野取景，镜头始终位于墙内。
     const extra = Math.max(0,Math.sin(pitch)-Math.sin(defaultElevation));
     const fit = Math.max((id === 'heavy-truck' ? 8.1 : 7.35) + extra*5, 11.65/aspect);
-    const distance = THREE.MathUtils.clamp(fit/zoom,3.3,7.85);
+    const ceiling = (4.87-focus/scale)/Math.max(.01,Math.sin(pitch));
+    const distance = THREE.MathUtils.clamp(fit/zoom,3.3,Math.min(7.85,ceiling));
     const radius = scale * distance * Math.cos(pitch);
     // 战绩卡用独立的居中机位，不能继承结算页给成绩留出的偏移。
     if (camera.view?.enabled) camera.clearViewOffset();
     camera.aspect = aspect;
+    camera.near = .1;
     camera.fov = THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(Math.PI/12)*fit/(distance*zoom)));
     camera.far = 32*scale;
     camera.position.set(-Math.sin(angle)*radius,focus+scale*distance*Math.sin(pitch),Math.cos(angle)*radius);
     camera.lookAt(0, focus, 0);
+    camera.updateProjectionMatrix();
+  }
+
+  private frameDetail(car:CarView, aspect:number, view:GarageInspection): void {
+    const camera = this.camera;
+    if (camera.view?.enabled) camera.clearViewOffset();
+    camera.aspect = aspect;
+    camera.near = .028;
+    camera.far = 40;
+    if (view === 'cabin') {
+      const eye = car.cockpitEye ?? car.spec.cockpitCameraOffset;
+      camera.position.set(eye.x,eye.y,eye.z).add(this.model!.position);
+      camera.rotation.set(this.elevation,this.angle,0,'YXZ');
+      const fov = 68+Math.max(0,1.54-aspect)*14;
+      camera.fov = Math.min(97,THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(fov*Math.PI/360)/this.zoom)));
+      camera.updateProjectionMatrix();
+      return;
+    }
+    const id = garageModel(car.spec.id);
+    const focus = this.point;
+    let span: number;
+    if (view === 'wheels') {
+      const hub = this.wheels.find(w=>w.hub.name === 'Wheel_FL')?.hub;
+      if (hub) hub.getWorldPosition(focus);
+      else focus.set(-car.spec.wheelTrackHalf,car.spec.wheelRadius,(car.spec.axleCenterZ ?? 0)-car.spec.wheelBaseHalf);
+      span = car.spec.wheelRadius*3.45;
+    } else if (view === 'hood' && id !== 'heavy-truck') {
+      const {nose,pivot,height} = bonnets[id];
+      focus.set(0,height+.233,(nose+pivot)/2);
+      span = 2.37;
+    } else if (view === 'slider') {
+      focus.set(.86,1.015,.75);
+      span = 3.23;
+    } else if (view === 'door') {
+      const {front,rear,x,sill,roof} = jambs[id];
+      focus.set(x-.15,(sill+roof)/2,(front+rear)/2);
+      span = id === 'heavy-truck' ? 3.3 : 2.75;
+    } else if (view === 'bed') {
+      focus.set(0,2.81,.12);
+      span = 10.5;
+    } else {
+      this.frame(camera,car,aspect,this.zoom);
+      return;
+    }
+    // 重点部件在窄屏也保留左右余量。限制轨道半径，避免相机穿出车库外墙。
+    const fit = span*Math.max(.71,1/aspect);
+    const scale = car.spec.chassisSize.length/4.4;
+    const ceiling = (4.87*scale-focus.y)/Math.max(.01,Math.sin(this.elevation));
+    const distance = Math.min(ceiling,scale*5.8,fit/(.79*this.zoom));
+    camera.fov = THREE.MathUtils.radToDeg(2*Math.atan(fit/(2*distance*this.zoom)));
+    const orbit = distance*Math.cos(this.elevation);
+    camera.position.set(-Math.sin(this.angle)*orbit,distance*Math.sin(this.elevation),
+      Math.cos(this.angle)*orbit).add(focus);
+    camera.lookAt(focus);
     camera.updateProjectionMatrix();
   }
 
@@ -309,7 +403,35 @@ export class Showroom {
     cam.updateProjectionMatrix();
   }
 
+  private closePanel(): void {
+    this.panel?.close();
+    this.panel = undefined;
+    this.panelProgress = 0;
+  }
+
+  private inspectPanel(preview:GaragePreview,now:number,still:boolean): void {
+    const part = preview.inspect;
+    if (!part || part === 'cabin' || part === 'wheels') {
+      this.closePanel();
+      return;
+    }
+    if (part !== 'exterior' && this.panel?.kind !== part) {
+      this.closePanel();
+      this.panel = openGaragePanel(this.model!,preview.vehicle,part);
+      this.panelFrame = now;
+    }
+    if (!this.panel) return;
+    const open = part !== 'exterior';
+    const duration = this.panel.kind === 'bed' ? 1280 : this.panel.kind === 'slider' ? 850 : 580;
+    const delta = (now-this.panelFrame)/duration;
+    this.panelFrame = now;
+    this.panelProgress = still ? Number(open) : THREE.MathUtils.clamp(this.panelProgress+(open ? delta : -delta),0,1);
+    if (!open && this.panelProgress === 0) this.closePanel();
+    else this.panel.set(smoothstep(this.panelProgress,0,1));
+  }
+
   private removeModel(): void {
+    this.closePanel();
     this.door?.close();
     this.door = undefined;
     if (this.model) {
@@ -324,6 +446,7 @@ export class Showroom {
 
   reset(): void {
     if (!this.model && !this.covering) return;
+    this.lobbyVehicle = undefined;
     this.covering = false;
     this.review.style.removeProperty('--bay-opacity');
     this.removeModel();
@@ -336,7 +459,7 @@ export class Showroom {
     this.dialog.style.removeProperty('--bay-opacity');
   }
 
-  private mount(car: CarView, environment: THREE.Texture | null, result: Result | null): void {
+  private mount(car: CarView, environment: THREE.Texture | null, result: Result | null, cabin:boolean): void {
     this.removeModel();
     this.last = result ?? undefined;
     this.mountedRevision = car.modelRevision;
@@ -344,7 +467,7 @@ export class Showroom {
       this.bay = garageBay(this.blend.opening);
       this.scene.add(this.bay);
     }
-    car.setCameraPerspective(false);
+    car.setCameraPerspective(cabin,false,cabin);
     // 两个场景溶接时都有驾驶员，骨骼矩阵不能互相覆盖。
     this.model = clone(car.root) as THREE.Group;
     this.model.visible = true;
@@ -437,11 +560,52 @@ export class Showroom {
     return shutter > 0 && road === 0;
   }
 
+  /** 首页只借展台和静态车位。按选车栏右方或下方的可见空间取景。 */
+  renderLobby(renderer:THREE.WebGLRenderer,car:CarView,environment:THREE.Texture|null,reduced:boolean):void {
+    const now = performance.now();
+    if (!this.lobbyVehicle) {
+      this.reset();
+      this.orbitStart = now;
+    }
+    if (this.lobbyVehicle !== car.spec.id || this.mountedRevision !== car.modelRevision) {
+      this.mount(car,environment,null,false);
+      this.lobbyVehicle = car.spec.id;
+      this.preview = this.idle;
+      this.bay!.open(0);
+      this.mechanic!.visible = false;
+      if (this.driver) this.driver.visible = false;
+    }
+    const {width,height,left,top} = renderer.domElement.getBoundingClientRect();
+    if (!width || !height) return;
+    const picker = this.homePicker.getBoundingClientRect();
+    const side = (picker.right-left)/width;
+    const horizontal = side < .71;
+    const upper = (this.homeActions.getBoundingClientRect().bottom-top)/height;
+    const lower = (this.homeNav.getBoundingClientRect().top-top)/height;
+    const cx = horizontal ? .49+side*.5 : .5;
+    const cy = horizontal ? .54 : THREE.MathUtils.clamp((upper+lower)/2,.54,.83);
+    const aspect = width/height;
+    const fit = Math.max(car.spec.id==='heavy-truck' ? 8.1 : 7.35,11.65/aspect);
+    const zoom = horizontal ? Math.min(1.12,fit*aspect*(1-side)*.103)
+      : Math.min(1.12,fit*Math.max(.14,lower-upper)*.18);
+    const still = reduced || this.reduceMotion.matches;
+    const t = still ? 0 : (now-this.orbitStart)*Math.PI/10000;
+    this.frame(this.camera,car,aspect,zoom,2.34+.35*Math.sin(t),.195+.051*Math.cos(t));
+    this.camera.setViewOffset(width,height,width*(.5-cx),height*(.5-cy),width,height);
+    const color = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
+    renderer.setClearColor(0x10191f,1);
+    renderer.clear();
+    this.draw(renderer,null,false);
+    renderer.setClearColor(color,alpha);
+  }
+
   /** 首帧绘制完才开始下车计时并通知音效，避免首次着色器编译耗掉半段动作。 */
   render(renderer: THREE.WebGLRenderer, car: CarView, roadCamera: THREE.Camera, environment: THREE.Texture | null,
     result: Result | null, preview?: GaragePreview, reduced = false, cover?: number): boolean {
     const still = reduced || this.reduceMotion.matches;
     const fromRoad = !this.model;
+    const fromLobby = !!this.lobbyVehicle;
+    this.lobbyVehicle = undefined;
     if (result && fromRoad && !still && cover !== undefined) {
       this.covering = true;
       this.review.style.setProperty('--bay-opacity','0');
@@ -450,15 +614,18 @@ export class Showroom {
       return false;
     }
     const requested = !!preview?.departing;
-    const changed = this.preview?.vehicle !== preview?.vehicle || this.last !== (result ?? undefined);
-    const sameCar = !fromRoad && this.idle?.vehicle === garageModel(car.spec.id);
+    const inspect = preview?.inspect;
+    const cabin = inspect === 'cabin';
+    const viewChanged = this.preview?.inspect !== inspect;
+    const remountCabin = (this.preview?.inspect === 'cabin') !== cabin;
+    const changed = fromLobby || this.preview?.vehicle !== preview?.vehicle || this.last !== (result ?? undefined);
+    const sameCar = !fromRoad && !fromLobby && this.idle?.vehicle === garageModel(car.spec.id);
     // 车漆、车灯和保养进度仅改材质，不必克隆整车和重新定位相机；按需加载或画质替换完成后原地重挂。
     const modelSwapped = this.mountedRevision !== car.modelRevision;
-    if (!this.model || changed || modelSwapped || (!this.aero.length && this.preview?.special !== preview?.special) ||
+    if (!this.model || changed || modelSwapped || remountCabin || (!this.aero.length && this.preview?.special !== preview?.special) ||
         (this.preview?.finish === 'police') !== (preview?.finish === 'police')) {
-      this.mount(car,environment,result);
+      this.mount(car,environment,result,cabin);
       if (changed) {
-        this.resetCamera();
         this.motion = fromRoad && !still ? {leaving:false,start:performance.now()} : undefined;
         this.stepPending = !sameCar && !preview?.job && !still;
         this.entrance = sameCar ? -3000 : performance.now() + (this.motion ? arrivalTime*1000 : 0);
@@ -468,6 +635,7 @@ export class Showroom {
       }
     }
     this.preview = preview;
+    if (changed || viewChanged) this.resetCamera();
     const now = performance.now();
     const person = preview ?? this.idle!;
     const overlay = preview ? this.dialog : this.review;
@@ -478,7 +646,7 @@ export class Showroom {
       this.motion = {leaving:true,start:now};
       this.stepPending = false;
       this.cue('depart');
-    } else if (person.job || still) {
+    } else if (person.job || still || inspect) {
       if (!leaving) this.motion = undefined;
       this.entrance = -3000;
       this.stepPending = false;
@@ -498,18 +666,20 @@ export class Showroom {
     this.bay!.open(motion?.shutter ?? 0);
     const seated = !!motion?.seated;
     if (this.driver) this.driver.visible = seated;
-    this.mechanic!.visible = !seated;
-    this.ready = !person.job && !requested && (still || age >= doorDuration);
+    this.mechanic!.visible = !seated && !inspect;
+    this.ready = !person.job && !requested && !inspect && (still || age >= doorDuration);
     const disabled = !this.ready || !preview;
     if (this.poke.disabled !== disabled) this.poke.disabled = disabled;
-    if (seated || person.job || still || age >= doorDuration) {
+    if (!inspect && this.panel) this.closePanel();
+    if (inspect || seated || person.job || still || age >= doorDuration) {
       this.door?.close();
       this.door = undefined;
     } else if (car.currentMode === 'glb') {
       this.door ??= openDriverDoor(this.model!,person.vehicle);
       this.door?.update(age);
     }
-    if (!seated) this.mechanic!.update(person,car.spec,now,age,still,
+    if (inspect && car.currentMode === 'glb') this.inspectPanel(person,now,still);
+    if (!seated && !inspect) this.mechanic!.update(person,car.spec,now,age,still,
       leaving ? 'Board' : this.door ? 'Exit' : undefined);
     const expand = motion?.expand ?? 0;
     if (motion) overlay.style.setProperty('--bay-opacity', String(1-smoothstep(expand,0,.76)));
@@ -532,6 +702,7 @@ export class Showroom {
       const w = lerp(width,target?.width ?? width,framing);
       const h = lerp(height,target?.height ?? height,framing);
       if (motion) this.trackCar(car,w/h,roadCamera,motion.chase,leaving ? smoothstep(time,0,.57) : 0);
+      else if (inspect) this.frameDetail(car,w/h,inspect);
       else this.frame(this.camera,car,w/h,this.zoom);
       if (target && framing) {
         this.camera.setViewOffset(w,h,(rect.left-target.left)*framing,(rect.top-target.top)*framing,width,height);
@@ -542,7 +713,7 @@ export class Showroom {
       if (result) this.pins(result,car,!!motion);
     }
     renderer.setClearColor(prev,alpha);
-    if (changed && !sameCar && !still && !person.job && !leaving) {
+    if (changed && !sameCar && !still && !person.job && !leaving && !inspect) {
       this.entrance = performance.now();
       if (this.motion) {
         this.motion.start = this.entrance;

@@ -84,7 +84,7 @@ export class BlenderCockpit {
 
   setVisible(visible: boolean, feed?: THREE.Material): void {
     this.root.visible = visible;
-    if (visible && feed) this.mirrors.material = feed;
+    this.mirrors.material = visible && feed ? feed : this.originalMirror;
   }
 
   update(prev: VehiclePose, curr: VehiclePose, alpha: number, meters: number): void {

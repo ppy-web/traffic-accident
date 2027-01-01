@@ -1,12 +1,8 @@
 import { MathUtils, type Object3D, type Vector3 } from 'three';
+import { su7AeroStage } from '../../../app/DriverControls';
+export { su7AeroStage };
 
 export const SU7_AERO_NODES = ['Spoiler', 'AeroFront', 'AeroRear'] as const;
-
-// 2026 款 P1 / P2 / P3。车库手动展开和高速制动都到 P3。
-export function su7AeroStage(speed: number, braking: boolean, raised: boolean): 0 | 1 | 2 | 3 {
-  if (raised || speed >= 140 || (braking && speed >= 70)) return 3;
-  return speed >= 100 ? 2 : speed >= 70 ? 1 : 0;
-}
 
 /** 翼板和两组连杆在 GLB 中都以收起时的铰点为原点，单位为米。 */
 export class Su7Spoiler {

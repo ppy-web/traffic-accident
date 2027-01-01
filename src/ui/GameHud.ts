@@ -2,7 +2,7 @@ import { nextExit, PLAYER_VEHICLES, WRONG_WAY_LIMIT_METERS, type AppCommands, ty
 import type { I18n } from '../platform/i18n/I18n';
 import { JudgeHud } from './JudgeHud';
 import { RollingNumber } from './RollingNumber';
-import { su7AeroStage } from '../render/views/vehicles/Su7Spoiler';
+import { su7AeroStage } from '../app/DriverControls';
 import { GarageScreen } from './GarageScreen';
 import { drivingProfile, garageModel, vehicleAssets, type GarageModel } from '../app/Garage';
 import type { DailyProgress } from '../platform/storage/DailyStore';
@@ -31,6 +31,7 @@ export class GameHud {
   private readonly settingWarning = element('setting-warning') as HTMLInputElement;
   private readonly settingDistance = element('setting-distance') as HTMLInputElement;
   private readonly settingLane = element('setting-lane') as HTMLInputElement;
+  private readonly settingGarageHome = element('setting-garage-home') as HTMLInputElement;
   private readonly settingReducedMotion = element('setting-reduced-motion') as HTMLInputElement;
   private readonly settingBgm = element('setting-bgm') as HTMLInputElement;
   private readonly settingItemSfx = element('setting-item-sfx') as HTMLInputElement;
@@ -104,6 +105,9 @@ export class GameHud {
   private readonly score = new RollingNumber();
   private readonly powerLabel = element('power-label');
   private readonly powerTicks = element('power-ticks');
+  private readonly loadArc = element('axle-load');
+  private readonly frontArc = element('load-front');
+  private readonly rearArc = element('load-rear');
   private readonly notices = ['driving-alert','hazard-warning','hazard-warning-secondary','police-wanted',
     'pursuit-notice','ramp-notice','item-picked','arcade-toast','slowmo-state','mission-badge','etc-pass'].map(id => element(id));
   private lastCountdownCheck = 0;
@@ -155,6 +159,7 @@ export class GameHud {
       ['setting-warning', 'warning'],
       ['setting-distance', 'distanceHint'],
       ['setting-lane', 'laneAssist'],
+      ['setting-garage-home', 'garageHome'],
       ['setting-reduced-motion', 'reducedMotion'],
       ['setting-bgm', 'bgm'],
       ['setting-item-sfx', 'itemSfx'],
@@ -457,6 +462,8 @@ export class GameHud {
     if (this.settingWarning.checked !== snap.warning) this.settingWarning.checked = snap.warning;
     if (this.settingDistance.checked !== snap.distanceHint) this.settingDistance.checked = snap.distanceHint;
     if (this.settingLane.checked !== snap.laneAssist) this.settingLane.checked = snap.laneAssist;
+    if (this.settingGarageHome.checked !== snap.garageHome) this.settingGarageHome.checked = snap.garageHome;
+    this.home.classList.toggle('studio',snap.garageHome);
     if (this.settingReducedMotion.checked !== snap.reducedMotion) this.settingReducedMotion.checked = snap.reducedMotion;
     document.documentElement.classList.toggle('reduced-motion', snap.reducedMotion);
     if (this.settingBgm.checked !== snap.bgm) this.settingBgm.checked = snap.bgm;
@@ -681,8 +688,19 @@ export class GameHud {
       : truck ? (PLAYER_VEHICLES[snap.vehicle].massKg/1000).toFixed(1)+' t' : '';
     update(this.powerLabel,power);
     this.powerLabel.hidden = !power;
-    this.powerTicks.style.display = truck || stage !== null ? '' : 'none';
-    this.powerTicks.style.strokeDasharray = ['0 100','18 100','18 5 18 100','18 5 18 5 18 100'][stage ?? 3]!;
+    this.powerTicks.style.display = stage !== null ? '' : 'none';
+    this.powerTicks.style.strokeDasharray = ['0 100','18 100','18 5 18 100','18 5 18 5 18 100'][stage ?? 0]!;
+    this.loadArc.style.display = truck && snap.axleLoad ? '' : 'none';
+    if (truck && snap.axleLoad) {
+      this.frontArc.style.strokeDasharray = snap.axleLoad.front+' 101';
+      this.rearArc.style.strokeDasharray = snap.axleLoad.rear+' 101';
+      const detail = this.i18n.t('hudAxles',snap.axleLoad);
+      this.powerLabel.title = detail;
+      this.powerLabel.setAttribute('aria-label',power+' · '+detail);
+    } else if (this.powerLabel.title) {
+      this.powerLabel.removeAttribute('title');
+      this.powerLabel.removeAttribute('aria-label');
+    }
     this.powerLabel.classList.toggle('boosting',!!snap.boost);
     if (this.speedArc) {
       const maxSpd = Math.max(165, PLAYER_VEHICLES[snap.vehicle].maxSpeedKmh);
