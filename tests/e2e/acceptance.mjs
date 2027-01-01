@@ -179,7 +179,7 @@ try {
         await see('#btn-start');
         report.loadMs=await page.evaluate(()=>Math.round(performance.now()));
         assert.deepEqual(await page.evaluate(()=>[typeof window.__M0_DEBUG__,typeof window.prepareDrive]),['undefined','undefined']);
-        assert.match((await el('#home h1').textContent()),/高速判官.*Highway Judge/);
+        assert.match((await el('#home h1').textContent()),/高速判官\s+Highway Judge/);
         await click('#btn-lang');
         assert.match(await value('#btn-start'),/Start driving/i);
         await screenshot('home');
@@ -272,7 +272,8 @@ try {
         report.audio=await page.evaluate(()=>window.audioCheck);
         assert(report.audio.peak>0.001 && report.audio.buffers>=8 && report.audio.oscillators>=7);
         assert.equal(report.audio.musicLoops,1);
-        assert(Math.abs(report.audio.loopSeconds - 96) < 0.03);
+        // 当前 redline.mp3 的时长见 public/licenses/ASSETS.md，解码器会裁掉 MP3 填充。
+        assert(Math.abs(report.audio.loopSeconds - 132.74) < 0.08, String(report.audio.loopSeconds));
         assert(resources.has('/assets/audio/redline.mp3'));
         assert(resources.has('/assets/audio/crash.mp3'));
         assert.equal(original.recent.length,1);
@@ -348,11 +349,14 @@ try {
         assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('cd_assists_v1')).slowMode),'off');
         const model = mobile ? 'player-sedan-mobile' : 'player-sedan-draco';
         assert(resources.has('/assets/models/'+model+'.glb'));
-        assert(resources.has('/assets/models/traffic-sedan.glb'));
+        assert(!resources.has('/assets/models/traffic-sedan.glb'));
         assert([...resources].some(path=>path.endsWith('.wasm')));
         assert(resources.has('/locales/zh-CN.json') && resources.has('/locales/en.json'));
       }
-      for (const texture of ['asphalt','asphalt-normal','day-sky','country-light','embankment','roadside-trees']) {
+      for (const texture of ['day-sky','embankment','roadside-trees-2']) {
+        assert(!resources.has('/assets/textures/'+texture+'.webp'),texture);
+      }
+      for (const texture of ['country-light','roadside-trees','asphalt','asphalt-normal']) {
         assert(resources.has('/assets/textures/'+texture+'.webp'),texture);
       }
       assert.deepEqual(offsite,[]);

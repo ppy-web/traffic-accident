@@ -170,7 +170,7 @@ async function verifyGarageFlow() {
   await click('[data-vehicle="su7"]');
   await click('[data-vehicle="sedan-v1"]');
   assert.equal((await snap()).vehicle,'police');
-  assert.equal(await page.innerText('[data-vehicle="sedan-v1"]'),'轩逸经典 · 警用');
+  assert.equal(await page.innerText('[data-vehicle="sedan-v1"] > span:first-of-type'),'轩逸经典 · 警用');
   await page.reload({waitUntil:'commit'});
   await page.locator('#btn-start').waitFor();
   assert.equal((await snap()).vehicle,'police');
@@ -204,7 +204,7 @@ async function verifyGarageFlow() {
   await click('[data-paint="original"]');
   await frame();
   const initial = await view();
-  assert.ok(initial.elevation > .35);
+  assert.ok(Math.abs(initial.elevation - 3.2*Math.PI/180) < 1e-5, '车库初始仰角为 3.2°');
   const drag = async (selector,dx,dy) => {
     const box = await page.locator(selector).boundingBox();
     const x = box.x + box.width/2, y = box.y + box.height/2;
@@ -424,7 +424,10 @@ async function verifyGarageFlow() {
         '#garage-special','#garage-paint','[data-paint="police"]','#garage-back','#garage-cars [aria-pressed=true]',
         '#garage-repair','#garage-wash','#garage-wear','#garage-dirt','#garage-poke'];
       return selectors.filter(sel => {
-        const b = document.querySelector(sel).getBoundingClientRect();
+        const element = document.querySelector(sel);
+        // 车库窄屏布局将页码位置让给检查按钮。
+        if (sel==='#garage-index' && innerWidth<=540) return getComputedStyle(element).display!=='none';
+        const b = element.getBoundingClientRect();
         return b.left < -1 || b.right > innerWidth + 1 || b.bottom > innerHeight+1 || b.top < -1 || b.height < 1;
       });
     });

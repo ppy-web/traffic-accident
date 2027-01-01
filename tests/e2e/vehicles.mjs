@@ -67,7 +67,7 @@ try {
   await page.goto(server.resolvedUrls.local[0] + '?seed=7&mode=arcade');
   await visible('#btn-start');
   assert.equal(await page.locator('[data-vehicle]').count(), 4);
-  assert.equal(await text('[data-vehicle=sedan-v1]'), '轩逸经典');
+  assert.equal(await text('[data-vehicle=sedan-v1] > span:first-of-type'), '轩逸经典');
   await click('[data-vehicle=sedan-v1]');
   await page.reload();
   await visible('[data-vehicle=sedan-v1][aria-pressed=true]');
@@ -205,7 +205,7 @@ try {
   await click('#result-overlay [data-language]');
   await rank('Reverse Record');
   await home();
-  assert.equal(await text('[data-vehicle=sedan-v1]'), 'Sylphy Classic');
+  assert.equal(await text('[data-vehicle=sedan-v1] > span:first-of-type'), 'Sylphy Classic');
   await click('#home [data-panel=records]');
   const history = await text('#records-list');
   for (const name of ['Reverse Record', 'Shift Change', 'Massage Included', 'Cleared for Takeoff']) {
