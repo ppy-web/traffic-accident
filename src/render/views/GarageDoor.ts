@@ -169,6 +169,11 @@ function panelCut(id:GarageModel, kind:GaragePanel) {
 export function openGaragePanel(model:THREE.Group, id:GarageModel, kind:GaragePanel, manual=true) {
   if (!vehicleAssets[id].panels.includes(kind)) return;
   const {pivot,names,planes} = panelCut(id,kind);
+  // 两款轿车从真实分缝导出了机盖，铰链落在后缘两角，车标随盖板一起动。
+  // 旧版缓存模型与 MPV 仍可用截面裁切。
+  const molded = kind === 'hood' && model.getObjectByName('HoodPanel') instanceof THREE.Mesh;
+  const lifted: THREE.Mesh[] = [];
+  if (molded) pivot.z = id === 'su7' ? -.943 : -1.109;
   const hinge = new THREE.Group();
   hinge.name = kind === 'door' ? 'DriverDoor' : 'Garage_'+kind;
   hinge.position.copy(pivot).sub(model.position);
@@ -177,7 +182,17 @@ export function openGaragePanel(model:THREE.Group, id:GarageModel, kind:GaragePa
   model.updateMatrixWorld(true);
   model.traverseVisible(mesh => {
     if (!(mesh instanceof THREE.Mesh) || !(mesh.material instanceof THREE.Material) ||
-        !names.test(mesh.name)) return;
+        !(molded ? /^(HoodPanel|HoodBadge)$/.test(mesh.name) : names.test(mesh.name))) return;
+    if (molded) {
+      lifted.push(mesh);
+      mesh.visible = false;
+      const panel = new THREE.Mesh(mesh.geometry,mesh.material);
+      panel.applyMatrix4(mesh.matrixWorld);
+      panel.position.sub(pivot);
+      if (backing && mesh.name === 'HoodPanel') panel.add(new THREE.Mesh(mesh.geometry,backing));
+      hinge.add(panel);
+      return;
+    }
     const geometry = mesh.geometry;
     let variants = cache.get(geometry);
     if (!variants) cache.set(geometry,variants = new Map());
@@ -218,6 +233,7 @@ export function openGaragePanel(model:THREE.Group, id:GarageModel, kind:GaragePa
       details?.dispose();
       backing?.dispose();
       model.remove(hinge);
+      for (const mesh of lifted) mesh.visible = true;
       for (const [mesh,geometry] of originals) mesh.geometry = geometry;
     },
   };

@@ -102,7 +102,7 @@ def patch(part, pts, faces, tint=None, normal=None, uv=None):
     for v in pts:
         verts.append((V(v)-base)*.001)
     for f in faces:
-        if part == "Coachwork" and len(f) == 4:
+        if part in ("Coachwork", "HoodPanel") and len(f) == 4:
             # Tapered lofts converge at the deck corners and A/C pillars.
             # Collapse the repeated tip before Blender triangulates the quad.
             f = tuple(j for i, j in enumerate(f)
@@ -238,6 +238,8 @@ def bake():
         mesh.from_pydata(verts, [], faces)
         mesh.polygons.foreach_set("use_smooth", [True]*len(faces))
         key = "Rim" if name.startswith(("Wheel_", "BrakePad_")) else name
+        if name == "HoodPanel":
+            key = "Coachwork"
         tinted = key in ("Chrome","Moulding","Trim","Rim","Ruby","Optics","Steering_Wheel")
         if tinted:
             attr = mesh.color_attributes.new(name="Tint", type="BYTE_COLOR", domain="POINT")

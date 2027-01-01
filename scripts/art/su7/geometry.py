@@ -133,6 +133,10 @@ def mesh(name, m, verts, faces, smooth=True):
     obj = link(name, geo)
     geo.materials.append(m)
     role = wheel_label or roles[m]
+    if name == "Bonnet":
+        role = "HoodPanel"
+    elif name.startswith(("Hood emblem  /", "Mi  /  black inlay")):
+        role = "HoodBadge"
     parts[role].append(obj)
     return obj
 

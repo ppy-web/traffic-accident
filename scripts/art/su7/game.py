@@ -51,6 +51,7 @@ def export_glb(directory):
         else:
             origin = ORIGINS.get(name,Vector())
             instances = {name:origin}
+        kind = {"HoodPanel":"Coachwork", "HoodBadge":"Chrome"}.get(kind, kind)
         data = batch(name, objects, origin, graph)
         if kind not in materials:
             metallic, rough = {

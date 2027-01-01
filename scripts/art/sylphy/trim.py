@@ -1,7 +1,7 @@
 """Closure shut lines, door furniture, wing mirrors and wipers."""
 from math import cos, pi, sin, sqrt
 
-from .body import ARCHES, HANDLES, START, COWL, belt, bumper, cap, deck, deck_fraction, side
+from .body import ARCHES, HANDLES, START, COWL, belt, bumper, cap, deck, bonnet_edge, side
 from .canopy import flank, span, top
 from .mesh import (V, BLACK, DARK, LOW, n, grid, fan, line, box, patch, sample, path, strip)
 
@@ -33,11 +33,8 @@ def seams(s):
         line("Moulding", pts+[side(s, y, z, 2) for y, z in path(points, n(4, 2))],
              1.65, "575859", steps=n(4, 3))
     pts = [cap(s, False, 975, t)+V((0, 0, 1.7)) for t in sample(0, 1, n(10, 4))]
-    f = deck_fraction(False, 975)
-    pts += [deck(s, y, f+(.943-f)*(y-START)/640)+V((0, 0, 1.2))
-            for y in sample(START, 1120, n(20, 9))[1:]]
-    pts.extend(deck(s, y, t)+V((0, 0, 1.5))
-               for y, t in [(1137, .941), (1148, .929), (1158, .903), (COWL, .899)])
+    pts += [deck(s, y, bonnet_edge(y))+V((0, 0, 1.2))
+            for y in sample(START, 1120, n(20, 9))[1:]+[1137, 1148, 1158, COWL]]
     line("Moulding", pts, 2.1, "393B40", steps=n(4, 3))
     if s < 0:
         # Rounded rectangular flap on the passenger side.

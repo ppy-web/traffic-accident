@@ -270,13 +270,14 @@ def bumper(s, back, u, z, off=0):
 
 
 def bonnet_ribs(t, k):
-    # A pair of creases rises from each side of the V and fans out to
-    # the base of the screen. The flat centre dips between them.
-    root = .292+.112*k
-    crest = .607+.236*k
-    return (5*fade(root-.095, root, t)*fade(root+.154, root, t)
-            +9*fade(crest-.178, crest, t)*fade(crest+.21, crest, t)
-            +5*fade(crest-.22, crest, t)*fade(1, .91, t))*fade(1, .59, k)
+    # V grille to the A posts. The centre is a broad crown, with a soft
+    # inner fold and a tighter outer break flowing into each fender.
+    inner = .323+.148*k
+    ridge = .526+.285*k-.033*k*k
+    crown = 4.6*(1-t*t)**2
+    flute = 2.9*fade(inner-.14, inner, t)*fade(inner+.065, inner, t)
+    shoulder = 9.8*fade(ridge-.073, ridge+.035, t)*fade(1, ridge+.068, t)
+    return (crown-flute+shoulder)*fade(1, .64, k)
 
 
 def deck(s, y, t):
@@ -312,15 +313,27 @@ def cap(s, back, u, k):
         v.z += (26*fade(0, .18, k)*fade(1, .18, k)+4*sin(pi*k))*fade(STERN, 620, u)
     else:
         rib = bonnet_ribs(f, .4)
-        slope = (deck(s, join+5, f).z-b.z)/5
+        # Interpolate the base pressing only. The same continuous rib field
+        # spans cap and deck, so its derivative must not be counted twice.
+        next_rib = bonnet_ribs(f, .4+.6*5/(COWL-START))
+        slope = ((deck(s, join+5, f).z-next_rib)-(b.z-rib))/5
         v.z += (b.z-rib-a.z-slope*(b.y-a.y))*k*(1-k)
         v.z += bonnet_ribs(f, .4*k)*fade(0, .66, k)-rib*k
     return v
 
 
+def bonnet_edge(y):
+    start = deck_fraction(False, 975)
+    if y <= 1120:
+        return start+(.943-start)*(y-START)/640
+    return interp([(1120, .943), (1137, .941), (1148, .929), (1158, .903), (COWL, .899)], y)
+
+
 def end_panel(s, back):
     end, join = (STERN, END) if back else (BOW, START)
     us = sample(0, end, n(46, 24))
+    if not back:
+        us = sorted(set(us+[975]))
     rows = []
     for u in us:
         z0, z1 = skirt(back, u), rail(back, u)
@@ -343,8 +356,20 @@ def end_panel(s, back):
     top_rows = [[cap(s, back, u, k) for u in us] for k in sample(0, 1, n(9, 4))]
     fs = [deck_fraction(back, u) for u in us]
     ys = sample(join, SHELF if back else COWL, n(6, 3) if back else n(23, 11))
-    top_rows += [[deck(s, y, f) for f in fs] for y in ys[1:]]
-    grid("Coachwork", top_rows, (0, 0, 1))
+    if back:
+        top_rows += [[deck(s, y, f) for f in fs] for y in ys[1:]]
+        grid("Coachwork", top_rows, (0, 0, 1))
+    else:
+        # Split at the actual curved shut line, sharing its samples with the
+        # stationary fender. The garage can hinge the full pressing as-is.
+        cut = us.index(975)
+        f0 = fs[cut]
+        for y in sorted(set(ys[1:]+[1120, 1137, 1148, 1158])):
+            seam = bonnet_edge(y)
+            top_rows.append([deck(s, y, f*seam/f0 if f <= f0 else
+                                  seam+(f-f0)*(1-seam)/(1-f0)) for f in fs])
+        grid("HoodPanel", [row[:cut+1] for row in top_rows], (0, 0, 1))
+        grid("Coachwork", [row[cut:] for row in top_rows], (0, 0, 1))
     edge = [r[0] for r in rows]
     lip = [V((pt.x*.995, pt.y+(7 if not back else -7), pt.z-11)) for pt in edge]
     grid("Moulding", [edge, lip], (s*.45, 1 if back else -1, 0), DARK)

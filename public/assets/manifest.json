@@ -63,7 +63,7 @@
       "critical": false,
       "fallback": "procedural-sedan",
       "licenseId": "project-internal",
-      "bytes": 346932
+      "bytes": 350596
     },
     {
       "id": "player-sedan-mobile",
@@ -73,7 +73,7 @@
       "critical": false,
       "fallback": "procedural-sedan",
       "licenseId": "project-internal",
-      "bytes": 150792
+      "bytes": 153280
     },
     {
       "id": "player-su7",
@@ -82,7 +82,7 @@
       "group": "firstDrive",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 255032
+      "bytes": 260688
     },
     {
       "id": "player-su7-cockpit",
@@ -100,7 +100,7 @@
       "group": "firstDrive",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 140708
+      "bytes": 145104
     },
     {
       "id": "player-v800",

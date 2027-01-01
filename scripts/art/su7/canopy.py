@@ -80,11 +80,13 @@ def bonnet(p,q,s):
     h = line_z(u)+(h_edge-line_z(xx))*q**3
     edge0 = line_z(u0)+(b.section(p0,14)[2]-line_z(x0))*q**3
     h += (h0-edge0)*(1-t)**2
-    # Pair of die-formed bonnet spines and outward-facing light channels.
-    y = .57+.213*ramp(61,305,u)
-    rise = 8.8*bell(q,y,.124)-1.85*bell(q,.94,.074)
-    rise -= q**5*(8.8*bell(1,y,.124)-1.85*bell(1,.94,.074))
-    h += rise*ramp(0,.27,t)*ramp(1,.82,t)
+    # Track the stamp in plan view. A short, sharp inside fillet blends into
+    # the wide shoulder. Both the crown and the outer shut line stay fixed.
+    ridge = 72 + .21*(u-80) + 6*ramp(200,284,u)
+    d = w-ridge
+    shoulder = 3.55*ramp(-7,14,d)*ramp(62,12,d)
+    flute = .85*bell(d,-6,10) + .48*bell(d,42,16)
+    h += (shoulder-flute)*ramp(0,.23,t)*ramp(1,.69,t)*ramp(1,.87,q)
     # Close exactly against the curved glass, including the corner tangents.
     corner = roof(p1,q,1)
     end_x = mix(286,p1,shape)
@@ -96,6 +98,11 @@ def hood(s):
     g.group = "02  /  Bonnet and deck"
     ps = [p for p in b.P_ROWS if A<=p<=C]
     qs = [b.section(p,14)[1]/b.section(A,14)[1] for p in b.P_ROWS if p<=A]
+    # Resolve the narrow inner fillet where it crosses the longitudinal rows.
+    for q in sequence(.44,.82,lod(25,17,10)):
+        if min(abs(q-v) for v in qs) > lod(.005,.009,.014):
+            qs.append(q)
+    qs.sort()
     patch("Bonnet",paint,ps,qs,lambda p,q:bonnet(p,q,s),s<0)
     lip = [b.sill(p,s) for p in b.P_ROWS if p<=354]
     tube("Hood opening",inset,lip,lod(.46,.52,.64),lod(7,4,3))
