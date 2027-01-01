@@ -120,8 +120,9 @@ export class CollisionEffects {
       break;
     }
 
-    if (!originPos && state.lastSmash) {
-      const t = state.simTime - state.lastSmash.at;
+    // 重卡的单向撞击也会记入碰撞日志，优先使用这次撞飞的强度和材质。
+    if (state.lastSmash && (!originPos || (this.hit?.kind === 'traffic' && state.lastSmash.at >= seedTime))) {
+      const t = state.simTime - state.lastSmash.at + tail;
       if (t >= 0 && t <= 1.45) {
         this.age = t;
         this.smashBurst = true;

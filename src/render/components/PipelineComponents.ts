@@ -13,6 +13,8 @@ import type { VehiclePose } from '../../core/types';
 import type { DriveSession } from '../../app/DriveSession';
 import { setNeutralGrading } from '../effects/ColorGrading';
 import { CollisionEffects } from '../effects/CollisionEffects';
+import { WreckTrail } from '../effects/WreckTrail';
+import { damageLoad } from '../../core/model';
 import { SpeedFx } from '../effects/SpeedFx';
 import { Showroom } from '../views/Showroom';
 import { exitCoast } from '../views/ExitRamp';
@@ -171,6 +173,7 @@ export class PresenterComponent extends Component {
   private readonly weatherFx = new WeatherFx();
   private readonly lights = new NightLights();
   private readonly effects = new CollisionEffects();
+  private readonly wreckTrail = new WreckTrail();
   private readonly speedFx = new SpeedFx();
 
   constructor(ctx: PipelineContext) {
@@ -195,7 +198,7 @@ export class PresenterComponent extends Component {
           !mesh.instanceColor) mesh.setColorAt(0,new THREE.Color());
     }
     this.weatherFx.rain.layers.set(3);
-    scene.add(this.weatherFx.rain, this.weatherFx.spray, this.lights.root, this.combat.root, this.guides, this.effects.root, this.speedFx.streaks);
+    scene.add(this.weatherFx.rain, this.weatherFx.spray, this.lights.root, this.combat.root, this.guides, this.effects.root, this.wreckTrail.root, this.speedFx.streaks);
   }
 
   update(dt: number): void {
@@ -258,8 +261,13 @@ export class PresenterComponent extends Component {
     let condition = preview ? screen.fleet[preview.vehicle] ?? this.pristine
       : this.ctx.session.roadAppearance(state, this.appearance);
     if (job && job.kind !== 'paint') condition = serviceCar(condition, job.kind, progress, this.appearance);
-    car.syncDamage(condition.damage, condition.dirt, preview ? condition.damage.front : state.damage.front);
     const showroom = !!preview || lobby || inResultGarage(screen);
+    const driving = !showroom && !screen.home;
+    const flutter = driving && !screen.reducedMotion && damageLoad(condition.damage)>52
+      ? Math.min(1,pose.speedKmh/86)*(.68*Math.sin(state.simTime*24)+.32*Math.sin(state.simTime*39)) : 0;
+    car.syncDamage(condition.damage, condition.dirt, preview ? condition.damage : state.damage, flutter);
+    this.wreckTrail.update(state,condition.damage,car.spec,car.root,driving && !this.ctx.cameraRig.inside,
+      screen.reducedMotion,!this.ctx.quality.preset.shadowsEnabled);
     const roadVisible = !showroom || !this.ctx.showroomOpaque || !!preview?.departing;
     this.ctx.carView.root.visible = this.ctx.roadView.root.visible = this.ctx.trafficView.root.visible = roadVisible;
     this.effects.count = this.ctx.quality.preset.shadowsEnabled ? 54 : 26;
@@ -417,7 +425,8 @@ export class PresenterComponent extends Component {
       screen.activeIncidents.length !== state.activeIncidents.length ||
       this.ctx.uiStore.snapshot.incident?.id !== state.incident?.id ||
       this.ctx.uiStore.snapshot.arcade.popup?.id !== state.arcade.popup?.id ||
-      this.ctx.uiStore.snapshot.damagePct !== Math.round(state.damagePct);
+      screen.damagePct !== Math.round(state.damagePct) ||
+      (state.damagePct >= 100 && damageLoad(screen.damageZones) !== damageLoad(state.damage));
 
     if (shouldPushHud) {
       if (this.hudTimer >= 0.1) this.hudTimer = 0;

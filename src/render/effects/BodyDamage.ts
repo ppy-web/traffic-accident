@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { paintReflections } from './PaintReflections';
 import { SeededRandom } from '../../core/rng/SeededRandom';
-import type { Damage } from '../../core/model';
+import { ARCADE_DAMAGE_LIMIT, damageLoad, type Damage } from '../../core/model';
 
 let grain: THREE.DataTexture | undefined;
 /** 128² 循环皮纹。RG 存微法线，B 存粗糙度，A 的独立随机样本供近景金属漆共用。 */
@@ -43,7 +43,7 @@ export function surfaceGrain(): THREE.DataTexture {
   return grain;
 }
 
-/** 按车身坐标投影漆面磨痕，玻璃裂纹与浅凹陷。原始顶点及碰撞体保持不变。 */
+/** 分区压溃、漆面撕裂与玻璃裂纹。几何和纹理都在未变形的车身坐标上求值。 */
 export class BodyDamage {
   readonly cover = {value:0};
   readonly origin = {value:0};
@@ -58,14 +58,17 @@ export class BodyDamage {
   private readonly mud = mudTexture();
   private readonly bodyScale = new THREE.Vector3(1, 1, 1);
   private readonly wear = new THREE.Vector4(0,0,0,0);
+  private readonly wreck = new THREE.Vector2(); // 结构损伤、随车速抖动的松动量
   private readonly marks = damageTexture(false);
   private readonly cracks = damageTexture(true);
   private readonly windshield = new THREE.Mesh(new THREE.PlaneGeometry(0.66,0.43),
     new THREE.MeshBasicMaterial({ transparent: true, map: this.cracks, depthWrite: false }));
+  private readonly edgeCrack = new THREE.Mesh(this.windshield.geometry,this.windshield.material.clone());
   private cracked = false;
 
   constructor(root: THREE.Group,private readonly trees?: THREE.Texture) {
     this.windshield.visible = false;
+    this.windshield.add(this.edgeCrack);
     root.add(this.windshield);
   }
 
@@ -107,10 +110,11 @@ export class BodyDamage {
       // HOWO 的原色在材质上，顶点色只存接触阴影。换漆后依然保留压筋的明暗。
       const shadedPaint = tintable && root.name === 'HEAVY-TRUCK';
       const shiny = !!this.trees && (glass || paint);
-      const key = 'body-wear-v4-'+Number(shiny)+'-'+Number(paint)+'-'+Number(tintable)+'-'+Number(tintAll)+'-'+Number(shadedPaint);
+      const key = 'body-wear-v5-'+Number(shiny)+'-'+Number(paint)+'-'+Number(tintable)+'-'+Number(tintAll)+'-'+Number(shadedPaint);
       mat.customProgramCacheKey = () => key;
       mat.onBeforeCompile = shader => {
         shader.uniforms.wear = { value: this.wear };
+        shader.uniforms.wreck = { value: this.wreck };
         if (tintable) {
           shader.uniforms.garagePaint = accentTintable ? this.accentFinish : this.finish;
           shader.uniforms.oldPaint = accentTintable ? this.previousAccent : this.previous;
@@ -126,6 +130,7 @@ export class BodyDamage {
         shader.uniforms.groundOffset = { value:ground };
         shader.vertexShader = `
           uniform vec4 wear;
+          uniform vec2 wreck;
           uniform mat4 toCar;
           uniform mat3 fromCar;
           uniform vec3 bodyScale;
@@ -137,17 +142,33 @@ export class BodyDamage {
           vec3 p = bodyPoint;
           float endWear = p.z < 0. ? wear.x : wear.y;
           float sideWear = p.x < 0. ? wear.z : wear.w;
-          float fold = .86+.11*sin(p.x*18.)+.1*cos(19.*p.z+14.*p.y);
-          float crown = smoothstep(1.23,2.12,abs(p.z))*(1.-smoothstep(.53,.89,abs(p.x)));
-          vec3 dent = vec3(-sign(p.x) * sideWear * smoothstep(.52,.93,abs(p.x)) *
-            (1. - smoothstep(.65,1.8,abs(p.z))) * .115,
-            .062*crown*endWear*smoothstep(.08,.31,p.y),
-            -sign(p.z) * endWear * smoothstep(1.32,2.25,abs(p.z)) * .22) * fold;
-          transformed += fromCar * dent;
+          float az = abs(p.z), ax = abs(p.x);
+          float end = smoothstep(.96,2.26,az)*endWear;
+          float flank = smoothstep(.46,.92,ax)*(1.-smoothstep(.87,1.99,az))*sideWear;
+          float crease = sin(17.*az+3.2*p.x+2.*p.y);
+          float buckle = .88+.13*crease+.09*cos(13.*p.x+9.*p.y);
+          float deck = smoothstep(.02,.31,p.y)*(1.-smoothstep(.65,1.25,p.y));
+          float sill = 1.-smoothstep(-.24,.12,p.y);
+          float fold = smoothstep(1.04,1.68,az)*(1.-smoothstep(1.8,2.24,az));
+          float crushed = endWear*endWear*(.25+.75*wreck.x);
+          // 车头向内溃缩，机盖沿两道斜折线隆起，下沿扯开下垂。车尾同向收短。
+          vec3 dent = vec3(0.);
+          dent.z = -sign(p.z)*end*(.135+.18*endWear+.265*wreck.x)*buckle;
+          dent.y = fold*deck*crushed*(.24+.16*crease+.06*sin(9.*p.x))*(1.-.53*ax);
+          dent.y -= end*sill*(.052+.105*wreck.x)*(.87+.28*sin(8.*p.x));
+          dent.y += wreck.y*endWear*(deck*fold-sill*end);
+          dent.x = end*crushed*(.076*sin(5.*p.y+az)+.044*p.x);
+          // 在门板中部形成横向凹陷，避免把轮心和驾驶员一起推向车内。
+          float waist = 1.-smoothstep(.18,.85,abs(p.y-.07));
+          dent.x -= sign(p.x)*flank*waist*(.095+.102*sideWear+.145*wreck.x)
+                    *(.87+.19*cos(12.*p.y+2.*p.z)+.08*crease);
+          dent.y += flank*(wreck.x*.079*sin(6.*p.z)-sill*.06);
+          transformed += fromCar * (dent/bodyScale);
           }
         `);
         shader.fragmentShader = `
           uniform vec4 wear;
+          uniform vec2 wreck;
           uniform vec3 garagePaint;
           uniform vec3 oldPaint;
           uniform float paintBlend, grime;
@@ -191,26 +212,45 @@ export class BodyDamage {
             vec3 earth = mix(vec3(.067,.038,.021),vec3(.34,.233,.167),splash.b);
             diffuseColor.rgb = mix(diffuseColor.rgb,earth,dust);
           }
-          float amount = 0., scar = 0.;
+          float amount = 0., scar = 0., exposed = 0.;
           if (any(greaterThan(wear,vec4(0.)))) {
           float endWear = p.z < 0. ? wear.x : wear.y;
           float sideWear = p.x < 0. ? wear.z : wear.w;
-          float onEnd = smoothstep(1.18 - isWindow * .94,1.88 - isWindow * 1.1,abs(p.z)) * endWear;
-          float onSide = smoothstep(.5,.86,abs(p.x)) * (1. - smoothstep(.9,1.7,abs(p.z))) * sideWear;
-          amount = max(onEnd,onSide);
+          float onEnd = smoothstep(1.03 - isWindow*.91,1.88 - isWindow*1.1,abs(p.z))*endWear;
+          float onSide = smoothstep(.48,.85,abs(p.x))*(1.-smoothstep(.9,1.93,abs(p.z)))*sideWear;
+          amount = min(1.,max(onEnd,onSide));
           float horizontal = onEnd > onSide ? p.x : p.z;
-          vec2 uvMark = vec2(horizontal*.44+.50,p.y*.98+.61);
-          uvMark.y = mix(uvMark.y,p.y*.92+.12*abs(p.z)+.21,isWindow);
+          vec2 uvMark = vec2(horizontal*.41+.50,p.y*.85+.57);
+          uvMark.y = mix(uvMark.y,p.y*.88+.13*abs(p.z)+.06,isWindow);
           vec4 mark = texture2D(scars,uvMark);
           mark.a *= 1.-smoothstep(.43,.50,max(abs(uvMark.x-.5),abs(uvMark.y-.5)));
-          scar = mark.a * smoothstep(0.,.62,amount);
-          diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.032,.035,.04),amount*.29);
-          diffuseColor.rgb = mix(diffuseColor.rgb,mark.rgb,scar);
+          scar = mark.a*smoothstep(0.,.56,amount);
+          float failure = smoothstep(.32,.96,amount+.19*wreck.x)*smoothstep(.01,.24,amount);
+          vec2 slip = vec2(horizontal*.72+p.y*.19,p.y*2.15+horizontal*.13+.42*p.z);
+          vec4 tear = texture2D(scars,fract(slip+.47));
+          float chip = texture2D(mud,slip*.79).r;
+          float strip = (1.-isWindow)*smoothstep(.035,.20,abs(sin(18.*slip.y+4.*chip)));
+          exposed = failure*(1.-isWindow)*smoothstep(.30,.54,chip+.22*tear.a+.085*(1.-strip));
+          scar = max(scar,tear.a*failure*(.32+.55*wreck.x));
+          diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.025,.029,.034),amount*(.27+.27*wreck.x));
+          diffuseColor.rgb = mix(diffuseColor.rgb,mix(vec3(.062,.067,.073),vec3(.45,.46,.47),
+            smoothstep(.38,.43,chip)),exposed);
+          diffuseColor.rgb = mix(diffuseColor.rgb,mix(mark.rgb,tear.rgb,step(mark.a,tear.a*failure)),scar);
           diffuseColor.a = max(diffuseColor.a,isWindow*scar);
           }
         `).replace('#include <roughnessmap_fragment>',`
           #include <roughnessmap_fragment>
-          roughnessFactor = mix(roughnessFactor,.92,max(scar*.87,dust));
+          roughnessFactor = mix(roughnessFactor,.92,max(max(scar*.87,dust),exposed*.78));
+        `).replace('#include <normal_fragment_maps>',`
+          #include <normal_fragment_maps>
+          // 使用变形后三角面的朝向带出锐利折光，轻伤处保留原来的平滑法线。
+          vec3 facets = cross(dFdx(vViewPosition),dFdy(vViewPosition));
+          facets *= inversesqrt(max(dot(facets,facets),1.e-18));
+          normal = normalize(mix(normal,facets*sign(dot(normal,facets)),
+            smoothstep(.22,.87,amount)*(.24+.52*wreck.x)));
+        `).replace('#include <emissivemap_fragment>',`
+          #include <emissivemap_fragment>
+          totalEmissiveRadiance *= 1.-smoothstep(.48,.92,amount)*(.65+.35*wreck.x);
         `);
         if (paint) {
           shader.uniforms.finishGrain = {value:surfaceGrain()};
@@ -237,13 +277,27 @@ export class BodyDamage {
     });
   }
 
-  sync(damage: Damage, dirt = 0, windshieldDamage = damage.front, size = {width:1.8,length:4.4}): void {
+  sync(damage: Damage, dirt = 0, trip = damage, size = {width:1.8,length:4.4}, flutter = 0): void {
     this.grime.value = THREE.MathUtils.clamp(dirt / 100, 0, 1);
     this.bodyScale.set(1.8/size.width, 1, 4.4/size.length);
-    const scale = (v: number) => Math.min(1,Math.sqrt(v / 75));
+    const load = damageLoad(damage);
+    const strain = .32*THREE.MathUtils.smoothstep(load,52,108)
+      + .68*THREE.MathUtils.smoothstep(load,100,ARCADE_DAMAGE_LIMIT);
+    this.wreck.set(strain, .047*strain*flutter);
+    const scale = (v:number) => Math.min(1.12, Math.sqrt(Math.max(0,v)/93)*(.95+.22*strain));
     this.wear.set(scale(damage.front),scale(damage.rear),scale(damage.left),scale(damage.right));
-    this.cracked = windshieldDamage >= 22;
-    this.windshield.material.opacity = Math.min(0.8, windshieldDamage / 90);
+    // 外观允许跨局，驾驶位遮挡只读取这一程。在受力一侧延伸裂纹，中央留出视线。
+    const extra = THREE.MathUtils.smoothstep(damageLoad(trip),86,ARCADE_DAMAGE_LIMIT);
+    const side = trip.left>=trip.right ? -1 : 1;
+    this.cracked = trip.front>=22 || extra>0;
+    this.windshield.material.opacity = Math.min(.78,trip.front/92);
+    this.edgeCrack.visible = extra>0;
+    if (this.edgeCrack.visible) {
+      this.edgeCrack.position.set(side*.415,.07,.003);
+      this.edgeCrack.rotation.z = side*1.91;
+      this.edgeCrack.scale.setScalar(.62+.66*extra);
+      this.edgeCrack.material.opacity = .72*Math.sqrt(extra);
+    }
   }
 }
 

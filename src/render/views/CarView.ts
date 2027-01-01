@@ -666,8 +666,8 @@ export class CarView {
     }
   }
 
-  syncDamage(damage: Damage, dirt = 0, windshieldDamage = damage.front): void {
-    this.bodyDamage.sync(damage, dirt, windshieldDamage, this.spec.chassisSize);
+  syncDamage(damage: Damage, dirt = 0, trip = damage, flutter = 0): void {
+    this.bodyDamage.sync(damage, dirt, trip, this.spec.chassisSize, flutter);
   }
 
   private get hands() {
