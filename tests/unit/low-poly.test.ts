@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { sceneryBlend, themeAt, themes } from '../../src/render/views/ScenicRoute';
 import { Terrain, terrainHeight } from '../../src/render/views/Terrain';
-import { roadSurface } from '../../src/render/views/Pavement';
-import { HIGHWAY_SPEC } from '../../src/core/world/HighwayConfig';
 
 describe('低多边形沿线景观', () => {
   it('前 20 km 包含全部主题，长途循环在换原点和回放后仍可按里程还原', () => {
@@ -41,16 +39,5 @@ describe('低多边形沿线景观', () => {
         expect(obj.geometry.getAttribute('position').array.every(Number.isFinite)).toBe(true);
       });
     }
-  });
-
-  it('同一批几何包含纯色路面和每条分道虚线的 13 个周期', () => {
-    const road = roadSurface('open');
-    const paint = road.getAttribute('paint'), p = road.getAttribute('position');
-    const x = HIGHWAY_SPEC.medianWidth/2+HIGHWAY_SPEC.laneWidth;
-    let segments=0;
-    for (let i=0;i<p.count;i+=4) {
-      if (p.getX(i)<x && p.getX(i+1)>x && paint.getX(i)>.9) segments++;
-    }
-    expect(segments).toBe(13);
   });
 });

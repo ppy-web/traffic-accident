@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH, getForwardLaneCenterX } from '../../core/world/HighwayConfig';
 import type { Biome } from '../../core/world/BiomeTimeline';
 import type { SignLegend } from '../../core/world/RouteScript';
+import { SeededRandom } from '../../core/rng/SeededRandom';
 import { RoadLight, roadShadows } from './Landscape';
 import { RoadProjection } from './Pavement';
 import { StaticBatch } from './StaticBatch';
@@ -13,12 +14,55 @@ const axis = getForwardLaneCenterX(1);
 const steel = 0xb3b5ae;
 const frame = 0x788483;
 
+let steelGrain: THREE.DataTexture | undefined;
+
+/** 拉丝沿行车方向延展，斑驳和板材折痕由同一份小图过滤，远端不闪烁。 */
+function galvanized(): THREE.DataTexture {
+  if (steelGrain) return steelGrain;
+  const size = 128,pixels = new Uint8Array(size*size);
+  const rng = new SeededRandom(268);
+  for (let y=0;y<size;y++) {
+    const brush = rng.range(-27,27);
+    for (let x=0;x<size;x++) {
+      const age = 13*Math.sin(2*Math.PI*x/size+Math.sin(4*Math.PI*y/size));
+      pixels[y*size+x] = 126+brush+age+rng.range(-30,30);
+    }
+  }
+  steelGrain = new THREE.DataTexture(pixels,size,size,THREE.RedFormat);
+  steelGrain.wrapS = steelGrain.wrapT = THREE.RepeatWrapping;
+  steelGrain.generateMipmaps = true;
+  steelGrain.minFilter = THREE.LinearMipmapLinearFilter;
+  steelGrain.magFilter = THREE.LinearFilter;
+  steelGrain.needsUpdate = true;
+  return steelGrain;
+}
+
 /** 同一截面沿道路连续拉伸。正反面共用压弯的波形板，折边朝向路面。 */
 export function barriers(outer: 'all' | 'skipRight' | 'onlyRight' = 'all', splitMirrors = false, light?: RoadLight, green = false): THREE.Group {
   const group = new THREE.Group();
   const main = new StaticBatch(), posts = new StaticBatch(), studs = new StaticBatch();
-  const metal = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true});
-  metal.onBeforeCompile = shader => roadShadows(shader);
+  const metal = new THREE.MeshStandardMaterial({
+    metalness:.54,roughness:.43,vertexColors:true,
+  });
+  metal.customProgramCacheKey = () => 'galvanized-rail-v3-'+!!light;
+  metal.onBeforeCompile = shader => {
+    if (light) light.staticLighting(shader,'steel');
+    else roadShadows(shader);
+    shader.uniforms.steelGrain = {value:galvanized()};
+    shader.vertexShader = 'varying vec2 railUv;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      railUv = vec2(position.z*.125,position.y*1.55);
+    `);
+    shader.fragmentShader = 'uniform sampler2D steelGrain; varying vec2 railUv;\n'+
+      shader.fragmentShader.replace('#include <color_fragment>',`
+        #include <color_fragment>
+        float patina = texture2D(steelGrain,railUv).r-.5;
+        diffuseColor.rgb *= 1.+patina*.52;
+      `).replace('#include <roughnessmap_fragment>',`
+        #include <roughnessmap_fragment>
+        roughnessFactor -= patina*.46;
+      `);
+  };
   const base = new THREE.MeshLambertMaterial({vertexColors:true});
   base.customProgramCacheKey = () => 'barrier-shadow-v2-'+!!light;
   base.onBeforeCompile = shader => light ? light.staticLighting(shader,'stone') : roadShadows(shader);
@@ -29,7 +73,7 @@ export function barriers(outer: 'all' | 'skipRight' | 'onlyRight' = 'all', split
     main.box(0x696659,0,0.065,0,2*(mid-curbWidth+0.01),0.13,length);
     main.box(0x374845,0,0.74,0,0.28,0.12,length);
   }
-  const profile = [-.027,.054,.054,-.027];
+  const profile = [-0.027,0.005,0.052,0.054,0.004,-0.017,0.004,0.054,0.052,0.005,-0.027];
   for (const side of [-1,1]) {
     if (outer === 'onlyRight' && side < 0) continue;
     if (outer !== 'onlyRight') {
@@ -43,12 +87,12 @@ export function barriers(outer: 'all' | 'skipRight' | 'onlyRight' = 'all', split
       const dir = side*(inside ? 1 : -1);
       const x = side*(inside ? mid-0.105 : edge+0.08);
       for (let i=1;i<profile.length;i++) {
-        const y0 = 0.475+(i-1)*0.12;
+        const y0 = 0.475+(i-1)*0.036;
         const a = x+dir*profile[i-1]!, b = x+dir*profile[i]!;
         const tint = new THREE.Color(i === 1 || i === profile.length-1 ? 0x69716f : steel);
-        main.quad([a,y0,-length/2],[a,y0,length/2],[b,y0+0.12,length/2],[b,y0+0.12,-length/2],tint);
+        main.quad([a,y0,-length/2],[a,y0,length/2],[b,y0+0.036,length/2],[b,y0+0.036,-length/2],tint);
         // 仅薄板需要内外两面。分别给出真实法线，其余封闭箱体保持背面剔除。
-        main.quad([a,y0,length/2],[a,y0,-length/2],[b,y0+0.12,-length/2],[b,y0+0.12,length/2],tint);
+        main.quad([a,y0,length/2],[a,y0,-length/2],[b,y0+0.036,-length/2],[b,y0+0.036,length/2],tint);
       }
       for (let j=0;j<length/4;j++) {
         const z = -length/2+j*4+2;
@@ -83,6 +127,16 @@ export function barriers(outer: 'all' | 'skipRight' | 'onlyRight' = 'all', split
   const rails = main.mesh(metal,splitMirrors ? 3 : 0);
   rails.receiveShadow = true;
   const supports = posts.mesh(base,3);
+  // 与绿板顶棱共用原批次，按实际高度把泥尘渐变烘入顶点色。
+  const {position,color} = supports.geometry.attributes;
+  const grime = new THREE.Color(0x4b4838), tint = new THREE.Color();
+  for (let i=0;i<position!.count;i++) {
+    if (Math.abs(position!.getX(i))>.32) continue;
+    const y = position!.getY(i);
+    const dust = 1-THREE.MathUtils.smoothstep(y,.72,1.52);
+    tint.fromBufferAttribute(color!,i).lerp(grime,.58*dust).multiplyScalar(1.07-.38*dust);
+    color!.setXYZ(i,tint.r,tint.g,tint.b);
+  }
   supports.receiveShadow = true;
   supports.castShadow = true;
   group.add(rails,supports,studs.mesh(reflect,3));
@@ -203,7 +257,7 @@ export function overheadSigns(light = new RoadLight(),projection = new RoadProje
   }
   frameParts.box(0x707979,axis,7.12,0.49,11.36,2.9,0.094);
   for (let i=-5;i<=5;i++) frameParts.box(steel,axis+i,7.12,0.398,0.084,2.81,0.096);
-  const support = frameParts.mesh(new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true}),3);
+  const support = frameParts.mesh(new THREE.MeshStandardMaterial({vertexColors:true,metalness:0.42,roughness:0.54}),3);
   support.castShadow = true;
   const panel = new THREE.PlaneGeometry(11.25,2.82);
   const make = (legend: SignLegend) => {
@@ -243,7 +297,7 @@ export function overheadBillboards(textures: readonly THREE.Texture[], light?: R
     parts.beam(frame,[x,j%2 ? bottom : top,0],[x+width/8,j%2 ? top : bottom,0],0.11);
   }
   parts.box(0x283239,centerX,centerY,0.38,width+0.24,height+0.24,0.28);
-  const support = parts.mesh(new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true}),3);
+  const support = parts.mesh(new THREE.MeshStandardMaterial({vertexColors:true,metalness:0.42,roughness:0.54}),3);
   support.castShadow = true;
   const panel = new THREE.PlaneGeometry(width,height);
   return textures.map((map, index) => {
@@ -292,10 +346,10 @@ export function etcGantry(light?: RoadLight): THREE.Group {
   // 顶部蓝底白字 ETC 标牌背板
   parts.box(0x1656a0, centerX, 7.52, 0.32, 4.2, 0.92, 0.1);
   leds.box(0xf4f8ff, centerX, 7.52, 0.39, 3.8, 0.56, 0.03);
-  const mat = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true});
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.45, roughness: 0.5 });
   if (light) {
     mat.customProgramCacheKey = () => 'etc-gantry-v1';
-    mat.onBeforeCompile = shader => light.staticLighting(shader, 'stone');
+    mat.onBeforeCompile = shader => light.staticLighting(shader, 'steel');
   }
   const frameMesh = parts.mesh(mat, 3);
   frameMesh.castShadow = true;
@@ -367,10 +421,10 @@ export function vmsGantry(vms: VmsController, light?: RoadLight): THREE.Group {
   }
   parts.box(steel, centerX, 6.4, 0, span, 0.3, 0.28);
   parts.box(0x161b22, centerX, 6.45, 0.34, 9.6, 2.45, 0.36);
-  const mat = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true});
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.42, roughness: 0.52 });
   if (light) {
     mat.customProgramCacheKey = () => 'vms-gantry-v1';
-    mat.onBeforeCompile = shader => light.staticLighting(shader, 'stone');
+    mat.onBeforeCompile = shader => light.staticLighting(shader, 'steel');
   }
   const support = parts.mesh(mat, 3);
   support.castShadow = true;
@@ -396,10 +450,10 @@ export function speedPole(light?: RoadLight): THREE.Group {
   // 枪机与补光灯盒
   parts.box(0xe6ebf0, x - 2.2, 6.32, 0.18, 0.38, 0.24, 0.44);
   parts.box(0xe6ebf0, x - 3.6, 6.32, 0.18, 0.38, 0.24, 0.44);
-  const mat = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true});
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.48, roughness: 0.48 });
   if (light) {
     mat.customProgramCacheKey = () => 'speed-pole-v1';
-    mat.onBeforeCompile = shader => light.staticLighting(shader, 'stone');
+    mat.onBeforeCompile = shader => light.staticLighting(shader, 'steel');
   }
   const mesh = parts.mesh(mat, 3);
   mesh.castShadow = true;

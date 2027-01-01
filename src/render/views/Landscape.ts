@@ -5,7 +5,7 @@ import { Backdrop } from './Backdrop';
 import { stageSky } from './StageSky';
 import { makeDaylight, makeStageMaps } from './Daylight';
 
-const CORE_TEXTURES = ['country-light','roadside-trees'] as const;
+const CORE_TEXTURES = ['country-light','asphalt','asphalt-normal','roadside-trees'] as const;
 const BILLBOARD_TEXTURES = ['billboard-gx-blue','billboard-gx-red','billboard-tts','billboard-frog-group'] as const;
 export type Landscape = Partial<Record<typeof CORE_TEXTURES[number] | typeof BILLBOARD_TEXTURES[number], THREE.Texture>>;
 export const HIGHWAY_FOG_END = 320;
@@ -190,7 +190,12 @@ export async function loadLandscape(resolve: (id: string) => string | undefined)
     if (!url) return;
     try {
       const map = await loader.loadAsync(url);
-      map.colorSpace = THREE.SRGBColorSpace;
+      if (id !== 'asphalt-normal') map.colorSpace = THREE.SRGBColorSpace;
+      if (id === 'asphalt' || id === 'asphalt-normal' || id === 'embankment') {
+        map.wrapS = map.wrapT = THREE.RepeatWrapping;
+        // 骨料与混凝土共用的细粒不需要车道线的高各向异性采样。
+        map.anisotropy = 2;
+      }
       result[id] = map;
     } catch {
       console.warn('[Landscape] Using built-in fallback for',id);

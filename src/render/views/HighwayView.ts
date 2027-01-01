@@ -78,22 +78,20 @@ export class HighwayView {
 
   constructor(maps: Landscape = {}) {
     this.root.name = 'HighwayRoot';
-    this.exit = new ExitRamp();
+    this.exit = new ExitRamp(maps.asphalt);
     this.billboards = overheadBillboards([maps['billboard-gx-blue'],maps['billboard-gx-red'],maps['billboard-tts'],maps['billboard-frog-group']]
       .filter((map): map is THREE.Texture => !!map),this.light);
     this.root.add(this.exit.root, this.pit.root, this.dynamicLife.root);
-    this.asphalt = pavement(this.light,this.projection);
+    this.asphalt = pavement(maps,this.light,this.projection);
     this.terrain = new Terrain();
     this.scenery = new Scenery();
     this.etcProto = etcGantry(this.light);
     this.vmsProto = vmsGantry(this.vms, this.light);
     this.speedPoleProto = speedPole(this.light);
     this.distBarsProto = distanceConfirmationBars();
-    // 后视镜复用主路几何与标线色。
-    const mirror = this.surfaces.open.clone();
-    mirror.setAttribute('color',mirror.getAttribute('paint'));
-    this.mirrorRoad = new THREE.Mesh(mirror,new THREE.MeshLambertMaterial({
-      vertexColors:true,
+    // 后视镜分辨率较小，同步显示同一套标线，省略微表面法线和多层沥青采样。
+    this.mirrorRoad = new THREE.Mesh(this.surfaces.open,new THREE.MeshLambertMaterial({
+      map:this.asphalt.map,color:0xededed,
     }));
     this.mirrorRoad.position.y = 0.01;
     this.mirrorRoad.layers.set(4);
