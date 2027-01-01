@@ -19,6 +19,7 @@ import { MissileMesh } from '../../src/render/views/MissileMesh';
 import { emptyCombatState } from '../../src/core/combat/CombatSystem';
 import type { SimReadonlyState } from '../../src/core/Simulation';
 import { BlenderBody } from '../../src/render/views/vehicles/BlenderBody';
+import { vehicleMaterial } from '../../src/render/views/vehicles/VehicleMaterials';
 import { RoadLight } from '../../src/render/views/Landscape';
 import { rideHeight } from '../../src/render/views/vehicles/PlayerBody';
 import { fitSedan, rollWheel, sedanWheels } from '../../src/render/views/SedanRig';
@@ -63,6 +64,8 @@ function modelTemplate(model: Model): THREE.Group {
   const template = new THREE.Group();
   for (const node of model.nodes) {
     const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
+    const primitive = model.meshes[node.mesh]?.primitives[0];
+    if (primitive) mesh.material.name = model.materials[primitive.material]!.name;
     mesh.name = node.name;
     Object.assign(mesh.userData, node.extras);
     if (node.translation) mesh.position.fromArray(node.translation);
@@ -70,6 +73,55 @@ function modelTemplate(model: Model): THREE.Group {
   }
   return template;
 }
+
+describe('车辆外饰 PBR', () => {
+  it('标准底漆升级时保留顶点色、贴图、面朝向和原车颜色', () => {
+    const source = new THREE.MeshStandardMaterial({
+      name:'Coachwork', color:0x1259b3, vertexColors:true, map:new THREE.Texture(), side:THREE.DoubleSide,
+    });
+    const paint = vehicleMaterial(source,'su7','HoodPanel');
+    expect(paint).toBeInstanceOf(THREE.MeshPhysicalMaterial);
+    expect(paint.defines).toHaveProperty('PHYSICAL');
+    expect(paint.map).toBe(source.map);
+    expect(paint.color.equals(source.color)).toBe(true);
+    expect(paint.vertexColors).toBe(true);
+    expect(paint.side).toBe(source.side);
+    paint.color.setHex(0xff0000);
+    expect(source.color.getHex()).toBe(0x1259b3);
+    expect(source.defines).not.toHaveProperty('PHYSICAL');
+  });
+
+  it('保留原模型清漆法线，车窗单次透明绘制且不触发折射渲染', () => {
+    const source = new THREE.MeshPhysicalMaterial({name:'Coachwork', clearcoatNormalMap:new THREE.Texture()});
+    const paint = vehicleMaterial(source,'sedan-v1','Coachwork') as THREE.MeshPhysicalMaterial;
+    expect(paint.clearcoatNormalMap).toBe(source.clearcoatNormalMap);
+    expect(paint.clearcoatRoughness).toBeLessThan(paint.roughness);
+    const pane = new THREE.MeshPhysicalMaterial({name:'Glass', transmission:.8});
+    expect(vehicleMaterial(pane,'sedan-v1','Glass')).toMatchObject({
+      transmission:0, metalness:0, transparent:true, depthWrite:false, forceSinglePass:true,
+    });
+    expect(pane.transmission).toBe(.8);
+  });
+
+  for (const id of ['su7','v800','heavy-truck'] as const) {
+    it(id+' 两级模型共享漆面配置，轮胎分区与车身反射可同时使用', () => {
+      for (const detail of ['standard','light'] as const) {
+        const file = id === 'heavy-truck' ? 'howo' : id;
+        const template = modelTemplate(readModel('player-'+file+(detail === 'light' ? '-mobile' : '')));
+        const body = new BlenderBody(id,template,{bind() {}},new RoadLight(),undefined,detail);
+        const part = (name: string) => (body.root.getObjectByName(name) as THREE.Mesh).material as THREE.MeshPhysicalMaterial;
+        const paint = part('Coachwork');
+        expect(paint.clearcoat).toBeGreaterThan(0);
+        expect(part('Glass').metalness).toBe(0);
+        expect(part('Wheel_FL').customProgramCacheKey()).toMatch(/factory-wheel.*road-ibl/);
+        expect(part('Wheel_FL')).not.toBe((template.getObjectByName('Wheel_FL') as THREE.Mesh).material);
+        if (id === 'su7') expect(part('Spoiler').clearcoat).toBe(paint.clearcoat);
+        if (id === 'v800') expect(part('Accent').roughness).toBeGreaterThan(paint.roughness);
+        body.dispose();
+      }
+    });
+  }
+});
 
 describe('冲击弹', () => {
   it('导出为带顶点色的单一网格，尾翼关于弹轴对称', () => {

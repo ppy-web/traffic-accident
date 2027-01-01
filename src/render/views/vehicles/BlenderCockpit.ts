@@ -10,6 +10,7 @@ import { Su7Displays } from './Su7Displays';
 import type { BlenderVehicle } from './BlenderBody';
 import { V800Displays } from './V800Displays';
 import { HowoDisplays } from './HowoDisplays';
+import { vehiclePaint } from './VehicleMaterials';
 
 // 挂点以地面为原点，和 scripts/art/cockpits 的 Blender 局部坐标对应。
 const configs = {
@@ -64,7 +65,7 @@ export class BlenderCockpit {
     this.mirrors = part('CabinMirror');
     this.originalMirror = this.mirrors.material as THREE.Material;
     const painted = part('Paint');
-    this.paint = painted.material = painted.material.clone();
+    this.paint = painted.material = vehiclePaint(painted.material, id, id === 'v800');
     this.original = this.paint.color.clone();
     this.wheel = part(config.wheel);
     this.hands.root.position.copy(this.wheel.position);

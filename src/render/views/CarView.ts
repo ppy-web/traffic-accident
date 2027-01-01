@@ -15,6 +15,7 @@ import { BlenderBody, type BlenderVehicle } from './vehicles/BlenderBody';
 import { PlayerBody, rideHeight } from './vehicles/PlayerBody';
 import { BlenderCockpit } from './vehicles/BlenderCockpit';
 import { VehicleRims } from './VehicleRims';
+import { paintLayers } from './vehicles/VehicleMaterials';
 import { plateTexture, SedanDisplays } from './SedanDisplays';
 import type { ModelMode } from '../../app/UIStore';
 import { finishColors, garageModel, type Finish, type GarageModel, type RimStyle, type VehicleDetail } from '../../app/Garage';
@@ -807,15 +808,15 @@ export class CarView {
 
   private buildFallbackSedan(): void {
     // 贴合 ui/ 蓝灰色无品牌四门轿车的本地简化降级模型
-    const paintMat = new THREE.MeshStandardMaterial({
+    const paintMat = new THREE.MeshPhysicalMaterial({
       name: 'Coachwork',
       color: 0x3b5163,
-      metalness: 0.62,
-      roughness: 0.28,
+      ...paintLayers['sedan-v1'],
     });
     const glassMat = new THREE.MeshStandardMaterial({
+      name: 'Glass',
       color: 0x16222c,
-      metalness: 0.2,
+      depthWrite: false,
       roughness: 0.08,
       transparent: true,
       opacity: 0.78,

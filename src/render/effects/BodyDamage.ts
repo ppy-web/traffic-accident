@@ -110,7 +110,7 @@ export class BodyDamage {
       // HOWO 的原色在材质上，顶点色只存接触阴影。换漆后依然保留压筋的明暗。
       const shadedPaint = tintable && root.name === 'HEAVY-TRUCK';
       const shiny = !!this.trees && (glass || paint);
-      const key = 'body-wear-v5-'+Number(shiny)+'-'+Number(paint)+'-'+Number(tintable)+'-'+Number(tintAll)+'-'+Number(shadedPaint);
+      const key = 'body-wear-v6-'+Number(shiny)+'-'+Number(paint)+'-'+Number(tintable)+'-'+Number(tintAll)+'-'+Number(shadedPaint);
       mat.customProgramCacheKey = () => key;
       mat.onBeforeCompile = shader => {
         shader.uniforms.wear = { value: this.wear };
@@ -240,7 +240,23 @@ export class BodyDamage {
           }
         `).replace('#include <roughnessmap_fragment>',`
           #include <roughnessmap_fragment>
-          roughnessFactor = mix(roughnessFactor,.92,max(max(scar*.87,dust),exposed*.78));
+          float soil = max(scar*.87,dust);
+          float finishLoss = max(soil,exposed);
+          roughnessFactor = mix(roughnessFactor,.54,exposed);
+          roughnessFactor = mix(roughnessFactor,.92,soil);
+        `).replace('#include <metalnessmap_fragment>',`
+          #include <metalnessmap_fragment>
+          ${paint ? `
+          // 在光照前改变底漆的粗糙度和金属度。局部坐标和 mip 过滤让近景颗粒随车移动。
+          vec2 grainUv = vec2(p.x+.59*p.z,p.y-.83*p.z)*3.8;
+          float grain = texture2D(finishGrain,grainUv).a;
+          float detail = (1.-smoothstep(1.5,5.,length(vViewPosition)))*(1.-finishLoss);
+          float flake = smoothstep(.64,.98,grain)*detail;
+          roughnessFactor = max(.08,roughnessFactor+.05*(.5-grain)*detail-.045*flake);
+          metalnessFactor = mix(metalnessFactor,.83,.16*flake);
+          metalnessFactor = mix(metalnessFactor,.9,exposed);
+          ` : ''}
+          metalnessFactor *= 1.-soil;
         `).replace('#include <normal_fragment_maps>',`
           #include <normal_fragment_maps>
           // 使用变形后三角面的朝向带出锐利折光，轻伤处保留原来的平滑法线。
@@ -248,21 +264,28 @@ export class BodyDamage {
           facets *= inversesqrt(max(dot(facets,facets),1.e-18));
           normal = normalize(mix(normal,facets*sign(dot(normal,facets)),
             smoothstep(.22,.87,amount)*(.24+.52*wreck.x)));
+          if (isWindow > .5) {
+            float grazing = 1.-saturate(dot(normal,normalize(vViewPosition)));
+            diffuseColor.a = mix(diffuseColor.a,1.,grazing*grazing*grazing);
+          }
+        `).replace('#include <clearcoat_normal_fragment_begin>',`
+          #include <clearcoat_normal_fragment_begin>
+          #ifdef USE_CLEARCOAT
+            clearcoatNormal = normal;
+          #endif
+        `).replace('#include <lights_physical_fragment>',`
+          #include <lights_physical_fragment>
+          #ifdef USE_CLEARCOAT
+            material.clearcoat *= 1.-finishLoss;
+            material.clearcoatRoughness = mix(material.clearcoatRoughness,.82,finishLoss);
+          #endif
         `).replace('#include <emissivemap_fragment>',`
           #include <emissivemap_fragment>
           totalEmissiveRadiance *= 1.-smoothstep(.48,.92,amount)*(.65+.35*wreck.x);
         `);
         if (paint) {
           shader.uniforms.finishGrain = {value:surfaceGrain()};
-          shader.fragmentShader = 'uniform sampler2D finishGrain;\n'+
-            shader.fragmentShader.replace('#include <opaque_fragment>',`
-              // 车身局部坐标固定颗粒。Mipmap 会先滤掉亚像素闪点，远景再平滑淡出。
-              vec2 grainUv = vec2(p.x+.59*p.z,p.y-.83*p.z)*1.27;
-              float grain = texture2D(finishGrain,grainUv).a;
-              float flake = smoothstep(.68,.99,grain)*(1.-smoothstep(3.,10.,length(vViewPosition)));
-              outgoingLight += (outgoingLight+.035)*(.19*flake*(1.-scar)*(1.-dust));
-              #include <opaque_fragment>
-            `);
+          shader.fragmentShader = 'uniform sampler2D finishGrain;\n'+shader.fragmentShader;
         }
         if (shiny) {
           shader.uniforms.treeStrip = {value:this.trees};

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SeededRandom } from '../../../core/rng/SeededRandom';
 import { Coachwork, badge, clearcoatFinish, finish, v } from './Coachwork';
+import { paintLayers } from './VehicleMaterials';
 
 const sides = [-1, 1];
 const rubber = finish(0x171c23, .16, .56);
@@ -23,7 +24,7 @@ function lamps() {
 }
 
 function glazing() {
-  const glass = clearcoatFinish(0x182b39, .35, .1, 1, .06, 'Glass');
+  const glass = finish(0x182b39, 0, .085, 'Glass');
   glass.transparent = true;
   glass.opacity = .65;
   glass.depthWrite = false;
@@ -103,7 +104,9 @@ function truckEnamel(): THREE.CanvasTexture {
 /** HOWO 的车流和加载降级版，保留三层格栅、橙色加强筋翻斗和尾门警示牌。 */
 export function dumpTruck(reduced: boolean, npc = false) {
   const b = new Coachwork(reduced, npc ? 0.45 : undefined);
-  const orange = clearcoatFinish(0xf46721, .32, .28, .48, .12, 'Coachwork');
+  const orange = new THREE.MeshPhysicalMaterial({
+    name:'Coachwork', color:0xf46721, side:THREE.DoubleSide, ...paintLayers['heavy-truck'],
+  });
   const bed = orange.clone();
   const yellow = finish(0xffb922, .12, .29);
   const canvas = finish(0x21655a, .02, .91);

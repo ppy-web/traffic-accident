@@ -5,6 +5,7 @@ import type { VehiclePose, VehicleSpec } from '../../../core/types';
 import type { BodyDamage } from '../../effects/BodyDamage';
 import { dumpTruck } from './UtilityBodies';
 import { AlloyWheels } from './AlloyWheel';
+import { paintLayers } from './VehicleMaterials';
 import { Coachwork, badge, clearcoatFinish, finish, lerp, miBadge, profile, smoothstep, v } from './Coachwork';
 import type { BodyDetailContext } from './bodyDetailContext';
 import { buildSportDetails } from './su7Details';
@@ -28,8 +29,8 @@ class Body implements BodyDetailContext {
   readonly gloss = clearcoatFinish(dark, .45, .18, .9, .08);
   readonly matteBlack = finish(0x14181e, .14, .68);
   readonly seam = finish(0x0b0f16, .10, .58);
-  private readonly glass = clearcoatFinish(0x15202b, .28, .08, 1.0, .04, 'Glass');
-  private readonly privacyGlass = clearcoatFinish(0x0d141c, .32, .07, 1.0, .04, 'Glass');
+  private readonly glass = finish(0x15202b, 0, .085, 'Glass');
+  private readonly privacyGlass = finish(0x0d141c, 0, .085, 'Glass');
   readonly alloy = clearcoatFinish(0xc6ced5, .82, .22, .4, .14);
   readonly red = clearcoatFinish(0x7c0610, .38, .18, .9, .08);
   readonly tail = finish(0xc40614, .10, .18, 'Tail');
@@ -47,14 +48,13 @@ class Body implements BodyDetailContext {
     this.deck = profile(rows, 3);
     this.roof = profile(this.mpv ? vanRoof : fastback, 1);
 
-    this.paint = this.mpv
-      ? clearcoatFinish(graphite, .52, .26, 1.0, .055, 'Coachwork')
-      : clearcoatFinish(npc ? bayBlue : SU7_ORIGINAL_SWATCH, .44, .24, 1.0, .045, 'Coachwork');
-    this.accent = this.mpv
-      ? clearcoatFinish(champagne, .46, .27, .74, .09, 'Accent')
-      : this.paint;
-    this.paint.envMapIntensity = this.mpv ? 1.32 : 1.42;
-    this.accent.envMapIntensity = this.mpv ? .94 : 1.42;
+    this.paint = new THREE.MeshPhysicalMaterial({
+      name:'Coachwork', side:THREE.DoubleSide, color:this.mpv ? graphite : npc ? bayBlue : SU7_ORIGINAL_SWATCH,
+      ...paintLayers[this.mpv ? 'v800' : 'su7'],
+    });
+    this.accent = this.mpv ? new THREE.MeshPhysicalMaterial({
+      name:'Accent', side:THREE.DoubleSide, color:champagne, ...paintLayers.accent,
+    }) : this.paint;
     this.chrome.envMapIntensity = 1.24;
     this.brushedSilver.envMapIntensity = 1.28;
 
@@ -696,8 +696,9 @@ export class PlayerBody {
         lift:[0,.055,.073,.093], setback:[0,.012,.021,.030], pitch:[0,5,12,25], guideHeight:1.014,
       };
       const blade = new Coachwork(reduced);
-      const wingPaint = clearcoatFinish(SU7_ORIGINAL_SWATCH, .44, .24, 1.0, .045, 'Spoiler');
-      wingPaint.envMapIntensity = 1.42;
+      const wingPaint = new THREE.MeshPhysicalMaterial({
+        name:'Spoiler', side:THREE.DoubleSide, color:SU7_ORIGINAL_SWATCH, ...paintLayers.su7,
+      });
       const wingTrim = clearcoatFinish(0x11161e, .55, .20, .90, .08);
 
       const wingPoint = (u: number, t: number, upper: boolean) => {

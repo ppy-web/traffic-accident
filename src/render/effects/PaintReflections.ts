@@ -6,7 +6,10 @@ export const paintReflections = /* glsl */ `
   vec3 eyeToPanel = -normalize(vViewPosition);
   vec3 reflection = inverseTransformDirection(reflect(eyeToPanel,normal),viewMatrix);
   float grazing = 1.-clamp(dot(-eyeToPanel,normal),0.,1.);
-  float gloss = (.31+grazing*.43)*(1.-.65*amount)*(1.-.91*dust);
+  float gloss = (.24+.38*grazing+.33*pow(grazing,5.))*(1.-.48*amount)*(1.-finishLoss);
+  #ifdef USE_CLEARCOAT
+    gloss *= mix(.45,1.,material.clearcoat)*(1.-.55*material.clearcoatRoughness);
+  #endif
   if (studio) {
     // 玻璃和清漆的镜面层投影到天幕和两侧灯槽。用车位坐标使开门和举升时光带仍留在原位。
     vec3 localPanel = (cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz)*bodyScale.z;
@@ -18,9 +21,19 @@ export const paintReflections = /* glsl */ `
     vec2 sides = (vec2(8.36)-sign(reflection.xz)*localPanel.xz)/max(vec2(.001),abs(reflection.xz));
     float distWall = min(sides.x,sides.y);
     vec3 wallHit = localPanel+reflection*distWall;
-    float column = 1.-smoothstep(.03,.26,abs(min(abs(wallHit.x),abs(wallHit.z))-4.25));
+    float alongWall = min(abs(wallHit.x),abs(wallHit.z));
+    float column = 1.-smoothstep(.03,.26,abs(alongWall-4.25));
     float wallBand = column*smoothstep(.68,1.27,wallHit.y)*(1.-smoothstep(3.94,4.47,wallHit.y));
-    outgoingLight += vec3(.76,.89,1.)*gloss*(.29*pane*(1.-.78*rail-.13*joint)+.52*wallBand);
+    // 墙顶线灯和工具柜下沿的暖光，按车库实际安装高度投影到腰线和轮拱。
+    float strip = (1.-smoothstep(.025,.21,abs(wallHit.y-4.48)))*(1.-smoothstep(3.7,4.,alongWall));
+    float task = (1.-smoothstep(.03,.19,abs(wallHit.y-2.18)))*
+      (1.-smoothstep(1.62,2.,abs(wallHit.z-sign(wallHit.x)*1.68)));
+    vec3 fixtures = vec3(.76,.89,1.)*(.22*pane*(1.-.78*rail-.13*joint)+.56*wallBand+.64*strip);
+    fixtures += vec3(1.,.86,.67)*.28*task;
+    // 地坪比深色墙面亮。反射线越过墙脚时在曲面上留下明暗分界。
+    float floorGlow = (1.-smoothstep(-.55,.24,wallHit.y))*smoothstep(-.78,-.12,reflection.y);
+    fixtures += vec3(.068,.089,.112)*floorGlow;
+    outgoingLight += fixtures*gloss;
   } else {
     vec3 panel = cameraPosition - (vec4(vViewPosition,0.)*viewMatrix).xyz;
     panel.z -= originZ;

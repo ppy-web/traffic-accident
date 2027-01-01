@@ -10,6 +10,7 @@ import { driverRims, wheelAngle } from '../../../app/DriverControls';
 import { rideHeight } from './PlayerBody';
 import { Su7Spoiler } from './Su7Spoiler';
 import { truckTwill } from './UtilityBodies';
+import { vehicleMaterial } from './VehicleMaterials';
 
 export type BlenderVehicle = 'su7' | 'v800' | 'heavy-truck';
 
@@ -73,22 +74,20 @@ export class BlenderBody {
     });
     this.root.traverse(o => {
       if (!(o instanceof THREE.Mesh)) return;
+      if (o.material instanceof THREE.MeshStandardMaterial) {
+        o.material = vehicleMaterial(o.material, id, o.name);
+      }
       o.castShadow = o.receiveShadow = true;
     });
     const glass = shell.getObjectByName('Glass');
     if (!(glass instanceof THREE.Mesh)) {
       throw new Error('Missing ' + id + ' glass');
     }
-    glass.material = glass.material.clone();
-    glass.material.transparent = true;
     glass.material.opacity = id === 'heavy-truck' ? .41 : id === 'v800' ? .64 : .68;
-    glass.material.depthWrite = false;
-    glass.material.forceSinglePass = true;
     glass.castShadow = false;
     if (id === 'heavy-truck') {
       const cover = shell.getObjectByName('Canvas');
       if (cover instanceof THREE.Mesh && cover.material instanceof THREE.MeshStandardMaterial) {
-        cover.material = cover.material.clone();
         cover.material.map = cover.material.bumpMap = truckTwill();
         cover.material.bumpScale = .0016;
       }

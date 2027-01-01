@@ -8,6 +8,7 @@ import { CockpitDriverHands } from './CockpitDriverHands';
 import { wheelAngle } from '../../app/DriverControls';
 import type { SedanDisplays } from './SedanDisplays';
 import { rideHeight } from './vehicles/PlayerBody';
+import { vehicleMaterial } from './vehicles/VehicleMaterials';
 
 // 对应 Rapier 前左、前右、后左、后右。GLB 车头朝 +Z，右轮绕 Y 转过半圈。
 const wheelNames = ['Wheel_FL','Wheel_FR','Wheel_RL','Wheel_RR'];
@@ -133,7 +134,7 @@ export class SedanRig {
     model.traverse(node => {
       if (!(node instanceof THREE.Mesh) || !(node.material instanceof THREE.MeshStandardMaterial)) return;
       const name = node.material.name;
-      const mat = node.material.clone();
+      const mat = vehicleMaterial(node.material, 'sedan-v1', node.name);
       node.material = mat;
       node.receiveShadow = true;
       // 胎面和胎壁决定投影轮廓。内部辐条与刹车盘仅保留主视图的全精度几何。
@@ -147,24 +148,9 @@ export class SedanRig {
           node.material.side = mat.side;
           node.material.vertexColors = mat.vertexColors;
           break;
-        case 'Coachwork':
-          // 保留 GLB 的原厂白漆，改色和警用贴花由车损材质统一叠加。
-          mat.roughness = .215;
-          mat.metalness = .34;
-          mat.envMapIntensity = 1.05;
-          if (mat instanceof THREE.MeshPhysicalMaterial) {
-            mat.clearcoat = 0.96;
-            mat.clearcoatRoughness = 0.075;
-          }
-          break;
         case 'Glass':
           mat.opacity = 0.43;
-          mat.depthWrite = false;
-          mat.roughness = 0.105;
-          mat.metalness = 0.18;
           mat.color.setHex(0x182e38);
-          mat.envMapIntensity = 1.35;
-          if (mat instanceof THREE.MeshPhysicalMaterial) mat.transmission = 0;
           mat.side = THREE.FrontSide;
           this.windows.push(node);
           break;
