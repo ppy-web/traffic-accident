@@ -232,10 +232,11 @@ export class Showroom {
   }
 
   /** 仅在保存时离屏重绘。独立的高清缓冲避免默认画布被浏览器清空或受手机分辨率限制。 */
-  capture(renderer: THREE.WebGLRenderer, car: CarView, result?: Result): HTMLCanvasElement {
+  capture(renderer: THREE.WebGLRenderer, car: CarView, result?: Result | 'thumbnail'): HTMLCanvasElement {
     const photo = !result;
     if (!this.model || this.lobbyVehicle || this.mountedRevision!==car.modelRevision ||
-        (photo ? !this.preview || this.motion : this.last !== result) || renderer.getContext().isContextLost()) {
+        (photo || result === 'thumbnail' ? !this.preview || this.motion : this.last !== result) ||
+        renderer.getContext().isContextLost()) {
       throw Error('Showroom is not ready');
     }
     const aspect = this.camera.aspect;

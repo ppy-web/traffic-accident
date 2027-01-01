@@ -1,4 +1,4 @@
-import { persona, personaValues, pickArcadePersona, type AppCommands, type Biome, type HudSnapshot, type Incident, type Result } from '../app/UIStore';
+import { persona, personaValues, pickArcadePersona, wreckReserve, type AppCommands, type Biome, type HudSnapshot, type Incident, type Result } from '../app/UIStore';
 import { vehicles } from '../platform/i18n/VehicleNames';
 import { inResultGarage } from '../app/Garage';
 import type { I18n } from '../platform/i18n/I18n';
@@ -262,8 +262,9 @@ export class ReviewScreens {
     element('damage-zones').replaceChildren(...(Object.keys(regions) as (keyof typeof regions)[]).map(key => {
       const amount = r.damage[key];
       const label = this.t(regions[key]);
-      element('pin-' + key).textContent = label + ' ' + pct(amount);
-      const n = stat(label, pct(amount));
+      const detail = amount>100 ? this.t('damageCrushed') : pct(amount);
+      element('pin-' + key).textContent = label + ' ' + detail;
+      const n = stat(label,detail);
       if (amount > 0) n.classList.add('negative');
       return n;
     }));
@@ -458,7 +459,9 @@ export class ReviewScreens {
     };
     show('replay-time',s.replaySeconds.toFixed(1) + ' / ' + s.replayDuration.toFixed(1) + ' s');
     show('replay-speed',(s.reversing ? 'R ' : '') + s.speedKmh + ' km/h');
-    show('replay-damage',pct(s.damagePct));
+    const reserve = (s.archived?.mode ?? s.gameMode)==='arcade' ? wreckReserve(s.damageZones) : null;
+    show('replay-damage',reserve!==null
+      ? '100% · '+this.t('wreckReserve')+' '+reserve : pct(s.damagePct));
     show('replay-play-label',this.t(s.replayPlaying ? 'pause' : 'play'));
     if (!refresh) return;
     this.clipSave.show(s);

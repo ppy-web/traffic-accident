@@ -21,7 +21,7 @@
 
 @font-face {
   font-family: 'Judge SC';
-  src: url('/assets/fonts/JudgeSC-Body.woff2?v=136264') format('woff2');
+  src: url('/assets/fonts/JudgeSC-Body.woff2?v=136856') format('woff2');
   font-weight: 100 799;
   font-display: swap;
 }
@@ -75,6 +75,17 @@
   /* 圆角与切角（切角仅用于主按钮、品牌与评级） */
   --radius-sm: 6px;
   --radius-md: 10px;
+  --gap-xs: 4px;
+  --gap-sm: 8px;
+  --gap-md: 12px;
+  --gap-lg: 20px;
+  --hit: 44px;
+  --hit-compact: 36px;
+  --control-bg: #192b37;
+  --control-hover: #2b414f;
+  --control-active: #293b3e;
+  --rule: #c8e2ed29;
+  --focus: #85f2f5;
   --chamfer-sm: 8px;
   --chamfer-md: 12px;
 
@@ -151,7 +162,44 @@ body {
 
 [hidden] { display: none !important; }
 button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-button:focus-visible { box-shadow: inset 0 0 0 3px var(--accent-yellow); }
+button:focus-visible { box-shadow: inset 0 0 0 3px var(--focus); }
+
+:is(#home,#garage,#menu,#pause-overlay,#result-overlay,#timeline) button.chamfer-box:not(.main-action) {
+  clip-path: none;
+  border-radius: var(--radius-sm);
+}
+:is(#home,#garage,#menu,#pause-overlay,#result-overlay,#timeline) button.chamfer-box:not(.main-action)::after {
+  display: none;
+}
+:is(#home,#garage,#menu,#pause-overlay,#result-overlay,#timeline) button:focus-visible,
+html[data-input=gamepad] :is(#home,#garage,#menu,#pause-overlay,#result-overlay,#timeline) button:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: -3px;
+}
+:is(#home,#garage,#menu,#pause-overlay,#result-overlay) button.main-action:focus-visible,
+html[data-input=gamepad] button.main-action:focus {
+  box-shadow: inset 0 0 0 4px var(--ink-dark);
+}
+.vehicle-role {
+  color: var(--ink-muted);
+  font: 500 var(--fs-xs)/1.22 var(--font-sans);
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+[aria-pressed=true] > .vehicle-role { color: var(--accent-yellow); }
+.speed-facts {
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
+  gap: .42em;
+  font: 600 var(--fs-sm)/1.24 var(--font-sans);
+  color: var(--ink-muted);
+}
+.speed-facts > span + span { margin-inline-start: .36em; }
+.speed-facts b { font: 600 1.32em/1 var(--font-display); color: var(--ink-white); }
+.speed-facts > :first-child b { color: var(--accent-yellow); }
 html[data-input="gamepad"] :is(button, input, select, #showroom):focus {
   outline: 2px solid var(--accent-yellow);
   outline-offset: 2px;

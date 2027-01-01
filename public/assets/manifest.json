@@ -44,7 +44,7 @@
       "group": "critical",
       "critical": true,
       "licenseId": "project-internal",
-      "bytes": 34271
+      "bytes": 34618
     },
     {
       "id": "locale-en",
@@ -53,7 +53,7 @@
       "group": "critical",
       "critical": true,
       "licenseId": "project-internal",
-      "bytes": 33200
+      "bytes": 33653
     },
     {
       "id": "player-sedan",
@@ -293,7 +293,7 @@
       "critical": false,
       "fallback": "system-ui",
       "licenseId": "ofl-1.1",
-      "bytes": 136264
+      "bytes": 136856
     },
     {
       "id": "font-sc-display",
@@ -782,7 +782,7 @@
       "group": "deferred",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 11384
+      "bytes": 10972
     },
     {
       "id": "garage-police",
@@ -791,7 +791,7 @@
       "group": "deferred",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 13422
+      "bytes": 13204
     },
     {
       "id": "garage-su7",
@@ -800,7 +800,7 @@
       "group": "deferred",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 11022
+      "bytes": 11506
     },
     {
       "id": "garage-v800",
@@ -809,7 +809,7 @@
       "group": "deferred",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 11954
+      "bytes": 12360
     },
     {
       "id": "garage-heavy-truck",
@@ -818,7 +818,7 @@
       "group": "deferred",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 13694
+      "bytes": 13808
     },
     {
       "id": "garage-step",

@@ -605,6 +605,17 @@
   animation: damageCriticalPulse 0.85s ease-in-out infinite;
 }
 
+.hud-damage-box.is-wreck {
+  background: #291c19dc;
+  border-inline-start: 3px solid var(--accent-red);
+}
+.is-wreck #hud-damage-label { color: #ffdbbf; white-space: nowrap; }
+.is-wreck .hud-damage-val { color: var(--accent-yellow); font-size: 17px; }
+.is-wreck .hud-bar-fill { background: var(--accent-yellow); }
+.is-wreck.damage-critical .hud-bar-fill { background: var(--danger); }
+.is-wreck .hud-damage-top { gap: 6px; }
+.is-wreck .hud-damage-info { min-width: 98px; }
+
 .hud-damage-top {
   display: flex;
   align-items: center;
@@ -1012,6 +1023,7 @@
 }
 #power-ticks { color: var(--accent-yellow); }
 #power-label.boosting { color: var(--accent-cyan); }
+#power-label.swaying { color: var(--accent-red); }
 html[data-input-source="gamepad"] .hud-layer .hud-kbd {
   display: inline-flex;
   font: 700 11px/1.25 var(--font-display);

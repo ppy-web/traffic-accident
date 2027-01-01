@@ -92,7 +92,7 @@
               <button type="button" data-vehicle="heavy-truck" data-name="vehicleTruck"></button>
               <kbd class="pad-chip pad-bumper">RB</kbd>
             </div>
-            <div id="vehicle-info" aria-live="polite"></div>
+            <div id="vehicle-info" aria-live="polite" aria-atomic="true"></div>
           </div>
           <div class="drive-actions">
             <button id="btn-start" class="chamfer-box main-action">
@@ -187,7 +187,7 @@
               <button type="button" data-rim="aero" data-i18n="garageAero"></button>
             </div>
           </div>
-          <div id="garage-cars" role="group" aria-labelledby="vehicle-title"></div>
+          <div id="garage-cars" role="group"></div>
           <footer>
             <p id="garage-info"></p>
             <button id="garage-apply" class="chamfer-box" data-i18n="garageApply"></button>
@@ -284,6 +284,7 @@
             <span data-i18n="policeWantedBanner">您已被通缉</span>
           </div>
           <div id="driving-alert" role="status" hidden></div>
+          <div id="wreck-alert" role="status" data-i18n="wreckContinue" hidden></div>
           <div id="hazard-warning" role="status" hidden></div>
           <div id="hazard-warning-secondary" role="status" hidden></div>
           <div id="arcade-toast" role="status" hidden></div>
@@ -359,7 +360,7 @@
                 </svg>
                 <div class="hud-damage-info">
                   <div class="hud-damage-top">
-                    <span data-i18n="damage">车损</span>
+                    <span id="hud-damage-label" aria-live="polite">车损</span>
                     <span id="hud-damage-val" class="hud-damage-val tnum">0%</span>
                   </div>
                   <div class="hud-bar-track">
@@ -640,7 +641,9 @@
                 <dt>LT / RT</dt><dd data-i18n="padPaint"></dd>
               </dl>
             </div>
+            <p id="arcade-rules" data-i18n="arcadeFreeRun"></p>
             <p id="traffic-rules"></p>
+            <p data-i18n="vehicleKeyHelp"></p>
           </section>
           <section id="records" hidden>
             <p id="records-warn" data-i18n="storageWarn" hidden></p>

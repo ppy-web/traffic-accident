@@ -10,6 +10,7 @@ import { vehicleAssetUrl } from '../platform/assets/AssetPipeline';
 import { vehicles } from '../platform/i18n/VehicleNames';
 import { element } from './ReviewScreens';
 import { GarageExtras } from './GarageExtras';
+import { choiceKeys, speedFacts } from './VehicleChoice';
 import { vehicleProgress } from '../app/VehicleJournal';
 import './styles/garage.css';
 
@@ -44,11 +45,15 @@ export class GarageScreen {
       const photo = document.createElement('img');
       photo.alt = '';
       photo.src = vehicleAssetUrl(vehicleAssets[id].thumbnail);
-      button.append(photo, document.createElement('span'));
+      const role = document.createElement('small');
+      role.className = 'vehicle-role';
+      button.append(photo, document.createElement('span'),role);
       button.onclick = () => this.select(id);
       this.cars.set(id, button);
       element('garage-cars').append(button);
     }
+    choiceKeys(element('garage-cars'),true);
+    for (const id of ['garage-paint','garage-views','garage-rims']) choiceKeys(element(id));
     for (const color of colors) {
       const button = document.createElement('button');
       button.dataset.paint = color;
@@ -110,7 +115,8 @@ export class GarageScreen {
     element('garage-back').onclick = () => { if (!this.closeDetail()) this.cancel(); };
     element('garage-inspect').onclick = () => {
       const preview = store.snapshot.garage;
-      if (!preview || preview.job || preview.departing) return;
+      if (!preview || preview.departing || (preview.job && preview.job.kind !== 'paint')) return;
+      if (preview.job) { this.stop(); this.finish(); }
       this.extras.back();
       this.update({inspect:preview.inspect ? undefined : 'exterior'});
       if (!preview.inspect) this.views[0]?.focus({preventScroll:true});
@@ -284,7 +290,9 @@ export class GarageScreen {
     const spec = PLAYER_VEHICLES[profile];
     const condition = this.store.snapshot.fleet[vehicle] ?? cleanCar();
     const busy = !!job && job.kind !== 'paint';
-    element('garage-wear').textContent = t('garageDamage') + ' ' + damagePercent(condition) + '%';
+    const wear = damagePercent(condition);
+    element('garage-wear').textContent = t('garageDamage') + ' ' + wear + '%';
+    element('garage-repair').classList.toggle('needs-repair',wear>=80);
     element('garage-dirt').textContent = t('garageDirt') + ' ' + Math.ceil(condition.dirt) + '%';
     for (const kind of ['wash','repair']) {
       const button = element('garage-'+kind) as HTMLButtonElement;
@@ -296,7 +304,7 @@ export class GarageScreen {
     status.textContent = job ? t(({paint:'garagePainting',wash:'garageWashing',repair:'garageRepairing'})[job.kind]) : '';
     this.renderLoadState();
     element('garage-name').textContent = t(vehicles[profile]);
-    element('garage-speed').textContent = t('garageTop') + '  ' + spec.maxSpeedKmh + ' km/h';
+    element('garage-speed').replaceChildren(speedFacts(this.i18n,spec));
     element('garage-paint-name').textContent = t('garagePaint') + ' · ' + t(paintI18nKey(finish, vehicle));
     element('garage-info').textContent = inspect ? t(inspect === 'wheels' ? 'garageRimHelp' : 'garageInspectHelp')
       : this.i18n.t('vehicleHint_'+profile,{speed:spec.maxSpeedKmh,sway:spec.swayAboveKmh ?? 0});
@@ -326,8 +334,16 @@ export class GarageScreen {
     this.extras.render();
     palette.dataset.model = vehicle;
     palette.setAttribute('aria-label', t('garagePaint'));
+    element('garage-cars').setAttribute('aria-label',t('chooseVehicle'));
     for (const [id,button] of this.cars) {
-      button.lastElementChild!.textContent = t(vehicles[id]);
+      const choice = id === vehicle ? profile : drivingProfile(id,this.store.snapshot.paints?.[id]);
+      const photo = button.firstElementChild as HTMLImageElement;
+      const src = vehicleAssetUrl(choice === 'police' ? './assets/garage/police.webp' : vehicleAssets[id].thumbnail);
+      if (photo.getAttribute('src') !== src) photo.src = src;
+      button.children[1]!.textContent = t(vehicles[choice]);
+      const role = t('vehicleRole_'+choice);
+      button.lastElementChild!.textContent = role;
+      button.title = [t(vehicles[choice]),role,t('vehicleStart')+' '+PLAYER_VEHICLES[choice].startSpeedKmh+' km/h'].join(' · ');
       button.classList.toggle('favorite',!!journal.cars[id]?.favorite);
       button.setAttribute('aria-pressed',String(id === vehicle));
     }
@@ -355,7 +371,8 @@ export class GarageScreen {
     const box = element('garage-load');
     const active = !!garage && !garage.job && !garage.departing && vehicleLoad?.vehicle === garage.vehicle;
     const waiting = !!active && !vehicleLoad?.bodyReady;
-    (element('garage-inspect') as HTMLButtonElement).disabled = !!garage?.job || (waiting && !garage?.inspect);
+    (element('garage-inspect') as HTMLButtonElement).disabled =
+      (!!garage?.job && garage.job.kind !== 'paint') || (waiting && !garage?.inspect);
     for (const button of this.views) {
       button.disabled = waiting || (!!active && button.dataset.view==='cabin' && !vehicleLoad?.cockpitReady);
     }

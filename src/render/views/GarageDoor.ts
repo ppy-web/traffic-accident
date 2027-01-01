@@ -171,7 +171,12 @@ export function openGaragePanel(model:THREE.Group, id:GarageModel, kind:GaragePa
   const {pivot,names,planes} = panelCut(id,kind);
   // 两款轿车从真实分缝导出了机盖，铰链落在后缘两角，车标随盖板一起动。
   // 旧版缓存模型与 MPV 仍可用截面裁切。
-  const molded = kind === 'hood' && model.getObjectByName('HoodPanel') instanceof THREE.Mesh;
+  let molded = false;
+  if (kind === 'hood' && (id === 'su7' || id === 'sedan-v1')) {
+    model.traverseVisible(node => {
+      if (node instanceof THREE.Mesh && node.name === 'HoodPanel') molded = true;
+    });
+  }
   const lifted: THREE.Mesh[] = [];
   if (molded) pivot.z = id === 'su7' ? -.943 : -1.109;
   const hinge = new THREE.Group();

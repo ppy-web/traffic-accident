@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 
-// 借用实际展台的相机、车漆和透明海报渲染。测试入口只在本脚本的 Vite 实例中注入。
+// 与车库拍照共用相机和车漆。资源导出入口只在本脚本的 Vite 实例中注入。
 const server = await createServer({
   optimizeDeps: {entries:['index.html']}, cacheDir: 'node_modules/.vite-bay',
   plugins: [{
@@ -10,11 +10,16 @@ const server = await createServer({
     transform(code, id) {
       if (id.replaceAll('\\','/').endsWith('/src/main.ts')) {
         return code.replace('viewer.start();', `
+          window.thumbnailReady = id => {
+            const bay = mirrorComponent.showroom;
+            return bay.ready && !bay.motion && bay.preview && !bay.preview.job &&
+              carView.spec.id === id && carView.isGlbLoaded && bay.mountedRevision === carView.modelRevision;
+          };
           window.thumbnail = () => {
             const bay = mirrorComponent.showroom;
             const truck = carView.spec.id === 'heavy-truck';
-            if (truck) bay.elevation = .24;
-            const image = bay.capture(viewer.renderer, carView, bay.last);
+            bay.elevation = truck ? .24 : .37;
+            const image = bay.capture(viewer.renderer, carView, 'thumbnail');
             const canvas = document.createElement('canvas');
             canvas.width = 340;
             canvas.height = 160;
@@ -36,14 +41,14 @@ try {
   await mkdir('public/assets/garage',{recursive:true});
   await server.listen();
   browser = await chromium.launch({channel:process.env.BROWSER || 'chrome'});
-  const page = await browser.newPage({viewport:{width:1280,height:800}});
+  const page = await browser.newPage({viewport:{width:1280,height:800},reducedMotion:'reduce'});
   page.on('pageerror',console.error);
   page.on('console',m => {if (m.type() === 'error') console.log(m.text().slice(0,500));});
-  page.setDefaultTimeout(60000);
+  page.setDefaultTimeout(150000);
   await page.goto(server.resolvedUrls.local[0],{waitUntil:'commit'});
   await page.click('#btn-garage');
   const capture = async id => {
-    await page.waitForTimeout(750);
+    await page.waitForFunction(key => window.thumbnailReady(key),id);
     const data = await page.evaluate(() => window.thumbnail());
     await writeFile('public/assets/garage/'+id+'.webp',Buffer.from(data,'base64'));
     console.log(id,data.length);

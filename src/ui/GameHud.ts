@@ -1,9 +1,14 @@
-import { nextExit, PLAYER_VEHICLES, WRONG_WAY_LIMIT_METERS, type AppCommands, type HudSnapshot, type PlayerVehicle, type UIStore } from '../app/UIStore';
+import {
+  ARCADE_DAMAGE_LIMIT, nextExit, PLAYER_VEHICLES, wreckReserve, WRONG_WAY_LIMIT_METERS,
+  type AppCommands, type HudSnapshot, type PlayerVehicle, type UIStore,
+} from '../app/UIStore';
 import type { I18n } from '../platform/i18n/I18n';
 import { JudgeHud } from './JudgeHud';
 import { RollingNumber } from './RollingNumber';
 import { su7AeroStage } from '../app/DriverControls';
 import { GarageScreen } from './GarageScreen';
+import { choiceKeys, speedFacts } from './VehicleChoice';
+import { vehicleAssetUrl } from '../platform/assets/AssetPipeline';
 import { drivingProfile, garageModel, vehicleAssets, type GarageModel } from '../app/Garage';
 import type { DailyProgress } from '../platform/storage/DailyStore';
 import { iconMarkup } from './icons';
@@ -96,7 +101,10 @@ export class GameHud {
   private readonly btnHomeLabel = element('btn-home-label');
   private readonly btnEndLabel = element('btn-end-label');
   private readonly dragCaption = element('drag-caption');
-  private lastDamagePct = -1;
+  private readonly damageLabel = element('hud-damage-label');
+  private lastDamageMeter = -1;
+  private wreckNoticeUntil = 0;
+  private readonly wreckNotice = element('wreck-alert');
   private lastZones = { front: 0, rear: 0, left: 0, right: 0 };
   private lastSpeedBand = -1;
   private lastVeilMode: 'none' | 'glare' | 'dark' = 'none';
@@ -108,7 +116,7 @@ export class GameHud {
   private readonly loadArc = element('axle-load');
   private readonly frontArc = element('load-front');
   private readonly rearArc = element('load-rear');
-  private readonly notices = ['driving-alert','hazard-warning','hazard-warning-secondary','police-wanted',
+  private readonly notices = ['driving-alert','hazard-warning','hazard-warning-secondary','police-wanted','wreck-alert',
     'pursuit-notice','ramp-notice','item-picked','arcade-toast','slowmo-state','mission-badge','etc-pass'].map(id => element(id));
   private lastCountdownCheck = 0;
   private readonly kbdUsage = new Map<string, number>();
@@ -121,6 +129,7 @@ export class GameHud {
   private pickerDaily?: HudSnapshot['daily'];
   private pickerMode?: HudSnapshot['gameMode'];
   private pickerJournal?: HudSnapshot['journal'];
+  private pickerPaints?: HudSnapshot['paints'];
   private picked?: PlayerVehicle;
   private lastToastId = 0;
   private gamepadConnected = false;
@@ -142,6 +151,7 @@ export class GameHud {
     const click = (id: string, run: () => void) => element(id).addEventListener('click', run);
     click('btn-start', commands.startDrive);
     click('btn-daily', commands.toggleDaily);
+    choiceKeys(element('vehicle-picker'),true);
     this.vehicleButtons.forEach(button => {
       const model = button.dataset.vehicle as GarageModel;
       button.addEventListener('click', () => commands.setVehicle(drivingProfile(model, store.snapshot.paints?.[model])));
@@ -337,7 +347,9 @@ export class GameHud {
   private renderVehiclePicker(id: PlayerVehicle): void {
     const { daily, gameMode } = this.lastStoreSnap;
     if (this.picked === id && this.pickerLocale === this.i18n.current &&
-        this.pickerDaily === daily && this.pickerMode === gameMode && this.pickerJournal === this.lastStoreSnap.journal) return;
+        this.pickerDaily === daily && this.pickerMode === gameMode && this.pickerJournal === this.lastStoreSnap.journal &&
+        this.pickerPaints === this.lastStoreSnap.paints) return;
+    this.pickerPaints = this.lastStoreSnap.paints;
     this.pickerJournal = this.lastStoreSnap.journal;
     this.pickerDaily = daily;
     this.pickerMode = gameMode;
@@ -356,13 +368,17 @@ export class GameHud {
     });
     this.vehicleButtons.forEach(b => {
       const model = b.dataset.vehicle as GarageModel;
-      const police = model === 'sedan-v1' && id === 'police';
+      const police = model === 'sedan-v1' && (id === 'police' ||
+        (!daily && id !== model && this.lastStoreSnap.paints?.[model] === 'police'));
       const car = PLAYER_VEHICLES[police ? 'police' : model];
       b.setAttribute('aria-pressed', String(model === garageModel(id)));
       const label = this.i18n.t(police ? 'vehiclePolice' : b.dataset.name!);
       const thumb = document.createElement('img');
       thumb.alt = '';
-      thumb.src = vehicleAssets[model].thumbnail;
+      thumb.src = vehicleAssetUrl(police ? './assets/garage/police.webp' : vehicleAssets[model].thumbnail);
+      const role = document.createElement('small');
+      role.className = 'vehicle-role';
+      role.textContent = this.i18n.t('vehicleRole_'+car.id);
       const name = document.createElement('span');
       name.textContent = label;
       const bars = document.createElement('span');
@@ -380,15 +396,18 @@ export class GameHud {
       });
       const starred = !!this.lastStoreSnap.journal.cars[model]?.favorite;
       b.classList.toggle('favorite',starred);
-      b.title = label+' · '+attributes.join(' · ')+(starred ? ' · '+this.i18n.t('journalStarred') : '');
+      b.title = [label,role.textContent,this.i18n.t('vehicleStart')+' '+car.startSpeedKmh+' km/h',
+        ...attributes,...(starred ? [this.i18n.t('journalStarred')] : [])].join(' · ');
       b.setAttribute('aria-label',b.title);
-      b.replaceChildren(thumb,name,bars);
+      b.replaceChildren(thumb,name,role,bars);
       b.disabled = !!daily;
     });
-    info.textContent = daily ? this.i18n.t('dailyStats', {
+    const description = document.createElement('span');
+    description.textContent = daily ? this.i18n.t('dailyStats', {
       day: daily.day.slice(4,6) + '/' + daily.day.slice(6),
       count: daily.attempts, score: daily.bestScore.toLocaleString(this.i18n.current),
     }) : hint;
+    info.replaceChildren(speedFacts(this.i18n,spec),description);
     info.title = hint;
     this.lastCountdownCheck = 0;
     element('key-drive').textContent = this.i18n.t('keyThrottle');
@@ -399,6 +418,7 @@ export class GameHud {
     element('pad-drive').textContent = this.i18n.t('keyThrottle');
     element('pad-stop').textContent = this.i18n.t('keyReverse');
     element('touch-tip').textContent = this.i18n.t('mobileTip');
+    element('arcade-rules').hidden = gameMode !== 'arcade';
     element('traffic-rules').textContent = this.i18n.t('trafficRules', { limit: WRONG_WAY_LIMIT_METERS / 1000 });
   }
 
@@ -658,8 +678,13 @@ export class GameHud {
     // Keep two live entries, with safety-critical events first. Suppressed entries
     // retain their simulation expiry and reappear only while still relevant.
     this.etcPass.hidden = !snap.passingEtc || snap.home || snap.paused || (!!snap.result && !snap.replay);
-    let remaining = 2;
-    for (const entry of this.notices) entry.classList.toggle('queued', !entry.hidden && --remaining < 0);
+    const points = (snap.archived?.mode ?? snap.gameMode) === 'arcade' ? wreckReserve(snap.damageZones) : null;
+    const wreck = points !== null, reserve = points ?? 0;
+    if (!wreck || snap.home || snap.replay || snap.result) this.wreckNoticeUntil = 0;
+    else if (this.lastDamageMeter<101) this.wreckNoticeUntil = snap.simTime+3.5;
+    this.wreckNotice.hidden = snap.paused || snap.simTime>=this.wreckNoticeUntil;
+    let noticeSlots = 2;
+    for (const entry of this.notices) entry.classList.toggle('queued', !entry.hidden && --noticeSlots < 0);
     this.pause.hidden = !snap.paused;
     if (snap.paused || snap.home || snap.result) this.resetPointers();
     this.fallbackBanner.classList.toggle('visible', (!snap.glbLoaded || snap.modelMode === 'fallback') &&
@@ -684,8 +709,11 @@ export class GameHud {
     update(this.speed, String(snap.speedKmh));
     const truck = snap.vehicle === 'heavy-truck';
     const stage = snap.vehicle === 'su7' ? su7AeroStage(snap.speedKmh,snap.braking,false) : null;
-    const power = snap.boost ? this.i18n.t('hudBoost') : stage !== null ? 'P'+stage
-      : truck ? (PLAYER_VEHICLES[snap.vehicle].massKg/1000).toFixed(1)+' t' : '';
+    const sway = PLAYER_VEHICLES[snap.vehicle].swayAboveKmh;
+    const swaying = !!sway && snap.speedKmh>sway;
+    const power = swaying ? this.i18n.t('hudSway') : snap.boost ? this.i18n.t('hudBoost')
+      : stage !== null ? 'P'+stage : truck ? (PLAYER_VEHICLES[snap.vehicle].massKg/1000).toFixed(1)+' t' : '';
+    this.powerLabel.classList.toggle('swaying',swaying);
     update(this.powerLabel,power);
     this.powerLabel.hidden = !power;
     this.powerTicks.style.display = stage !== null ? '' : 'none';
@@ -754,19 +782,22 @@ export class GameHud {
         }
       }
     }
-    if (snap.damagePct !== this.lastDamagePct) {
-      this.lastDamagePct = snap.damagePct;
-      update(this.damage, snap.damagePct + '%');
-      this.damageBarFill.style.width = snap.damagePct + '%';
-      this.damage.classList.toggle('negative', snap.damagePct > 0);
-      this.damageBox?.classList.toggle('damage-critical', snap.damagePct >= 80 && snap.damagePct < 100);
+    const meter = wreck ? 101+reserve : Math.min(100,snap.damagePct);
+    update(this.damageLabel,this.i18n.t(wreck ? 'wreckReserve' : 'damage'));
+    if (meter !== this.lastDamageMeter) {
+      this.lastDamageMeter = meter;
+      update(this.damage,wreck ? reserve+'/'+(ARCADE_DAMAGE_LIMIT-100) : snap.damagePct+'%');
+      this.damageBarFill.style.width = (wreck ? 100*reserve/(ARCADE_DAMAGE_LIMIT-100) : snap.damagePct)+'%';
+      this.damage.classList.toggle('negative',!wreck && snap.damagePct>0);
+      this.damageBox?.classList.toggle('is-wreck',wreck);
+      this.damageBox?.classList.toggle('damage-critical',wreck ? reserve<=20 : snap.damagePct>=80);
     }
     if (snap.paused) {
       update(this.tripKm, this.distance.textContent!);
       update(this.tripBiome, this.i18n.t(segments[snap.biome]));
       this.tripFunWrap.hidden = snap.gameMode !== 'arcade';
       if (!this.tripFunWrap.hidden) update(this.tripFun, snap.arcade.funScore.toLocaleString());
-      update(this.tripDamage, snap.damagePct + '%');
+      update(this.tripDamage, wreck ? this.i18n.t('wreckReserve')+' '+this.damage.textContent : snap.damagePct+'%');
       update(this.tripAvoided, String(snap.avoidedCount));
       update(this.btnHomeLabel, this.i18n.t(snap.practiceOriginal ? 'backResult' : 'backHome'));
       update(this.btnEndLabel, this.i18n.t(snap.practiceOriginal ? 'endPractice' : 'endDrive'));
