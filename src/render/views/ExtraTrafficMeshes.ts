@@ -179,7 +179,7 @@ export class ExtraTrafficMeshes {
   private readonly lampColor = new THREE.Color();
 
   constructor() {
-    const mat = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true});
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.18 });
     this.batches = {
       etrike: this.makeBatch(buildEtrikeGeometry(), mat),
       ebike: this.makeBatch(buildEbikeGeometry(), mat),

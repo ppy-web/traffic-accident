@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { PlayerVehicle } from '../../../core/types';
 import type { TrafficCar } from '../../../core/traffic/TrafficSystem';
+import { buildNpcCandidateCoachwork } from './PlayerBody';
 
 export type NpcCandidateModel = 'su7' | 'v800' | 'heavy-truck';
 export const LOCAL_TRAFFIC = ['city-bus','courier','minivan'] as const;
@@ -116,7 +117,7 @@ function lowWheel(r: number, w: number, x: number, z: number, rimHex: number): T
   ];
 }
 
-/** 主视角与三面后视镜共用的低多边形车身，保留候选车的标志配色与比例。 */
+/** 远景与三面后视镜专用的极简高辨识剪影（约 180~260 三角形），保留候选车的标志配色与比例。 */
 export function buildLowCandidateGeometry(model: NpcCandidateModel): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   if (model === 'su7') {
@@ -211,14 +212,12 @@ export function localBody(model: LocalModel, low = false) {
 }
 
 function bakeTraffic(model: TrafficModel) {
+  if (model === 'su7' || model === 'v800' || model === 'heavy-truck') {
+    return {...buildNpcCandidateCoachwork(model).buildBaked(),lowGeo:buildLowCandidateGeometry(model)};
+  }
   const metrics = MODEL_METRICS[model];
   const tail = mergeGeometries([-1,1].map(side => new THREE.BoxGeometry(.19,.3,.09)
     .translate(side*metrics.width*.4,metrics.tailY,metrics.length/2-.04)));
-  if (model === 'su7' || model === 'v800' || model === 'heavy-truck') {
-    const body = buildLowCandidateGeometry(model);
-    tail.translate(0,0,.055);
-    return {body,tail,lowGeo:body};
-  }
   return {body:localBody(model),tail,lowGeo:localBody(model,true)};
 }
 
@@ -234,13 +233,23 @@ interface CandidateBatch {
 
 /**
  * 玩家未选中候选车辆的 NPC 实例化分层渲染器：
- * - 近中距主镜头（Layer 3）：平涂车身 + 独立刹车尾灯（关闭动态阴影投影，复用接触阴影，零额外阴影通道开销）
+ * - 近中距主镜头（Layer 3）：烘焙的高辨识顶点色车身 + 独立刹车尾灯（关闭动态阴影投影，复用接触阴影，零额外阴影通道开销）
  * - 远景（Layer 0）与三面后视镜（Layer 4）：约 200 三角形的标志配色剪影，大幅削减 3 个镜面通道的顶点数
  * - 同款数量为 0 时直接隐藏且不上传缓冲，零空批次开销
  */
 export class NpcCandidateMeshes {
   readonly root = new THREE.Group();
-  private readonly bodyMat = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true});
+  private readonly bodyMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.34,
+    metalness: 0.28,
+    side: THREE.DoubleSide,
+  });
+  private readonly lowMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.46,
+    metalness: 0.2,
+  });
   private readonly tailMat = new THREE.MeshBasicMaterial({
     toneMapped: false,
     side: THREE.DoubleSide,
@@ -281,8 +290,8 @@ export class NpcCandidateMeshes {
 
     const body = this.makeInstanced(bodyGeo, this.bodyMat, `NpcCandidateBody_${model}`, 3);
     const tail = this.makeInstanced(tailGeo, this.tailMat, `NpcCandidateTail_${model}`, 3);
-    const farLow = this.makeInstanced(lowGeo, this.bodyMat, `NpcCandidateFar_${model}`, 0);
-    const mirrorLow = this.makeInstanced(lowGeo, this.bodyMat, `NpcCandidateMirror_${model}`, 4);
+    const farLow = this.makeInstanced(lowGeo, this.lowMat, `NpcCandidateFar_${model}`, 0);
+    const mirrorLow = this.makeInstanced(lowGeo, this.lowMat, `NpcCandidateMirror_${model}`, 4);
 
     batch = { body, tail, farLow, mirrorLow, highCount: 0, farCount: 0, mirrorCount: 0 };
     this.batches.set(model, batch);
@@ -310,7 +319,7 @@ export class NpcCandidateMeshes {
         batch.tail.setMatrixAt(idx, matrix);
         batch.tail.setColorAt(idx, this.color.setHex(braking ? 0xff2820 : 0x9e1216));
       }
-      // 位于车身旁侧或刚超车后方时，在后视镜专用层补充轻量剪影，避免镜中消失或重复提交灯光
+      // 位于车身旁侧或刚超车后方时，在后视镜专用层补充轻量剪影，避免镜中消失或重绘高模
       if (ds < 10 && batch.mirrorCount < MAX_PER_MODEL) {
         batch.mirrorLow.setMatrixAt(batch.mirrorCount++, matrix);
       }

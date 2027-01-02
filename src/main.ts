@@ -355,7 +355,7 @@ async function bootstrap(): Promise<void> {
 
     // 5. 按需加载当前车型与车流（G2.2–G2.4：不预拉未选中车型，支持多精度切换与 LRU 淘汰）
     uiStore.patch({ loadingProgress: 0.82, loadingStatus: 'loadStep1' });
-
+    const truckEntry = assets.getEntry(quality.isMobile ? 'traffic-truck-mobile' : 'traffic-truck');
     const gltfLoader = new GLTFLoader();
     gltfLoader.setDRACOLoader(viewer.resources.dracoLoader);
     const loadEvictableGlb = (url: string): Promise<THREE.Group> =>
@@ -428,10 +428,8 @@ async function bootstrap(): Promise<void> {
     vehicleManager.setPinned([initialModel]);
     const [, trafficLoaded, initialVehicleLoaded] = await Promise.all([
       carView.loadFrog(viewer, assets.getEntry('milk-frog')?.path ?? './assets/models/milk-frog.glb'),
-      viewer.compiler.add(trafficView.root).then(()=>true,err=>{
-        console.warn('[Traffic precompile]',err);
-        return false;
-      }),
+      trafficView.models.load(viewer, truckEntry?.path ?? './assets/models/traffic-truck-mobile.glb',
+        assets.getEntry('traffic-sedan')?.path ?? './assets/models/traffic-sedan.glb', roadView.light),
       vehicleManager.select(initialModel, initialDetail, { cockpit: true }),
     ]);
     carView.setVehicle(uiStore.snapshot.vehicle);
@@ -507,8 +505,8 @@ async function bootstrap(): Promise<void> {
     }
     viewer.scene.add(roadView.root);
     roadView.prepare(carView.root.position.z);
-    // 与座舱一起预热起始路段及植被实例。
-    carView.warmCockpit(readyViewer);
+    // compile 只遍历表面材质。把路段一起放进预热绘制，覆盖树冠的自定义深度材质。
+    trafficView.models.warm(viewer.renderer, () => carView.warmCockpit(readyViewer));
 
     input.attach(window);
     gamepadNav.attach(window);

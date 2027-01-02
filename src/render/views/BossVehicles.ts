@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { StaticBatch } from './StaticBatch';
 import { DashboardBobblehead } from './DashboardBobblehead';
 
-const paint = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading:true, emissive: 0x1c140e });
+const paint = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x1c140e });
 const lights = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
 const wheel = new THREE.CylinderGeometry(1, 1, 1, 16).rotateZ(Math.PI / 2);
 
@@ -96,7 +96,7 @@ export function driftBoss() {
       b.add(wheel, ink, side*1.043, .346, z, .033, .13, .13);
     }
   }
-  g.add(b.mesh(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading:true,
+  g.add(b.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .32, metalness: .22,
     emissive: 0x031415 })), trim.mesh(lights));
   return g;
 }
