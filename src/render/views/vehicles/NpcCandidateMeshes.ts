@@ -32,7 +32,7 @@ const MODEL_METRICS: Record<TrafficModel, NpcCandidateMetrics> = {
   courier: {width:2.34,length:8.17,height:2.76,tailY:.67,tailXRatio:.41},
   minivan: {width:1.96,length:4.72,height:1.76,tailY:.81,tailXRatio:.41},
   su7: { width: 1.96, length: 5.42, height: 1.47, tailY: 0.87, tailXRatio: 0.34 },
-  v800: { width: 2.0, length: 5.5, height: 1.95, tailY: 1.02, tailXRatio: 0.4 },
+  v800: { width: 2.0, length: 5.5, height: 1.85, tailY: 0.96, tailXRatio: 0.4 },
   'heavy-truck': { width: 2.4, length: 7.74, height: 3.29, tailY: 0.93, tailXRatio: 0.36 },
 };
 
@@ -132,16 +132,16 @@ export function buildLowCandidateGeometry(model: NpcCandidateModel): THREE.Buffe
     }
   } else if (model === 'v800') {
     parts.push(
-      lowBox(1.98, 0.9, 5.42, 0x3d424a, 0, 0.72, 0),
-      lowBox(1.88, 0.74, 4.18, 0xc8baa2, 0, 1.54, 0.42),
-      lowBox(1.9, 0.56, 3.85, 0x162430, 0, 1.52, 0.44),
-      lowBox(1.52, 0.14, 0.08, 0xd4d9df, 0, 1.13, 2.72),
-      lowBox(0.24, 0.07, 0.28, 0x10151c, 0, 1.94, -0.95),
+      lowBox(1.98, 0.86, 5.42, 0x1b1d22, 0, 0.68, 0),
+      lowBox(1.88, 0.68, 4.18, 0xd4c2a3, 0, 1.46, 0.42),
+      lowBox(1.9, 0.52, 3.85, 0x0e141c, 0, 1.46, 0.44),
+      lowBox(1.52, 0.12, 0.08, 0xd4d9df, 0, 1.12, 2.72),
+      lowBox(0.24, 0.06, 0.26, 0x10151c, 0, 1.85, -0.95),
     );
     for (const s of [-1, 1]) {
       parts.push(
-        lowBox(0.2, 0.48, 0.08, 0xc81620, s * 0.84, 1.02, 2.72),
-        lowBox(0.26, 0.16, 0.08, 0xf2fbff, s * 0.78, 0.98, -2.72),
+        lowBox(0.18, 0.44, 0.08, 0xc81620, s * 0.84, 0.96, 2.72),
+        lowBox(0.24, 0.38, 0.08, 0xf2fbff, s * 0.78, 0.82, -2.72),
       );
       for (const z of [-1.86, 1.7]) parts.push(...lowWheel(0.409, 0.25, s * 0.84, z, 0xe4e2dc));
     }

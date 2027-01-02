@@ -46,14 +46,14 @@ function rim(spec: VehicleSpec, reduced: boolean) {
 
   const wheel = new THREE.Group();
   const parts = new Coachwork(reduced);
-  const latheSegs = reduced ? 20 : 32;
+  const latheSegs = reduced ? 20 : mpv ? 48 : 32;
 
   const section = (material: THREE.Material, points: readonly (readonly number[])[]) => {
     const ring = points.map(([x, radius]) => new THREE.Vector2(radius!, x!));
     parts.add(material, new THREE.LatheGeometry(ring, latheSegs).rotateZ(-Math.PI / 2));
   };
 
-  const outer = mpv ? 0.308 : 0.294;
+  const outer = mpv ? 0.298 : 0.294;
   const halfW = mpv ? 0.136 : 0.134;
 
   // 饱满胎面、排水槽与圆弧胎肩
@@ -109,62 +109,64 @@ function rim(spec: VehicleSpec, reduced: boolean) {
     v(depth, rad * Math.cos(angle), rad * Math.sin(angle));
 
   if (mpv) {
-    // 尊界 V800 标志性 20 孔一体微凹锻造镜面大饼轮毂
-    // 1. 内层深邃阴影衬盘，为外圈 20 个封闭窗孔提供立体纵深
+    // 尊界 V800 实车 20 孔“圆角小方窗”一体微凹锻造镜面大饼轮毂（对齐官图 light-05.jpg）
+    // 1. 内层深邃阴影衬盘，为外圈 20 个紧致圆角铣削窗提供深邃纵深
     section(darkCavity, [
-      [.088, .02], [.088, outer - .016], [.114, outer - .012],
+      [.088, .02], [.088, outer - .014], [.114, outer - .010],
     ]);
-    // 2. 大面积一体微凹锻造镜面圆盘（占轮毂直径 ~61%）
+    // 2. 大面积浅碗状丝滑微凹锻造镜面圆盘（占轮毂直径 ~67%，中心微凸接盖、中段优雅内凹、外缘平滑起坡）
     section(mirrorAlloy, [
-      [.139, .002],
-      [.139, .062],
-      [.137, .078],
-      [.131, .118],
-      [.133, .158],
-      [.137, .178],
-      [.135, .188],
+      [.137, .002],
+      [.137, .056],
+      [.132, .072],
+      [.123, .112],
+      [.124, .150],
+      [.131, .182],
+      [.136, .198],
+      [.133, .204],
     ]);
-    // 大饼外缘精致倒角台阶
+    // 大饼外缘精致过渡倒角环
     section(satinChampagne, [
-      [.135, .186], [.130, .191], [.132, .197],
+      [.135, .196], [.130, .201], [.131, .206],
     ]);
-    // 3. 外圈连续亮银轮缘面，使 20 个窗孔成为真正的封闭铣削孔
+    // 3. 外圈宽厚连续亮银镜面轮缘，围合出 20 个短小饱满的圆角矩形小窗
     section(mirrorAlloy, [
-      [.131, outer - .024], [.134, outer - .018], [.134, outer - .004], [.128, outer + .004],
+      [.130, outer - .028], [.135, outer - .021], [.135, outer - .005], [.128, outer + .004],
     ]);
-    // 4. 20 根厚实倒角辐桥（占扇区 ~62%，留下 20 个紧致精致窄窗孔）
+    // 4. 20 根宽厚圆润倒角辐桥（占扇区 ~58%，留下 20 个紧致圆润短窗孔，复刻官图大饼质感）
     const spokes = 20;
     for (let i = 0; i < spokes; i++) {
       const a = (i * 2 * Math.PI) / spokes;
       const spokeFace = (u: number, t: number, depthOff: number, widthScale: number) => {
-        const rad = lerp(.185, outer - .020, t);
-        const halfAng = lerp(.104, .092, t) * widthScale;
-        const depth = lerp(.134, .131, t) + Math.sin(t * Math.PI) * .0035 + depthOff;
+        const rad = lerp(.198, outer - .022, t);
+        const halfAng = lerp(.094, .088, t) * widthScale;
+        const depth = lerp(.135, .133, t) + Math.sin(t * Math.PI) * .003 + depthOff;
         return polar(depth, rad, a + (u - .5) * 2 * halfAng);
       };
       parts.skin(mirrorAlloy, 2, 2, (u, t) => spokeFace(u, t, 0, 1));
       if (!reduced) {
         for (const edge of [0, 1]) {
           parts.skin(satinChampagne, 1, 2, (u, t) =>
-            spokeFace(edge, t, 0, 1).lerp(spokeFace(edge, t, -.020, 1.12), u),
+            spokeFace(edge, t, 0, 1).lerp(spokeFace(edge, t, -.022, 1.15), u),
           );
         }
       }
     }
-    // 5. 中心尊界黑底亮银外圈徽标盖 + 立体双菱形星标
-    section(blackGloss, [[.147, 0], [.147, .048], [.139, .054]]);
-    section(mirrorAlloy, [[.148, .046], [.149, .056], [.142, .064]]);
+    // 5. 中心尊界同心亮银环 + 钢琴黑圆盖 + 立体双菱形星标
+    section(mirrorAlloy, [[.142, .054], [.147, .060], [.144, .067], [.136, .072]]);
+    section(blackGloss, [[.146, 0], [.146, .048], [.140, .054]]);
+    section(mirrorAlloy, [[.147, .046], [.149, .053], [.143, .058]]);
     const crest = (radY: number, radZ: number, radTube: number) => {
       parts.polyline(mirrorAlloy, [
         v(.151, radY, 0), v(.151, radY * .45, radZ), v(.151, -radY * .45, radZ),
         v(.151, -radY, 0), v(.151, -radY * .45, -radZ), v(.151, radY * .45, -radZ),
       ], radTube, true);
     };
-    crest(.034, .016, .0026);
+    crest(.032, .015, .0025);
     if (!reduced) {
-      parts.polyline(mirrorAlloy, [v(.152, .031, 0), v(.152, -.031, 0)], .002);
-      parts.polyline(mirrorAlloy, [v(.152, .014, -.014), v(.152, -.014, .014)], .0018);
-      parts.polyline(mirrorAlloy, [v(.152, .014, .014), v(.152, -.014, -.014)], .0018);
+      parts.polyline(mirrorAlloy, [v(.152, .029, 0), v(.152, -.029, 0)], .002);
+      parts.polyline(mirrorAlloy, [v(.152, .013, -.013), v(.152, -.013, .013)], .0018);
+      parts.polyline(mirrorAlloy, [v(.152, .013, .013), v(.152, -.013, -.013)], .0018);
     }
   } else {
     // 小米 SU7 5 辐低风阻双色切割轮毂：

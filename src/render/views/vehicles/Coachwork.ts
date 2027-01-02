@@ -350,6 +350,8 @@ export interface BadgeOptions {
   height?: number;
   fontSize?: number;
   weight?: number | string;
+  fontStyle?: string;
+  fontFamily?: string;
   border?: string;
   radius?: number;
   letterSpacing?: number;
@@ -387,7 +389,9 @@ export function badge(text: string, color: string, backgroundOrOpts: string | Ba
   ctx.textBaseline = 'middle';
   const fontSize = opts.fontSize ?? Math.round(h * 0.62);
   const weight = opts.weight ?? 600;
-  ctx.font = `${weight} ${fontSize}px "Bahnschrift","Segoe UI",Arial,sans-serif`;
+  const style = opts.fontStyle ? `${opts.fontStyle} ` : '';
+  const family = opts.fontFamily ?? '"Bahnschrift","Segoe UI",Arial,sans-serif';
+  ctx.font = `${style}${weight} ${fontSize}px ${family}`;
   ctx.fillStyle = color;
   if (opts.letterSpacing && opts.letterSpacing > 0) {
     const chars = [...text];
@@ -457,6 +461,125 @@ export function miBadge() {
     side: THREE.DoubleSide,
     alphaTest: .3,
     metalness: .28,
+    roughness: .22,
+  });
+}
+
+/** 绘制尊界 V800 实车前脸曜日纹发光水晶徽标（竖长六边形 + 水晶菱格切面 + 中央 MAEXTRO 横带）。 */
+export function maextroEmblem() {
+  const w = 256, h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  const hexPath = (pad: number) => {
+    const cx = w / 2, top = pad, bot = h - pad;
+    const xL = pad + 18, xR = w - pad - 18;
+    const shoulder = h * 0.21;
+    ctx.beginPath();
+    ctx.moveTo(cx, top);
+    ctx.lineTo(xR, shoulder);
+    ctx.lineTo(xR, h - shoulder);
+    ctx.lineTo(cx, bot);
+    ctx.lineTo(xL, h - shoulder);
+    ctx.lineTo(xL, shoulder);
+    ctx.closePath();
+  };
+
+  // 香槟银金属外框
+  ctx.save();
+  hexPath(8);
+  const rimGrad = ctx.createLinearGradient(0, 0, w, h);
+  rimGrad.addColorStop(0, '#e9dcc6');
+  rimGrad.addColorStop(0.5, '#b8a588');
+  rimGrad.addColorStop(1, '#ede2cf');
+  ctx.fillStyle = rimGrad;
+  ctx.fill();
+
+  // 深色内槽边
+  hexPath(22);
+  ctx.fillStyle = '#18191e';
+  ctx.fill();
+
+  // 内部发光水晶底面
+  hexPath(28);
+  ctx.clip();
+  const crystal = ctx.createRadialGradient(w / 2, h / 2, 18, w / 2, h / 2, h * 0.46);
+  crystal.addColorStop(0, '#fffdf7');
+  crystal.addColorStop(0.58, '#e8e4dc');
+  crystal.addColorStop(1, '#a99d8c');
+  ctx.fillStyle = crystal;
+  ctx.fill();
+
+  // 细腻水晶微棱格纹理
+  ctx.strokeStyle = 'rgba(72, 66, 58, 0.26)';
+  ctx.lineWidth = 2;
+  for (let i = -12; i <= 12; i++) {
+    ctx.beginPath();
+    ctx.moveTo(0, h / 2 + i * 24 - 160);
+    ctx.lineTo(w, h / 2 + i * 24 + 160);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, h / 2 + i * 24 + 160);
+    ctx.lineTo(w, h / 2 + i * 24 - 160);
+    ctx.stroke();
+  }
+
+  // 上下对称星芒棱骨线（对应官图双三角切面）
+  ctx.strokeStyle = '#c8b698';
+  ctx.lineWidth = 7;
+  for (const dir of [-1, 1]) {
+    const midY = h / 2 + dir * 48;
+    const tipY = dir < 0 ? 34 : h - 34;
+    const cornerY = dir < 0 ? h * 0.21 : h * 0.79;
+    ctx.beginPath();
+    ctx.moveTo(32, midY);
+    ctx.lineTo(w - 32, midY);
+    ctx.moveTo(32, cornerY);
+    ctx.lineTo(w - 32, cornerY);
+    ctx.moveTo(w / 2, tipY);
+    ctx.lineTo(w / 2, midY);
+    ctx.moveTo(w / 2, cornerY);
+    ctx.lineTo(54, midY);
+    ctx.moveTo(w / 2, cornerY);
+    ctx.lineTo(w - 54, midY);
+    ctx.moveTo(46, cornerY);
+    ctx.lineTo(w / 2 - 22, midY);
+    ctx.moveTo(w - 46, cornerY);
+    ctx.lineTo(w / 2 + 22, midY);
+    ctx.stroke();
+  }
+
+  // 中央深色圆纹横带 + MAEXTRO 字标
+  const bandGrad = ctx.createLinearGradient(0, h / 2 - 42, 0, h / 2 + 42);
+  bandGrad.addColorStop(0, '#2a2a2f');
+  bandGrad.addColorStop(0.5, '#111216');
+  bandGrad.addColorStop(1, '#2a2a2f');
+  ctx.fillStyle = bandGrad;
+  ctx.fillRect(26, h / 2 - 42, w - 52, 84);
+  ctx.strokeStyle = '#d4c2a3';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(26, h / 2 - 42, w - 52, 84);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 28px "Bahnschrift","Segoe UI",Arial,sans-serif';
+  ctx.fillStyle = '#f8f2e6';
+  ctx.fillText('MAEXTRO', w / 2, h / 2 + 2, w - 72);
+  ctx.restore();
+
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  return new THREE.MeshStandardMaterial({
+    map,
+    emissive: new THREE.Color(0xfff4df),
+    emissiveMap: map,
+    emissiveIntensity: 0.42,
+    side: THREE.DoubleSide,
+    alphaTest: .25,
+    metalness: .55,
     roughness: .22,
   });
 }
