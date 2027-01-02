@@ -136,6 +136,8 @@ export class Backdrop {
   private readonly openRight = { value: 0 };
   private readonly openLeft = { value: 0 };
   private readonly distance = { value: 0 };
+  private readonly heading = { value: 0 };
+  private readonly pitch = { value: 0 };
   private readonly layers: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[] = [];
 
   constructor(light: RoadLight) {
@@ -165,15 +167,17 @@ export class Backdrop {
           night: light.night,
           clock: light.time,
           travel: this.distance,
+          heading: this.heading,
+          pitch: this.pitch,
           layer: { value: i },
         },
         vertexShader: `
-          uniform float height, clock, travel, layer, mesa, openRight, openLeft;
+          uniform float height, clock, travel, layer, mesa, openRight, openLeft, heading, pitch;
           varying vec3 local;
           varying float vPeakRatio;
           void main() {
             local = position;
-            float a = layer < 0. ? clock * .0028 : sin(travel * .00024 + layer * 1.4) * .09;
+            float a = (layer < 0. ? clock * .0028 : sin(travel * .00024 + layer * 1.4) * .09) - heading;
             local.xz = mat2(cos(a), sin(a), -sin(a), cos(a)) * local.xz;
             vPeakRatio = 0.;
             if (layer >= 0.) {
@@ -192,7 +196,9 @@ export class Backdrop {
                 local.y = yRaw * height * max(.14, scaleY);
               }
             }
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(local, 1.);
+            vec3 shifted = local;
+            shifted.y -= pitch;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(shifted, 1.);
           }`,
         fragmentShader: `
           varying vec3 local;
@@ -264,7 +270,7 @@ export class Backdrop {
 
   setVisible(visible: boolean): void { this.root.visible = visible; }
 
-  update(s: number, fog: THREE.Color, sunDirection: THREE.Vector3, sunGlowColor: THREE.Color): void {
+  update(s: number, fog: THREE.Color, sunDirection: THREE.Vector3, sunGlowColor: THREE.Color, heading = 0, pitch = 0): void {
     const { from, to, t } = sceneryBlend(s);
     const a = palettes[from], b = palettes[to];
     this.height.value = THREE.MathUtils.lerp(a.height, b.height, t);
@@ -281,6 +287,8 @@ export class Backdrop {
     this.sunDir.value.copy(sunDirection).normalize();
     this.sunGlow.value.copy(sunGlowColor);
     this.distance.value = s;
+    this.heading.value = heading;
+    this.pitch.value = pitch;
   }
 
   dispose(): void {

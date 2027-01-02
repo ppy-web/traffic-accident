@@ -28,8 +28,10 @@ import type { GamepadHaptics } from '../../platform/input/GamepadHaptics';
 import type { GamepadUiNavigator } from '../../platform/input/GamepadUiNavigator';
 import type { I18n } from '../../platform/i18n/I18n';
 import { nearestPit } from '../../core/world/PitStopTimeline';
+import { roadBankAt, roadCurvatureAt, roadGradeAt, tunnelThemeAt } from '../../core/world/RoadCurve';
 import { nextExit } from '../../core/world/StageTimeline';
 import { weatherAt, type Weather } from '../../core/world/WeatherTimeline';
+import { applyRoadCurveToMaterial, sampleRoadCurveAtWorldZ, updateRoadCurveFrame } from '../effects/RoadCurveShader';
 import type { CameraRig } from '../camera/CameraRig';
 import type { MirrorSystem } from '../mirrors/MirrorSystem';
 import type { QualityManager } from '../quality/QualityManager';
@@ -50,7 +52,7 @@ export interface PipelineContext {
   quality: QualityManager;
   uiStore: UIStore;
   i18n?: I18n;
-  updateLighting: (s: number, speedKmh: number, exposureBoost: number, weather: Weather, time: number, showroom: boolean) => void;
+  updateLighting: (s: number, speedKmh: number, exposureBoost: number, weather: Weather, time: number, showroom: boolean, seed?: number) => void;
   latestInput: UnifiedInputFrame;
   latestSimState: SimReadonlyState;
   executionOrderLog: string[];
@@ -172,6 +174,7 @@ export class PresenterComponent extends Component {
   private readonly guides = new THREE.Group();
   private readonly combat = new CombatView();
   private readonly targetClip = new THREE.Vector4();
+  private readonly targetCurve = { dx: 0, dy: 0, yaw: 0, pitch: 0, bank: 0 };
   private readonly weatherFx = new WeatherFx();
   private readonly lights = new NightLights();
   private readonly effects = new CollisionEffects();
@@ -187,9 +190,13 @@ export class PresenterComponent extends Component {
   prepare(scene: THREE.Scene,renderer: THREE.WebGLRenderer): void {
     this.speedFx.prepare(renderer);
     for (const side of [-1, 1]) {
-      const line = new THREE.Mesh(new THREE.PlaneGeometry(0.10, 45), new THREE.MeshBasicMaterial({ color: 0x70d7ff, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }));
+      const mat = applyRoadCurveToMaterial(new THREE.MeshBasicMaterial({
+        color: 0x70d7ff, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide,
+      }));
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(0.10, 45, 1, 14), mat);
       line.rotation.x = -Math.PI / 2;
       line.position.set(side * HIGHWAY_SPEC.laneWidth / 2, 0.035, -23);
+      line.frustumCulled = false;
       line.layers.set(3);
       this.guides.add(line);
     }
@@ -219,16 +226,10 @@ export class PresenterComponent extends Component {
     car.setVehicle(preview ? drivingProfile(preview.vehicle, preview.finish) : state.vehicle);
     car.setRimStyle(preview?.rims ?? screen.archived?.rims ?? screen.wheelStyles?.[garageModel(car.spec.id)] ?? 'factory');
     const activeModel = garageModel(car.spec.id);
-    const activePlate = screen.daily
-      ? undefined
-      : (preview ? preview.plate : screen.archived ? screen.archived.plate : screen.plates?.[activeModel]);
+    const activePlate = preview ? preview.plate : screen.archived ? screen.archived.plate : screen.plates?.[activeModel];
     car.setPlate(activePlate);
-    const activePaintMat = screen.daily
-      ? 'gloss'
-      : (preview?.paintMaterial ?? screen.archived?.paintMaterial ?? screen.paintMaterials?.[activeModel] ?? 'gloss');
-    const activeSticker = screen.daily
-      ? 'none'
-      : (preview?.sticker ?? screen.archived?.sticker ?? screen.stickers?.[activeModel] ?? 'none');
+    const activePaintMat = preview?.paintMaterial ?? screen.archived?.paintMaterial ?? screen.paintMaterials?.[activeModel] ?? 'gloss';
+    const activeSticker = preview?.sticker ?? screen.archived?.sticker ?? screen.stickers?.[activeModel] ?? 'none';
     car.setPaintStyle(activePaintMat, activeSticker);
     const finish = state.vehicle === 'police' ? 'police' : screen.paints?.[state.vehicle] ?? 'original';
     const paint = finishColors(preview?.finish ?? screen.archived?.finish ?? finish);
@@ -275,7 +276,7 @@ export class PresenterComponent extends Component {
     let condition = preview ? screen.fleet[preview.vehicle] ?? this.pristine
       : this.ctx.session.roadAppearance(state, this.appearance);
     if (job && job.kind !== 'paint') condition = serviceCar(condition, job.kind, progress, this.appearance);
-    if (!screen.daily && !screen.archived) {
+    if (!screen.archived) {
       const scarSet = screen.scars?.[activeModel];
       if (scarSet && Object.keys(scarSet).length > 0) {
         condition = applyScars(condition, scarSet, this.appearance);
@@ -289,6 +290,11 @@ export class PresenterComponent extends Component {
     this.wreckTrail.update(state,condition.damage,car.spec,car.root,driving && !this.ctx.cameraRig.inside,
       screen.reducedMotion,!this.ctx.quality.preset.shadowsEnabled);
     const roadVisible = !showroom || !this.ctx.showroomOpaque || !!preview?.departing;
+    const studio = showroom && !roadVisible;
+    const carZ = this.ctx.carView.root.position.z;
+    const carS = state.originOffsetZ - carZ;
+    // 在所有道路、车流、道具与灯光同步前，先更新本帧 65 点全地形弯道与纵坡投影表！
+    updateRoadCurveFrame(carZ, carS, !studio);
     this.ctx.carView.root.visible = this.ctx.roadView.root.visible = this.ctx.trafficView.root.visible = roadVisible;
     this.effects.count = this.ctx.quality.preset.shadowsEnabled ? 54 : 26;
     const viewOffset = this.ctx.cameraRig.inside ? car.cockpitEye ?? car.spec.cockpitCameraOffset : car.spec.chaseCameraOffset;
@@ -300,7 +306,6 @@ export class PresenterComponent extends Component {
     const speedKmh = state.pose.speedKmh;
     const playerS = state.originOffsetZ - state.pose.position.z;
     // 插值后车身比物理帧滞后，抵消这段差值使出口在世界坐标中保持固定。
-    const carZ = this.ctx.carView.root.position.z;
     this.ctx.roadView.update(carZ, state.originOffsetZ, speedKmh,
       state.mode === 'arcade' && !state.demo ? state.distanceMeters + state.pose.position.z - carZ : null);
     const { shelterAt } = this.ctx.roadView;
@@ -315,7 +320,6 @@ export class PresenterComponent extends Component {
     );
     const viewRange = 325 + Math.max(0, Math.min(1, (speedKmh - 120) / 129)) * 155;
     const weather = weatherAt(state.mode === 'arcade' && !state.demo ? state.distanceMeters : 0);
-    const carS = state.originOffsetZ-carZ;
     const shelter = shelterAt(carS);
     const tier = this.ctx.quality.preset.tier;
     this.ctx.roadView.setWeather(weather,car.root,state.originOffsetZ,tier !== 'Q0');
@@ -370,15 +374,15 @@ export class PresenterComponent extends Component {
         (spec.axleCenterZ ?? 0)+spec.wheelBaseHalf+(state.vehicle==='heavy-truck' ? 1.08 : 0),
         spec.chassisSize.width*.345,spec.chassisSize.length*.5);
     }
-    const studio = showroom && !roadVisible;
     this.weatherFx.update(car, this.ctx.cameraRig.inside && !this.ctx.cameraRig.crossingRoof,
       carS, signalTime, speedKmh, studio ? 0 : weather.rain*(1-shelter),tier,screen.reducedMotion);
     this.weatherFx.updateSpray(contacts,signalTime,studio ? 0 : weather.rain,tier,screen.reducedMotion);
+    const tunnelTheme = tunnelThemeAt(carS, this.ctx.sim.seed);
     this.lights.update(this.ctx.roadView.projection,state.originOffsetZ,weather.night,weather.rain,
-      shelter,contacts,shelterAt,studio,screen.reducedMotion,weather.dusk);
+      shelter,contacts,shelterAt,studio,screen.reducedMotion,weather.dusk,tunnelTheme);
 
     this.ctx.updateLighting(carS, speedKmh, studio ? 0 : exposureBoost,
-      studio ? weatherAt(0) : weather, state.simTime, studio);
+      studio ? weatherAt(0) : weather, state.simTime, studio, this.ctx.sim.seed);
 
     // 采集真实帧耗时与 P95，并以 10 Hz 节流推送非车速 HUD 数据
     const perf = this.ctx.quality.recordFrame(dt);
@@ -419,11 +423,13 @@ export class PresenterComponent extends Component {
     this.ctx.mirrors.setChannelVisibility(sideLeft, sideRight);
     const mirrorChanged = sideLeft !== screen.sideMirrors.left || sideRight !== screen.sideMirrors.right;
 
-    // U3 通缉目标画面外方向提示
+    // U3 通缉目标画面外方向提示（投影前应用道路弯道位移，与弯曲后的视觉坐标完全一致）
     let targetOffscreen: 'left' | 'right' | null = null;
     if (liveTarget) {
       const camera = this.viewer.camera;
-      const clip = this.targetClip.set(liveTarget.x, 1, state.originOffsetZ-liveTarget.s, 1)
+      const tz = state.originOffsetZ - liveTarget.s;
+      sampleRoadCurveAtWorldZ(tz, this.targetCurve);
+      const clip = this.targetClip.set(liveTarget.x + this.targetCurve.dx, 1 + this.targetCurve.dy, tz, 1)
         .applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix);
       if (clip.w <= 0 || Math.abs(clip.x) > clip.w || Math.abs(clip.y) > clip.w || Math.abs(clip.z) > clip.w) {
         targetOffscreen = clip.x < 0 ? 'left' : 'right';
@@ -432,7 +438,9 @@ export class PresenterComponent extends Component {
 
     const adaptChanged = Math.abs(darkAdapt - screen.darkAdapt) > 0.015 || Math.abs(glareAdapt - screen.glareAdapt) > 0.015 ||
       (darkAdapt === 0 && screen.darkAdapt !== 0) || (glareAdapt === 0 && screen.glareAdapt !== 0);
+    const truckRamAt = state.vehicle === 'heavy-truck' ? state.lastRam?.at : undefined;
     const shouldPushHud =
+      screen.truckRamAt !== truckRamAt ||
       speedRounded !== this.ctx.uiStore.snapshot.speedKmh || this.hudTimer >= 0.1 || adaptChanged || mirrorChanged ||
       screen.targetOffscreen !== targetOffscreen ||
       screen.horn !== activeHorn ||
@@ -464,6 +472,7 @@ export class PresenterComponent extends Component {
         slowRemaining: state.slowRemaining, timeScale: state.timeScale,
         biome: state.biome, avoidedCount: state.avoidedCount,
         arcade: state.arcade,
+        truckRamAt,
         combat: state.combat,
         rampMeters: state.rampMeters,
         targetGap: targetGap === undefined ? undefined : Math.round(targetGap),
@@ -547,17 +556,23 @@ export class CameraRigComponent extends Component {
         return;
       }
       const snap = this.ctx.uiStore.snapshot;
+      const homeView = snap.home && !snap.garage?.departing;
+      const camS = this.ctx.latestSimState.originOffsetZ - this.ctx.carView.root.position.z;
+      const useCurveCam = !homeView && !snap.garage && !inResultGarage(snap);
       this.ctx.cameraRig.update(
         this.ctx.carView.root,
         cam,
         snap.archived ? this.ctx.carView.spec : this.ctx.sim.spec,
         this.ctx.latestSimState.pose.speedKmh,
         dt,
-        snap.home && !snap.garage?.departing,
+        homeView,
         this.ctx.carView.cockpitEye,
         snap.reducedMotion,
         this.ctx.latestSimState.pose.reversing,
         inResultGarage(snap),
+        useCurveCam ? roadCurvatureAt(camS) : 0,
+        useCurveCam ? roadGradeAt(camS) : 0,
+        useCurveCam ? roadBankAt(camS) : 0,
       );
       if (snap.garage?.inspect === 'cabin') this.ctx.carView.setCameraPerspective(true,false,true);
       else this.ctx.carView.setCameraPerspective(this.ctx.cameraRig.inside,this.ctx.cameraRig.crossingRoof);

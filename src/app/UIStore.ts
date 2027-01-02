@@ -29,7 +29,6 @@ export interface HudSnapshot {
   stickers?: import('./Garage').VehicleStickers;
   wheelStyles?: import('./Garage').WheelStyles;
   plates?: import('./Garage').Plates;
-  daily?: import('../platform/storage/DailyStore').DailyProgress;
   combat?: import('../core/combat/CombatSystem').CombatState;
   rampMeters?: number;
   targetGap?: number;
@@ -104,6 +103,7 @@ export interface HudSnapshot {
   slowMode: SlowMode;
   gapMeters: number | null;
   arcade: ArcadeStats;
+  truckRamAt?: number;
   simTime: number;
 }
 
@@ -116,7 +116,6 @@ export interface AppCommands {
   togglePause(): void;
   toggleLanguage(): void;
   startDrive(): void;
-  toggleDaily(): void;
   backHome(): void;
   endDrive(): void;
   restart(): void;

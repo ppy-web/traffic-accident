@@ -16,6 +16,7 @@ export interface DoorJamb {
 export const jambs: Record<GarageModel, DoorJamb> = {
   'sedan-v1': { x: -.858, front: -1.005, rear: .096, sill: .275, roof: 1.388, belt: .976, slope: .51, inner: .644 },
   su7: { x: -.936, front: -.941, rear: .254, sill: .234, roof: 1.359, belt: .948, slope: .52, inner: .688 },
+  macaron: { x: -.722, front: -.58, rear: .572, sill: .25, roof: 1.49, belt: .965, slope: 1.34, inner: .55 },
   v800: { x: -.956, front: -1.366, rear: -.246, sill: .245, roof: 1.781, belt: 1.27, slope: .94, inner: .732 },
   'heavy-truck': { x: -1.148, front: -3.493, rear: -2.219, sill: 1.578, roof: 3, belt: 1.925, slope: 6.8, inner: 1.013 },
 };
@@ -33,6 +34,7 @@ export const passengerDoor = {
 export const bonnets = {
   'sedan-v1': { nose: -2.145, pivot: -1.207, height: 1.004, rise: .225, width: .673, taper: .18 },
   su7: { nose: -2.348, pivot: -1.303, height: .971, rise: .256, width: .692, taper: .196 },
+  macaron: { nose: -1.377, pivot: -.861, height: .977, rise: .198, width: .61, taper: .12 },
   v800: { nose: -2.627, pivot: -1.824, height: 1.301, rise: .188, width: .797, taper: .149 },
 };
 
@@ -51,6 +53,7 @@ export interface TrunkSpec {
 export const trunks: Record<Exclude<GarageModel, 'heavy-truck'>, TrunkSpec> = {
   'sedan-v1': { pivotZ: 1.44, pivotY: 1.04, tailZ: 2.26, sillY: .54, width: .66, taper: .12, angle: -1.16, tailgate: false },
   su7: { pivotZ: 1.66, pivotY: 1.02, tailZ: 2.52, sillY: .64, width: .71, taper: .15, angle: -1.12, tailgate: false },
+  macaron: { pivotZ: 1.245, pivotY: 1.53, tailZ: 1.46, sillY: .54, width: .614, taper: .02, angle: -1.41, tailgate: true },
   v800: { pivotZ: 2.52, pivotY: 1.87, tailZ: 2.78, sillY: .54, width: .83, taper: .05, angle: -1.24, tailgate: true },
 };
 
@@ -225,7 +228,7 @@ function underHood(b: DetailBatches, h: Hood, electric: boolean, rams: Ram[]): v
 function rearTrunk(b: DetailBatches, id: Exclude<GarageModel, 'heavy-truck'>, rams: Ram[]): void {
   const t = trunks[id];
   const floorY = t.sillY + .035;
-  const depth = t.tailgate ? .78 : t.tailZ - t.pivotZ + .12;
+  const depth = id === 'macaron' ? .32 : t.tailgate ? .78 : t.tailZ - t.pivotZ + .12;
   const backZ = t.tailZ - .09;
   const frontZ = backZ - depth;
   const midZ = (frontZ + backZ) * .5;
@@ -237,7 +240,7 @@ function rearTrunk(b: DetailBatches, id: Exclude<GarageModel, 'heavy-truck'>, ra
   b.bodyAlloy.box(alloyCol, 0, floorY + .024, backZ + .02, t.width * 1.56, .018, .055);
   b.bodyAlloy.box(alloyCol, 0, floorY + .04, backZ + .03, .11, .036, .032);
   b.bodyFelt.box(seatBack, 0, floorY + (t.tailgate ? .48 : .27), frontZ, t.width * 1.78, t.tailgate ? .88 : .52, .09);
-  if (t.tailgate) {
+  if (id === 'v800') {
     // 尊界 V800 三排座椅头枕与独立靠背分缝。
     for (const sx of [-.42, 0, .42]) {
       b.bodyTrim.box(seatBack, sx, floorY + .98, frontZ + .01, .24, .18, .09);
@@ -247,8 +250,8 @@ function rearTrunk(b: DetailBatches, id: Exclude<GarageModel, 'heavy-truck'>, ra
     const wallH = t.tailgate ? .64 : .24;
     const wallX = s * (t.width - (t.tailgate ? .06 : .11));
     b.bodyFelt.box(carpet, wallX, floorY + wallH * .5 + .01, midZ, .06, wallH, depth * .92);
-    b.bodyFelt.box(sealCol, wallX, t.tailgate ? 1.16 : floorY + wallH + .01, t.tailgate ? t.tailZ - .14 : midZ + .06,
-      .024, t.tailgate ? 1.18 : .024, t.tailgate ? .035 : depth * .78);
+    b.bodyFelt.box(sealCol, wallX, t.tailgate ? (t.pivotY + t.sillY) / 2 : floorY + wallH + .01, t.tailgate ? t.tailZ - .14 : midZ + .06,
+      .024, t.tailgate ? t.pivotY - t.sillY : .024, t.tailgate ? .035 : depth * .78);
     const rx = s * (t.width - .09);
     if (t.tailgate) {
       rams.push({

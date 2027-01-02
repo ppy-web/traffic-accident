@@ -3,6 +3,7 @@ import { SeededRandom } from '../../core/rng/SeededRandom';
 import { nextTunnelBounds, TUNNEL_HALF_LENGTH } from '../../core/world/BiomeTimeline';
 import { palettes, sceneryBlend, themeAt, type Theme } from './ScenicRoute';
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../../core/world/HighwayConfig';
+import { applyRoadCurveToMaterial } from '../effects/RoadCurveShader';
 import { billboardOffset, bridgeAt, tunnelAt } from './Scenery';
 import { StaticBatch } from './StaticBatch';
 import { landmarks } from './Landmarks';
@@ -296,7 +297,7 @@ function plant(theme: Theme) {
 }
 
 export class Terrain {
-  private readonly material = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true});
+  private readonly material = applyRoadCurveToMaterial(new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true}));
   private readonly plants = new Map<Theme,THREE.BufferGeometry>();
 
   build(key:number,interchange=false) {
@@ -310,19 +311,30 @@ export class Terrain {
     if (covered) {
       const cap = new THREE.Mesh(tunnelHill(key),this.material);
       cap.receiveShadow = true;
+      cap.frustumCulled = false;
       group.add(cap);
     }
     if (!covered) landmarks(ground,key,theme,interchange,rng);
     const earth = ground.mesh(this.material,3);
     // 只让林冠在路面投影。高山和楼群不参与近车的阴影遍历。
     earth.castShadow = theme==='forest' && !covered;
-    // 三面镜子共用低面数轮廓，避免重复提交整片林冠、楼群和山体。
+    earth.frustumCulled = false;
+    // 三面镜子共用低面数分段轮廓，纵向分 10 节以贴合弯道后视镜视野。
     const mirror = new StaticBatch();
+    const mSegs = 10;
+    const mStep = chunkLength / mSegs;
     for (const side of [-1,1]) {
       const water = theme==='city' || (theme==='coast' && side>0);
       const color = new THREE.Color(water ? 0x266596 : palettes[theme].ground);
-      mirror.quad([side*160,-.45,side*100],[side*160,-.45,-side*100],
-        [side*edge,-.45,-side*100],[side*edge,-.45,side*100],color);
+      for (let k = 0; k < mSegs; k++) {
+        const z0 = -chunkLength / 2 + k * mStep;
+        const z1 = z0 + mStep;
+        if (side > 0) {
+          mirror.quad([160,-.45,z1],[160,-.45,z0],[edge,-.45,z0],[edge,-.45,z1],color);
+        } else {
+          mirror.quad([-160,-.45,z0],[-160,-.45,z1],[-edge,-.45,z1],[-edge,-.45,z0],color);
+        }
+      }
     }
     earth.receiveShadow = true;
     group.add(earth);
@@ -339,6 +351,7 @@ export class Terrain {
     forest.count = 0;
     forest.name = 'forest';
     forest.castShadow = true;
+    forest.frustumCulled = false;
     const transform = new THREE.Object3D();
     const poster = billboardOffset(key);
     for (const side of [-1,1]) {
@@ -375,7 +388,9 @@ export class Terrain {
         forest.setColorAt(forest.count++, new THREE.Color().setRGB(rand(0.86, 1.16), rand(0.88, 1.12), rand(0.86, 1.14)));
       }
     }
-    group.add(mirror.mesh(this.material,4));
+    const mirrorMesh = mirror.mesh(this.material,4);
+    mirrorMesh.frustumCulled = false;
+    group.add(mirrorMesh);
     if (forest.count) group.add(forest);
     return {group,forest};
   }

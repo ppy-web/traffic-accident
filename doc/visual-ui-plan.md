@@ -154,7 +154,7 @@ flowchart LR
 **做法**：
 
 1. 在 `src/core/world/` 新增 `RouteScript.ts`（纯函数，不依赖 three）：
-   - `segmentAt(s): { biome, variant, features }`。`biome` 由上表的手写表格决定，`variant` 和 `features` 由 `hash(chunkIndex)` 决定，例如「本段有跨线桥」「本段有 ETC 门架」。**不读取本局种子**，保证日赛和回放中的风景一致。
+   - `segmentAt(s): { biome, variant, features }`。`biome` 由上表的手写表格决定，`variant` 和 `features` 由 `hash(chunkIndex)` 决定，例如「本段有跨线桥」「本段有 ETC 门架」。**不读取本局种子**，保证回放中的风景一致。
    - 把固定的 `tunnelAt / bridgeAt / farmlandAt` 改为查询剧本，隧道和桥的位置改成列表。`tunnelCoverAt(s)` 保持原签名，内部改为查询最近的一条隧道。
 2. [Simulation.ts](../src/core/Simulation.ts) 的隧道险情、[benchmarkDriver.ts](../tests/support/benchmarkDriver.ts) 的定位，以及 `advanced-hazards / incidents / visual-assets` 三组测试都依赖旧的周期常量，需要同步迁移。旧常量保留为兼容层，测试通过后再删除。
 3. 渲染侧的 `HighwayView.sections` 目前用 `key % period` 永久缓存。改成「套件 × 变体」的有限组合，例如 7 种地貌 × 3 个变体 × 3 种出口状态，按需构建并用 **LRU** 缓存（保留 16–20 段），淘汰时 `dispose` 几何体。
@@ -303,7 +303,6 @@ flowchart LR
 1. **布局从居中改为左对齐**：左侧放品牌字标、模式入口和「开始驾驶」，右侧 60% 留给车辆。首屏文字覆盖的车身面积大约减少一半。
 2. **镜头**：首页展示车辆时，镜头做慢速环绕或低机位驶过，循环 20 秒；「减弱动效」开启时为静帧。
 3. **车辆卡片**：把四个文字页签换成横向卡片，每张卡片包含缩略图、车名和三条属性条（极速、操控、耐久），数据读取 [PlayerVehicles.ts](../src/core/PlayerVehicles.ts)。
-4. **今日挑战卡**：显示车型、倒计时（距离换题还有 hh:mm）和今日最佳成绩，提升每日回访动力。
 5. **远期可选**：首页直接复用车库作为背景，参考主流赛车游戏「车库即大厅」的做法，同时省掉一次场景切换。
 
 ### U6 · 动效与转场规范（D 阶段）

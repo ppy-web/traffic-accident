@@ -6,6 +6,7 @@ import {
 } from '../../core/world/StageTimeline';
 import type { VehiclePose } from '../../core/types';
 import { StaticBatch } from './StaticBatch';
+import { applyRoadCurveToObject } from '../effects/RoadCurveShader';
 import { barriers } from './RoadFurniture';
 
 const { chunkLength } = HIGHWAY_SPEC;
@@ -59,6 +60,7 @@ function gantry(meters: number): THREE.Group {
   }
   for (const y of [6.08, 7.54]) frame.box(steel, center, y, -.2, width, .16, .15);
   group.add(frame.mesh(new THREE.MeshLambertMaterial({ vertexColors: true })), face);
+  applyRoadCurveToObject(group);
   return group;
 }
 
@@ -119,6 +121,7 @@ function branch(asphalt?: THREE.Texture): THREE.Group {
   }
   group.add(paving, rail.mesh(new THREE.MeshLambertMaterial({ vertexColors: true })),
     paint.mesh(new THREE.MeshBasicMaterial({ vertexColors: true })));
+  applyRoadCurveToObject(group);
   return group;
 }
 

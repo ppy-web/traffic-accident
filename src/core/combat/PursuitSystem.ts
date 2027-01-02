@@ -41,17 +41,13 @@ export function bossAt(seed: number, index: number): BossKind | undefined {
 
 export function announcePursuit(
   cars: readonly TrafficCar[], index: number, distance: number, playerS: number, time: number,
-  damage: number, incidents: readonly Incident[], seed = 1, daily = false,
+  damage: number, incidents: readonly Incident[], seed = 1,
 ): PursuitState | null {
   if (incidents.length || distance < pursuitMilestone(index)) return null;
-  // 日赛预定每次通缉的车型与强度；只在现有车流中找符合条件的车，避免当面换车。
-  const stage = stageAt(daily ? pursuitMilestone(index) : distance);
+  const stage = stageAt(distance);
   const advanced = stage >= 3 || (stage === 2 && index % 2 === 0);
   const boss = advanced ? bossAt(seed, index) : undefined;
-  const kind = daily && !boss
-    ? new SeededRandom(seed ^ Math.imul(index + 1, 0x13a42d)).pick(['sedan', 'sedan', 'truck'])
-    : undefined;
-  const candidates = cars.filter(c => (!kind || vehicleKind(c) === kind) && c.direction > 0 && c.lane !== 3 && !c.smashed && !c.wrecked &&
+  const candidates = cars.filter(c => c.direction > 0 && c.lane !== 3 && !c.smashed && !c.wrecked &&
     !c.knockTimer && !c.disabledSec && !c.slipSec && identifyTarget(c) === 'civilian');
   // 优先就地标记视野内已有车辆，不空降新车，也不侵占警车和违规车的槽位。
   let car = candidates.filter(c => c.s - playerS >= 70 && c.s - playerS <= 375)

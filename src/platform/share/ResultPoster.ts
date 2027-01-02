@@ -11,7 +11,6 @@ type Context = CanvasRenderingContext2D;
 export interface PosterRun {
   day: string;
   seed: number;
-  daily: boolean;
 }
 
 function label(ctx: Context, value: string, x: number, y: number, size: number, color: string, maxWidth: number,
@@ -132,8 +131,8 @@ function draw(ctx: Context, car: HTMLCanvasElement, r: Result, run: PosterRun, l
   road(ctx);
   emblem(ctx);
   label(ctx, t('posterBrand'), 205, 122, 57, white, 555, 'italic 700');
-  path(ctx, run.daily ? mint : white, 817, 64, 1004, 64, 1004, 132, 789, 132);
-  label(ctx, t(run.daily ? 'dailyChallenge' : arcade ? 'modeArcade' : 'modeClassic'), 906, 111, 34,
+  path(ctx, white, 817, 64, 1004, 64, 1004, 132, 789, 132);
+  label(ctx, t(arcade ? 'modeArcade' : 'modeClassic'), 906, 111, 34,
     ink, 166, '700', 'center');
   ctx.fillStyle = '#8cb9dd66';
   ctx.fillRect(76, 178, 928, 2);

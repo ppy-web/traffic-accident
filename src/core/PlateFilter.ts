@@ -36,6 +36,7 @@ const BLOCKED_SUBSTRINGS = [
 export const DEFAULT_PLATES: Record<GarageModel, PlateConfig> = {
   'sedan-v1': { province: '沪', city: 'A', code: 'CD080', style: 'blue' },
   su7: { province: '京', city: 'A', code: 'D00726', style: 'green' },
+  macaron: { province: '桂', city: 'B', code: 'D00808', style: 'green' },
   v800: { province: '沪', city: 'A', code: 'V8008', style: 'blue' },
   'heavy-truck': { province: '鲁', city: 'B', code: 'H7371', style: 'blue' },
 };

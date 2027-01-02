@@ -29,6 +29,9 @@ export class CameraRig {
   private highlightFov = 0;
   private alignStart?: number;
   private cockpitExit?: number;
+  private curveLookX = 0;
+  private curveLookY = 0;
+  private curveRoll = 0;
 
   /** 对齐期间暂缓进库。第一人称保留最后一张座舱画面，溶接到车外跟车位。 */
   get returnCover(): number | undefined {
@@ -126,6 +129,9 @@ export class CameraRig {
   snapOrientation(): void {
     this.initialized = false;
     this.reverse = 0;
+    this.curveLookX = 0;
+    this.curveLookY = 0;
+    this.curveRoll = 0;
   }
 
   update(
@@ -139,6 +145,9 @@ export class CameraRig {
     reducedMotion = false,
     reversing = false,
     returning = false,
+    roadCurvature = 0,
+    roadGrade = 0,
+    roadBank = 0,
   ): void {
     if (!returning || reducedMotion) {
       this.cockpitExit = undefined;
@@ -204,10 +213,23 @@ export class CameraRig {
     // 演示使用后侧视角，接管后逐渐将视线移向前方路面。
     // 倒车时俯视车尾附近的路面，仍保持镜头和车辆朝向一致，便于反打方向。
     const ahead = THREE.MathUtils.lerp(14 + speedRatio * 5 + hyperRatio * 4 - reverse * 15.7,.5,demo);
+    // 弯道切弯视线预判与坡道仰俯微调：入弯时镜头自然看向弯心，上坡抬头、下坡俯瞰。
+    const curveDriveMask = (!home && !reversing && !returning)
+      ? (1 - demo) * (1 - reverse) * THREE.MathUtils.clamp((speedKmh - 18) / 72, 0, 1)
+      : 0;
+    const targetLookX = THREE.MathUtils.clamp(roadCurvature * 920, -3.2, 3.2) * curveDriveMask * (1 - smoothT * 0.55);
+    const targetLookY = THREE.MathUtils.clamp(roadGrade * 14, -0.9, 1.1) * curveDriveMask * (1 - smoothT * 0.65);
+    const targetRoll = reducedMotion
+      ? 0
+      : THREE.MathUtils.clamp(roadBank * 0.36 - roadCurvature * 4.5, -0.028, 0.028) * curveDriveMask * (1 - smoothT * 0.55);
+    this.curveLookX = THREE.MathUtils.damp(this.curveLookX, targetLookX, 5.2, dt);
+    this.curveLookY = THREE.MathUtils.damp(this.curveLookY, targetLookY, 4.8, dt);
+    this.curveRoll = THREE.MathUtils.damp(this.curveRoll, targetRoll, 5.5, dt);
+
     // SU7 的车顶雷达在宽屏选车时需要留出按钮下方的间隙。
     const demoRise = truck ? 1.17 : mpv ? .435 : spec.id === 'su7' && !portrait ? .127 : 0;
-    this.chaseLook.set(-Math.sin(angle)*ahead,
-      THREE.MathUtils.lerp(truck ? -.65 : portrait ? -.76 : -.28, (portrait ? 1.35 : 1.08) + demoRise, demo),
+    this.chaseLook.set(-Math.sin(angle)*ahead + this.curveLookX,
+      THREE.MathUtils.lerp(truck ? -.65 : portrait ? -.76 : -.28, (portrait ? 1.35 : 1.08) + demoRise, demo) + this.curveLookY,
       -Math.cos(angle)*ahead);
     if (camera.aspect >= 1.32 && typeof window !== 'undefined' &&
         (window.innerWidth >= 960 && window.innerHeight >= 600 || window.innerHeight <= 550)) {
@@ -223,7 +245,8 @@ export class CameraRig {
       .set(driver.x, driver.y, driver.z)
       .applyQuaternion(carRoot.quaternion)
       .add(carRoot.position);
-    this.cockpitLook.set(driver.x,eye ? -1.7 : -1,-24).applyQuaternion(carRoot.quaternion).add(carRoot.position);
+    this.cockpitLook.set(driver.x + this.curveLookX * 0.45, (eye ? -1.7 : -1) + this.curveLookY * 0.5, -24)
+      .applyQuaternion(carRoot.quaternion).add(carRoot.position);
 
     // 混合两个视角
     // 阻尼只作用于车身局部偏移，避免帧率、瞬移或换原点造成视觉跳跃。
@@ -232,6 +255,7 @@ export class CameraRig {
 
     camera.position.copy(this.desiredPos);
     camera.lookAt(this.desiredLook);
+    if (Math.abs(this.curveRoll) > 0.0002) camera.rotateZ(this.curveRoll);
 
     const exteriorFov = THREE.MathUtils.lerp(53 + speedRatio * 6 + hyperRatio * 11,portrait ? 54 : 43.5,demo);
     const targetFov = THREE.MathUtils.lerp(exteriorFov, 62 + speedRatio * 3.5 + hyperRatio * 4.5, smoothT);

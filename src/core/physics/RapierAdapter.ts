@@ -10,6 +10,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import type { ControlInput, VehiclePose, VehicleSpec, Vec3, WheelPose } from '../types';
 import type { Impact, ImpactTargetKind, PhysicsAdapter, PhysicsSnapshot } from './PhysicsAdapter';
 import { DriveControls, REVERSE_LIMIT_MS, type SlipperyKind } from './DriveControls';
+import type { RoadPhysicsForces } from '../world/RoadCurve';
 
 let rapierInitPromise: Promise<void> | null = null;
 
@@ -247,7 +248,7 @@ export class RapierAdapter implements PhysicsAdapter {
     this.controls.triggerRearImpact(dir, closingSpeedMs);
   }
 
-  setVehicleControls(input: ControlInput, dt: number, roadGrip = 1): void {
+  setVehicleControls(input: ControlInput, dt: number, roadGrip = 1, roadCurve?: RoadPhysicsForces): void {
     if (!this.vehicle || !this.chassisBody || !this.spec) return;
 
     const spec = this.spec;
@@ -398,11 +399,29 @@ export class RapierAdapter implements PhysicsAdapter {
       const lateralSkidPush = skidFactor > 0.15 && speedKmh > 25
         ? -skidDir * spec.massKg * 1.55 * skidFactor
         : 0;
+      // 真实弯道离心力与纵坡重力分量（正向行驶且非演示起步段生效）：
+      // 右弯 (curvature > 0) 产生向左外侧离心推力，玩家需顺弯打方向压弯；上坡略增阻力、下坡自然加速。
+      let curveLatForce = 0;
+      let gradeLongForce = 0;
+      if (roadCurve && forwardSpeedMs > 8 && !this.controls.reversing) {
+        const rawCentrifugal = -forwardSpeedMs * forwardSpeedMs * roadCurve.curvature * 0.24;
+        const clampedAccel = clamp(rawCentrifugal, -2.6, 2.6);
+        // 靠护栏内 1.3m 时衰减推向护栏方向的离心力，避免把未打方向的车硬挤穿墙
+        const px = this.chassisBody.translation().x;
+        const leftWall = HIGHWAY_SPEC.medianWidth / 2 + spec.chassisSize.width * 0.5;
+        const rightWall = TOTAL_ROAD_WIDTH / 2 - spec.chassisSize.width * 0.5;
+        const edgeRelief = clampedAccel < 0
+          ? clamp((px - leftWall) / 1.3, 0, 1)
+          : clamp((rightWall - px) / 1.3, 0, 1);
+        curveLatForce = spec.massKg * clampedAccel * edgeRelief;
+        // 纵坡重力沿行驶方向分量（正坡上坡减速、负坡下坡加速）
+        gradeLongForce = -spec.massKg * 9.81 * clamp(roadCurve.grade, -0.09, 0.09) * 0.72;
+      }
       this.chassisBody.addForce(
         {
-          x: -forwardDir.x * dragForce + lateralSkidPush,
+          x: -forwardDir.x * dragForce + forwardDir.x * gradeLongForce + lateralSkidPush + curveLatForce,
           y: -downforce,
-          z: -forwardDir.z * dragForce,
+          z: -forwardDir.z * dragForce + forwardDir.z * gradeLongForce,
         },
         true,
       );

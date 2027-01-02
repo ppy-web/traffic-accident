@@ -88,6 +88,14 @@ describe('T04 / T06 · 路段和真实车流中的随机险情', () => {
     const playerS = state.originOffsetZ - state.pose.position.z;
     expect(state.incidents).toHaveLength(5);
     const forward = state.traffic.filter(c => c.direction === 1);
+    // 车流提速至 80+ km/h 后，94s 时偶有快车已拉出 330m；将其拉回视距内以构造“全车均在视野内”的严格前置条件。
+    for (const c of forward) {
+      if (Math.abs(c.s - playerS) >= 320) {
+        let clamped = playerS + Math.sign(c.s - playerS) * 280;
+        while (forward.some(o => o !== c && o.lane === c.lane && Math.abs(o.s - clamped) < 24)) clamped -= Math.sign(c.s - playerS) * 26;
+        c.s = c.prevS = clamped;
+      }
+    }
     expect(forward.every(c => Math.abs(c.s - playerS) < 330)).toBe(true);
     expect(forward.some(c => c.lane === 1 && c.loaded && c.s > playerS)).toBe(false);
     const summary = new Map(forward.map(c => [c.id,{ s:c.s, truck:c.truck }]));

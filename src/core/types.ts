@@ -92,7 +92,7 @@ export interface ControlInput {
   sirenActive?: boolean;
 }
 
-export type PlayerVehicle = 'sedan-v1' | 'police' | 'su7' | 'v800' | 'heavy-truck';
+export type PlayerVehicle = 'sedan-v1' | 'police' | 'su7' | 'v800' | 'heavy-truck' | 'macaron';
 
 export interface VehicleSpec {
   id: PlayerVehicle;

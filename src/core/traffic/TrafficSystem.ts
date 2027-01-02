@@ -135,8 +135,8 @@ export class TrafficSystem {
       const offset = rng ? baseOffset + rng.range(-16, 16) : baseOffset;
       const spacing = [168, 204, 184][lane]!;
       for (let i = -1; i <= 2; i++) {
-        const baseSpeed = [108, 84, 92][lane]! + i * (lane === 1 ? 0 : -4);
-        const speed = rng ? Math.max(60, baseSpeed + rng.range(-4, 4)) : baseSpeed;
+        const baseSpeed = [118, 100, 92][lane]! + i * (lane === 1 ? 0 : -3);
+        const speed = rng ? Math.max(86, baseSpeed + rng.range(-4, 4)) : baseSpeed;
         let forwardS = i === 1 && lane === 2 ? 51 : offset + spacing * i;
         if (rng) {
           forwardS += rng.range(-10, 10);
@@ -154,7 +154,7 @@ export class TrafficSystem {
           if (lane === 0 && i === 0) fwdKind = 'suv';
           else if (lane === 2 && i === 0) {
             fwdKind = 'bus';
-            fwdSpeed = 88;
+            fwdSpeed = 100;
           } else if (lane === 2 && i === 2 && forwardS > 95) {
             fwdKind = rng.next() < 0.55 ? 'etrike' : 'ebike';
             const range = VEHICLE_KIND_SPECS[fwdKind].cruiseKmh;
@@ -163,7 +163,7 @@ export class TrafficSystem {
         }
         add(lane, forwardS, fwdSpeed, 1, defaultTruck, fwdKind);
         const oppS = 52 + lane * 67 + i * 159 + (rng ? rng.range(-18, 18) : 0);
-        const oppSpeed = 114 - lane * 14 + (rng ? rng.range(-4, 4) : 0);
+        const oppSpeed = 128 - lane * 10 + (rng ? rng.range(-4, 4) : 0);
         const oppKind: VehicleKind | undefined = arcade && !((lane === 2 && i === 0)) && lane === 1 && i === 1 ? 'bus' : undefined;
         // 留出一个原本用于远端对向车的槽位，保持两种模式的车流预算和随机序列。
         if (lane === 2 && i === 2) {
@@ -173,11 +173,11 @@ export class TrafficSystem {
         }
       }
     }
-    // 街机模式在慢道/应急车道远端预置 3 辆误入的非机动车与拖拉机，营造鲜活中国路况与正义执行目标
+    // 街机模式在应急车道与远端预置 3 辆误入的非机动车与拖拉机，保留正义执行乐趣且不拖慢主车道平均车速
     if (arcade && rng) {
-      add(3, 165 + rng.range(0, 35), rng.range(28, 38), 1, false, 'etrike');
-      add(2, 260 + rng.range(0, 45), rng.range(36, 48), 1, false, 'ebike');
-      add(3, 390 + rng.range(0, 55), rng.range(20, 28), 1, false, 'tractor');
+      add(3, 165 + rng.range(0, 35), rng.range(38, 52), 1, false, 'etrike');
+      add(2, 260 + rng.range(0, 45), rng.range(46, 62), 1, false, 'ebike');
+      add(3, 390 + rng.range(0, 55), rng.range(30, 42), 1, false, 'tractor');
     }
   }
 
@@ -200,8 +200,8 @@ export class TrafficSystem {
       const spec = VEHICLE_KIND_SPECS[kind];
       const truck = kind === 'truck';
       const speed = arcade
-        ? (behind ? rng.range(30, 35) : rng.range(spec.cruiseKmh[0], spec.cruiseKmh[1]) / 3.6)
-        : (behind ? rng.range(30, 34) : rng.range(21, truck ? 25 : 30));
+        ? (behind ? rng.range(32, 38) : rng.range(spec.cruiseKmh[0], spec.cruiseKmh[1]) / 3.6)
+        : (behind ? rng.range(32, 37) : rng.range(truck ? 24.5 : 28.5, truck ? 29 : 36.5));
       this.cars.push({
         id, lane, direction, s, x, prevS: s, prevX: x, speed, cruise: speed,
         truck, loaded: truck, kind,

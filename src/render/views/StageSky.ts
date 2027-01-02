@@ -9,9 +9,11 @@ export interface SkyUniforms {
   sunColor: { value: THREE.Color };
   sunGlow: { value: THREE.Color };
   sunSize: { value: number };
+  heading: { value: number };
+  pitch: { value: number };
 }
 
-// 可见天球与主车的环境反射分开，随地貌呈现专属大天光并保留昼夜、雨夜与极光时间线。
+// 可见天球与主车的环境反射分开，随地貌呈现专属大天光并跟随道路航向与纵坡自然转动。
 export function stageSky(uniforms: SkyUniforms): THREE.Mesh {
   const sphere = new THREE.SphereGeometry(1, 40, 20);
   const sky = new THREE.Mesh(sphere, new THREE.ShaderMaterial({
@@ -27,9 +29,14 @@ export function stageSky(uniforms: SkyUniforms): THREE.Mesh {
       varying vec3 dir;
       uniform vec4 weather;
       uniform vec3 skyLow, skyMid, skyHigh, sunDir, sunColor, sunGlow;
-      uniform float sunSize;
+      uniform float sunSize, heading, pitch;
       void main(){
         vec3 ray = normalize(dir);
+        // 随道路过弯航向水平转动天空太阳（与远景云山同向转动），并随上下坡微调地平线仰角。
+        float ch = cos(heading), sh = sin(heading);
+        ray.xz = mat2(ch, sh, -sh, ch) * ray.xz;
+        ray.y = clamp(ray.y + pitch, -1., 1.);
+        ray = normalize(ray);
         float y = max(ray.y, 0.);
         vec3 sDir = normalize(sunDir);
         float d = distance(ray, sDir);

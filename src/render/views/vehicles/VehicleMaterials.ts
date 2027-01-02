@@ -5,6 +5,7 @@ import { PLAYER_VEHICLES, wheelRadiusAt } from '../../../core/PlayerVehicles';
 // GLB 将底漆颜色放在顶点色或材质色里。主副色、活动尾翼和驾驶位可见的机盖共用漆层参数。
 export const paintLayers = {
   'sedan-v1': { metalness:.25, roughness:.32, clearcoat:.92, clearcoatRoughness:.105, envMapIntensity:1.04 },
+  macaron: { metalness:.16, roughness:.31, clearcoat:.97, clearcoatRoughness:.105, envMapIntensity:1.06 },
   su7: { metalness:.54, roughness:.31, clearcoat:1, clearcoatRoughness:.085, envMapIntensity:1.18 },
   v800: { metalness:.49, roughness:.32, clearcoat:.98, clearcoatRoughness:.095, envMapIntensity:1.16 },
   accent: { metalness:.58, roughness:.36, clearcoat:.89, clearcoatRoughness:.125, envMapIntensity:1.08 },
@@ -27,7 +28,7 @@ export function vehiclePaint(source: THREE.MeshStandardMaterial, id: GarageModel
 }
 
 // 轮辋最外唇半径（米），含原厂装饰圈，比可换轮面略大。各级 GLB 都以轮心为原点、X 为轴。
-const lip: Record<GarageModel, number> = { 'sedan-v1':.222, su7:.281, v800:.316, 'heavy-truck':.306 };
+const lip: Record<GarageModel, number> = { 'sedan-v1':.222, su7:.281, macaron:.164, v800:.316, 'heavy-truck':.306 };
 
 function wheelFinish(mat: THREE.MeshStandardMaterial, id: GarageModel, front: boolean) {
   const radius = wheelRadiusAt(PLAYER_VEHICLES[id],front ? 0 : 2);

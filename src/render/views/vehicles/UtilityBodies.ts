@@ -32,6 +32,33 @@ function glazing() {
   return glass;
 }
 
+// 与物理挂点等比例的三门备用车身，在首帧和 GLB 加载失败时使用。
+export function macaronBody(reduced: boolean) {
+  const b = new Coachwork(reduced);
+  const paint = new THREE.MeshPhysicalMaterial({name:'Coachwork', color:0x90d2b2, ...paintLayers.macaron});
+  const roof = clearcoatFinish(0xfff6df,.16,.31,.9,.12,'Accent');
+  const glass = glazing();
+  const { tail, backup } = lamps();
+  b.box(paint,v(0,.753,0),v(1.48,.405,2.87),.09);
+  b.box(paint,v(0,.398,-.04),v(1.45,.42,1.28),.04);
+  b.box(roof,v(0,1.541,.426),v(1.34,.107,1.87),.046);
+  b.box(glass,v(0,1.225,-.639),v(1.29,.029,.702),.012,new THREE.Euler(.66,0,0));
+  b.box(glass,v(0,1.225,1.343),v(1.27,.03,.607),.01,new THREE.Euler(-.18,0,0));
+  for (const s of sides) {
+    b.box(paint,v(0,.391,s*1.353),v(1.43,.402,.174),.05);
+    b.box(rubber,v(0,.748,s*1.431),v(1.363,.2,.032),.013);
+    b.box(glass,v(s*.686,1.225,.502),v(.025,.581,1.587),.01,new THREE.Euler(0,0,s*.116));
+    b.box(roof,v(s*.674,1.222,-.621),v(.08,.746,.084),.021,new THREE.Euler(.66,0,0));
+    b.box(roof,v(s*.66,1.221,1.31),v(.084,.636,.117),.022,new THREE.Euler(-.18,0,0));
+    b.box(rubber,v(s*.682,1.212,.56),v(.068,.556,.085),.023);
+    b.box(roof,v(s*.81,1.073,-.51),v(.219,.134,.106),.043);
+    b.box(headlight,v(s*.512,.748,-1.449),v(.244,.143,.014),.006);
+    b.box(tail,v(s*.512,.748,1.449),v(.256,.149,.014),.006);
+    b.box(backup,v(s*.512,.748,1.461),v(.131,.036,.013),.005);
+  }
+  return b;
+}
+
 function lettering(b: Coachwork, words: string, size: number, x: number, y: number, z: number, side = 0,
   color = '#fff3cd', bg = '') {
   const plane = new THREE.PlaneGeometry(size, size * .24);

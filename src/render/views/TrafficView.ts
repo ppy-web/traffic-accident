@@ -4,6 +4,7 @@ import { TRAFFIC_LENGTH, TRAFFIC_WIDTH, vehicleHeight, vehicleKind, vehicleLengt
 import type { VehicleKind } from '../../core/traffic/VehicleKinds';
 import type { CargoPose, PlayerVehicle, RoadHazard } from '../../core/types';
 import { ExtraTrafficMeshes } from './ExtraTrafficMeshes';
+import { sampleRoadCurveAtWorldZ, type RoadCurveSample } from '../effects/RoadCurveShader';
 import { RoadHazardView } from './RoadHazardView';
 import { greenPlate, TrafficModels, type DetailCandidate } from './TrafficModels';
 import { driftBoss, freightBoss } from './BossVehicles';
@@ -212,6 +213,7 @@ export class TrafficView {
   private readonly visibleCars: VisibleCarEntry[] = [];
   private readonly sedanDetailCandidates: DetailCandidate[] = [];
   private readonly truckDetailCandidates: DetailCandidate[] = [];
+  private readonly curve: RoadCurveSample = { dx: 0, dy: 0, yaw: 0, pitch: 0, bank: 0 };
   readonly contacts = new RoadContacts();
 
   constructor() {
@@ -354,8 +356,11 @@ export class TrafficView {
     this.shadows.count = 0;
     const blinkOn = Math.floor(simTime * 3.2) % 2 === 0;
     if (cargo) {
-      this.shadow.position.set(cargo.x, 0.019, origin - cargo.s);
-      this.shadow.rotation.y = 0;
+      const cz = origin - cargo.s;
+      sampleRoadCurveAtWorldZ(cz, this.curve);
+      const roadX = THREE.MathUtils.clamp(cargo.x, -18, 18);
+      this.shadow.position.set(cargo.x + this.curve.dx, 0.019 + this.curve.dy + roadX * this.curve.bank, cz);
+      this.shadow.rotation.set(this.curve.pitch, -this.curve.yaw, this.curve.bank, 'YXZ');
       const spread = Math.max(0.6, 2.2 - cargo.y * 0.45);
       this.shadow.scale.set(spread, 1, spread);
       this.shadow.updateMatrix();
@@ -427,17 +432,25 @@ export class TrafficView {
       const hei = metrics ? metrics.height : vehicleHeight(car);
       const liftY = car.launchY ?? 0;
 
-      this.dummy.position.set(
-        THREE.MathUtils.lerp(car.prevX, car.x, alpha),
-        liftY,
-        origin - THREE.MathUtils.lerp(car.prevS, car.s, alpha),
+      const rawX = THREE.MathUtils.lerp(car.prevX, car.x, alpha);
+      const rawZ = origin - THREE.MathUtils.lerp(car.prevS, car.s, alpha);
+      sampleRoadCurveAtWorldZ(rawZ, this.curve);
+      const roadX = THREE.MathUtils.clamp(rawX, -18, 18);
+      const roadY = this.curve.dy + roadX * this.curve.bank;
+      const dirSign = car.direction > 0 ? 1 : -1;
+
+      this.dummy.position.set(rawX + this.curve.dx, liftY + roadY, rawZ);
+      this.dummy.rotation.set(
+        (car.launchPitch ?? 0) + this.curve.pitch * dirSign,
+        car.yaw - this.curve.yaw,
+        (car.launchRoll ?? 0) + this.curve.bank * dirSign,
+        'YXZ',
       );
-      this.dummy.rotation.set(car.launchPitch ?? 0, car.yaw, car.launchRoll ?? 0, 'YXZ');
       this.dummy.scale.setScalar(1);
 
       if (absDs < shadowRange && liftY < 4 && this.shadows.count < capacity) {
-        this.shadow.position.set(this.dummy.position.x, 0.018, this.dummy.position.z);
-        this.shadow.rotation.y = car.yaw;
+        this.shadow.position.set(this.dummy.position.x, roadY + 0.018, rawZ);
+        this.shadow.rotation.set(this.curve.pitch * dirSign, car.yaw - this.curve.yaw, this.curve.bank * dirSign, 'YXZ');
         const spread = Math.max(0.4, 1 - liftY * 0.16);
         this.shadow.scale.set(wid * 1.48 * spread, 1, len * 1.28 * spread);
         this.shadow.updateMatrix();
@@ -459,7 +472,12 @@ export class TrafficView {
       const glow = front ? this.headlights : this.glow;
       const braking = car.braking && !front;
       if ((braking || illumination > 0.01) && !car.smashed && absDs < glowRange && glow.count + 2 <= capacity * 2) {
-        this.lamp.rotation.y = car.yaw + (front ? Math.PI : 0);
+        this.lamp.rotation.set(
+          this.curve.pitch * (front ? -dirSign : dirSign),
+          car.yaw - this.curve.yaw + (front ? Math.PI : 0),
+          0,
+          'YXZ',
+        );
         const size = (braking ? 1 + illumination*.45 : illumination*(front ? 1.2 : .78)) *
           (1 + Math.max(0,absDs-12)*.009);
         this.lamp.scale.set(size, size, 1);

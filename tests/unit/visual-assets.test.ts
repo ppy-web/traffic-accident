@@ -204,6 +204,7 @@ describe('冲击弹', () => {
 describe('车模导出与实际挂点', () => {
   it.each([
     { key:'su7', wheel:'SU7Wheel', hub:[-.398,.866,-.475], mirrors:3 },
+    { key:'macaron', wheel:'MiniWheel', hub:[-.32,1.022,-.35], mirrors:3 },
     { key:'v800', wheel:'V800Wheel', hub:[-.411,1.159,-1.314], mirrors:3 },
     { key:'howo', wheel:'HOWOWheel', hub:[-.53,2.268,-3.075], mirrors:4 },
   ])('$key 专属座舱保留方向盘转轴、外漆、镜面和独立屏幕', ({key,wheel,hub,mirrors}) => {
@@ -216,8 +217,8 @@ describe('车模导出与实际挂点', () => {
       expect(attributes(name).TEXCOORD_0).toBeDefined();
     }
     const mirror = model.accessors[attributes('CabinMirror').POSITION!]!;
-    expect(mirror.min![0]).toBeLessThan(-1);
-    expect(mirror.max![0]).toBeGreaterThan(1);
+    expect(mirror.min![0]).toBeLessThan(key === 'macaron' ? -.93 : -1);
+    expect(mirror.max![0]).toBeGreaterThan(key === 'macaron' ? .93 : 1);
     for (const name of ['Nappa', 'Hardware', wheel, 'LightGuide']) {
       expect(attributes(name).COLOR_0).toBeDefined();
     }
@@ -228,7 +229,7 @@ describe('车模导出与实际挂点', () => {
     hub.forEach((v,i) => expect(pivot[i]).toBeCloseTo(v, 4));
   });
 
-  it.each(['su7','v800','heavy-truck'] as const)('%s 外观方向盘与手腕共用倾斜转轴，拍完喇叭回位', id => {
+  it.each(['su7','v800','heavy-truck','macaron'] as const)('%s 外观方向盘与手腕共用倾斜转轴，拍完喇叭回位', id => {
     const { depth, height, tilt } = driverRims[id];
     const { position, scale } = driverSeatTransform(id,'glb');
     const wristCenter = new THREE.Vector3(...position).add(new THREE.Vector3(0,height,-depth).multiplyScalar(scale));

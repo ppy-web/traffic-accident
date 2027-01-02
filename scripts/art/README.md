@@ -11,6 +11,21 @@ npm ci --prefix scripts/art
 
 ## 车辆
 
+### 五菱宏光 MINIEV 马卡龙（三门）
+
+外观参考[早期马卡龙的双拼车身、灯组及 C 柱徽标](https://info.xcar.com.cn/202104/news_2057771_1.html)。游戏车身长 2.92 m、宽 1.493 m、轴距 1.94 m，前后轮心在 Blender 的 Y = 0.93、−1.01 m。驾驶位、方向盘和动态仪表按游戏视点调整。车头朝 +Y，导出后朝 −Z。车漆 `Coachwork` 使用顶点色，奶白色 `Accent` 固定。两档外观共用独立座舱。
+
+在仓库根目录使用 Blender 5.3 构建。外观构建省略参数时写入可编辑工程，座舱构建用 `draft driver` 替换 `--game` 可预览驾驶位。
+
+```sh
+blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-macaron.py
+blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-macaron.py -- --game
+blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-macaron.py -- --mobile
+blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-cockpit.py -- macaron --game
+node scripts/art/render-garage.mjs --macaron
+npm run sync:manifest
+```
+
 ### HOWO 7
 
 豪沃 7 重卡的平头驾驶室、三道格栅、双层后视镜、货斗压筋和双后桥参考
@@ -119,7 +134,7 @@ blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-cockpit.p
 npm run sync:manifest
 ```
 
-三款座舱由 `BlenderCockpit` 统一控制视点、后视镜、方向盘、双手和车漆。模型以米为单位，车头朝 Blender +Y，导出后为 −Z。驾驶位和方向盘挂点与各自车身在同一坐标系，切勿重复叠加重卡的通用座舱偏移。独立文件缺失时仍可用通用座舱驾驶。
+四款座舱由 `BlenderCockpit` 统一控制视点、后视镜、方向盘、双手和车漆。模型以米为单位，车头朝 Blender +Y，导出后为 −Z。驾驶位和方向盘挂点与各自车身在同一坐标系，切勿重复叠加重卡的通用座舱偏移。独立文件缺失时仍可用通用座舱驾驶。
 
 ### 轩逸·经典与警用涂装
 
@@ -167,11 +182,11 @@ npm run sync:manifest
 
 `Board` 用 36 帧完成转身、蹬地、跨门槛和入座。游戏在 `GarageMechanic.ts` 内根据车型调整落点和踏板高度。`GarageMotion.ts` 让车轮在关门后开始滚动，镜头跟随车辆并对齐公路视角。
 
-SU7、V800 和豪沃的两档外观 GLB 保留 `SteeringWheel` 节点，轩逸保留 `Steering_Wheel`。方向盘原点位于轮圈中心，转向柱固定。改变座位或方向盘位置后同步校准 `src/app/DriverControls.ts`，用 `npm test -- tests/unit/milk-frog.test.ts tests/unit/visual-assets.test.ts` 检查握距和回位。
+马卡龙、SU7、V800 和豪沃的两档外观 GLB 保留 `SteeringWheel` 节点，轩逸保留 `Steering_Wheel`。方向盘原点位于轮圈中心，转向柱固定。改变座位或方向盘位置后同步校准 `src/app/DriverControls.ts`，用 `npm test -- tests/unit/milk-frog.test.ts tests/unit/visual-assets.test.ts` 检查握距和回位。
 
 ### 车库缩略图
 
-运行 `node scripts/art/render-garage.mjs`，再运行 `npm run sync:manifest`。脚本在临时 Vite 服务中打开 Chrome，复用游戏展台的透明海报渲染，将四款车型及轩逸警用涂装的五张 340 × 160 WebP 写入 `public/assets/garage/`。重制车辆后检查轮胎、车顶和尾翼是否完整入镜。
+运行 `node scripts/art/render-garage.mjs`，再运行 `npm run sync:manifest`。脚本在临时 Vite 服务中打开 Chrome，复用游戏展台的透明海报渲染，将五款车型及轩逸警用涂装的六张 340 × 160 WebP 写入 `public/assets/garage/`。重制车辆后检查轮胎、车顶和尾翼是否完整入镜。
 
 ## 冲击弹
 

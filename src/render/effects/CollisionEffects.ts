@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { SimReadonlyState, MergedImpact } from '../../core/Simulation';
 import { SeededRandom } from '../../core/rng/SeededRandom';
+import { sampleRoadCurveAtWorldZ, type RoadCurveSample } from './RoadCurveShader';
 
 const SMOKE_COUNT = 12;
 
@@ -20,6 +21,7 @@ export class CollisionEffects {
   private readonly dummy = new THREE.Object3D();
   private readonly color = new THREE.Color();
   private readonly rng = new SeededRandom();
+  private readonly curve: RoadCurveSample = { dx: 0, dy: 0, yaw: 0, pitch: 0, bank: 0 };
   private age = 2;
   private hit?: MergedImpact;
   private smashBurst = false;
@@ -137,6 +139,9 @@ export class CollisionEffects {
     if (!originPos) return;
     const t = this.age;
     const worldZ = state.originOffsetZ - originPos.s;
+    sampleRoadCurveAtWorldZ(worldZ, this.curve);
+    const ox = originPos.x + this.curve.dx;
+    const oy = originPos.y + this.curve.dy + THREE.MathUtils.clamp(originPos.x, -18, 18) * this.curve.bank;
 
     // 1. 炽热碎片与火花抛射
     const colors = this.smashBurst
@@ -151,8 +156,8 @@ export class CollisionEffects {
       const vx = this.rng.range(-8.5, 8.5) * power * burstMul;
       const vy = this.rng.range(1.2, this.smashBurst ? 11.5 : 5.5) * power * burstMul;
       const vz = this.rng.range(-8.5, 5.5) * power * burstMul;
-      const y = originPos.y + vy * t - 5.4 * t * t;
-      this.dummy.position.set(originPos.x + vx * t, Math.max(0.05, y), worldZ + vz * t);
+      const y = oy + vy * t - 5.4 * t * t;
+      this.dummy.position.set(ox + vx * t, Math.max(this.curve.dy + 0.05, y), worldZ + vz * t);
       this.dummy.rotation.set(vx * t * 1.4, vy * t * 4, vz * t * 3);
       this.dummy.scale
         .set(wood ? 2.5 : this.smashBurst ? 2.1 : 1.3, 0.42, this.rng.range(0.5, 2.6))
@@ -171,7 +176,7 @@ export class CollisionEffects {
       if (t < 0.28) {
         const p = t / 0.28;
         this.flash.visible = true;
-        this.flash.position.set(originPos.x, originPos.y + 0.4 + p * 0.8, worldZ);
+        this.flash.position.set(ox, oy + 0.4 + p * 0.8, worldZ);
         this.flash.scale.setScalar((0.7 + p * 2.8) * sc);
         (this.flash.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.95;
       }
@@ -179,7 +184,7 @@ export class CollisionEffects {
         const p = t / 0.78;
         const ease = 1 - (1 - p) * (1 - p);
         this.fireball.visible = true;
-        this.fireball.position.set(originPos.x, originPos.y + 0.6 + ease * 3.4, worldZ);
+        this.fireball.position.set(ox, oy + 0.6 + ease * 3.4, worldZ);
         this.fireball.rotation.set(t * 2.8, t * 3.5, 0);
         this.fireball.scale.setScalar((1.15 + ease * 4.6) * sc);
         const fMat = this.fireball.material as THREE.MeshBasicMaterial;
@@ -190,7 +195,7 @@ export class CollisionEffects {
         const p = t / 0.68;
         const ease = 1 - (1 - p) * (1 - p);
         this.ring.visible = true;
-        this.ring.position.set(originPos.x, Math.max(0.24, originPos.y), worldZ);
+        this.ring.position.set(ox, Math.max(this.curve.dy + 0.24, oy), worldZ);
         // 空中爆炸时让冲击波微微面向玩家，高空爆破更醒目
         this.ring.rotation.x = originPos.y > 1.8 ? -Math.PI * 0.28 : -Math.PI / 2;
         this.ring.scale.setScalar((1.2 + ease * 10.5) * sc);
@@ -205,7 +210,7 @@ export class CollisionEffects {
           const ang = (i / SMOKE_COUNT) * Math.PI * 2 + seedTime;
           const rad = (0.4 + p * 3.2) * sc * (0.65 + (i % 3) * 0.25);
           const rise = (0.8 + p * (4.2 + (i % 4) * 1.1)) * sc;
-          this.dummy.position.set(originPos.x + Math.cos(ang) * rad, originPos.y + rise, worldZ + Math.sin(ang) * rad);
+          this.dummy.position.set(ox + Math.cos(ang) * rad, oy + rise, worldZ + Math.sin(ang) * rad);
           this.dummy.rotation.set(i + t, i * 0.7 - t, 0);
           this.dummy.scale.setScalar((0.6 + p * 2.3) * sc);
           this.dummy.updateMatrix();

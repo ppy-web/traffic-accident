@@ -131,6 +131,9 @@ export function driverSeatTransform(
   eye?: THREE.Vector3,
 ): DriverSeatTransform {
   const spec = PLAYER_VEHICLES[vehicle];
+  if (vehicle === 'macaron') {
+    return { position: [-.32, .54 + .006 - rideHeight(spec), .01], scale: .4 };
+  }
   if (vehicle === 'su7') {
     const scale = 0.37;
     const yGround = 1.33 - MILK_FROG_HEIGHT * scale;

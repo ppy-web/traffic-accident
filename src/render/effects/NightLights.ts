@@ -1,7 +1,14 @@
 import * as THREE from 'three';
+import type { TunnelTheme } from '../../core/world/RoadCurve';
 import { bridgeClearanceAt } from '../views/Scenery';
 import { themeAt } from '../views/ScenicRoute';
 import { StaticBatch } from '../views/StaticBatch';
+import {
+  ROAD_CURVE_PARS_GLSL,
+  ROAD_CURVE_UNIFORMS,
+  sampleRoadCurveAtWorldZ,
+  type RoadCurveSample,
+} from './RoadCurveShader';
 import type { RoadContacts } from '../views/TrafficView';
 import type { RoadProjection } from '../views/Pavement';
 
@@ -83,21 +90,25 @@ export class NightLights {
   readonly root = new THREE.Group();
   private readonly matrix = new THREE.Matrix4();
   private readonly intensity = new THREE.Color();
+  private readonly curve: RoadCurveSample = { dx: 0, dy: 0, yaw: 0, pitch: 0, bank: 0 };
   private readonly tails = tailReflections();
   private readonly halos = lampHalos();
   private readonly lamps: THREE.InstancedMesh;
   private readonly pools: THREE.InstancedMesh;
-  private readonly beam = new THREE.Mesh(new THREE.PlaneGeometry(20,56,1,2).rotateX(-Math.PI / 2),
+  private readonly beam = new THREE.Mesh(new THREE.PlaneGeometry(20,56,4,16).rotateX(-Math.PI / 2),
     new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { amount: { value: 0 } },
+      uniforms: { ...ROAD_CURVE_UNIFORMS, amount: { value: 0 } },
       vertexShader: `
+        ${ROAD_CURVE_PARS_GLSL}
         varying vec2 v;
         void main(){
-          // 近端只保留光束中心两侧 3.2 m，裁掉的最大亮度不足 0.04/255。
+          // 近端只保留光束中心两侧 3.2 m，裁掉的最大亮度不足 0.04/255，并随前方弯道自然转弯。
           float width = mix(.32,1.,min(1.,uv.y*2.));
           v = vec2((uv.x-.5)*width+.5,uv.y);
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position.x*width,position.yz,1.);
+          vec4 wp = modelMatrix * vec4(position.x*width,position.yz,1.);
+          wp.xyz = bendWorldPosition(wp.xyz);
+          gl_Position = projectionMatrix * viewMatrix * wp;
         }`,
       fragmentShader: `
         varying vec2 v;
@@ -164,10 +175,12 @@ export class NightLights {
       this.intensity.setRGB(amount*(c.braking ? .85 : .34),0,0);
       for (const side of [-1,1]) {
         const x = side*c.lampX, z = c.rear+length*.5-.16;
+        const wz = c.z-c.sin*x+c.cos*z;
+        sampleRoadCurveAtWorldZ(wz, this.curve);
         this.matrix.set(
           width*c.cos,0,length*c.sin,c.x+c.cos*x+c.sin*z,
-          0,1,0,.023,
-          -width*c.sin,0,length*c.cos,c.z-c.sin*x+c.cos*z,
+          0,1,0,.023 + this.curve.dy,
+          -width*c.sin,0,length*c.cos,wz,
           0,0,0,1);
         mesh.setColorAt(mesh.count,this.intensity);
         mesh.setMatrixAt(mesh.count++,this.matrix);
@@ -178,7 +191,8 @@ export class NightLights {
   }
 
   update(projection: RoadProjection, origin: number, night: number, rain: number, shelter: number,
-    contacts: RoadContacts, shelterAt: (s: number) => number, showroom: boolean, reduced: boolean, dusk = 0): void {
+    contacts: RoadContacts, shelterAt: (s: number) => number, showroom: boolean, reduced: boolean,
+    dusk = 0, tunnelStyle: TunnelTheme = 0): void {
     this.root.visible = !showroom;
     if (!this.root.visible) return;
     this.updateTails(contacts,rain);
@@ -193,13 +207,33 @@ export class NightLights {
     const glow = projection.lamps.value>0 && !reduced;
     const playerS = origin-position.z;
     if (glow) {
-      this.intensity.setRGB(.30,.221,.126);
       const first = Math.floor(playerS/10)*10-35;
       const side = position.x<0 ? -1 : 1;
       for (let s=first;s<playerS+200;s+=10) {
         if (shelterAt(s)<.5) continue;
-        this.halo(side*3.7,6.5,origin-s,true);
-        this.halo(side*13.1,6.5,origin-s,true);
+        const z = origin - s;
+        sampleRoadCurveAtWorldZ(z, this.curve);
+        const y = 6.5 + this.curve.dy;
+        // 隧道灯晕同步匹配当前随机隧道灯光主题（经典暖金 / 时空虫洞 / 赛博粉青双色 / 极光翠紫）
+        if (tunnelStyle === 1) {
+          this.intensity.setRGB(.16, .48, .66);
+          this.halo(side*3.7 + this.curve.dx, y, z, true);
+          this.halo(side*13.1 + this.curve.dx, y, z, true);
+        } else if (tunnelStyle === 2) {
+          this.intensity.setRGB(.64, .10, .48);
+          this.halo(side*3.7 + this.curve.dx, y, z, true);
+          this.intensity.setRGB(.06, .56, .66);
+          this.halo(side*13.1 + this.curve.dx, y, z, true);
+        } else if (tunnelStyle === 3) {
+          this.intensity.setRGB(.09, .58, .42);
+          this.halo(side*3.7 + this.curve.dx, y, z, true);
+          this.intensity.setRGB(.38, .20, .62);
+          this.halo(side*13.1 + this.curve.dx, y, z, true);
+        } else {
+          this.intensity.setRGB(.30,.221,.126);
+          this.halo(side*3.7 + this.curve.dx, y, z, true);
+          this.halo(side*13.1 + this.curve.dx, y, z, true);
+        }
       }
     }
     const lampLevel = night+.45*dusk;
@@ -219,17 +253,18 @@ export class NightLights {
         if (theme !== 'foothills') continue;
       }
       const z = origin - s;
+      sampleRoadCurveAtWorldZ(z, this.curve);
       // 梁底 7.17 m。只缩短桥下灯杆，横向灯距和湿路反射的纵向相位保持不变。
       const y = bridgeClearanceAt(s) ? UNDERPASS_HEIGHT : LAMP_HEIGHT;
-      this.lamps.setMatrixAt(this.lamps.count++, this.matrix.makeScale(1,y/LAMP_HEIGHT,1).setPosition(0,0,z));
+      this.lamps.setMatrixAt(this.lamps.count++, this.matrix.makeScale(1,y/LAMP_HEIGHT,1).setPosition(this.curve.dx,this.curve.dy,z));
       if (i > 4) continue;
       if (glow) {
-        this.halo(-2.72,y,z,false);
-        this.halo(2.72,y,z,false);
+        this.halo(-2.72 + this.curve.dx, y + this.curve.dy, z, false);
+        this.halo(2.72 + this.curve.dx, y + this.curve.dy, z, false);
       }
       this.matrix.makeScale(10,1,16);
       for (const x of [-4.5, 4.5]) {
-        this.pools.setMatrixAt(this.pools.count++, this.matrix.setPosition(x,.028,z));
+        this.pools.setMatrixAt(this.pools.count++, this.matrix.setPosition(x + this.curve.dx, .028 + this.curve.dy, z));
       }
     }
     this.lamps.visible = this.lamps.count > 0;

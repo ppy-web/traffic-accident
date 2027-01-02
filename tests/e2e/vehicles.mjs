@@ -66,7 +66,7 @@ try {
 
   await page.goto(server.resolvedUrls.local[0] + '?seed=7&mode=arcade');
   await visible('#btn-start');
-  assert.equal(await page.locator('[data-vehicle]').count(), 4);
+  assert.equal(await page.locator('[data-vehicle]').count(), 5);
   assert.equal(await text('[data-vehicle=sedan-v1] > span:first-of-type'), '轩逸经典');
   await click('[data-vehicle=sedan-v1]');
   await page.reload();
@@ -85,6 +85,12 @@ try {
   await end();
   await visible('#result-scored');
   await shot('sedan-v1-result');
+  await home();
+  await start('macaron');
+  await shot('macaron');
+  const miniSpeed = await straight(14);
+  assert.ok(miniSpeed > 179 && miniSpeed <= 180.01, String(miniSpeed));
+  await end();
   await home();
   await click('[data-vehicle=su7]');
   await page.reload();

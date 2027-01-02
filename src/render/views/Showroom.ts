@@ -370,11 +370,11 @@ export class Showroom {
   private frame(camera: THREE.PerspectiveCamera, car: CarView, aspect: number, zoom = 1,
     angle = this.angle, pitch = this.elevation): void {
     const {id,chassisSize} = car.spec;
-    const scale = chassisSize.length / 4.4;
+    const scale = id === 'macaron' ? .729 : chassisSize.length / 4.4;
     // 整车位从略低于车窗的高度看向展车，保留顶棚与轮胎下方的空间。
     // 抬高镜头时平滑回到原俯视取景。结算和透明战绩卡保持原构图。
     const low = this.last || camera!==this.camera ? 0 : 1-smoothstep(pitch,garageElevation,defaultElevation);
-    const focus = (id === 'heavy-truck' ? 1.52 : id === 'v800' ? .96 : .74)+scale*low*.25;
+    const focus = (id === 'heavy-truck' ? 1.52 : id === 'v800' ? .96 : id === 'macaron' ? .84 : .74)+scale*low*.25;
     // 高俯角时给车头车尾留出空间，竖屏通过放宽视野取景，镜头始终位于墙内。
     const extra = Math.max(0,Math.sin(pitch)-Math.sin(defaultElevation));
     const fit = Math.max((id === 'heavy-truck' ? 8.1 : 7.35) + extra*5 + low*.88, 11.65/aspect);
@@ -478,7 +478,7 @@ export class Showroom {
     } else if (view === 'plate_front' || view === 'plate_rear') {
       const halfLen = car.spec.chassisSize.length * .5;
       const front = view === 'plate_front';
-      const y = id === 'heavy-truck' ? (front ? .58 : .93) : id === 'v800' ? (front ? .50 : .90) : (front ? .44 : .64);
+      const y = id === 'heavy-truck' ? (front ? .58 : .93) : id === 'macaron' ? (front ? .473 : .386) : id === 'v800' ? (front ? .50 : .90) : (front ? .44 : .64);
       focus.set(0, y, front ? -halfLen : halfLen);
       span = 1.45;
     } else {
@@ -580,7 +580,6 @@ export class Showroom {
         btn.type = 'button';
         btn.className = 'bay-hotspot';
         btn.dataset.hotspot = anchor.id;
-        btn.innerHTML = '<span class="bay-hotspot-dot"></span><span class="bay-hotspot-label"></span>';
         btn.onclick = e => {
           e.stopPropagation();
           this.dialog.dispatchEvent(new CustomEvent('garage-hotspot', { detail: anchor.id }));
@@ -610,8 +609,6 @@ export class Showroom {
       btn.setAttribute('aria-pressed', String(active));
       btn.style.left = ((1 + this.point.x) * 50).toFixed(2) + '%';
       btn.style.top = ((1 - this.point.y) * 50).toFixed(2) + '%';
-      const label = btn.querySelector('.bay-hotspot-label');
-      if (label && btn.dataset.label) label.textContent = btn.dataset.label;
     }
   }
 
@@ -682,7 +679,7 @@ export class Showroom {
       }
     }
     this.idle = { vehicle:garageModel(id), finish:'original', special:false, lamps:'running' };
-    const roof = id === 'heavy-truck' ? 3.1 : id === 'v800' ? 1.86 : 1.43;
+    const roof = id === 'heavy-truck' ? 3.1 : id === 'v800' ? 1.86 : id === 'macaron' ? 1.604 : 1.43;
     this.bounds.min.set(-size.width/2,0,-size.length/2);
     this.bounds.max.set(size.width/2,roof,size.length/2);
     this.bay.scale.setScalar(car.spec.chassisSize.length/4.4);

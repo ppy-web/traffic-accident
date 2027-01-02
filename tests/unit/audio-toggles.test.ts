@@ -224,6 +224,32 @@ describe('游戏音乐与道具音效开关', () => {
     return { audio, fetchAudio, nodes, ...fake };
   }
 
+  it('撞飞才喊叫，重卡首撞用长音，连撞、二次爆炸和回放不重复播放', async () => {
+    const { audio, nodes, createdSources } = setupAudio(false);
+    await vi.waitFor(() => expect(nodes.cues.has('yell-3')).toBe(true));
+    const yells = () => createdSources.filter(src =>
+      ['yell-1', 'yell-2', 'yell-3'].some(name => src.buffer === nodes.cues.get(name)));
+    const hit = { id: 1, at: 10, x: 5, s: 22, y: 1, scale: 1, explosive: false };
+    const state = makeSimState({ vehicle: 'heavy-truck', lastSmash: hit });
+    audio.update(state, false, 0);
+    expect(yells()).toHaveLength(0);
+    state.lastRam = hit;
+    audio.update(state, false, 0);
+    expect(yells().map(s => s.buffer)).toEqual([nodes.cues.get('yell-3')]);
+    state.lastRam = { ...hit, id: 2 };
+    audio.update(state, false, 0);
+    nodes.ctx.currentTime += 2;
+    state.lastExplosion = state.lastSmash = { ...hit, id: 3, explosive: true };
+    audio.update(state, false, 0);
+    audio.update({ ...state, replay: true, lastRam: { ...hit, id: 4 } }, false, 0);
+    expect(yells()).toHaveLength(1);
+    audio.update({ ...state, lastRam: { ...hit, id: 5 } }, false, 0);
+    expect(yells()[1]?.buffer).toBe(nodes.cues.get('yell-1'));
+    audio.reset();
+    audio.update(makeSimState({ lastRam: hit }), false, 0);
+    expect(yells()[2]?.buffer).toBe(nodes.cues.get('yell-1'));
+  });
+
   it('手柄先操作时等待浏览器解锁，过期的动作和菜单提示不排队重播', async () => {
     const { audio, nodes, createdSources, createdOscs } = setupAudio(false);
     await vi.waitFor(() => expect(nodes.cues.has('garage-wash')).toBe(true));

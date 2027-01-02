@@ -16,7 +16,7 @@ assets = root / 'public/assets'
 locales = ''.join(json.dumps(json.loads(f.read_text('utf-8')), ensure_ascii=False)
                   for f in sorted((root / 'public/locales').glob('*.json')))
 text = ''.join(sorted(set(re.findall('[一-鿿]', locales))))
-titles = '高速判官开始驾驶今日挑战我的车库返回选择车型出库上路离开继续暂停设置画质声音操作模式回放事故记录通缉成功失败结算再来一次排行榜战绩分享'
+titles = '高速判官开始驾驶我的车库返回选择车型出库上路离开继续暂停设置画质声音操作模式回放事故记录通缉成功失败结算再来一次排行榜战绩分享'
 
 for name, weight, chars in [('Body', 550, text), ('Display', 900, titles)]:
     font = TTFont(sys.argv[1], recalcTimestamp=False)

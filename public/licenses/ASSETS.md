@@ -61,6 +61,8 @@
 
 ## 5. 车模署名与项目自制部分
 
+五菱宏光 MINIEV 马卡龙的双档车身、第一人称座舱、动态仪表与车库缩略图由本项目制作，造型参考[马卡龙上市图文](https://info.xcar.com.cn/202104/news_2057771_1.html)。源文件为 `scripts/art/build-macaron.py` 和 `scripts/art/cockpits/macaron.py`，发布包不含外部实拍照片或第三方模型。
+
 尊界 V800 与豪沃 7 的第一人称内饰由项目在 `scripts/art/cockpits/` 中建模。造型参考[鸿蒙智行尊界 V800](https://hima.auto/zunjie/v800/)、[豪沃 7 实拍](https://www.360che.com/tech/200311/140425_3.html)及[驾驶员手册](https://www.ml-vehicle.com/Content/upload/PDF/2022931296/HOWO-7-SERIES-VEHICLE-DRIVER%27S-MANUAL-IN-ENGLISH.pdf)。仪表、屏幕背景与图标由项目绘制，发布包不包含实拍照片、手册或第三方模型。
 
 小米 SU7 Max 的车身及主动尾翼由本项目通过 `scripts/art/build-su7.py` 生成。尾翼造型参考[新出行的实车图文](https://www.xchuxing.com/article/166899)，分档角度参考[小米汽车答网友问第 224 集](https://weibo.com/ttarticle/p/show?id=2309405282299246936473)。外部实拍照片未打包。

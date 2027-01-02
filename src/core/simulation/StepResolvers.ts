@@ -118,6 +118,7 @@ export function resolveRoadHazardStrikes(
 export interface RogueSmashResult {
   exact: boolean;
   smashSeq: number;
+  ram?: SmashCue;
   lastSmash: SmashCue | null;
   lastExplosion: SmashCue | null;
 }
@@ -141,6 +142,7 @@ export function resolveArcadeRogueSmashes(
 ): RogueSmashResult {
   let exact = false;
   let seq = smashSeq;
+  let ram: SmashCue | undefined;
   let smash = lastSmash;
   let explosion = lastExplosion;
 
@@ -171,7 +173,7 @@ export function resolveArcadeRogueSmashes(
         fromItem: shield,
         scale: targetSpec.lightTarget ? 1.15 : 1.65,
       };
-      smash = cue;
+      ram = smash = cue;
       if (explodeAtAge === 0) {
         car.exploded = true;
         explosion = cue;
@@ -201,5 +203,5 @@ export function resolveArcadeRogueSmashes(
     }
   }
 
-  return { exact, smashSeq: seq, lastSmash: smash, lastExplosion: explosion };
+  return { exact, smashSeq: seq, ram, lastSmash: smash, lastExplosion: explosion };
 }

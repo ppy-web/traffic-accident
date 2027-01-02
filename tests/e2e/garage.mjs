@@ -115,7 +115,7 @@ async function verifyGarageFlow() {
   recordingBoot = false;
   // G2.2 验收：轿车启动时不得请求其他车型的专用模型
   assert.ok(bootModelRequests.some(u => u.includes('player-sedan-mobile')), 'expected light model on touch device');
-  assert.ok(!bootModelRequests.some(u => /player-(su7|v800|howo)/.test(u)), 'unexpected non-sedan model requested on boot: ' + bootModelRequests.join(', '));
+  assert.ok(!bootModelRequests.some(u => /player-(su7|v800|howo|macaron)/.test(u)), 'unexpected non-sedan model requested on boot: ' + bootModelRequests.join(', '));
   await shot('home');
   await click('#btn-garage');
   const waitIdle = () => page.waitForFunction(() => window.garageView().ready);
@@ -140,7 +140,7 @@ async function verifyGarageFlow() {
   await shot('laugh');
   await page.waitForFunction(() => window.garageView().clip === 'Idle');
   const models = page.locator('#garage-cars button');
-  assert.equal(await models.count(),4);
+  assert.equal(await models.count(),5);
   assert.equal(await page.locator('[data-car="police"],[data-vehicle="police"]').count(),0);
   for (const button of await models.all()) {
     await button.click();
@@ -371,9 +371,7 @@ async function verifyGarageFlow() {
   await click('#btn-poster');
   await download;
   await click('#btn-result-home');
-  await click('#btn-daily');
-  assert.ok(await page.isDisabled('#btn-garage'));
-  await click('#btn-daily');
+  assert.ok(await page.isEnabled('#btn-garage'));
   assert.equal((await snap()).vehicle,'sedan-v1');
   await click('#btn-garage');
   await click('[data-car="v800"]');
@@ -433,7 +431,7 @@ async function verifyGarageFlow() {
     });
     assert.deepEqual(issues,[],width+'×'+height+' '+issues);
   }
-  for (const [car, selected, count] of [['su7','su7_lavender_purple',17], ['v800','v800_azure',6]]) {
+  for (const [car, selected, count] of [['su7','su7_lavender_purple',18], ['v800','v800_azure',6]]) {
     await click(`[data-car="${car}"]`);
     await page.locator(`[data-paint="${selected}"][aria-pressed=true]`).waitFor();
     if (car === 'su7') assert.equal(await page.innerText('#garage-paint-name'), 'Paint · Lavender Purple');

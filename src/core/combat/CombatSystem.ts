@@ -76,9 +76,9 @@ export class CombatSystem {
 
   get state(): CombatState { return this.live; }
 
-  reset(seed: number, daily = false): void {
+  reset(seed: number): void {
     this.seed = seed;
-    this.items.reset(seed, daily);
+    this.items.reset(seed);
     this.live = emptyCombatState();
     this.live.mission = drawMission(seed);
     this.pursuitIndex = this.shotId = 0;
@@ -128,7 +128,7 @@ export class CombatSystem {
 
   announce(distance: number, s: number, time: number, damage: number, incidents: readonly Incident[]): PursuitState | null {
     if (this.live.pursuit) return null;
-    const p = announcePursuit(this.traffic.cars, this.pursuitIndex, distance, s, time, damage, incidents, this.seed, this.items.isDaily);
+    const p = announcePursuit(this.traffic.cars, this.pursuitIndex, distance, s, time, damage, incidents, this.seed);
     if (p) {
       this.pursuitIndex++;
       this.live.pursuit = p;

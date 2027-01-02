@@ -10,7 +10,6 @@ import { GarageScreen } from './GarageScreen';
 import { choiceKeys, speedFacts } from './VehicleChoice';
 import { vehicleAssetUrl } from '../platform/assets/AssetPipeline';
 import { drivingProfile, garageModel, vehicleAssets, type GarageModel } from '../app/Garage';
-import type { DailyProgress } from '../platform/storage/DailyStore';
 import { iconMarkup } from './icons';
 
 import type { GamepadScreenKey } from '../platform/input/GamepadUiNavigator';
@@ -67,6 +66,7 @@ export class GameHud {
   private readonly hazardWarning = element('hazard-warning');
   private readonly hazardWarningSecondary = element('hazard-warning-secondary');
   private readonly arcadeToast = element('arcade-toast');
+  private readonly truckRamCaption = element('truck-ram-caption');
   private readonly arcadeStrip = element('arcade-strip');
   private readonly arcadeMult = element('arcade-mult');
   private readonly arcadePts = element('arcade-pts');
@@ -89,7 +89,6 @@ export class GameHud {
   private readonly etcPass = element('etc-pass');
   private readonly routePitDot = document.getElementById('route-pit-dot');
   private readonly routeTargetDot = document.getElementById('route-target-dot');
-  private readonly dailyCountdown = document.getElementById('daily-countdown');
   private readonly damageBarFill = document.querySelector<HTMLElement>('.hud-bar-fill')!;
   private readonly damageBox = document.querySelector<HTMLElement>('.hud-damage-box');
   private readonly tripKm = element('trip-km');
@@ -118,7 +117,6 @@ export class GameHud {
   private readonly rearArc = element('load-rear');
   private readonly notices = ['driving-alert','hazard-warning','hazard-warning-secondary','police-wanted','wreck-alert',
     'pursuit-notice','ramp-notice','item-picked','arcade-toast','slowmo-state','mission-badge','etc-pass'].map(id => element(id));
-  private lastCountdownCheck = 0;
   private readonly kbdUsage = new Map<string, number>();
   private readonly judge: JudgeHud;
   private readonly reviews: ReviewScreens;
@@ -126,7 +124,6 @@ export class GameHud {
   private readonly pointers = new Map<number, { button: HTMLElement; key: Parameters<AppCommands['setTouchButton']>[0] }>();
   private readonly vehicleButtons = document.querySelectorAll<HTMLButtonElement>('[data-vehicle]');
   private pickerLocale = '';
-  private pickerDaily?: HudSnapshot['daily'];
   private pickerMode?: HudSnapshot['gameMode'];
   private pickerJournal?: HudSnapshot['journal'];
   private pickerPaints?: HudSnapshot['paints'];
@@ -138,7 +135,7 @@ export class GameHud {
   private gamepadToastTimer = 0;
   private lastStoreSnap: HudSnapshot;
 
-  constructor(store: UIStore, private readonly i18n: I18n, private readonly commands: AppCommands, private readonly today: () => DailyProgress) {
+  constructor(store: UIStore, private readonly i18n: I18n, private readonly commands: AppCommands) {
     this.lastStoreSnap = store.snapshot;
     this.judge = new JudgeHud(i18n, commands);
     this.reviews = new ReviewScreens(i18n,commands);
@@ -150,7 +147,6 @@ export class GameHud {
     }
     const click = (id: string, run: () => void) => element(id).addEventListener('click', run);
     click('btn-start', commands.startDrive);
-    click('btn-daily', commands.toggleDaily);
     choiceKeys(element('vehicle-picker'),true);
     this.vehicleButtons.forEach(button => {
       const model = button.dataset.vehicle as GarageModel;
@@ -290,7 +286,6 @@ export class GameHud {
       screen ?? '',
       details ? 1 : 0,
       s.slowMode,
-      s.daily ? 1 : 0,
       s.vehicle,
       canCycleTabs ? 1 : 0,
       s.result?.incidents.length ? 1 : 0,
@@ -304,7 +299,7 @@ export class GameHud {
     if (screen === 'home') {
       items.push(['LS / ✚', 'padHintMove'], ['A', 'padHintConfirm'], ['LB / RB', 'padHintVehicle'],
         ['X', 'padHintBgm'], ['Y', 'padHintSettings'], ['View', 'padHintLang'], ['Menu', 'padHintStart']);
-      if (!s.daily) items.push(['L3','garage']);
+      items.push(['L3','garage']);
     } else if (screen === 'drive') {
       items.push(['RT', 'padHintGas'], ['LT', 'padHintBrake'], ['LS', 'padHintSteer'],
         ['A', 'padHintBoost'], ['R3', 'padHintBgm'], ['↓','padHintSfx']);
@@ -345,20 +340,13 @@ export class GameHud {
   }
 
   private renderVehiclePicker(id: PlayerVehicle): void {
-    const { daily, gameMode } = this.lastStoreSnap;
+    const { gameMode } = this.lastStoreSnap;
     if (this.picked === id && this.pickerLocale === this.i18n.current &&
-        this.pickerDaily === daily && this.pickerMode === gameMode && this.pickerJournal === this.lastStoreSnap.journal &&
+        this.pickerMode === gameMode && this.pickerJournal === this.lastStoreSnap.journal &&
         this.pickerPaints === this.lastStoreSnap.paints) return;
     this.pickerPaints = this.lastStoreSnap.paints;
     this.pickerJournal = this.lastStoreSnap.journal;
-    this.pickerDaily = daily;
     this.pickerMode = gameMode;
-    const button = element('btn-daily');
-    button.hidden = gameMode !== 'arcade';
-    (element('btn-garage') as HTMLButtonElement).disabled = !!daily;
-    button.setAttribute('aria-pressed', String(!!daily));
-    button.title = this.i18n.t(daily ? 'dailyReturn' : 'dailyHint');
-    element('drive-label').textContent = this.i18n.t(daily ? 'dailyStart' : 'startDriving');
     this.picked = id;
     this.pickerLocale = this.i18n.current;
     const spec = PLAYER_VEHICLES[id];
@@ -369,7 +357,7 @@ export class GameHud {
     this.vehicleButtons.forEach(b => {
       const model = b.dataset.vehicle as GarageModel;
       const police = model === 'sedan-v1' && (id === 'police' ||
-        (!daily && id !== model && this.lastStoreSnap.paints?.[model] === 'police'));
+        (id !== model && this.lastStoreSnap.paints?.[model] === 'police'));
       const car = PLAYER_VEHICLES[police ? 'police' : model];
       b.setAttribute('aria-pressed', String(model === garageModel(id)));
       const label = this.i18n.t(police ? 'vehiclePolice' : b.dataset.name!);
@@ -400,16 +388,11 @@ export class GameHud {
         ...attributes,...(starred ? [this.i18n.t('journalStarred')] : [])].join(' · ');
       b.setAttribute('aria-label',b.title);
       b.replaceChildren(thumb,name,role,bars);
-      b.disabled = !!daily;
     });
     const description = document.createElement('span');
-    description.textContent = daily ? this.i18n.t('dailyStats', {
-      day: daily.day.slice(4,6) + '/' + daily.day.slice(6),
-      count: daily.attempts, score: daily.bestScore.toLocaleString(this.i18n.current),
-    }) : hint;
+    description.textContent = hint;
     info.replaceChildren(speedFacts(this.i18n,spec),description);
     info.title = hint;
-    this.lastCountdownCheck = 0;
     element('key-drive').textContent = this.i18n.t('keyThrottle');
     element('key-stop').textContent = this.i18n.t('keyReverse');
     const hideSirenKey = id !== 'police';
@@ -445,25 +428,6 @@ export class GameHud {
       this.home.classList.add('leaving');
       this.home.inert = true;
       window.setTimeout(() => { if (this.home.inert) this.home.hidden = true; }, 280);
-    }
-    if (snap.home && this.dailyCountdown) {
-      const nowMs = Date.now();
-      if (nowMs - this.lastCountdownCheck > 10000) {
-        this.lastCountdownCheck = nowMs;
-        const d = new Date(nowMs);
-        const remMin = Math.ceil((d.setHours(24,0,0,0)-nowMs) / 60000);
-        const today = this.today();
-        const model = garageModel(today.vehicle);
-        const key = today.vehicle === 'police' ? 'vehiclePolice' :
-          document.querySelector<HTMLButtonElement>('[data-vehicle="'+model+'"]')!.dataset.name!;
-        element('daily-summary').textContent = this.i18n.t('dailyCard', {
-          car: this.i18n.t(key), score: today.bestScore.toLocaleString(this.i18n.current),
-        });
-        const hh = String(Math.floor(remMin / 60)).padStart(2, '0');
-        const mm = String(remMin % 60).padStart(2, '0');
-        const label = this.i18n.t('dailyCountdown', { time: `${hh}:${mm}` });
-        if (this.dailyCountdown.textContent !== label) this.dailyCountdown.textContent = label;
-      }
     }
     this.renderVehiclePicker(snap.vehicle);
     this.reviews.render(snap);
@@ -637,6 +601,9 @@ export class GameHud {
     }
 
     // 地平线风格大号夺目奖励浮层与实时速度倍率条（仅极速狂飙模式活跃驾驶时显示）
+    const ramAge = snap.simTime - (snap.truckRamAt ?? -Infinity);
+    this.truckRamCaption.hidden = snap.home || snap.paused || snap.replay || !!snap.result ||
+      snap.vehicle !== 'heavy-truck' || ramAge < 0 || ramAge >= 2;
     const popup = snap.arcade.popup;
     const showToast = !danger && snap.gameMode === 'arcade' && !snap.home && !snap.paused && !snap.result &&
       !!popup && snap.simTime - popup.at >= 0 && snap.simTime - popup.at < 2.4;

@@ -46,7 +46,7 @@ describe('奶蛙骨骼与动作', () => {
     }
   });
 
-  it.each(['sedan-v1','police','su7','v800','heavy-truck'] as const)('%s 转向、短按和长按，右掌回到当前轮缘', id => {
+  it.each(['sedan-v1','police','su7','v800','heavy-truck','macaron'] as const)('%s 转向、短按和长按，右掌回到当前轮缘', id => {
     const template = skeleton(gltf.scenes[0]!.nodes[0]!);
     const driver = new MilkFrogDriver(template);
     const hands = new CockpitDriverHands({rimRadius:.178,tubeRadius:.019});

@@ -35,7 +35,6 @@
   display: inline; font-size: clamp(22px,2.1vw,34px); line-height: 1.1; font-weight: 800;
 }
 #result-title::before { content: '//'; color: var(--accent-yellow); font: italic 700 1em var(--font-display); margin-right: .4em; }
-#daily-result { margin-left: 10px; font-size: var(--label); color: var(--accent-yellow); font-weight: 600; }
 #result-reason { display: block; margin-top: 6px; font-size: var(--label); color: #dae3e9; }
 .result-tools { align-self: start; }
 #result-overlay .result-tools button { min-height: 44px; font-size: 14px; padding: 0 15px; gap: 8px; }
@@ -115,7 +114,7 @@
   padding-top: 13px; margin-top: 13px; border-top: 1px solid #d5e6ee33;
 }
 #result-details span, #result-details small, #result-incident { color: var(--ink-muted); }
-#result-details b, #result-daily-stats { color: var(--accent-yellow); margin-right: .55em; }
+#result-details b { color: var(--accent-yellow); margin-right: .55em; }
 #result-badges { margin-bottom: 10px; }
 .judge-formula, #result-driving-stats > div, #driving-stats > div, .score-row > div:first-child {
   display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
@@ -256,7 +255,6 @@ html.has-gamepad #result-overlay { padding-bottom: max(50px,calc(env(safe-area-i
   .result-actions button.chamfer-box { padding: 0 4px; }
   .result-footer #btn-restart { min-width: 88px; }
   #result-title { font-size: 18px; }
-  #daily-result { margin-left: 5px; }
   #result-panel:has([aria-expanded=true]) { --inset: 12px; }
   #result-details, #result-details :is(#judge-criteria,#result-arcade-grid,#damage-zones) span { font-size: 12px; }
   #result-details :is(#judge-criteria,#result-arcade-grid,#damage-zones) strong { font-size: 15px; }

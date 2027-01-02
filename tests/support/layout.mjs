@@ -3,7 +3,7 @@ export const sizes = [[320,568],[360,640],[375,667],[390,844],[568,320],[667,375
 const mirrors = ['#mirror-left','#mirror-center','#mirror-right'];
 const items = ['#item-slot-0','#item-slot-1','#item-slot-2','#touch-item'];
 const screens = {
-  home: ['#btn-bgm','#btn-item-sfx','#btn-lang','#home h1','#btn-start','#btn-daily','#home [data-panel=settings]','#home [data-panel=controls]','#home [data-panel=records]'],
+  home: ['#btn-bgm','#btn-item-sfx','#btn-lang','#home h1','#btn-start','#home [data-panel=settings]','#home [data-panel=controls]','#home [data-panel=records]'],
   settings: ['#menu-title','#settings [data-language]','#setting-warning','#setting-distance','#setting-lane','#setting-bgm','#setting-item-sfx','#setting-slowmo','#btn-close'],
   controls: ['#menu-title','.menu-heading [data-language]','#controls','#btn-close'],
   drive: [...mirrors,...items,'#btn-view','#btn-horn','#btn-pause','#btn-recover','#hud-speed-box','.hud-dist-box','.hud-damage-box',

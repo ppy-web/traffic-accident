@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { StaticBatch } from './StaticBatch';
 import { SeededRandom } from '../../core/rng/SeededRandom';
 import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../../core/world/HighwayConfig';
+import { applyRoadCurveToMaterial } from '../effects/RoadCurveShader';
 import { RoadLight, type Landscape } from './Landscape';
 
 const periods = 13;
@@ -139,6 +140,7 @@ export function pavement(maps: Landscape, light = new RoadLight(), projection = 
   mat.onBeforeCompile = shader => {
     Object.assign(shader.uniforms,{
       aggregate:{value:aggregate},uRain:light.rain,uNight:light.night,uDusk:light.dusk,uAurora:light.aurora,
+      uTunnelStyle:light.tunnelStyle,uTime:light.time,
       uOriginZ:projection.originZ,uCarPos:projection.carPos,uCarDir:projection.carDir,uLamps:projection.lamps,
     });
     shader.vertexShader = 'attribute float shelter; varying vec3 roadway;\n'+
@@ -149,7 +151,7 @@ export function pavement(maps: Landscape, light = new RoadLight(), projection = 
     shader.fragmentShader = `
       varying vec3 roadway;
       uniform sampler2D aggregate;
-      uniform float uRain, uNight, uDusk, uAurora, uOriginZ, uLamps;
+      uniform float uRain, uNight, uDusk, uAurora, uTunnelStyle, uTime, uOriginZ, uLamps;
       uniform vec3 uCarPos, uCarDir;
       ${streaks}
     `+shader.fragmentShader.replace('#include <map_fragment>',`
@@ -219,22 +221,40 @@ export function pavement(maps: Landscape, light = new RoadLight(), projection = 
           outgoingLight += mix(vec3(.42,.71,1.),vec3(.30,1.,.84),uAurora)*line*intensity*wet*(1.-tunnel);
         }
         if (tunnel>.001) {
-          float rail = side*(abs(pRoad.x)<8.4 ? 3.7 : 13.1);
+          float innerLane = step(abs(pRoad.x), 8.4);
+          float rail = side*(innerLane > .5 ? 3.7 : 13.1);
           float line = reflectionStrip(pRoad,rail,5.-s,10.,grain,pool);
-          outgoingLight += vec3(1.,.73,.42)*line*tunnel*(.035+uRain*intensity*.41);
+          vec3 tunColor = vec3(1.,.73,.42);
+          float tunBoost = .035+uRain*intensity*.41;
+          if (uTunnelStyle > .5 && uTunnelStyle < 1.5) {
+            // 时空虫洞隧道：流动星海冰青光轨 + 能量环路面脉冲倒影
+            float ringWave = .55 + .45*sin(s*.42 - uTime*7.5);
+            tunColor = mix(vec3(.18,.82,1.), vec3(.65,.42,1.), .35+.35*sin(s*.18-uTime*3.2));
+            tunBoost = (.11 + .09*ringWave) + uRain*intensity*.45;
+          } else if (uTunnelStyle >= 1.5 && uTunnelStyle < 2.5) {
+            // 赛博朋克隧道：内侧品红霓虹 × 外侧赛博电光青双轨倒影
+            tunColor = mix(vec3(.04,.94,1.), vec3(1.,.14,.68), innerLane);
+            tunBoost = .13 + uRain*intensity*.52;
+          } else if (uTunnelStyle >= 2.5) {
+            // 极光棱镜隧道：翡翠青绿与极光紫流动倒影
+            float wave = .5 + .5*sin(s*.16 + uTime*1.8);
+            tunColor = mix(vec3(.08,.96,.62), vec3(.52,.32,1.), wave);
+            tunBoost = .10 + uRain*intensity*.46;
+          }
+          outgoingLight += tunColor*line*tunnel*tunBoost;
         }
       }
       #include <opaque_fragment>
     `);
     light.staticLighting(shader,'asphalt');
   };
-  return mat;
+  return applyRoadCurveToMaterial(mat);
 }
 
-/** 路面顶点色烘焙高架桥与隧道的遮光，关闭阴影时洞内灯池仍可见。 */
+/** 路面顶点色烘焙高架桥与隧道的遮光，关闭阴影时洞内灯池仍可见。纵向加密至 40 段以丝滑贴合弯道与起伏坡道。 */
 export function roadSurface(section: 'open'|'bridge'|'tunnel', portal?: 'entrance'|'exit'): THREE.BufferGeometry {
   const covered = section !== 'open';
-  const road = new THREE.PlaneGeometry(TOTAL_ROAD_WIDTH,chunkLength,section === 'tunnel' ? 14 : 1,covered ? 100 : 1);
+  const road = new THREE.PlaneGeometry(TOTAL_ROAD_WIDTH,chunkLength,section === 'tunnel' ? 14 : 4,covered ? 100 : 40);
   road.rotateX(-Math.PI/2);
   const p = road.getAttribute('position');
   const colors = new THREE.BufferAttribute(new Float32Array(3*p.count),3);
@@ -296,6 +316,8 @@ export function distanceConfirmationBars(): THREE.Group {
   map.colorSpace = THREE.SRGBColorSpace;
   const group = new THREE.Group();
   group.name = 'DistanceConfirmationBars';
-  group.add(pieces.mesh(new THREE.MeshBasicMaterial({map,alphaTest:.35,polygonOffset:true,polygonOffsetFactor:-2}),3));
+  const bars = pieces.mesh(applyRoadCurveToMaterial(new THREE.MeshBasicMaterial({map,alphaTest:.35,polygonOffset:true,polygonOffsetFactor:-2})),3);
+  bars.frustumCulled = false;
+  group.add(bars);
   return group;
 }

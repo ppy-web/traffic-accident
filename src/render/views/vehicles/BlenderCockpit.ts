@@ -9,11 +9,16 @@ import { rideHeight } from './PlayerBody';
 import { Su7Displays } from './Su7Displays';
 import type { BlenderVehicle } from './BlenderBody';
 import { V800Displays } from './V800Displays';
+import { MacaronDisplays } from './MacaronDisplays';
 import { HowoDisplays } from './HowoDisplays';
 import { vehiclePaint } from './VehicleMaterials';
 
 // 挂点以地面为原点，和 scripts/art/cockpits 的 Blender 局部坐标对应。
 const configs = {
+  macaron: {
+    wheel: 'MiniWheel', eye: [-.32, 1.306, .247], mount: [.078, .965, -.746],
+    hands: { rimRadius: .17, tubeRadius: .018, gripSpread: 1.19, handScale: .84 },
+  },
   su7: {
     wheel: 'SU7Wheel', eye: [-.398, 1.185, .152], mount: [0, .998, -.824],
     hands: { rimRadius: .178, tubeRadius: .0195, gripSpread: 1.20, handScale: .88 },
@@ -39,7 +44,7 @@ export class BlenderCockpit {
   private readonly originalMirror: THREE.Material;
   private readonly paint: THREE.MeshStandardMaterial;
   private readonly original: THREE.Color;
-  private readonly displays: Su7Displays | V800Displays | HowoDisplays;
+  private readonly displays: Su7Displays | V800Displays | HowoDisplays | MacaronDisplays;
 
   constructor(readonly id: BlenderVehicle, template: THREE.Object3D, light: RoadLight, thumbnail = '') {
     const config = configs[id];
@@ -72,7 +77,8 @@ export class BlenderCockpit {
     this.hands.root.quaternion.copy(this.wheel.quaternion);
     this.wheel.parent!.add(this.hands.root);
     const cluster = part('Cluster'), media = part('Media');
-    this.displays = id === 'v800' ? new V800Displays(cluster, media) :
+    this.displays = id === 'macaron' ? new MacaronDisplays(cluster, media) :
+      id === 'v800' ? new V800Displays(cluster, media) :
       id === 'heavy-truck' ? new HowoDisplays(cluster, media) : new Su7Displays(cluster, media, thumbnail);
     light.reflect(this.root);
   }

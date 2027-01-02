@@ -4,6 +4,7 @@ import type { ItemKind } from '../../core/combat/CombatSystem';
 import { vehicleHeight, vehicleWidth } from '../../core/traffic/TrafficSystem';
 import { cargoHeight } from '../../core/combat/BossCargo';
 import { DriftSmoke, obstacle } from './BossVehicles';
+import { sampleRoadCurveAtWorldZ, type RoadCurveSample } from '../effects/RoadCurveShader';
 import { MilkFrogMesh } from './MilkFrogMesh';
 import { MissileMesh } from './MissileMesh';
 import { StaticBatch } from './StaticBatch';
@@ -159,6 +160,12 @@ export class CombatView {
   }));
   private readonly wanted = marker();
   private readonly lock = reticle();
+  private readonly curve: RoadCurveSample = { dx: 0, dy: 0, yaw: 0, pitch: 0, bank: 0 };
+
+  private bendAt(x: number, y: number, z: number, out: THREE.Vector3): void {
+    sampleRoadCurveAtWorldZ(z, this.curve);
+    out.set(x + this.curve.dx, y + this.curve.dy + THREE.MathUtils.clamp(x, -18, 18) * this.curve.bank, z);
+  }
 
   constructor() {
     // 随主场景预编译尾焰，首发时复用这枚隐藏的冲击弹。
@@ -202,7 +209,7 @@ export class CombatView {
         this.root.add(obj);
       }
       obj.visible = true;
-      obj.position.set(d.x, cargoHeight(d), origin - d.s);
+      this.bendAt(d.x, cargoHeight(d), origin - d.s, obj.position);
       obj.rotation.y = reduced ? 0 : d.vx * .2;
       obj.rotation.x = reduced ? 0 : Math.sin(d.age * 9) * Math.max(0, 1 - d.age);
     }
@@ -219,8 +226,12 @@ export class CombatView {
       }
       box.visible = true;
       const travel = item.reward && !reduced ? Math.max(0, 1 - (time - item.reward.at) / .37) : 0;
-      box.position.set(THREE.MathUtils.lerp(item.x, item.reward?.x ?? item.x, travel),
-        11 * travel * (1 - travel), origin - item.s);
+      this.bendAt(
+        THREE.MathUtils.lerp(item.x, item.reward?.x ?? item.x, travel),
+        11 * travel * (1 - travel),
+        origin - item.s,
+        box.position,
+      );
       box.children[0]!.position.y = 1.48 + Math.sin(time * 3.4) * .24;
       box.children[0]!.rotation.y = time * 1.6;
       box.children[1]!.scale.setScalar(1.48 + Math.sin(time * 4.2) * .22);
@@ -236,9 +247,8 @@ export class CombatView {
         this.root.add(obj);
       }
       obj.visible = true;
-      obj.position.set(p.x, 0, origin - p.s);
+      this.bendAt(p.x, p.kind === 'grapple-net' ? 1.1 : 0, origin - p.s, obj.position);
       if (p.kind === 'grapple-net') {
-        obj.position.y = 1.1;
         obj.scale.setScalar(0.35 + Math.min(1.3, p.age * 5));
         obj.rotation.z = reduced ? 0 : p.age * 7;
       } else if (p.kind === 'oil-banana') {
@@ -275,7 +285,7 @@ export class CombatView {
         this.nets.push(net);
       }
       net.visible = true;
-      net.position.set(car.x, vehicleHeight(car) / 2, origin - car.s);
+      this.bendAt(car.x, vehicleHeight(car) / 2, origin - car.s, net.position);
       net.scale.set(vehicleWidth(car) * 0.76, vehicleHeight(car) * 0.82, car.truck ? 5 : 3);
     }
     for (; used < this.nets.length; used++) this.nets[used]!.visible = false;
@@ -285,12 +295,14 @@ export class CombatView {
     if (p?.end === null) {
       const target = state.traffic.find(car => car.id === p.targetId);
       if (target) {
+        const tz = origin - target.s;
+        sampleRoadCurveAtWorldZ(tz, this.curve);
         if (p.counter === 'smoke') this.smoke.update(
-          target.x, origin - target.s, time, p.counterUntil - state.simTime, reduced);
+          target.x + this.curve.dx, tz, time, p.counterUntil - state.simTime, reduced);
         const { g, health } = this.wanted;
         const scale = Math.max(1, Math.abs(target.s - s) * .04);
         g.visible = true;
-        g.position.set(target.x, vehicleHeight(target) + .44 * scale, origin - target.s);
+        this.bendAt(target.x, vehicleHeight(target) + .44 * scale, tz, g.position);
         g.scale.setScalar(scale);
         health.scale.x = p.hp / p.maxHp;
         health.position.x = (health.scale.x - 1) * 1.05;
@@ -300,7 +312,7 @@ export class CombatView {
       const target = state.traffic.find(car => car.id === c.lock!.targetId);
       if (target) {
         this.lock.visible = true;
-        this.lock.position.set(target.x, vehicleHeight(target) * .55, origin - target.s);
+        this.bendAt(target.x, vehicleHeight(target) * .55, origin - target.s, this.lock.position);
         this.lock.scale.set(vehicleWidth(target) * .72, vehicleHeight(target) * .65, 1);
         (this.lock.material as THREE.MeshBasicMaterial).color.setHex(c.slots[c.selected]?.kind === 'grapple-net' ? 0x33eeff : 0xff362e);
       }

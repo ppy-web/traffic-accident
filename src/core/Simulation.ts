@@ -1,4 +1,5 @@
 import { weatherAt } from './world/WeatherTimeline';
+import { roadPhysicsAt } from './world/RoadCurve';
 import { nearestPit, serviceStep } from './world/PitStopTimeline';
 import { CombatSystem, type CombatState, type PursuitState, emptyCombatState } from './combat/CombatSystem';
 import { EMPTY_POLICE_ALERT, PoliceEnforcement, POLICE_ARREST_BANNER_SEC, POLICE_ARREST_DELAY_SEC, POLICE_WANTED_SEC } from './enforcement/PoliceEnforcement';
@@ -139,6 +140,8 @@ export interface SimReadonlyState {
   rampMeters?: number;
   policeAlert: PoliceAlertState;
   lastSmash: SmashCue | null;
+  /** 仅记录车身接触导致的击飞，避免货物、道具或空中二次爆炸触发喊叫。 */
+  lastRam?: SmashCue;
   lastExplosion: SmashCue | null;
 }
 
@@ -200,6 +203,7 @@ export class Simulation {
   private slowFloor = 0.35;
   private smashSeq = 0;
   private lastSmash: SmashCue | null = null;
+  private lastRam?: SmashCue;
   private lastExplosion: SmashCue | null = null;
   private readonly police = new PoliceEnforcement();
   slowMode: SlowMode = 'manual';
@@ -303,7 +307,7 @@ export class Simulation {
   }
 
   /** 显式初速优先，包含静止起步。切车型时从新车型读取默认值。 */
-  resetDrive(initialSpeedKmh?: number, seed?: number, spec = this.spec, daily = false): void {
+  resetDrive(initialSpeedKmh?: number, seed?: number, spec = this.spec): void {
     this.vehicleSpec = spec;
     if (seed !== undefined) this.currentSeed = seed >>> 0;
     this.rng.setState(this.currentSeed);
@@ -320,16 +324,17 @@ export class Simulation {
     this.impacts.reset();
     this.endResolver.reset();
     this.arcadeRewards.reset();
-    this.combat.reset(this.currentSeed, daily);
+    this.combat.reset(this.currentSeed);
     this.pursuits.length = 0;
     this.pursuitPractice = false;
     this.rampMeters = 0;
-    this.scheduler.reset(daily ? this.currentSeed : undefined);
+    this.scheduler.reset();
     this.recorder.reset();
     this.result = null;
     this.replaySample = null;
     this.slowRemaining = 0;
     this.lastSmash = null;
+    this.lastRam = undefined;
     this.lastExplosion = null;
     this.police.reset();
     this.input = { throttle: 0, brake: 0, steer: 0 };
@@ -375,6 +380,7 @@ export class Simulation {
     this.highlights = emptyHighlights();
     this.lastSnapshotId = null;
     this.lastSmash = null;
+    this.lastRam = undefined;
     this.lastExplosion = null;
     this.police.reset();
     this.input = { throttle: 0, brake: 0, steer: 0 };
@@ -530,7 +536,12 @@ export class Simulation {
     const activeInput = this.police.status === 'arrested'
       ? { throttle: 0, brake: this.spec.fragileBrakes ? 0 : 0.75, steer: 0 }
       : this.input;
-    this.physics.setVehicleControls(activeInput, h, judging ? weatherAt(this.distanceMeters).grip : 1);
+    this.physics.setVehicleControls(
+      activeInput,
+      h,
+      judging ? weatherAt(this.distanceMeters).grip : 1,
+      this.demo ? undefined : roadPhysicsAt(playerS),
+    );
     this.physics.step(h);
 
     const activeIncidents = this.scheduler.activeIncidents;
@@ -564,6 +575,7 @@ export class Simulation {
       );
       this.smashSeq = smashOutcome.smashSeq;
       this.lastSmash = smashOutcome.lastSmash;
+      if (smashOutcome.ram) this.lastRam = smashOutcome.ram;
       this.lastExplosion = smashOutcome.lastExplosion;
       exact ||= smashOutcome.exact;
     }
@@ -639,7 +651,7 @@ export class Simulation {
             this.arcadeRewards.onRogueSmash(hitCar, this.clock.simTime);
           }
           const point = upd.record.position;
-          this.lastSmash = { id:++this.smashSeq, at:this.clock.simTime, x:point.x, y:point.y,
+          this.lastRam = this.lastSmash = { id:++this.smashSeq, at:this.clock.simTime, x:point.x, y:point.y,
             s:point.s, explosive:false, scale:heavy ? 2.1 : 1.55 };
           continue;
         }
@@ -676,7 +688,7 @@ export class Simulation {
           );
           if (reaction === 'launched') {
             const pos = upd.record.position;
-            this.lastSmash = {
+            this.lastRam = this.lastSmash = {
               id: ++this.smashSeq,
               at: this.clock.simTime,
               x: pos?.x ?? steppedPose.position.x,
@@ -706,7 +718,7 @@ export class Simulation {
               );
               if (reaction === 'launched') {
                 const pos = upd.record.position;
-                this.lastSmash = {
+                this.lastRam = this.lastSmash = {
                   id: ++this.smashSeq,
                   at: this.clock.simTime,
                   x: pos?.x ?? steppedPose.position.x,
@@ -827,6 +839,8 @@ export class Simulation {
           scale,
           ...(fx.blast?.fromItem ? { fromItem: true } : {}),
         };
+        // 追缉目标被撞飞时由战斗系统结算抓获。
+        if (fx.smash && fx.blast && !fx.blast.fromItem) this.lastRam = this.lastSmash;
         if (explosive) this.lastExplosion = this.lastSmash;
       }
       pursuitFinished = this.updatePursuit();
@@ -1108,8 +1122,9 @@ export class Simulation {
     this.pursuits.length = 0;
     this.pursuitPractice = false;
     this.rampMeters = 0;
-    this.scheduler.reset(entry.combat?.supply.dailySeed);
+    this.scheduler.reset();
     this.lastSmash = null;
+    this.lastRam = undefined;
     this.lastExplosion = null;
     this.police.reset();
     this.input = { throttle: 0, brake: 0, steer: 0 };
@@ -1192,6 +1207,7 @@ export class Simulation {
       arcade: this.arcadeRewards.snapshot(),
       policeAlert: replay ? { ...EMPTY_POLICE_ALERT } : this.police.snapshot(),
       lastSmash: this.lastSmash,
+      lastRam: this.lastRam,
       lastExplosion: this.lastExplosion,
     };
   }

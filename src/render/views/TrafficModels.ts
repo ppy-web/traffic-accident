@@ -9,6 +9,7 @@ import type { Viewer, GLTFAsset } from '@xviewer.js/core';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CARGO_EDGE, type CargoPose } from '../../core/types';
 import { TRAFFIC_LENGTH, type TrafficCar } from '../../core/traffic/TrafficSystem';
+import { sampleRoadCurveAtWorldZ, type RoadCurveSample } from '../effects/RoadCurveShader';
 
 const MAX_TRUCKS = 24;
 const HYSTERESIS_AHEAD = 6;
@@ -327,6 +328,7 @@ export class TrafficModels {
   private activeTruckId: number | null = null;
   private patrolDetailed = false;
   private readonly color = new THREE.Color();
+  private readonly curve: RoadCurveSample = { dx: 0, dy: 0, yaw: 0, pitch: 0, bank: 0 };
   detailRange = 62;
 
   constructor() {
@@ -420,7 +422,10 @@ export class TrafficModels {
     this.truckBodyCount = this.truckLoadCount = this.truckLampCount = 0;
     this.crate.visible = !!cargo;
     if (cargo) {
-      this.crate.position.set(cargo.x, cargo.y, origin - cargo.s);
+      const cz = origin - cargo.s;
+      sampleRoadCurveAtWorldZ(cz, this.curve);
+      const roadX = THREE.MathUtils.clamp(cargo.x, -18, 18);
+      this.crate.position.set(cargo.x + this.curve.dx, cargo.y + this.curve.dy + roadX * this.curve.bank, cz);
       this.crate.quaternion.copy(cargo.rotation);
     }
     if (this.truck) this.truck.root.visible = false;

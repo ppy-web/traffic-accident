@@ -36,6 +36,7 @@ export const finishes = {
   original: '', pearl: '#e4edf2', graphite: '#252c38', cobalt: '#1466df',
   jade: '#068c7d', amber: '#ffad19', ruby: '#d91b35', police: '',
   ...su7Paints,
+  macaron_pink: '#ffafbf', macaron_yellow: '#ffe292', macaron_blue: '#96d6f2', macaron_taro: '#bfaaea',
   v800_dawn: '#c5a670', v800_silver_red: '#5e1524', v800_ink_white: '#353b45',
   v800_azure: '#79a8b0', v800_starry_black: '#161a21',
 };
@@ -114,6 +115,12 @@ export const vehicleAssets: Record<GarageModel, VehicleAssets> = {
     finishes:V800_FINISHES, paintParts:['Coachwork','Accent'],
     lamps:{...commonLamps, TailKoi:'koi'}, lampMap:'v800-koi', panels:['door','door_r','slider','slider_l','hood','trunk'],
   },
+  macaron: {
+    thumbnail:'./assets/garage/macaron.webp',
+    models:{standard:'player-macaron', light:'player-macaron-mobile'}, cockpit:'player-macaron-cockpit',
+    original:{body:'#90d2b2'}, finishes:['original','macaron_pink','macaron_yellow','macaron_blue','macaron_taro'],
+    paintParts:['Coachwork'], lamps:commonLamps, panels:['door','door_r','hood','trunk'],
+  },
   'heavy-truck': {
     thumbnail:'./assets/garage/heavy-truck.webp',
     models:{standard:'player-howo', light:'player-howo-mobile'}, cockpit:'player-howo-cockpit',
@@ -139,7 +146,7 @@ export function finishColors(finish: Finish): { body: string; accent: string } {
   return { body: finishes[finish], accent: finishAccents[finish] ?? '' };
 }
 
-// 选车和保存按车身归类。警用涂装沿用原驾驶配置，保持日赛、回放和历史纪录兼容。
+// 选车和保存按车身归类。警用涂装沿用原驾驶配置，保持回放和历史纪录兼容。
 export function garageModel(id: PlayerVehicle): GarageModel {
   return id === 'police' ? 'sedan-v1' : id;
 }

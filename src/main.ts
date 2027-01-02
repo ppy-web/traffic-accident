@@ -38,6 +38,7 @@ import {
 import { MirrorSystem } from './render/mirrors/MirrorSystem';
 import { QUALITY_PRESETS, QualityManager } from './render/quality/QualityManager';
 import { installColorGrading } from './render/effects/ColorGrading';
+import { updateRoadCurveFrame } from './render/effects/RoadCurveShader';
 import { CarView } from './render/views/CarView';
 import { daylight, loadBillboards, loadLandscape } from './render/views/Landscape';
 import { HighwayView } from './render/views/HighwayView';
@@ -181,19 +182,18 @@ async function bootstrap(): Promise<void> {
   };
   let vehicleManager: VehicleAssetManager | null = null;
   const commands: AppCommands = {
-    garageSound: cue => audio.garage(cue),
+    garageSound: cue => audio.garage(cue, uiStore.snapshot.garage?.vehicle),
     captureGaragePhoto: () => mirrorComponent.captureGaragePhoto(),
     retryVehicleLoad: () => { void vehicleManager?.retryCurrent({ cockpit: true }); },
     retryBoot: () => window.location.reload(),
     startDrive: session.start,
-    toggleDaily: session.toggleDaily,
     backHome: session.home,
     endDrive: session.end,
     restart: session.restart,
     savePoster: async () => {
-      const { result, daily } = uiStore.snapshot;
+      const { result } = uiStore.snapshot;
       if (!result || result.score === null) throw Error('No scored result');
-      const run = { day: session.driveDay, seed: session.current.seed, daily: !!daily };
+      const run = { day: session.driveDay, seed: session.current.seed };
       await saveResultPoster(mirrorComponent.captureCar(), result, run, i18n);
     },
     startReplay: session.startReplay,
@@ -252,7 +252,7 @@ async function bootstrap(): Promise<void> {
     },
   };
 
-  const hud = new GameHud(uiStore, i18n, commands, session.today);
+  const hud = new GameHud(uiStore, i18n, commands);
   const toggleBgm = () => commands.setAssist('bgm', !uiStore.snapshot.bgm);
   const toggleSfx = () => commands.setAssist('itemSfx', !uiStore.snapshot.itemSfx);
   const gamepadNav = new GamepadUiNavigator({
@@ -438,7 +438,7 @@ async function bootstrap(): Promise<void> {
       modelMode: carView.currentMode,
     });
 
-    // 监听首页切车、日赛切车、车库浏览与出库事件，触发按需加载与出库释放。
+    // 监听首页切车、车库浏览与出库事件，触发按需加载与出库释放。
     let lastDriveModel = initialModel;
     let lastGarageModel: GarageModel | undefined = uiStore.snapshot.garage?.vehicle;
     let wasInGarage = !!uiStore.snapshot.garage;
@@ -504,6 +504,7 @@ async function bootstrap(): Promise<void> {
       cameraRig.snap(carView.root, viewer.camera, activeSim.spec);
     }
     viewer.scene.add(roadView.root);
+    updateRoadCurveFrame(carView.root.position.z, 0, true);
     roadView.prepare(carView.root.position.z);
     // compile 只遍历表面材质。把路段一起放进预热绘制，覆盖树冠的自定义深度材质。
     trafficView.models.warm(viewer.renderer, () => carView.warmCockpit(readyViewer));
@@ -586,10 +587,10 @@ async function bootstrap(): Promise<void> {
       quality,
       uiStore,
       i18n,
-      updateLighting: (s, speedKmh, exposureBoost, weather, time, showroom) => {
+      updateLighting: (s, speedKmh, exposureBoost, weather, time, showroom, seed = session.current.seed) => {
         const cover = showroom ? 0 : roadView.shelterAt(s);
         const maxFar = Math.min(quality.preset.farClip * 0.85, 460);
-        light.update(carView.root.position, cover, s, speedKmh, maxFar, weather, time, uiStore.snapshot.reducedMotion, showroom, viewer?.camera);
+        light.update(carView.root.position, cover, s, speedKmh, maxFar, weather, time, uiStore.snapshot.reducedMotion, showroom, viewer?.camera, seed);
         if (viewer) viewer.renderer.toneMappingExposure = Math.max(0.32, Math.min(2.15, 1.05 + exposureBoost));
         carView.setReflections(cover,s,quality.preset.tier!=='Q0',uiStore.snapshot.reducedMotion,showroom);
       },

@@ -3,6 +3,7 @@ import { themeAt } from './ScenicRoute';
 import { segmentAt } from '../../core/world/RouteScript';
 import type { Weather } from '../../core/world/WeatherTimeline';
 import { StaticBatch } from './StaticBatch';
+import { applyRoadCurveToMaterial } from '../effects/RoadCurveShader';
 
 const SPEED = 300 / 3.6;
 const INTERVAL = 75 * SPEED;
@@ -23,7 +24,7 @@ function carriage() {
   batch.box(0x38434b,0,-1.73,0,2.6,.43,23.8);
   batch.box(0x4e585e,0,0,12.58,2.85,2.96,.35);
   for (let i=-5;i<=5;i++) batch.box(0xabb7be,0,.34,i*2.2,3.3,.88,.11);
-  return new THREE.InstancedMesh(batch.geometry(),new THREE.MeshLambertMaterial({vertexColors:true}),8);
+  return new THREE.InstancedMesh(batch.geometry(),applyRoadCurveToMaterial(new THREE.MeshLambertMaterial({vertexColors:true})),8);
 }
 
 function turbines(time: THREE.IUniform<number>) {
@@ -46,7 +47,7 @@ function turbines(time: THREE.IUniform<number>) {
         transformed.xy = mat2(cos(a),sin(a),-sin(a),cos(a))*position.xy;
       }`);
   };
-  return new THREE.InstancedMesh(batch.geometry(),mat,12);
+  return new THREE.InstancedMesh(batch.geometry(),applyRoadCurveToMaterial(mat),12);
 }
 
 function flock(time: THREE.IUniform<number>) {
@@ -89,7 +90,7 @@ function cityLights(time: THREE.IUniform<number>) {
           (1.-smoothstep(.05,.46,v)) * smoothstep(.22,.88,phase));
       }`);
   };
-  return new THREE.InstancedMesh(geo,mat,36);
+  return new THREE.InstancedMesh(geo,applyRoadCurveToMaterial(mat),36);
 }
 
 /** 所有动画来自回放时钟和绝对分段，不需要保存上一帧状态。 */

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { roadGradeAt, roadHeadingAt, tunnelThemeAt } from '../../core/world/RoadCurve';
 import { weatherAt, type Weather } from '../../core/world/WeatherTimeline';
 import { applyStageGrading, DuskSunFlare, setNeutralGrading } from '../effects/ColorGrading';
 import { Backdrop } from './Backdrop';
@@ -82,6 +83,7 @@ export class RoadLight {
   readonly aurora = { value:0 };
   readonly rain = { value:0 };
   readonly cover = { value:0 };
+  readonly tunnelStyle = { value:0 };
   private readonly skyA = { value:null as THREE.Texture | null };
   private readonly skyB = { value:null as THREE.Texture | null };
   private readonly mix = { value:new THREE.Vector4() };
@@ -237,6 +239,8 @@ export function daylight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, maps
     sunColor: { value: new THREE.Color(palettes.foothills.sunColor) },
     sunGlow: { value: new THREE.Color(palettes.foothills.sunGlow) },
     sunSize: { value: palettes.foothills.sunSize },
+    heading: { value: 0 },
+    pitch: { value: 0 },
   };
   scene.background = new THREE.Color(haze);
   const sky = stageSky(skyUniforms);
@@ -279,7 +283,7 @@ export function daylight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, maps
   // 从地貌与天气平滑混合天色、雾色与斜侧主光，兼顾刻面立体感与主车透亮反射。
   const offset = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3();
   const lightDirA = new THREE.Vector3(), lightDirB = new THREE.Vector3();
-  const sunDirA = new THREE.Vector3(), sunDirB = new THREE.Vector3();
+  const sunDirA = new THREE.Vector3(), sunDirB = new THREE.Vector3(), rotatedSunDir = new THREE.Vector3();
   const cTmp = new THREE.Color();
   const nightFog = new THREE.Color(0x36517c), auroraFog = new THREE.Color(0x28626f);
   const nightSun = new THREE.Color(0x8cb8ff), auroraSun = new THREE.Color(0x7ee8ff);
@@ -291,14 +295,20 @@ export function daylight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, maps
     out.setHex(a).lerp(cTmp.setHex(b), t);
 
   function update(position: THREE.Vector3, cover: number, s: number, speedKmh = 80, maxFar = HIGHWAY_FOG_MAX,
-    weather = weatherAt(0), time = 0, reducedMotion = false, showroom = false, camera?: THREE.Camera) {
+    weather = weatherAt(0), time = 0, reducedMotion = false, showroom = false, camera?: THREE.Camera, seed = 0) {
     const { dusk, night, aurora } = weather;
     const { from, to, t } = sceneryBlend(s);
     const pa = palettes[from], pb = palettes[to];
+    const tunnelTheme = tunnelThemeAt(s, seed);
     light.time.value = reducedMotion ? 0 : time;
     light.wind.value = reducedMotion ? 0 : .055+.04*weather.rain;
     light.cover.value = cover;
+    light.tunnelStyle.value = tunnelTheme;
     blend.set(dusk, night, aurora, light.time.value);
+    const roadHead = showroom ? 0 : roadHeadingAt(s);
+    const roadPitch = showroom ? 0 : THREE.MathUtils.clamp(roadGradeAt(s) * 0.65, -0.07, 0.07);
+    skyUniforms.heading.value = roadHead;
+    skyUniforms.pitch.value = roadPitch;
 
     // 地貌专属天空与太阳位置、大小（黄昏时段对非黄昏地貌适度叠加暖霞，不压暗发紫）
     lerpHex(skyUniforms.skyLow.value, pa.skyLow, pb.skyLow, t);
@@ -333,6 +343,19 @@ export function daylight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, maps
     sun.color.lerp(nightSun, night).lerp(auroraSun, aurora);
     ambient.color.lerp(nightSky, night).lerp(auroraSky, aurora);
     ambient.groundColor.lerp(nightGround, night).lerp(auroraGround, aurora);
+    // 隧道内按随机主题微调主车环境漫反射色（时空星蓝 / 赛博品红青蓝 / 极光翠紫），让车漆也映出炫酷流光！
+    if (cover > 0.02 && tunnelTheme > 0) {
+      if (tunnelTheme === 1) {
+        ambient.color.lerp(cTmp.setHex(0x6be0ff), cover * 0.72);
+        ambient.groundColor.lerp(cTmp.setHex(0x3a52a8), cover * 0.68);
+      } else if (tunnelTheme === 2) {
+        ambient.color.lerp(cTmp.setHex(0xff52b8), cover * 0.68);
+        ambient.groundColor.lerp(cTmp.setHex(0x28d6f0), cover * 0.72);
+      } else {
+        ambient.color.lerp(cTmp.setHex(0x46f0b2), cover * 0.68);
+        ambient.groundColor.lerp(cTmp.setHex(0x6448c8), cover * 0.65);
+      }
+    }
 
     // 始终保持清晰的斜侧主光角度，让低多边形山体/岩壁/树冠刻面分明，同时主车清晰不背光死黑。
     lightDirA.set(pa.lightDir[0], pa.lightDir[1], pa.lightDir[2]);
@@ -367,11 +390,18 @@ export function daylight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, maps
     fog.far = THREE.MathUtils.lerp(fog.far, targetFar, 0.12);
     fog.near = 74 + speedFactor * 24;
     backdrop.setVisible(!showroom);
-    if (!showroom) backdrop.update(s, fog.color, skyUniforms.sunDir.value, skyUniforms.sunGlow.value);
+    const ch = Math.cos(roadHead), sh = Math.sin(roadHead);
+    const baseSun = skyUniforms.sunDir.value;
+    rotatedSunDir.set(
+      ch * baseSun.x + sh * baseSun.z,
+      baseSun.y - roadPitch,
+      -sh * baseSun.x + ch * baseSun.z,
+    ).normalize();
+    if (!showroom) backdrop.update(s, fog.color, rotatedSunDir, skyUniforms.sunGlow.value, roadHead, roadPitch);
     if (showroom) setNeutralGrading();
     else applyStageGrading(weather);
     const flareStrength = Math.max(dusk, THREE.MathUtils.lerp(pa.duskWarmth, pb.duskWarmth, t) * 0.52) * (1 - night);
-    if (camera) sunFlare.update(camera, skyUniforms.sunDir.value, flareStrength, night, cover, showroom);
+    if (camera) sunFlare.update(camera, rotatedSunDir, flareStrength, night, cover, showroom);
   }
   update(new THREE.Vector3(),0,0);
   return {

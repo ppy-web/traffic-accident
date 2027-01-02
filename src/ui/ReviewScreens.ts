@@ -226,14 +226,6 @@ export class ReviewScreens {
     if (this.shown !== r) this.showDetails(false);
     this.overlay.classList.toggle('still',s.reducedMotion);
     const heading = scored ? (isArcade ? 'judgeTitle' : 'resultTitle') : 'resultUnscoredTitle';
-    const daily = s.daily;
-    const badge = element('result-daily-stats');
-    badge.hidden = element('daily-result').hidden = !daily;
-    if (daily) badge.textContent = this.t('dailyStats', {
-      day: daily.day.slice(4,6) + '/' + daily.day.slice(6),
-      count: daily.attempts, score: daily.bestScore.toLocaleString(this.i18n.current),
-    }) + (daily.saved ? '' : '  ·  ' + this.t('dailyTemporary'));
-    element('btn-restart').querySelector('span')!.textContent = this.t(daily ? 'dailyAgain' : 'restartDrive');
     element('result-title').textContent = this.t(police ? 'gameOver' : heading);
     element('result-reason').hidden = !scored;
     element('result-reason').textContent = [
@@ -250,7 +242,6 @@ export class ReviewScreens {
       element(id).hidden = !scored;
     }
     element('garage-result-name').textContent = this.t(vehicles[r.vehicle ?? s.vehicle]);
-    element('btn-result-garage').hidden = !!daily;
     element('result-extras').hidden = element('driving-stats').hidden = !isArcade || !scored;
     element('result-unscored').hidden = element('result-unscored-note').hidden = scored;
     element('btn-replay').hidden = !r.replayAvailable;
@@ -290,7 +281,7 @@ export class ReviewScreens {
       element('result-factor').textContent = funScore.toLocaleString(this.i18n.current) + ' × ' + (r.mission?.completedAt !== undefined
           ? '(' + (r.stageMultiplier! - .3).toFixed(1) + ' + 0.3★)' : (r.stageMultiplier ?? 1).toFixed(1));
       element('result-rating').textContent = this.t('judgeRating', { n: r.score! });
-      const newBests = daily ? [] : s.records?.recent[0]?.newBests ?? [];
+      const newBests = s.records?.recent[0]?.newBests ?? [];
       const badges = element('result-badges');
       badges.hidden = !newBests.length;
       badges.replaceChildren(node('b', this.t('judgeRecord')), newBests.map(k => this.t(bestLabels[k])).join(' · '));

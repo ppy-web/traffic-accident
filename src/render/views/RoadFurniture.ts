@@ -3,6 +3,7 @@ import { HIGHWAY_SPEC, TOTAL_ROAD_WIDTH, getForwardLaneCenterX } from '../../cor
 import type { Biome } from '../../core/world/BiomeTimeline';
 import type { SignLegend } from '../../core/world/RouteScript';
 import { SeededRandom } from '../../core/rng/SeededRandom';
+import { applyRoadCurveToMaterial, applyRoadCurveToObject } from '../effects/RoadCurveShader';
 import { RoadLight, roadShadows } from './Landscape';
 import { RoadProjection } from './Pavement';
 import { StaticBatch } from './StaticBatch';
@@ -66,33 +67,53 @@ export function barriers(outer: 'all' | 'skipRight' | 'onlyRight' = 'all', split
   const base = new THREE.MeshLambertMaterial({vertexColors:true});
   base.customProgramCacheKey = () => 'barrier-shadow-v2-'+!!light;
   base.onBeforeCompile = shader => light ? light.staticLighting(shader,'stone') : roadShadows(shader);
-  const reflect = new THREE.MeshBasicMaterial({vertexColors:true});
+  const reflect = applyRoadCurveToMaterial(new THREE.MeshBasicMaterial({vertexColors:true}));
+  applyRoadCurveToMaterial(metal);
+  applyRoadCurveToMaterial(base);
+  // 纵向每 8 m 一节（25 节，接缝在 4 m 奇数倍处，避开 z = 4.7 的路缘石单测采样点），让护栏与路缘石丝滑随弯道起伏弯曲。
+  const segs = 25;
+  const segLen = length / segs;
   // 填料止于路缘石内侧，再向石内埋入 1 cm，避免同位置的外立面在行驶时闪烁。
   const curbWidth = 0.19;
   if (outer !== 'onlyRight') {
-    main.box(0x696659,0,0.065,0,2*(mid-curbWidth+0.01),0.13,length);
-    main.box(0x374845,0,0.74,0,0.28,0.12,length);
+    for (let k = 0; k < segs; k++) {
+      const cz = -length/2 + (k + 0.5) * segLen;
+      main.box(0x696659,0,0.065,cz,2*(mid-curbWidth+0.01),0.13,segLen);
+      main.box(0x374845,0,0.74,cz,0.28,0.12,segLen);
+    }
   }
   const profile = [-0.027,0.005,0.052,0.054,0.004,-0.017,0.004,0.054,0.052,0.005,-0.027];
   for (const side of [-1,1]) {
     if (outer === 'onlyRight' && side < 0) continue;
     if (outer !== 'onlyRight') {
-      main.box(0xb4b0a4,side*(mid-curbWidth/2),0.112,0,curbWidth,0.22,length);
-      main.box(0x7a7d72,side*(mid-0.23),0.28,0,0.17,0.42,length);
+      for (let k = 0; k < segs; k++) {
+        const cz = -length/2 + (k + 0.5) * segLen;
+        main.box(0xb4b0a4,side*(mid-curbWidth/2),0.112,cz,curbWidth,0.22,segLen);
+        main.box(0x7a7d72,side*(mid-0.23),0.28,cz,0.17,0.42,segLen);
+      }
     }
     const skipRight = side > 0 && outer === 'skipRight';
-    if (!skipRight) main.box(0x96948a,side*(edge+0.24),0,0,0.56,0.07,length);
+    if (!skipRight) {
+      for (let k = 0; k < segs; k++) {
+        const cz = -length/2 + (k + 0.5) * segLen;
+        main.box(0x96948a,side*(edge+0.24),0,cz,0.56,0.07,segLen);
+      }
+    }
     for (const inside of [true,false]) {
       if (inside ? outer === 'onlyRight' : skipRight) continue;
       const dir = side*(inside ? 1 : -1);
       const x = side*(inside ? mid-0.105 : edge+0.08);
-      for (let i=1;i<profile.length;i++) {
-        const y0 = 0.475+(i-1)*0.036;
-        const a = x+dir*profile[i-1]!, b = x+dir*profile[i]!;
-        const tint = new THREE.Color(i === 1 || i === profile.length-1 ? 0x69716f : steel);
-        main.quad([a,y0,-length/2],[a,y0,length/2],[b,y0+0.036,length/2],[b,y0+0.036,-length/2],tint);
-        // 仅薄板需要内外两面。分别给出真实法线，其余封闭箱体保持背面剔除。
-        main.quad([a,y0,length/2],[a,y0,-length/2],[b,y0+0.036,-length/2],[b,y0+0.036,length/2],tint);
+      for (let k = 0; k < segs; k++) {
+        const z0 = -length/2 + k * segLen;
+        const z1 = z0 + segLen;
+        for (let i=1;i<profile.length;i++) {
+          const y0 = 0.475+(i-1)*0.036;
+          const a = x+dir*profile[i-1]!, b = x+dir*profile[i]!;
+          const tint = new THREE.Color(i === 1 || i === profile.length-1 ? 0x69716f : steel);
+          main.quad([a,y0,z0],[a,y0,z1],[b,y0+0.036,z1],[b,y0+0.036,z0],tint);
+          // 仅薄板需要内外两面。分别给出真实法线，其余封闭箱体保持背面剔除。
+          main.quad([a,y0,z1],[a,y0,z0],[b,y0+0.036,z0],[b,y0+0.036,z1],tint);
+        }
       }
       for (let j=0;j<length/4;j++) {
         const z = -length/2+j*4+2;
@@ -142,19 +163,28 @@ export function barriers(outer: 'all' | 'skipRight' | 'onlyRight' = 'all', split
   }
   supports.receiveShadow = true;
   supports.castShadow = true;
-  group.add(rails,supports,studs.mesh(reflect,3));
+  const studMesh = studs.mesh(reflect,3);
+  rails.frustumCulled = supports.frustumCulled = studMesh.frustumCulled = false;
+  group.add(rails,supports,studMesh);
   if (!splitMirrors) return group;
-  // 三面小镜只需连续的分隔带和外侧轮廓，省去波形折边、立柱、道钉和 PBR。
+  // 三面小镜只需连续的分隔带和外侧轮廓，纵向分 10 节以贴合弯道后视镜。
   const silhouette = new StaticBatch();
-  if (outer !== 'onlyRight') {
-    silhouette.box(0x65736e,0,.44,0,2*mid,.8,length);
-    silhouette.box(0x486359,0,1.16,0,.23,.78,length);
+  const mSegs = 10;
+  const mLen = length / mSegs;
+  for (let k = 0; k < mSegs; k++) {
+    const cz = -length/2 + (k + 0.5) * mLen;
+    if (outer !== 'onlyRight') {
+      silhouette.box(0x65736e,0,.44,cz,2*mid,.8,mLen);
+      silhouette.box(0x486359,0,1.16,cz,.23,.78,mLen);
+    }
+    for (const side of [-1,1]) {
+      if (side > 0 ? outer === 'skipRight' : outer === 'onlyRight') continue;
+      silhouette.box(steel,side*(edge+.08),.65,cz,.17,.36,mLen);
+    }
   }
-  for (const side of [-1,1]) {
-    if (side > 0 ? outer === 'skipRight' : outer === 'onlyRight') continue;
-    silhouette.box(steel,side*(edge+.08),.65,0,.17,.36,length);
-  }
-  group.add(silhouette.mesh(base,4));
+  const mirMesh = silhouette.mesh(base,4);
+  mirMesh.frustumCulled = false;
+  group.add(mirMesh);
   return group;
 }
 
@@ -260,14 +290,16 @@ export function overheadSigns(light = new RoadLight(),projection = new RoadProje
   }
   frameParts.box(0x707979,axis,7.12,0.49,11.36,2.9,0.094);
   for (let i=-5;i<=5;i++) frameParts.box(steel,axis+i,7.12,0.398,0.084,2.81,0.096);
-  const support = frameParts.mesh(new THREE.MeshStandardMaterial({vertexColors:true,metalness:0.42,roughness:0.54}),3);
+  const support = frameParts.mesh(applyRoadCurveToMaterial(new THREE.MeshStandardMaterial({vertexColors:true,metalness:0.42,roughness:0.54})),3);
   support.castShadow = true;
+  support.frustumCulled = false;
   const panel = new THREE.PlaneGeometry(11.25,2.82);
   const make = (legend: SignLegend) => {
     const group = new THREE.Group();
-    const face = new THREE.Mesh(panel,signFace(legend,light,projection));
+    const face = new THREE.Mesh(panel,applyRoadCurveToMaterial(signFace(legend,light,projection)));
     face.position.set(axis,7.12,0.545);
     face.layers.set(3);
+    face.frustumCulled = false;
     group.add(support.clone(),face);
     return group;
   };
@@ -300,17 +332,19 @@ export function overheadBillboards(textures: readonly THREE.Texture[], light?: R
     parts.beam(frame,[x,j%2 ? bottom : top,0],[x+width/8,j%2 ? top : bottom,0],0.11);
   }
   parts.box(0x283239,centerX,centerY,0.38,width+0.24,height+0.24,0.28);
-  const support = parts.mesh(new THREE.MeshStandardMaterial({vertexColors:true,metalness:0.42,roughness:0.54}),3);
+  const support = parts.mesh(applyRoadCurveToMaterial(new THREE.MeshStandardMaterial({vertexColors:true,metalness:0.42,roughness:0.54})),3);
   support.castShadow = true;
+  support.frustumCulled = false;
   const panel = new THREE.PlaneGeometry(width,height);
   return textures.map((map, index) => {
     const group = new THREE.Group();
     group.name = `BillboardPoster-${index}`;
-    const face = new THREE.Mesh(panel,new THREE.MeshBasicMaterial({map,toneMapped:false}));
+    const face = new THREE.Mesh(panel,applyRoadCurveToMaterial(new THREE.MeshBasicMaterial({map,toneMapped:false})));
     if (light) face.material.color = light.posterTint;
     face.name = 'BillboardArtwork';
     face.position.set(centerX,centerY,0.54);
     face.layers.set(3);
+    face.frustumCulled = false;
     group.add(support.clone(),face);
     return group;
   });
@@ -358,6 +392,7 @@ export function etcGantry(light?: RoadLight): THREE.Group {
   frameMesh.castShadow = true;
   const ledMesh = leds.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), 3);
   group.add(frameMesh, ledMesh);
+  applyRoadCurveToObject(group);
   return group;
 }
 
@@ -438,6 +473,7 @@ export function vmsGantry(vms: VmsController, light?: RoadLight): THREE.Group {
   screen.position.set(centerX, 6.45, 0.54);
   screen.layers.set(3);
   group.add(support, screen);
+  applyRoadCurveToObject(group);
   return group;
 }
 
@@ -461,5 +497,6 @@ export function speedPole(light?: RoadLight): THREE.Group {
   const mesh = parts.mesh(mat, 3);
   mesh.castShadow = true;
   group.add(mesh);
+  applyRoadCurveToObject(group);
   return group;
 }

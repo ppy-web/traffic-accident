@@ -199,6 +199,8 @@ describe('道具箱与判定', () => {
         for (let i = 0; i < 60 && !state.damagePct; i++) state = drive.update(h);
         if (vehicle === 'heavy-truck') {
           expect(state.traffic.find(c => c.id === 1)?.smashed).toBe(true);
+          expect(state.lastRam).toBeDefined();
+          expect(state.lastRam).toBe(state.lastSmash);
           expect(state.arcade.rogueClearedCount).toBe(target === 'tractor' ? 1 : 0);
         }
         return state.damagePct;
@@ -223,6 +225,7 @@ describe('道具箱与判定', () => {
       entry.traffic = [car(1, 9, { speed: 0 })];
       for (let i = 0; i < 2; i++) {
         sim.restoreIncidentSnapshot('shield');
+        expect(sim.getReadonlyState().lastRam).toBeUndefined();
         sim.useItem();
         for (let k = 0; k < 30; k++) sim.update(h);
         const state = sim.getReadonlyState();
@@ -230,6 +233,7 @@ describe('道具箱与判定', () => {
         expect(state.traffic[0]?.smashed).toBe(true);
         expect(state.pose.speedKmh).toBeGreaterThan(95);
         expect(state.arcade.popup?.fromItem).toBe(true);
+        expect(state.lastRam?.fromItem).toBe(true);
       }
     } finally { sim.dispose(); }
   });

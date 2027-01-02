@@ -124,7 +124,6 @@ html.has-gamepad #vehicle-picker { width: min(94vw, 750px); }
   .vehicle-options { flex-wrap: wrap; }
   .vehicle-options button { flex: 1 1 50%; min-height: 32px; }
   #btn-start { font-size: 16px; gap: 5px; }
-  #btn-daily { gap: 5px; }
   .vehicle-options .pad-bumper { display: none; }
 }
 .vehicle-options button:hover, .vehicle-options button:focus-visible { background: var(--control-hover); }
@@ -162,20 +161,6 @@ button.main-action::after { display: none; }
   width: min(92vw, 456px);
   margin-inline: auto;
 }
-#btn-daily {
-  padding-inline: clamp(10px, 2.3vw, 20px);
-  gap: 7px;
-  background: #152935ee;
-  text-align: left;
-  font-size: clamp(13px, 3.3vw, 16px);
-  white-space: nowrap;
-}
-#btn-daily[aria-pressed=false] .daily-tick { display: none; }
-#btn-daily:hover { background: #235265; }
-#btn-daily[aria-pressed=true] { background: #173837; color: #a8ffdc; box-shadow: inset 0 -2px var(--accent-green); }
-.vehicle-options button:disabled { cursor: default; }
-.vehicle-options button:disabled:not([aria-pressed=true]) { color: #9aafbb; background: #0f2333; }
-#vehicle-picker:has(button:disabled) #vehicle-info { color: #8dffda; font-variant-numeric: tabular-nums; }
 #btn-start { width: min(72vw, 296px); min-width: 0; white-space: nowrap; padding-inline: 10px; height: clamp(48px, 7.6vh, 66px); }
 .home-nav {
   position: absolute;
@@ -514,7 +499,7 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 12px 24px; font
   #hazard-warning, #hazard-warning-secondary { grid-column: 1 / -1; }
 }
 
-/* ================= U5 首页左对齐展车布局、车辆属性条与每日挑战倒计时 ================= */
+/* ================= U5 首页左对齐展车布局、车辆属性条 ================= */
 .brand-wordmark {
   display: block;
   width: clamp(230px, 34vw, 390px);
@@ -572,23 +557,6 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 12px 24px; font
     font: 600 10px/1 var(--font-sans);
   }
 }
-#daily-summary { font-size: 11px; }
-#btn-daily { min-width: 0; padding: 6px 12px; flex: 1 0 40%; }
-#btn-daily .daily-copy { min-width: 0; gap: 2px; }
-.daily-copy small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.daily-copy {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  line-height: 1.15;
-}
-
-.daily-countdown {
-  font-size: 10px;
-  opacity: 0.82;
-  letter-spacing: 0.03em;
-}
-
 @media (min-width: 960px) and (min-height: 600px) {
   #home {
     background:
@@ -710,9 +678,6 @@ html.reduced-motion .result-grade {
   .vehicle-options button img { height: clamp(28px, 5vh, 44px); }
   .vehicle-stats { gap: 2px; }
   .vehicle-stats i { height: 2px; }
-  #btn-daily { flex-basis: 46%; max-width: 51%; padding-inline: 5px; }
-  #daily-summary { font-size: 10px; }
-  #btn-daily svg { display: none; }
   #btn-start { padding-inline: 8px; }
 }
 @media (max-height: 550px) and (orientation: landscape) {
@@ -731,9 +696,6 @@ html.reduced-motion .result-grade {
   .vehicle-stats i { height: 2px; }
   #vehicle-info { padding: 2px; font-size: 10px; }
   .drive-actions { width: 65%; align-items: center; margin-left: 0; }
-  #btn-daily { flex-basis: 46%; padding: 3px 6px; font-size: 11px; }
-  #btn-daily svg { display: none; }
-  #daily-summary { font-size: 10px; }
   #btn-start { padding-inline: 8px; font-size: 14px; }
 }
 @media (max-height: 360px) and (orientation: landscape) {

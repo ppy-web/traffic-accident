@@ -6,6 +6,7 @@ import { segmentAt, type RouteSegment, type SignLegend } from '../../core/world/
 import { EXIT_METERS, RAMP_APPROACH, exitSection, tunnelBlockedByInterchange } from '../../core/world/StageTimeline';
 import { PitStopBay } from './PitStopBay';
 import { nearestPit, PIT_HALF } from '../../core/world/PitStopTimeline';
+import { applyRoadCurveToMaterial } from '../effects/RoadCurveShader';
 import { ExitRamp } from './ExitRamp';
 import { HIGHWAY_FOG_END, HIGHWAY_FOG_MAX, RoadLight, type Landscape } from './Landscape';
 import { distanceConfirmationBars, pavement, RoadProjection, roadSurface } from './Pavement';
@@ -90,12 +91,13 @@ export class HighwayView {
     this.vmsProto = vmsGantry(this.vms, this.light);
     this.speedPoleProto = speedPole(this.light);
     this.distBarsProto = distanceConfirmationBars();
-    // 后视镜分辨率较小，同步显示同一套标线，省略微表面法线和多层沥青采样。
-    this.mirrorRoad = new THREE.Mesh(this.surfaces.open,new THREE.MeshLambertMaterial({
+    // 后视镜分辨率较小，同步显示同一套标线，省略微表面法线和多层沥青采样，但共享弯道弯曲。
+    this.mirrorRoad = new THREE.Mesh(this.surfaces.open,applyRoadCurveToMaterial(new THREE.MeshLambertMaterial({
       map:this.asphalt.map,color:0xededed,
-    }));
+    })));
     this.mirrorRoad.position.y = 0.01;
     this.mirrorRoad.layers.set(4);
+    this.mirrorRoad.frustumCulled = false;
   }
 
   setWeather(_weather: import('../../core/world/WeatherTimeline').Weather,
@@ -302,6 +304,7 @@ export class HighwayView {
     road.renderOrder = 1;
     road.receiveShadow = true;
     road.layers.set(3);
+    road.frustumCulled = false;
     const useHedges = seg.hasFarmland && themeAt((key + 0.5) * chunkLength) === 'terraces';
     const rails = gap ? this.openRails ??= barriers('skipRight',true,this.light)
       : useHedges ? this.hedges ??= barriers('all',true,this.light,true) : this.rails;

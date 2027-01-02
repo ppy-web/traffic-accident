@@ -9,7 +9,9 @@ import type { GarageCue } from '../../app/VehicleCare';
 import { laughs, type FrogPoke } from '../../app/FrogPoke';
 import { HORN_IMPACT_SEC } from '../../app/DriverControls';
 
+const YELLS = ['yell-1', 'yell-2', 'yell-3'] as const;
 const EFFECTS = [
+  ...YELLS,
   'engine', 'asphalt', 'dent', 'crash', 'metal', 'glass', 'blast', 'squeal', 'flyby',
   'airhorn', 'snap', 'blowout', 'splash', 'snow', 'slip', 'emp', 'rocket', 'capture', 'cheer', 'frog',
   'garage-step', 'garage-paint', 'garage-repair', 'garage-wash', 'garage-depart', 'garage-arrive',
@@ -71,6 +73,9 @@ export class AudioEngine {
   private readonly warnedIds = new Set<string>();
   private lastRewardId = 0;
   private lastExplosionId = 0;
+  private lastRamId = 0;
+  private nextYellAt = 0;
+  private yellIndex = 0;
   private played = 0;
   private muted = true;
   private bgmEnabled = true;
@@ -142,6 +147,7 @@ export class AudioEngine {
     this.warnedIds.clear();
     this.lastRewardId = 0;
     this.lastExplosionId = 0;
+    this.lastRamId = this.nextYellAt = this.yellIndex = 0;
     this.played = 0;
     this.braking = false;
     this.lastSquealAt = -Infinity;
@@ -189,7 +195,7 @@ export class AudioEngine {
 
   cheer(): void { this.cue('cheer', 0.82); }
 
-  garage(kind?: GarageCue): void {
+  garage(kind?: GarageCue, vehicle?: import('../../app/Garage').GarageModel): void {
     if (typeof kind !== 'object' || kind.starts.length === 1) this.stopCues('garage');
     if (!kind || !this.itemSfxEnabled) return;
     this.unlock();
@@ -199,7 +205,8 @@ export class AudioEngine {
       return;
     }
     if (kind === 'horn') {
-      this.playGarageHorn(this.ctx);
+      if (vehicle === 'macaron') this.doubleBeep(this.ctx, this.itemBus ?? this.ctx.destination);
+      else this.playGarageHorn(this.ctx);
       return;
     }
     this.pendingGarage = typeof kind === 'object' ? {name:'frog', started:kind.hit, poke:kind}
@@ -221,6 +228,24 @@ export class AudioEngine {
     gain.connect(this.itemBus ?? ctx.destination);
     osc.start(t);
     osc.stop(t + 0.1);
+  }
+
+  /** 短按完整播放两声，长按在行驶中重复。音色与普通双音汽笛分开。 */
+  private doubleBeep(ctx: AudioContext, output: AudioNode): void {
+    for (const offset of [0, .145]) {
+      const t = ctx.currentTime + offset;
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(895, t);
+      osc.frequency.exponentialRampToValueAtTime(810, t + .095);
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(.29, t + .006);
+      gain.gain.setValueAtTime(.25, t + .078);
+      gain.gain.exponentialRampToValueAtTime(.001, t + .112);
+      osc.connect(gain).connect(output);
+      osc.start(t);
+      osc.stop(t + .115);
+    }
   }
 
   private playGarageHorn(ctx: AudioContext): void {
@@ -637,6 +662,26 @@ export class AudioEngine {
     this.pulse(pan, 130, 32, 0.36 * gain, 0.4, 0, fromItem ? this.itemBus : this.bus);
   }
 
+  private playRamYell(state: SimReadonlyState, now: number): void {
+    const hit = state.lastRam;
+    if (!hit || hit.id === this.lastRamId) return;
+    this.lastRamId = hit.id;
+    // 连撞时只听一声，跳过的事件不排队。用音频时钟避免慢动作拉长冷却。
+    if (now < this.nextYellAt || state.simTime - hit.at > .35) return;
+    const truck = state.vehicle === 'heavy-truck';
+    const name = YELLS[(this.yellIndex + (truck ? 2 : 0)) % YELLS.length]!;
+    const rate = 1.06 + Math.random() * .12;
+    const pan = Math.max(-.65, Math.min(.65, (hit.x - state.pose.position.x) / 4));
+    const node = this.cue(name, truck ? .94 : .8, {group: hit.fromItem ? 'item' : 'impact', pan, rate});
+    if (!node?.buffer) return;
+    // 随车辆飞远降调。
+    const duration = node.buffer.duration;
+    node.playbackRate.setValueAtTime(rate, now + .18);
+    node.playbackRate.linearRampToValueAtTime(.86, now + duration);
+    this.nextYellAt = now + duration + .2;
+    this.yellIndex++;
+  }
+
   /** E 尊界 V800 断刹瞬间机械崩断 + 驾驶舱双音警报 */
   private playBrakeSnapAlarm(): void {
     this.cue('snap', 0.8);
@@ -736,7 +781,8 @@ export class AudioEngine {
     const highLoad = Math.max(0, Math.min(1, (speed - 120) / 129));
     const rate = Math.max(0.48, Math.sqrt(state.timeScale));
     const gear = speed > 208 ? 6 : speed > 162 ? 5 : speed > 118 ? 4 : speed > 76 ? 3 : speed > 38 ? 2 : 1;
-    const pitch = (state.vehicle === 'su7'
+    const electric = state.vehicle === 'su7' || state.vehicle === 'macaron';
+    const pitch = (electric
       ? 46 + speed * 0.76 + throttle * 14
       : 35 + speed * 2.05 / (0.65 + gear * 0.58) + 10 * throttle + highLoad * 18) * rate;
     this.motor.forEach(({ osc, gain }, i) => {
@@ -745,7 +791,6 @@ export class AudioEngine {
     });
     // 电驱车型保持平滑的高频电机声，燃油车按挡位混入排气脉冲。
     if (this.engine) {
-      const electric = state.vehicle === 'su7';
       const ratio = state.vehicle === 'heavy-truck' ? .62 : state.vehicle === 'v800' ? 0.82 : state.vehicle === 'police' ? 1.08 : 1;
       smooth(this.engine.source.playbackRate, Math.max(0.3, pitch * ratio / 158));
       smooth(this.engine.filter.frequency, 840 + 1800 * throttle + 640 * highLoad);
@@ -849,15 +894,19 @@ export class AudioEngine {
 
     // 不同车型有各自的双音，短按也会完整鸣笛。手掌闷响跟随拍盘触点。
     if (playerHorn && !this.prevPlayerHorn) {
-      this.hornHoldUntil = Math.max(this.hornHoldUntil, t + 0.16);
+      if (state.vehicle !== 'macaron') this.hornHoldUntil = Math.max(this.hornHoldUntil, t + 0.16);
       if (t - this.lastSlapAt >= 0.09) {
         this.lastSlapAt = t;
         this.playHornSlap();
       }
     }
+    if (state.vehicle === 'macaron' && playerHorn && this.running && t >= this.hornHoldUntil) {
+      this.doubleBeep(c, this.running);
+      this.hornHoldUntil = t + .42;
+    }
     this.prevPlayerHorn = playerHorn;
     if (this.playerHorn) {
-      const hornActive = playerHorn || t < this.hornHoldUntil;
+      const hornActive = state.vehicle !== 'macaron' && (playerHorn || t < this.hornHoldUntil);
       if (hornActive) {
         const [f1, f2] = state.vehicle === 'su7'
           ? [440, 554]
@@ -918,6 +967,7 @@ export class AudioEngine {
     if (skidding && !this.prevSkidding) this.playSkidCue(state.pose.skidKind);
     this.prevSkidding = skidding;
 
+    this.playRamYell(state, t);
     // 空中延时爆炸或当场爆炸的独立立体声轰鸣音效
     const exp = state.lastExplosion;
     if (exp && exp.id !== this.lastExplosionId) {

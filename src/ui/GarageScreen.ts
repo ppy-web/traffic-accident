@@ -30,7 +30,7 @@ function twoToneSwatch(top: string, bottom: string): string {
 }
 
 function paintI18nKey(color: Finish, vehicle: GarageModel): string {
-  if (color === 'original' && (vehicle === 'su7' || vehicle === 'v800')) return 'paint_' + vehicle + '_original';
+  if (color === 'original' && (vehicle === 'su7' || vehicle === 'v800' || vehicle === 'macaron')) return 'paint_' + vehicle + '_original';
   return 'paint_' + color;
 }
 
@@ -90,7 +90,7 @@ export class GarageScreen {
     for (const id of ['btn-garage','btn-result-garage']) {
       element(id).onclick = () => {
         const s = store.snapshot;
-        if (s.loading || s.daily || s.practiceOriginal || s.highlight || s.replay || (!s.home && !s.result)) return;
+        if (s.loading || s.practiceOriginal || s.highlight || s.replay || (!s.home && !s.result)) return;
         this.dialog.classList.toggle('still',s.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches);
         this.dialog.showModal();
         this.select(s.vehicle);
@@ -519,8 +519,8 @@ export class GarageScreen {
 
   private confirm(drive: boolean): void {
     if (this.extras.active) return;
-    const {garage, paints, result, daily} = this.store.snapshot;
-    if (!garage || daily || garage.departing || !this.dialog.open) return;
+    const {garage, paints, result} = this.store.snapshot;
+    if (!garage || garage.departing || !this.dialog.open) return;
     this.stop();
     this.finish();
     const next = {...paints, [garage.vehicle]: garage.finish};
@@ -627,7 +627,7 @@ export class GarageScreen {
       const supported = view === 'cabin' || (view === 'cabin_rear' ? vehicle === 'v800' : assets.panels.includes(view));
       button.hidden = !supported;
       if (view === 'hood') button.textContent = t(vehicle === 'su7' ? 'garageFrunk' : 'garageHood');
-      else if (view === 'trunk') button.textContent = t(vehicle === 'v800' ? 'garageTailgate' : 'garageTrunk');
+      else if (view === 'trunk') button.textContent = t(vehicle === 'v800' ? 'garageTailgate' : vehicle === 'macaron' ? 'garageHatch' : 'garageTrunk');
       const pressed = view === 'cabin' || view === 'cabin_rear' ? inspect === view : openSet.has(view);
       button.setAttribute('aria-pressed', String(pressed));
     }
@@ -657,7 +657,7 @@ export class GarageScreen {
       hoodBtn.setAttribute('aria-pressed', String(openSet.has('hood')));
       const trunkBtn = element('cabin-trunk');
       trunkBtn.hidden = !assets.panels.includes('trunk');
-      trunkBtn.textContent = t(vehicle === 'v800' ? 'garageTailgate' : 'garageTrunk');
+      trunkBtn.textContent = t(vehicle === 'v800' ? 'garageTailgate' : vehicle === 'macaron' ? 'garageHatch' : 'garageTrunk');
       trunkBtn.setAttribute('aria-pressed', String(openSet.has('trunk')));
     }
     for (const button of this.rims) button.setAttribute('aria-pressed',String(button.dataset.rim === rims));
@@ -726,16 +726,12 @@ export class GarageScreen {
       slider: 'garageSlider',
       slider_l: 'garageSliderLeft',
       hood: g.vehicle === 'su7' ? 'garageFrunk' : 'garageHood',
-      trunk: g.vehicle === 'v800' ? 'garageTailgate' : 'garageTrunk',
+      trunk: g.vehicle === 'v800' ? 'garageTailgate' : g.vehicle === 'macaron' ? 'garageHatch' : 'garageTrunk',
       bed: 'garageBed',
     };
     for (const pin of this.dialog.querySelectorAll<HTMLButtonElement>('#garage-hotspots [data-hotspot]')) {
       const id = pin.dataset.hotspot as GaragePanel | 'cabin';
-      const text = t(keyMap[id]);
-      pin.dataset.label = text;
-      pin.setAttribute('aria-label', text);
-      const span = pin.querySelector('.bay-hotspot-label');
-      if (span) span.textContent = text;
+      pin.setAttribute('aria-label', t(keyMap[id]));
     }
   }
 

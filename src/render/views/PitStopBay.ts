@@ -3,6 +3,7 @@ import { HIGHWAY_SPEC } from '../../core/world/HighwayConfig';
 import { nearestPit, PIT_CENTER_X as x, PIT_HALF as end, PIT_SERVICE_HALF as inner, PIT_WIDTH as width } from '../../core/world/PitStopTimeline';
 import { ROAD_EDGE as edge } from '../../core/world/StageTimeline';
 import { StaticBatch } from './StaticBatch';
+import { applyRoadCurveToObject } from '../effects/RoadCurveShader';
 import { barriers } from './RoadFurniture';
 
 function sign(label: string, z: number) {
@@ -58,6 +59,7 @@ export class PitStopBay {
     this.root.add(...this.fill, body.mesh(new THREE.MeshLambertMaterial({ vertexColors: true })),
       lights.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })),
       sign('PIT +   1 km   ↗', 1000), sign('PIT +   ≤ 120', inner + 0.5));
+    applyRoadCurveToObject(this.root);
   }
 
   update(distance: number | null, playerZ: number, visibility: number): number | null {

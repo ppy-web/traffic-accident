@@ -1,7 +1,7 @@
 import type { I18n } from '../platform/i18n/I18n';
 import type { VehicleSpec } from '../app/UIStore';
 
-/** 选车、整备与每日挑战共用发车标定，读屏时保留两个数字的语义。 */
+/** 选车与整备共用发车标定，读屏时保留两个数字的语义。 */
 export function speedFacts(i18n:I18n, spec:VehicleSpec):HTMLElement {
   const facts = document.createElement('span');
   facts.className = 'speed-facts tnum';

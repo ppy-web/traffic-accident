@@ -13,8 +13,8 @@ function deferred<T>() {
 }
 
 describe('G2.1 · 车型资源清单与画质选模规则', () => {
-  it('四款车型均登记缩略图、双精度模型 ID、原厂色、车漆和灯组', () => {
-    const models: GarageModel[] = ['sedan-v1', 'su7', 'v800', 'heavy-truck'];
+  it('五款车型均登记缩略图、双精度模型 ID、原厂色、车漆和灯组', () => {
+    const models = Object.keys(vehicleAssets) as GarageModel[];
     for (const id of models) {
       const entry = vehicleAssets[id];
       expect(entry.thumbnail).toMatch(/^\.\/assets\/garage\/[\w-]+\.webp$/);

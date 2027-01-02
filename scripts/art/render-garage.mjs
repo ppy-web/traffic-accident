@@ -4,7 +4,7 @@ import { createServer } from 'vite';
 
 // 与车库拍照共用相机和车漆。资源导出入口只在本脚本的 Vite 实例中注入。
 const server = await createServer({
-  optimizeDeps: {entries:['index.html']}, cacheDir: 'node_modules/.vite-bay',
+  optimizeDeps: {entries:['index.html']}, cacheDir: 'node_modules/.vite-thumbnail',
   plugins: [{
     name: 'garage-thumbnail', enforce: 'pre',
     transform(code, id) {
@@ -18,7 +18,8 @@ const server = await createServer({
           window.thumbnail = () => {
             const bay = mirrorComponent.showroom;
             const truck = carView.spec.id === 'heavy-truck';
-            bay.elevation = truck ? .24 : .37;
+            const mini = carView.spec.id === 'macaron';
+            bay.elevation = truck ? .24 : mini ? .22 : .37;
             const image = bay.capture(viewer.renderer, carView, 'thumbnail');
             const canvas = document.createElement('canvas');
             canvas.width = 340;
@@ -26,7 +27,8 @@ const server = await createServer({
             const c = canvas.getContext('2d');
             c.imageSmoothingQuality = 'high';
             // 低一些的机位让高车头和车轮完整落在缩略图内。
-            if (truck) c.drawImage(image,0,105,1080,540,10,0,320,160);
+            if (mini) c.drawImage(image,0,25,1080,670,41,0,258,160);
+            else if (truck) c.drawImage(image,0,105,1080,540,10,0,320,160);
             else c.drawImage(image,0,110,1080,508,0,0,340,160);
             return canvas.toDataURL('image/webp',.91).split(',')[1];
           };
@@ -57,6 +59,7 @@ try {
     const id = await button.getAttribute('data-car');
     if (process.argv.includes('--sedan') && id !== 'sedan-v1') continue;
     if (process.argv.includes('--su7') && id !== 'su7') continue;
+    if (process.argv.includes('--macaron') && id !== 'macaron') continue;
     if (process.argv.includes('--v800') && id !== 'v800') continue;
     if (process.argv.includes('--howo') && id !== 'heavy-truck') continue;
     await button.click();

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { RoadHazard } from '../../core/types';
 import { HIGHWAY_SPEC } from '../../core/world/HighwayConfig';
+import { applyRoadCurveToMaterial, sampleRoadCurveAtWorldZ, type RoadCurveSample } from '../effects/RoadCurveShader';
 
 function paintGeo(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const nonIndexed = geo.index ? geo.toNonIndexed() : geo;
@@ -93,21 +94,22 @@ function buildRedLaneHintMesh(): THREE.Mesh {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.MeshBasicMaterial({
+  const mat = applyRoadCurveToMaterial(new THREE.MeshBasicMaterial({
     map: tex,
     transparent: true,
     opacity: 0.9,
     depthWrite: false,
     toneMapped: false,
     side: THREE.DoubleSide,
-  });
+  }));
   const stripLen = 62;
-  const plane = new THREE.PlaneGeometry(HIGHWAY_SPEC.laneWidth * 0.9, stripLen);
+  const plane = new THREE.PlaneGeometry(HIGHWAY_SPEC.laneWidth * 0.9, stripLen, 2, 16);
   plane.rotateX(-Math.PI / 2);
   // 钉子位于前方，提示带从钉子位置向玩家来车方向（+Z）延伸 58 米
   plane.translate(0, 0.036, stripLen * 0.5 - 3.5);
   const mesh = new THREE.Mesh(plane, mat);
   mesh.renderOrder = 2;
+  mesh.frustumCulled = false;
   return mesh;
 }
 
@@ -276,6 +278,7 @@ interface HazardSlot {
 export class RoadHazardView {
   readonly root = new THREE.Group();
   private readonly slots: HazardSlot[] = [];
+  private readonly curve: RoadCurveSample = { dx: 0, dy: 0, yaw: 0, pitch: 0, bank: 0 };
 
   constructor() {
     for (let i = 0; i < 2; i++) {
@@ -286,8 +289,9 @@ export class RoadHazardView {
       const banana = buildBananaMesh();
       const puddle = buildPuddleMesh();
       const snow = buildSnowMesh();
-      slotRoot.add(nails, redLane, banana, puddle, snow);
-      this.root.add(slotRoot);
+      // 红色预警带长达 62m，直接挂在 root 下靠 GPU 弯道着色器贴地；其余近距单点障碍由 slotRoot 精准贴合。
+      slotRoot.add(nails, banana, puddle, snow);
+      this.root.add(slotRoot, redLane);
       this.slots.push({ root: slotRoot, nails, redLane, banana, puddle, snow });
     }
   }
@@ -299,12 +303,18 @@ export class RoadHazardView {
       const hz = hazards[i];
       if (!hz || Math.abs(hz.s - playerS) > 360) {
         slot.root.visible = false;
+        slot.redLane.visible = false;
         continue;
       }
+      const wz = origin - hz.s;
+      sampleRoadCurveAtWorldZ(wz, this.curve);
+      const roadX = THREE.MathUtils.clamp(hz.x, -18, 18);
       slot.root.visible = true;
-      slot.root.position.set(hz.x, 0, origin - hz.s);
+      slot.root.position.set(hz.x + this.curve.dx, this.curve.dy + roadX * this.curve.bank, wz);
+      slot.root.rotation.set(this.curve.pitch, -this.curve.yaw, this.curve.bank, 'YXZ');
       slot.nails.visible = hz.kind === 'nails';
       slot.redLane.visible = hz.kind === 'nails' && !!hz.redLaneHint;
+      slot.redLane.position.set(hz.x, 0, wz);
       slot.banana.visible = hz.kind === 'banana';
       slot.puddle.visible = hz.kind === 'puddle';
       slot.snow.visible = hz.kind === 'snow';

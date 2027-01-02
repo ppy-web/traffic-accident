@@ -2,6 +2,7 @@ import type { TrafficCar } from '../traffic/TrafficSystem';
 import type { CargoPose, ControlInput, VehiclePose, VehicleSpec, Vec3 } from '../types';
 import type { DamageRegion } from '../model';
 import type { DriveControlsState, SlipperyKind } from './DriveControls';
+import type { RoadPhysicsForces } from '../world/RoadCurve';
 
 /**
  * 碰撞对象分类（用于区分"他车安全"与护栏擦碰等扣分项）
@@ -56,7 +57,7 @@ export interface PhysicsAdapter {
   readCargo(origin: number): CargoPose | null;
   removeCargo(): void;
   cruise(speedMs: number): void;
-  setVehicleControls(input: ControlInput, dt: number, roadGrip?: number): void;
+  setVehicleControls(input: ControlInput, dt: number, roadGrip?: number, roadCurve?: RoadPhysicsForces): void;
   /** D 险情：碾压钉子触发延时爆胎 */
   triggerNailPuncture(side: -1 | 1, delaySec?: number): void;
   /** K 险情：碾压香蕉皮/积水/积雪触发侧滑失控 */

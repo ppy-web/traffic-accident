@@ -211,9 +211,31 @@ describe('巡逻警车', () => {
 });
 
 describe('车型差异', () => {
-  it('只提供四款车身和轩逸的警用驾驶配置', () => {
-    expect(Object.keys(PLAYER_VEHICLES).sort()).toEqual(['heavy-truck', 'police', 'sedan-v1', 'su7', 'v800']);
+  it('提供五款车身和轩逸的警用驾驶配置', () => {
+    expect(Object.keys(PLAYER_VEHICLES).sort()).toEqual(['heavy-truck', 'macaron', 'police', 'sedan-v1', 'su7', 'v800']);
     expect(isPlayerVehicle('retired')).toBe(false);
+  });
+
+  it('马卡龙比轩逸轻窄，起步和变道响应更快，极速保持在 180 km/h', async () => {
+    const mini = PLAYER_VEHICLES.macaron;
+    const sedan = PLAYER_VEHICLES['sedan-v1'];
+    expect(mini.chassisSize.width).toBeLessThan(sedan.chassisSize.width);
+    expect(mini.massKg).toBe(750);
+    expect(mini.startSpeedKmh).toBe(80);
+    await start();
+    const launch = drive(1.5, gas).pose.speedKmh;
+    sim.resetDrive(0, 3, mini);
+    expect(drive(1.5, gas).pose.speedKmh).toBeGreaterThan(launch);
+    const steer = { ...gas, steer: .72 };
+    sim.resetDrive(80, 3, sedan);
+    const response = Math.abs(drive(.15, steer).pose.steerAngle);
+    sim.resetDrive(80, 3, mini);
+    expect(Math.abs(drive(.15, steer).pose.steerAngle)).toBeGreaterThan(response);
+    sim.resetDrive(80, 3, mini);
+    clearCenterLane(2);
+    const top = drive(14, gas);
+    expect(top.pose.speedKmh).toBeGreaterThan(179.5);
+    expect(top.pose.speedKmh).toBeLessThanOrEqual(180.01);
   });
 
   it('轩逸经典直道实际极速 180，SU7 在同车速下转向响应更快，换车重置物理状态', async () => {
