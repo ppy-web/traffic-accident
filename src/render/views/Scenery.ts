@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { SeededRandom } from '../../core/rng/SeededRandom';
+import type { RoadLight } from './Landscape';
 import { themeAt } from './ScenicRoute';
 import { tunnelCoverAt } from '../../core/world/BiomeTimeline';
 import { segmentAt } from '../../core/world/RouteScript';
@@ -37,36 +39,80 @@ export class Scenery {
   private readonly surface = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true});
   private readonly lining = new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false});
   private readonly marker = tunnelMarkers();
+  private readonly sunShaftMat: THREE.ShaderMaterial;
 
-  constructor() { tunnelLighting(this.lining); }
+  constructor(light?: RoadLight) {
+    tunnelLighting(this.lining);
+    this.sunShaftMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+      uniforms: {
+        uNight: light?.night ?? { value: 0 },
+        uRain: light?.rain ?? { value: 0 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+        }`,
+      fragmentShader: `
+        varying vec2 vUv;
+        uniform float uNight, uRain;
+        void main() {
+          float sunOn = (1. - uNight) * (1. - uRain);
+          if (sunOn <= .01) discard;
+          float sideFade = sin(vUv.x * 3.1415926);
+          sideFade = sideFade * sideFade;
+          float heightFade = smoothstep(0., .28, vUv.y) * (1. - smoothstep(.58, 1., vUv.y));
+          float alpha = sideFade * heightFade * .20 * sunOn;
+          gl_FragColor = vec4(1., .91, .64, alpha);
+        }`,
+    });
+  }
 
   build(key: number, hasSolarBarrier = false, interchange = false): THREE.Group {
     const group = new THREE.Group();
     const near = new StaticBatch(), lights = new StaticBatch(), lining = new StaticBatch();
     const inTunnel = tunnelAt(key) && !interchange;
-    const city = themeAt((key+.5)*length)==='city';
-    if (key >= -4 && key < 87) {
-      near.box(0xa5a6a1,-70,11.1,0,5.3,1.7,length);
-      for (let i=0;i<5;i++) near.box(0x9d9b92,-70,4.3,i*40-80,2.7,13,2.9);
-      for (const x of [-71,-69]) near.box(0x53575b,x,12,0,.18,.14,length);
+    const theme = themeAt((key+.5)*length);
+    const city = theme==='city';
+    // 首页（key=0）与海岸/沙漠留出纯净自然视野，其余路段保留高铁桥梁。
+    if (key >= 1 && key < 87 && theme !== 'coast' && theme !== 'desert') {
+      near.box(0xb6bcc2,-70,11.2,0,4.6,1.4,length);
+      for (let i=0;i<5;i++) near.box(0x9ea5ad,-70,4.4,i*40-80,2.1,12.8,2.4);
+      for (const x of [-71,-69]) near.box(0x5b646e,x,12,0,.16,.12,length);
     }
 
     if (inTunnel) {
       tunnel(near,lining,lights,segmentAt(key).isTunnelEntrance,segmentAt(key).isTunnelExit);
     } else if (!interchange) {
       if (bridgeAt(key)) overpass(near,near);
-      if (city) cableStayedBridge(near,near,key);
-      if (hasSolarBarrier && !city && key%3===0) {
+      if (city) cableStayedBridge(near,lights,key);
+      // 保留 400m（key=2）处 Solar 以满足场景性能评测，首页（key=0）不再被蓝色挡板截断视线。
+      if (hasSolarBarrier && !city && key > 0 && key % 3 === 2) {
         const panels = new StaticBatch();
         solarBarrier(panels,panels);
         const mesh = panels.mesh(this.surface,3);
         mesh.name = 'Solar';
         group.add(mesh);
       }
+      if (theme === 'forest') {
+        group.add(forestSunShafts(this.sunShaftMat));
+      }
     }
     if (city) {
-      near.box(0x777f98,110,14.5,0,10,1.4,length);
-      for (const z of [-80,-40,0,40,80]) near.box(0x65708a,110,5,z,2.6,18,3.5);
+      // 远江面低矮优雅的跨江辅桥（对标 city-bridge.webp 远方连接天际线的跨江长桥）
+      near.box(0x587191, 118, 4.4, 0, 5.2, 0.95, length);
+      for (const z of [-80, -40, 0, 40, 80]) {
+        near.box(0x3f5878, 118, 0.6, z, 1.8, 7.6, 2.2);
+        lights.box(0xffd27a, 115.2, 5.4, z, 0.65, 0.55, 1.1);
+      }
+      // 璀璨自发光城市天际线万家灯火与江面夕阳碎金水波（不受雾过度洗白，0 额外 draw call！）
+      cityGlowAccents(lights, key, interchange);
     }
     if (!near.empty) {
       const mesh = near.mesh(this.surface);
@@ -80,38 +126,97 @@ export class Scenery {
   }
 }
 
+function forestSunShafts(mat: THREE.Material): THREE.Mesh {
+  const shafts = new StaticBatch();
+  const c = new THREE.Color(0xffffff);
+  for (let i = 0; i < 5; i++) {
+    const z = -80 + i * 40;
+    const xTop = -6 + (i % 3) * 5;
+    shafts.quad(
+      [xTop + 9.5, 0.2, z + 8],
+      [xTop + 21.5, 0.2, z + 8],
+      [xTop + 5.5, 19.5, z - 5],
+      [xTop - 4.5, 19.5, z - 5],
+      c,
+    );
+  }
+  const mesh = shafts.mesh(mat, 3);
+  mesh.renderOrder = 6;
+  return mesh;
+}
+
 function solarBarrier(near: StaticBatch, detail: StaticBatch): void {
   for (const side of [-1, 1]) {
-    const x = side * 16.55;
-    near.box(0x1b3a66,x,3.32,0,.14,1.14,length);
-    for (let j = 0; j < 25; j++) {
-      const z = j * 8 - 96;
-      detail.box(0x9fb3c8,x,1.96,z,.19,3.92,.1);
+    const x = side * 17.2;
+    near.box(0x284e7a, x, 2.1, 0, 0.14, 0.72, length);
+    for (let j = 0; j < 20; j++) {
+      const z = j * 10 - 95;
+      detail.box(0xb5c4d4, x, 1.35, z, 0.16, 2.5, 0.1);
     }
   }
 }
 
-/** 双塔斜拉桥，每隔两个分段布置一座主塔。 */
-function cableStayedBridge(near: StaticBatch, detail: StaticBatch, key: number): void {
+/** 宏伟连绵白色斜拉跨江大桥（严格对标 city-bridge.webp）：高耸洁白钻石主塔 + 16 对密集扇形钢索 + 桥缘暖金小灯。 */
+function cableStayedBridge(near: StaticBatch, lights: StaticBatch, _key: number): void {
   for (const side of [-1, 1]) {
-    near.box(0xc7ccd0, side * 16.2, 0.85, 0, 0.42, 1.35, length);
+    // 洁白低多边形斜切混凝土桥缘防撞护墙 + 暖琥珀线性地脚灯带 + 优雅低矮桥缘暖光灯柱
+    near.box(0xdbe2eb, side * 16.35, 0.72, 0, 0.68, 1.25, length);
+    near.box(0xbcc7d6, side * 16.05, 1.38, 0, 0.36, 0.16, length);
+    for (let z = -92; z <= 92; z += 16) {
+      lights.box(0xffb563, side * 15.98, 0.24, z, 0.08, 0.12, 9.5);
+    }
+    for (let z = -85; z <= 85; z += 28) {
+      near.box(0x7c8ea6, side * 16.38, 3.6, z, 0.14, 4.6, 0.14);
+      lights.box(0xffcf7a, side * 16.0, 5.85, z, 0.72, 0.22, 0.34);
+    }
   }
-  if (key % 2 === 0) {
-    const towerH = 48;
-    for (const side of [-1, 1]) {
-      near.beam(0xcad6e5,[side*18,-4,0],[side*15.6,towerH,0],2.2,3.2);
-      near.beam(0xffb55c,[side*18,1,1.61],[side*15.6,towerH,1.61],.23);
+  // 将主塔放在 z=-76（距 18320m 镜头约 56m），既展现高耸洁白塔身与斜拉索穿梭感，又彻底打开右侧大江与 CBD 天际线！
+  const towerH = 76;
+  const tz = -76;
+  for (const side of [-1, 1]) {
+    // 钻石折面斜倾白色主塔：下宽向外微展、中上优雅向内收束
+    near.beam(0xe8eff7, [side * 20.6, -5, tz], [side * 16.2, towerH * 0.56, tz], 2.6, 3.8);
+    near.beam(0xf4f8fc, [side * 16.2, towerH * 0.56, tz], [side * 12.6, towerH, tz], 1.9, 2.8);
+    // 塔身暖金洗墙灯带与塔顶暖光航标
+    lights.beam(0xffc36e, [side * 19.8, 2, tz + 1.95], [side * 13.0, towerH - 2, tz + 1.45], 0.24, 0.10);
+    lights.box(0xffe096, side * 12.6, towerH + 1.2, tz, 1.1, 1.1, 1.1);
+  }
+  near.box(0xdce5f0, 0, 22.0, tz, 35.0, 2.0, 2.6);
+  near.box(0xe6eef7, 0, 49.5, tz, 30.6, 2.2, 2.4);
+  near.box(0xf0f5fb, 0, towerH - 2.2, tz, 26.8, 2.0, 2.4);
+  // 16 对密集纤细银白斜拉钢索阵列（前后各延伸 ~92m，无缝接力）
+  for (const side of [-1, 1]) {
+    for (let i = 1; i <= 16; i++) {
+      const t = i / 16;
+      const anchorY = 24 + t * (towerH - 28);
+      const anchorX = side * (17.2 - t * 4.4);
+      const deckZ = i * 5.7;
+      near.beam(0xf2f6fa, [anchorX, anchorY, tz], [side * 16.25, 1.35, tz + deckZ], 0.16, 0.16);
+      near.beam(0xf2f6fa, [anchorX, anchorY, tz], [side * 16.25, 1.35, tz - deckZ], 0.16, 0.16);
     }
-    near.box(0xc8cdd2, 0, 14.5, 0, 35.4, 2.2, 2.6);
-    near.box(0xc8cdd2, 0, 38.5, 0, 35.4, 2.6, 2.6);
-    for (const side of [-1, 1]) {
-      for (let i = 1; i <= 7; i++) {
-        const anchorY = 21 + i * 3.4;
-        const deckZ = i * 12.5;
-        detail.beam(0xe2e6ea, [side * (18-2.4*(anchorY+4)/52), anchorY, 0], [side * 16.1, 1.2, deckZ], 0.16);
-        detail.beam(0xe2e6ea, [side * (18-2.4*(anchorY+4)/52), anchorY, 0], [side * 16.1, 1.2, -deckZ], 0.16);
-      }
-    }
+  }
+}
+
+/** 远岸城市万家灯火与江面夕阳碎金水波（并入自发光批次，穿透远雾闪烁璀璨光芒！）。 */
+function cityGlowAccents(lights: StaticBatch, key: number, interchange: boolean): void {
+  const rng = new SeededRandom(7331 + key * 499);
+  // 1. 右侧近江面与中江面波光粼粼的暖金/珊瑚橙夕阳碎波（对标 city-bridge.webp 右下角璀璨江水！）
+  const minX = interchange ? 74 : 26;
+  for (let i = 0; i < 38; i++) {
+    const x = rng.range(minX, 118), z = rng.range(-94, 94);
+    const w = rng.range(2.4, 8.6);
+    const col = i % 3 === 0 ? 0xffd27a : i % 3 === 1 ? 0xffa463 : 0xffe4a3;
+    lights.box(col, x, -2.52, z, w, 0.14, rng.range(0.55, 1.1));
+  }
+  // 2. 远岸滨江水岸线璀璨暖金街灯倒影带
+  for (let z = -90; z <= 90; z += 12) {
+    lights.box(0xffcc6e, 141, 0.2, z + rng.range(-2, 2), 1.4, 0.9, 2.2);
+  }
+  // 3. 远岸 CBD 天际线高楼上闪烁的暖金/冰蓝万家灯火与红色航标（穿透暮雾清晰可见！）
+  for (let i = 0; i < 42; i++) {
+    const x = rng.range(140, 210), z = rng.range(-94, 94), y = rng.range(5, 84);
+    const col = i % 5 === 0 ? 0x7ee0ff : i % 9 === 0 ? 0xff6e54 : 0xffd882;
+    lights.box(col, x, y, z, 0.55, rng.range(0.9, 1.7), rng.range(2.6, 6.2));
   }
 }
 

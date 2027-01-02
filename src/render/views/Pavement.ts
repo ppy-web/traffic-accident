@@ -190,7 +190,8 @@ export function pavement(maps: Landscape, light = new RoadLight(), projection = 
       diffuseColor.rgb *= 1.-wet*(.22+.29*pool)*(1.-.72*marking);
     `).replace('#include <roughnessmap_fragment>',`
       #include <roughnessmap_fragment>
-      float dry = mix(.91-.33*track,.42,marking);
+      // 干态沥青保持高级哑光微砾质感，避免黄昏低角度逆光产生刺眼塑料油光条，同时保留雨天湿地漂亮反光。
+      float dry = mix(.95-.14*track,.62,marking);
       float damp = mix(.51-.105*track-.065*marking,.075+.038*grain,pool);
       roughnessFactor = mix(dry,damp,wet);
     `).replace('#include <normal_fragment_maps>',`

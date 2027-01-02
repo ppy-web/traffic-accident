@@ -112,17 +112,20 @@ export function barriers(outer: 'all' | 'skipRight' | 'onlyRight' = 'all', split
     }
   }
   if (green && outer !== 'onlyRight') {
-    const bush = new THREE.IcosahedronGeometry(1,0);
-    for (let j=0;j<120;j++) {
-      const h = .82+.15*Math.sin(3.2*j);
-      posts.add(bush,j%3 ? 0x507635 : 0x375b31,0,h,-length/2+(j+.5)*length/120,.78,h,1.37);
+    // 梯田路段采用简洁优雅的低多边形梯形修剪绿篱带（告别毛毛虫圆球）。
+    for (let j=0;j<40;j++) {
+      const z = -length/2+(j+.5)*length/40;
+      const h = .42+.06*Math.sin(2.4*j);
+      posts.box(j%2 ? 0x5c8c3d : 0x477738,0,.62+h*.5,z,.52,h,4.75);
+      posts.box(0x7ca947,0,.62+h+.05,z,.38,.12,4.7);
     }
   }
-  for (let j=0;!green && outer !== 'onlyRight' && j<length/1.6;j++) {
-    const z = -length/2+(j+0.5)*1.6;
-    posts.box(0x395047,0,0.47,z,0.09,0.76,0.12);
-    posts.box(0x36584a,0,1.195,z,0.49,0.85,0.053,-0.29);
-    posts.box(0x698170,0,1.595,z,0.495,0.053,0.06,-0.29);
+  for (let j=0;!green && outer !== 'onlyRight' && j<length/2.4;j++) {
+    // 轻量化中央防眩板：拉宽透光间距、收窄收矮板片，打开左侧风景视野。
+    const z = -length/2+(j+0.5)*2.4;
+    posts.box(0x526166,0,0.44,z,0.075,0.68,0.10);
+    posts.box(0x415f58,0,1.02,z,0.34,0.56,0.045,-0.29);
+    posts.box(0x88a098,0,1.30,z,0.345,0.045,0.052,-0.29);
   }
   const rails = main.mesh(metal,splitMirrors ? 3 : 0);
   rails.receiveShadow = true;

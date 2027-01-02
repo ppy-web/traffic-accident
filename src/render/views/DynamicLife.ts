@@ -121,12 +121,15 @@ export class DynamicLife {
     if (inTunnel) return;
     this.time.value = this.reducedMotion ? 0 : time;
     const head = trainAt(time,s);
-    const railway = head > -600 && head < 17100;
+    const currentTheme = themeAt(s);
+    const railway = head > 150 && head < 17100 && currentTheme !== 'coast' && currentTheme !== 'desert';
     this.train.visible = !this.reducedMotion && railway && Math.abs(head-s)<740;
     this.train.position.set(-70,14,origin-head);
     this.birds.visible = !this.reducedMotion && !this.lowDetail && weather.night<.2;
+    (this.birds.material as THREE.MeshBasicMaterial).color.setHex(currentTheme === 'coast' ? 0xfaf5eb : 0x323f4d);
     const center = Math.round((s-14*time)/1200)*1200 + 14*time;
-    this.birds.position.set(80*Math.sin(time*.14),37+Math.sin(time)*3,origin-center);
+    this.birds.position.set(currentTheme === 'coast' ? 48 + 18*Math.sin(time*.14) : 80*Math.sin(time*.14),
+      (currentTheme === 'coast' ? 21 : 37) + Math.sin(time)*3, origin-center);
 
     this.turbines.count = this.lights.count = 0;
     const base = Math.floor(s/200);

@@ -29,9 +29,9 @@ export function makeStageMaps(): THREE.DataTexture[] {
       const p = (y*w+x)*4;
       const disk = Math.max(0,1-(1-sun[x]!)*5-(altitude-.093)**2*7);
       const glow = disk*disk*radius*(1-ground);
-      dusk[p] = 87*ground+241*low+97*high+89*glow;
-      dusk[p+1] = 65*ground+144*low+73*high+92*glow;
-      dusk[p+2] = 62*ground+94*low+137*high+78*glow;
+      dusk[p] = 112*ground+252*low+128*high+80*glow;
+      dusk[p+1] = 102*ground+186*low+126*high+78*glow;
+      dusk[p+2] = 118*ground+152*low+188*high+66*glow;
       night[p] = 25*ground+67*low+17*high;
       night[p+1] = 31*ground+89*low+31*high;
       night[p+2] = 44*ground+126*low+58*high;

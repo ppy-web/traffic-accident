@@ -11,6 +11,7 @@ import { HIGHWAY_FOG_END, HIGHWAY_FOG_MAX, RoadLight, type Landscape } from './L
 import { distanceConfirmationBars, pavement, RoadProjection, roadSurface } from './Pavement';
 import { barriers, etcGantry, overheadBillboards, overheadSigns, speedPole, VmsController, vmsGantry } from './RoadFurniture';
 import { Scenery, billboardOffset, tunnelCover } from './Scenery';
+import { themeAt } from './ScenicRoute';
 import { Terrain } from './Terrain';
 import { DynamicLife } from './DynamicLife';
 
@@ -84,7 +85,7 @@ export class HighwayView {
     this.root.add(this.exit.root, this.pit.root, this.dynamicLife.root);
     this.asphalt = pavement(maps,this.light,this.projection);
     this.terrain = new Terrain();
-    this.scenery = new Scenery();
+    this.scenery = new Scenery(this.light);
     this.etcProto = etcGantry(this.light);
     this.vmsProto = vmsGantry(this.vms, this.light);
     this.speedPoleProto = speedPole(this.light);
@@ -301,8 +302,9 @@ export class HighwayView {
     road.renderOrder = 1;
     road.receiveShadow = true;
     road.layers.set(3);
+    const useHedges = seg.hasFarmland && themeAt((key + 0.5) * chunkLength) === 'terraces';
     const rails = gap ? this.openRails ??= barriers('skipRight',true,this.light)
-      : seg.hasFarmland ? this.hedges ??= barriers('all',true,this.light,true) : this.rails;
+      : useHedges ? this.hedges ??= barriers('all',true,this.light,true) : this.rails;
     group.add(road,this.mirrorRoad.clone(),rails.clone());
 
     const sceneGroup = this.scenery.build(key, seg.hasSolarBarrier, interchange);

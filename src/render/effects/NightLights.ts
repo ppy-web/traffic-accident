@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { bridgeClearanceAt } from '../views/Scenery';
+import { themeAt } from '../views/ScenicRoute';
 import { StaticBatch } from '../views/StaticBatch';
 import type { RoadContacts } from '../views/TrafficView';
 import type { RoadProjection } from '../views/Pavement';
@@ -111,10 +112,10 @@ export class NightLights {
 
   constructor() {
     const batch = new StaticBatch();
-    batch.box(0x465575, 0, 3.83, 0, .12, 7.66, .12);
+    batch.box(0x526078, 0, 3.83, 0, .11, 7.66, .11);
     for (const side of [-1, 1]) {
-      batch.beam(0x65718c, [0,7.6,0], [side*2.5,LAMP_HEIGHT,0], .15);
-      batch.box(0xd4f8ff, side*2.85, LAMP_HEIGHT, 0, 1, .15, .36);
+      batch.beam(0x6e7d94, [0,7.55,0], [side*2.4,LAMP_HEIGHT,0], .12);
+      batch.box(0xffe4ad, side*2.72, LAMP_HEIGHT, 0, .86, .14, .32);
     }
     this.lamps = new THREE.InstancedMesh(batch.geometry(),
       new THREE.MeshBasicMaterial({ vertexColors:true,toneMapped:false,transparent:true }), 12);
@@ -208,25 +209,33 @@ export class NightLights {
     (this.pools.material as THREE.ShaderMaterial).uniforms.amount!.value = night * .052 + rain * .06;
     this.lamps.count = this.pools.count = 0;
     const start = Math.floor(playerS / 40) * 40;
-    this.intensity.setRGB(.23*night+.48*dusk,.43*night+.25*dusk,.59*night+.08*dusk);
+    this.intensity.setRGB(.26*night+.42*dusk,.44*night+.27*dusk,.56*night+.11*dusk);
     for (let i = -3; this.lamps.visible && i < 9; i++) {
       const s = start + 40 * i + 15;
       if (shelterAt(s) > .01) continue;
+      // 纯黄昏时段只在山麓保留中央路灯；荒野与自带桥缘暖灯的跨江大桥保持干净天际线。
+      if (night <= 0.01) {
+        const theme = themeAt(s);
+        if (theme !== 'foothills') continue;
+      }
       const z = origin - s;
       // 梁底 7.17 m。只缩短桥下灯杆，横向灯距和湿路反射的纵向相位保持不变。
       const y = bridgeClearanceAt(s) ? UNDERPASS_HEIGHT : LAMP_HEIGHT;
       this.lamps.setMatrixAt(this.lamps.count++, this.matrix.makeScale(1,y/LAMP_HEIGHT,1).setPosition(0,0,z));
       if (i > 4) continue;
       if (glow) {
-        this.halo(-2.85,y,z,false);
-        this.halo(2.85,y,z,false);
+        this.halo(-2.72,y,z,false);
+        this.halo(2.72,y,z,false);
       }
       this.matrix.makeScale(10,1,16);
       for (const x of [-4.5, 4.5]) {
         this.pools.setMatrixAt(this.pools.count++, this.matrix.setPosition(x,.028,z));
       }
     }
-    if (this.lamps.visible) this.lamps.instanceMatrix.needsUpdate = this.pools.instanceMatrix.needsUpdate = true;
+    this.lamps.visible = this.lamps.count > 0;
+    this.pools.visible = this.pools.count > 0;
+    if (this.lamps.visible) this.lamps.instanceMatrix.needsUpdate = true;
+    if (this.pools.visible) this.pools.instanceMatrix.needsUpdate = true;
     halos.visible = halos.count>0;
     if (halos.visible) halos.instanceMatrix.needsUpdate = halos.instanceColor!.needsUpdate = true;
   }

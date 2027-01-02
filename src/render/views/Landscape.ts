@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { weatherAt, type Weather } from '../../core/world/WeatherTimeline';
 import { applyStageGrading, DuskSunFlare, setNeutralGrading } from '../effects/ColorGrading';
 import { Backdrop } from './Backdrop';
-import { stageSky } from './StageSky';
+import { palettes, sceneryBlend } from './ScenicRoute';
+import { stageSky, type SkyUniforms } from './StageSky';
 import { makeDaylight, makeStageMaps } from './Daylight';
 
 const CORE_TEXTURES = ['country-light','asphalt','asphalt-normal','roadside-trees'] as const;
@@ -227,8 +228,18 @@ export function daylight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, maps
   const lightMap = maps['country-light'] ?? makeDaylight();
   lightMap.mapping = THREE.EquirectangularReflectionMapping;
   const blend = new THREE.Vector4();
+  const skyUniforms: SkyUniforms = {
+    weather: { value: blend },
+    skyLow: { value: new THREE.Color(palettes.foothills.skyLow) },
+    skyMid: { value: new THREE.Color(palettes.foothills.skyMid) },
+    skyHigh: { value: new THREE.Color(palettes.foothills.skyHigh) },
+    sunDir: { value: new THREE.Vector3(...palettes.foothills.sunDir).normalize() },
+    sunColor: { value: new THREE.Color(palettes.foothills.sunColor) },
+    sunGlow: { value: new THREE.Color(palettes.foothills.sunGlow) },
+    sunSize: { value: palettes.foothills.sunSize },
+  };
   scene.background = new THREE.Color(haze);
-  const sky = stageSky(blend);
+  const sky = stageSky(skyUniforms);
   // 放在不透明几何之后，天空只填尚未写入深度的像素，尤其避免在洞内全屏着色。
   sky.geometry.computeBoundingSphere();
   const radius = sky.geometry.boundingSphere!.radius;
@@ -240,7 +251,7 @@ export function daylight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, maps
   const backdrop = new Backdrop(light);
   const sunFlare = new DuskSunFlare();
   scene.add(sky, backdrop.root, sunFlare.root);
-  const fog = new THREE.Fog(haze, 53, HIGHWAY_FOG_END);
+  const fog = new THREE.Fog(haze, 72, HIGHWAY_FOG_END);
   scene.fog = fog;
   const pmrem = new THREE.PMREMGenerator(renderer);
   const targets = [pmrem.fromEquirectangular(lightMap)];
@@ -265,28 +276,70 @@ export function daylight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, maps
   shadow.radius = 2;
   scene.add(ambient,sun,sun.target);
 
-  // 从原全景最亮像素取得方位与仰角。将光源投影按阴影纹素吸附，减少前进时的锯齿闪动。
+  // 从地貌与天气平滑混合天色、雾色与斜侧主光，兼顾刻面立体感与主车透亮反射。
   const offset = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3();
-  const colors = (day: number, dusk: number, night: number, aurora: number) =>
-    [day, dusk, night, aurora].map(c => new THREE.Color(c));
-  const fogColors = colors(haze, 0xffaa6c, 0x415c87, 0x326c76);
-  const sunColors = colors(0xfff0d4, 0xffac63, 0x93bbff, 0x84ebff);
-  const skyColors = colors(0xbad8ff, 0xffd6c4, 0x7bafff, 0x7dd6ff);
-  const groundColors = colors(0x9c8e7c, 0xd09470, 0x786cb6, 0xa983c9);
+  const lightDirA = new THREE.Vector3(), lightDirB = new THREE.Vector3();
+  const sunDirA = new THREE.Vector3(), sunDirB = new THREE.Vector3();
+  const cTmp = new THREE.Color();
+  const nightFog = new THREE.Color(0x36517c), auroraFog = new THREE.Color(0x28626f);
+  const nightSun = new THREE.Color(0x8cb8ff), auroraSun = new THREE.Color(0x7ee8ff);
+  const nightSky = new THREE.Color(0x73a8ff), auroraSky = new THREE.Color(0x78d8ff);
+  const nightGround = new THREE.Color(0x5c5b9e), auroraGround = new THREE.Color(0x7e6bb5);
+  const duskLowAccent = new THREE.Color(0xff844d), duskMidAccent = new THREE.Color(0x5b4a85);
+  const duskFogAccent = new THREE.Color(0xd9927a);
+  const lerpHex = (out: THREE.Color, a: number, b: number, t: number) =>
+    out.setHex(a).lerp(cTmp.setHex(b), t);
+
   function update(position: THREE.Vector3, cover: number, s: number, speedKmh = 80, maxFar = HIGHWAY_FOG_MAX,
     weather = weatherAt(0), time = 0, reducedMotion = false, showroom = false, camera?: THREE.Camera) {
     const { dusk, night, aurora } = weather;
+    const { from, to, t } = sceneryBlend(s);
+    const pa = palettes[from], pb = palettes[to];
     light.time.value = reducedMotion ? 0 : time;
     light.wind.value = reducedMotion ? 0 : .055+.04*weather.rain;
     light.cover.value = cover;
     blend.set(dusk, night, aurora, light.time.value);
-    const mix = (target: THREE.Color, palette: THREE.Color[]) => target.copy(palette[0]!)
-      .lerp(palette[1]!, dusk + night).lerp(palette[2]!, night).lerp(palette[3]!, aurora);
-    mix(fog.color, fogColors);
-    mix(sun.color, sunColors);
-    mix(ambient.color, skyColors);
-    mix(ambient.groundColor, groundColors);
-    offset.set(38.2 - 26*dusk,40 - 34.4*dusk,27.8 - 86.8*dusk - 57*night).setLength(67);
+
+    // 地貌专属天空与太阳位置、大小（黄昏时段对非黄昏地貌适度叠加暖霞，不压暗发紫）
+    lerpHex(skyUniforms.skyLow.value, pa.skyLow, pb.skyLow, t);
+    lerpHex(skyUniforms.skyMid.value, pa.skyMid, pb.skyMid, t);
+    lerpHex(skyUniforms.skyHigh.value, pa.skyHigh, pb.skyHigh, t);
+    lerpHex(skyUniforms.sunColor.value, pa.sunColor, pb.sunColor, t);
+    lerpHex(skyUniforms.sunGlow.value, pa.sunGlow, pb.sunGlow, t);
+    skyUniforms.sunSize.value = THREE.MathUtils.lerp(pa.sunSize, pb.sunSize, t);
+    sunDirA.set(pa.sunDir[0], pa.sunDir[1], pa.sunDir[2]).normalize();
+    sunDirB.set(pb.sunDir[0], pb.sunDir[1], pb.sunDir[2]).normalize();
+    skyUniforms.sunDir.value.copy(sunDirA).lerp(sunDirB, t).normalize();
+
+    const duskAlpineBoost = dusk * (1 - night) * THREE.MathUtils.lerp(pa.snow, pb.snow, t);
+    if (duskAlpineBoost > 0.001) {
+      skyUniforms.skyLow.value.lerp(duskLowAccent, duskAlpineBoost * 0.58);
+      skyUniforms.skyMid.value.lerp(duskMidAccent, duskAlpineBoost * 0.62);
+      skyUniforms.sunGlow.value.lerp(duskLowAccent, duskAlpineBoost * 0.38);
+    }
+
+    lerpHex(fog.color, pa.fog, pb.fog, t);
+    if (duskAlpineBoost > 0.001) fog.color.lerp(duskFogAccent, duskAlpineBoost * 0.58);
+    fog.color.lerp(nightFog, night).lerp(auroraFog, aurora);
+
+    lerpHex(sun.color, pa.sunLight, pb.sunLight, t);
+    lerpHex(ambient.color, pa.skyLight, pb.skyLight, t);
+    lerpHex(ambient.groundColor, pa.groundLight, pb.groundLight, t);
+    if (duskAlpineBoost > 0.001) {
+      sun.color.lerp(cTmp.setHex(0xffb873), duskAlpineBoost * 0.55);
+      ambient.color.lerp(cTmp.setHex(0xdcb8e8), duskAlpineBoost * 0.4);
+      ambient.groundColor.lerp(cTmp.setHex(0x8a6d85), duskAlpineBoost * 0.35);
+    }
+    sun.color.lerp(nightSun, night).lerp(auroraSun, aurora);
+    ambient.color.lerp(nightSky, night).lerp(auroraSky, aurora);
+    ambient.groundColor.lerp(nightGround, night).lerp(auroraGround, aurora);
+
+    // 始终保持清晰的斜侧主光角度，让低多边形山体/岩壁/树冠刻面分明，同时主车清晰不背光死黑。
+    lightDirA.set(pa.lightDir[0], pa.lightDir[1], pa.lightDir[2]);
+    lightDirB.set(pb.lightDir[0], pb.lightDir[1], pb.lightDir[2]);
+    offset.copy(lightDirA).lerp(lightDirB, t);
+    if (night > 0.001) offset.lerp(lightDirA.set(22, 24, -46), night);
+    offset.setLength(67);
     light.sunDir.value.copy(offset).normalize();
     right.set(offset.z,0,-offset.x).normalize();
     up.crossVectors(offset,right).normalize();
@@ -299,23 +352,26 @@ export function daylight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, maps
     sun.position.copy(center).add(offset);
     sun.target.updateMatrixWorld();
     shadow.intensity = renderer.shadowMap.autoUpdate ? 1-cover : 0;
-    sun.intensity = (3.15 - 0.44*dusk - 2.46*night) * (1-cover*0.86);
-    ambient.intensity = .69 + .39*dusk + .12*night + cover*(.28+.12*Math.cos(s*Math.PI/5));
+    sun.intensity = (3.18 - 0.16*dusk - 2.38*night) * (1-cover*0.86);
+    ambient.intensity = .82 + .24*dusk + .16*night + cover*(.28+.12*Math.cos(s*Math.PI/5));
     light.sunlight.value.copy(sun.color).multiplyScalar(sun.intensity/Math.PI);
     light.skylight.value.copy(ambient.color).multiplyScalar(ambient.intensity);
     light.ground.value.copy(ambient.groundColor).multiplyScalar(ambient.intensity);
-    const ambientGain = .98 - .33*dusk - .8*night;
-    scene.environmentIntensity = ambientGain * (1-cover*.57);
-    light.update(environments,weather,(.98-.11*dusk+.17*night)/ambientGain);
+    const ambientGain = 1.04 - .16*dusk - .76*night;
+    scene.environmentIntensity = ambientGain * (1-cover*.55);
+    const envDusk = Math.max(dusk, THREE.MathUtils.lerp(pa.duskWarmth, pb.duskWarmth, t) * 0.45 * (1 - night));
+    const envWeather: Weather = { ...weather, dusk: Math.min(1, envDusk) };
+    light.update(environments, envWeather, (1.02 - .05*dusk + .16*night)/ambientGain);
     const speedFactor = THREE.MathUtils.clamp((speedKmh - 120) / 129, 0, 1);
-    const targetFar = Math.min(maxFar, HIGHWAY_FOG_END + speedFactor * (HIGHWAY_FOG_MAX - HIGHWAY_FOG_END));
+    const targetFar = Math.min(maxFar, HIGHWAY_FOG_END + 24 + speedFactor * (HIGHWAY_FOG_MAX - HIGHWAY_FOG_END));
     fog.far = THREE.MathUtils.lerp(fog.far, targetFar, 0.12);
-    fog.near = 53 + speedFactor * 22;
+    fog.near = 74 + speedFactor * 24;
     backdrop.setVisible(!showroom);
-    if (!showroom) backdrop.update(s, fog.color);
+    if (!showroom) backdrop.update(s, fog.color, skyUniforms.sunDir.value, skyUniforms.sunGlow.value);
     if (showroom) setNeutralGrading();
     else applyStageGrading(weather);
-    if (camera) sunFlare.update(camera, light.sunDir.value, dusk, night, cover, showroom);
+    const flareStrength = Math.max(dusk, THREE.MathUtils.lerp(pa.duskWarmth, pb.duskWarmth, t) * 0.52) * (1 - night);
+    if (camera) sunFlare.update(camera, skyUniforms.sunDir.value, flareStrength, night, cover, showroom);
   }
   update(new THREE.Vector3(),0,0);
   return {

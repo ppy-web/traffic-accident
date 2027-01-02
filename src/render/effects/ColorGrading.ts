@@ -16,19 +16,19 @@ interface StageGrade {
   gamma: number;
 }
 
-// S2 四阶段色彩性格：晴天清爽通透、黄昏橙紫逆光、雨夜冷青低饱和、极光深蓝青紫
+// S2 四阶段色彩性格：晴天清透鲜活、黄昏暖金通透不发闷、雨夜冷青、极光深蓝青紫
 const STAGE_GRADES: Record<'day' | 'dusk' | 'night' | 'aurora', StageGrade> = {
   day: {
-    lift: [-0.008, 0.002, 0.014],
-    gain: [1.03, 1.01, 0.98],
-    saturation: 1.05,
-    gamma: 1.0,
+    lift: [-0.004, 0.002, 0.008],
+    gain: [1.03, 1.01, 0.99],
+    saturation: 1.08,
+    gamma: 0.98,
   },
   dusk: {
-    lift: [0.022, -0.006, 0.036],
-    gain: [1.09, 0.99, 0.91],
+    lift: [0.006, 0.003, 0.010],
+    gain: [1.04, 1.01, 0.99],
     saturation: 1.15,
-    gamma: 0.98,
+    gamma: 0.96,
   },
   night: {
     lift: [-0.012, 0.006, 0.022],
