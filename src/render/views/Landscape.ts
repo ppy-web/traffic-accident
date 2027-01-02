@@ -191,7 +191,7 @@ export async function loadLandscape(resolve: (id: string) => string | undefined)
     try {
       const map = await loader.loadAsync(url);
       if (id !== 'asphalt-normal') map.colorSpace = THREE.SRGBColorSpace;
-      if (id === 'asphalt' || id === 'asphalt-normal' || id === 'embankment') {
+      if (id === 'asphalt' || id === 'asphalt-normal') {
         map.wrapS = map.wrapT = THREE.RepeatWrapping;
         // 骨料与混凝土共用的细粒不需要车道线的高各向异性采样。
         map.anisotropy = 2;
