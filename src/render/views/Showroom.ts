@@ -3,7 +3,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import type { Result } from '../../core/model';
 import {
   garageModel, vehicleAssets,
-  type GarageInspection, type GarageLightPreset, type GaragePreview, type RimStyle,
+  type GarageInspection, type GarageLightPreset, type GarageModel, type GaragePanel, type GaragePreview, type RimStyle,
 } from '../../app/Garage';
 import type { QualityTier } from '../../app/UIStore';
 import type { GarageCue } from '../../app/VehicleCare';
@@ -13,8 +13,8 @@ import { GARAGE_LIGHT_PALETTES, studioLights } from './GarageLights';
 import { GarageEnv } from './GarageEnv';
 import { GaragePost } from './GaragePost';
 import { GarageMechanic } from './GarageMechanic';
-import { doorDuration, openDriverDoor, openGaragePanel } from './GarageDoor';
-import { bonnets, jambs } from './GaragePanelDetails';
+import { doorDuration, GaragePanelRig, openDriverDoor } from './GarageDoor';
+import { bonnets, jambs, panelHotspots, passengerDoor, rearJambs, trunks } from './GaragePanelDetails';
 import type { CarView } from './CarView';
 import { rideHeight } from './vehicles/PlayerBody';
 import { SU7_AERO_NODES } from './vehicles/Su7Spoiler';
@@ -89,9 +89,15 @@ export class Showroom {
   private readonly inverse = new THREE.Quaternion();
   private readonly view = new THREE.Quaternion();
   private door?: ReturnType<typeof openDriverDoor>;
-  private panel?: ReturnType<typeof openGaragePanel>;
-  private panelProgress = 0;
-  private panelFrame = 0;
+  private panelRig?: GaragePanelRig;
+  private cabinBlend = 0;
+  private cabinTarget: 'none' | 'cabin' | 'cabin_rear' = 'none';
+  private lastCabinMode: 'cabin' | 'cabin_rear' = 'cabin';
+  private cabinMounted = false;
+  private cabinFrame = 0;
+  private readonly hotspotLayer = document.getElementById('garage-hotspots');
+  private readonly hotspotEls = new Map<string, HTMLButtonElement>();
+  private hotspotVehicle?: GarageModel;
   private readonly camera = new THREE.PerspectiveCamera(30,1,0.1,32);
   private readonly slot = document.getElementById('showroom')!;
   private readonly subject = document.getElementById('result-frame')!;
@@ -149,19 +155,29 @@ export class Showroom {
     this.elevation = this.last ? defaultElevation : garageElevation;
     switch (this.preview?.inspect) {
       case 'cabin': this.angle = -.16; this.elevation = -.25; break;
+      case 'cabin_rear': this.angle = -.45; this.elevation = -.14; break;
       case 'wheels': this.angle = 1.88; this.elevation = .18; break;
       case 'door': this.angle = 1.06; this.elevation = .26; break;
+      case 'door_r': this.angle = -1.06; this.elevation = .26; break;
+      case 'door_rl': this.angle = 1.18; this.elevation = .24; break;
+      case 'door_rr': this.angle = -1.18; this.elevation = .24; break;
       case 'slider': this.angle = -1.89; this.elevation = .23; break;
+      case 'slider_l': this.angle = 1.89; this.elevation = .23; break;
       case 'hood': this.angle = 2.78; this.elevation = .58; break;
+      case 'trunk': this.angle = .32; this.elevation = .34; break;
       case 'bed': this.angle = 1.86; this.elevation = .24; break;
     }
   }
 
+  private isCabinView(view?: GarageInspection): boolean {
+    return view === 'cabin' || view === 'cabin_rear';
+  }
+
   private rotate(yaw:number, pitch=0): void {
     const clamp = THREE.MathUtils.clamp;
-    if (this.preview?.inspect === 'cabin') {
-      this.angle = clamp(this.angle+yaw,-1.37,1.19);
-      this.elevation = clamp(this.elevation+pitch,-.84,.44);
+    if (this.isCabinView(this.preview?.inspect)) {
+      this.angle = clamp(this.angle+yaw,-2.28,2.28);
+      this.elevation = clamp(this.elevation+pitch,-.84,.54);
     } else {
       this.angle += yaw;
       this.elevation = clamp(this.elevation+pitch,.012,1.14);
@@ -169,7 +185,7 @@ export class Showroom {
   }
 
   private zoomBy(delta: number): void {
-    this.zoom = THREE.MathUtils.clamp(this.zoom + delta,.75,this.preview?.inspect === 'cabin' ? 1.95 : 2.35);
+    this.zoom = THREE.MathUtils.clamp(this.zoom + delta,.75,this.isCabinView(this.preview?.inspect) ? 1.95 : 2.35);
   }
 
   private controls(slot: HTMLElement): void {
@@ -198,7 +214,7 @@ export class Showroom {
       slot.style.cursor = '';
       const before = distance();
       if (pointers.size === 1) {
-        const cabin = this.preview?.inspect === 'cabin';
+        const cabin = this.isCabinView(this.preview?.inspect);
         this.rotate((e.clientX-p.x)*(cabin ? .005 : .011),(e.clientY-p.y)*.004);
       }
       p.set(e.clientX,e.clientY);
@@ -228,11 +244,11 @@ export class Showroom {
         if (!e.repeat) this.tickle(0);
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         const yaw = e.key === 'ArrowLeft' ? -.16 : .16;
-        this.rotate(this.preview?.inspect === 'cabin' ? -yaw : yaw);
+        this.rotate(this.isCabinView(this.preview?.inspect) ? -yaw : yaw);
       }
       else if (slot === this.stage && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
         const delta = e.key === 'ArrowUp' ? .12 : -.12;
-        if (this.preview?.inspect === 'cabin') this.rotate(0,delta);
+        if (this.isCabinView(this.preview?.inspect)) this.rotate(0,delta);
         else this.zoomBy(delta);
       }
       else if (slot === this.stage && (e.key === '+' || e.key === '=' || e.key === '-')) this.zoomBy(e.key === '-' ? -.12 : .12);
@@ -242,7 +258,7 @@ export class Showroom {
     });
     slot.addEventListener('garage-camera',e => {
       const [x,y] = (e as CustomEvent<[number,number]>).detail;
-      if (this.preview?.inspect === 'cabin') this.rotate(-x,y);
+      if (this.isCabinView(this.preview?.inspect)) this.rotate(-x,y);
       else {
         this.rotate(x);
         this.zoomBy(y);
@@ -360,19 +376,57 @@ export class Showroom {
     camera.updateProjectionMatrix();
   }
 
+  private frameCabin(car: CarView, aspect: number, mode: 'cabin' | 'cabin_rear', blend: number): void {
+    const camera = this.camera;
+    if (camera.view?.enabled) camera.clearViewOffset();
+    camera.aspect = aspect;
+    camera.near = .028;
+    camera.far = 40;
+    const id = garageModel(car.spec.id);
+    const seat = mode === 'cabin_rear'
+      ? new THREE.Vector3(-.38, 1.38, .44)
+      : (() => {
+        const eye = car.cockpitEye ?? car.spec.cockpitCameraOffset;
+        return new THREE.Vector3(eye.x, eye.y, eye.z).add(this.model!.position);
+      })();
+    const t = smoothstep(blend, 0, 1);
+    if (t >= .999) {
+      camera.position.copy(seat);
+      camera.rotation.set(this.elevation, this.angle, 0, 'YXZ');
+      const fov = 68 + Math.max(0, 1.54 - aspect) * 14;
+      camera.fov = Math.min(97, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(fov * Math.PI / 360) / this.zoom)));
+      camera.updateProjectionMatrix();
+      return;
+    }
+    // 丝滑开门进舱/退舱轨迹：从车门外侧平滑穿过门框落座到驾驶位或二排座。
+    const j = jambs[id];
+    const outside = mode === 'cabin_rear'
+      ? new THREE.Vector3(passengerDoor.x + 1.45, 1.32, .38)
+      : new THREE.Vector3(j.x - 1.35, (j.sill + j.roof) * .56, (j.front + j.rear) * .56);
+    const mid = mode === 'cabin_rear'
+      ? new THREE.Vector3(passengerDoor.x + .25, 1.34, .42)
+      : new THREE.Vector3(j.x - .18, seat.y + .06, seat.z + .16);
+    const p1 = outside.clone().lerp(mid, t);
+    const p2 = mid.clone().lerp(seat, t);
+    camera.position.copy(p1).lerp(p2, t);
+    const lookTarget = mode === 'cabin_rear'
+      ? new THREE.Vector3(0, 1.15, -.75)
+      : new THREE.Vector3(seat.x + .35 * (1 - t), seat.y - .18, seat.z - 1.6);
+    const endQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.elevation, this.angle, 0, 'YXZ'));
+    camera.lookAt(lookTarget);
+    camera.quaternion.slerp(endQuat, smoothstep(t, .45, 1));
+    camera.fov = lerp(42, 68 + Math.max(0, 1.54 - aspect) * 14, t);
+    camera.updateProjectionMatrix();
+  }
+
   private frameDetail(car:CarView, aspect:number, view:GarageInspection): void {
     const camera = this.camera;
     if (camera.view?.enabled) camera.clearViewOffset();
     camera.aspect = aspect;
     camera.near = .028;
     camera.far = 40;
-    if (view === 'cabin') {
-      const eye = car.cockpitEye ?? car.spec.cockpitCameraOffset;
-      camera.position.set(eye.x,eye.y,eye.z).add(this.model!.position);
-      camera.rotation.set(this.elevation,this.angle,0,'YXZ');
-      const fov = 68+Math.max(0,1.54-aspect)*14;
-      camera.fov = Math.min(97,THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(fov*Math.PI/360)/this.zoom)));
-      camera.updateProjectionMatrix();
+    if (view === 'cabin' || view === 'cabin_rear') {
+      this.frameCabin(car, aspect, view, this.cabinBlend);
       return;
     }
     const id = garageModel(car.spec.id);
@@ -387,12 +441,20 @@ export class Showroom {
       const {nose,pivot,height} = bonnets[id];
       focus.set(0,height+.233,(nose+pivot)/2);
       span = 2.37;
-    } else if (view === 'slider') {
-      focus.set(.86,1.015,.75);
+    } else if (view === 'trunk' && id !== 'heavy-truck') {
+      const t = trunks[id];
+      focus.set(0, t.tailgate ? 1.24 : t.pivotY + .12, (t.pivotZ + t.tailZ) * .5);
+      span = t.tailgate ? 3.25 : 2.55;
+    } else if (view === 'slider' || view === 'slider_l') {
+      const sign = view === 'slider' ? 1 : -1;
+      focus.set(sign * .86, 1.015, .75);
       span = 3.23;
-    } else if (view === 'door') {
-      const {front,rear,x,sill,roof} = jambs[id];
-      focus.set(x-.15,(sill+roof)/2,(front+rear)/2);
+    } else if (view === 'door' || view === 'door_r' || view === 'door_rl' || view === 'door_rr') {
+      const isRear = view === 'door_rl' || view === 'door_rr';
+      const isRight = view === 'door_r' || view === 'door_rr';
+      const base = isRear ? (rearJambs[id] ?? jambs[id]) : jambs[id];
+      const sign = isRight ? 1 : -1;
+      focus.set(sign * (Math.abs(base.x) + .15), (base.sill + base.roof) / 2, (base.front + base.rear) / 2);
       span = id === 'heavy-truck' ? 3.3 : 2.75;
     } else if (view === 'bed') {
       focus.set(0,2.81,.12);
@@ -446,30 +508,87 @@ export class Showroom {
   }
 
   private closePanel(): void {
-    this.panel?.close();
-    this.panel = undefined;
-    this.panelProgress = 0;
+    this.panelRig?.dispose();
+    this.panelRig = undefined;
   }
 
-  private inspectPanel(preview:GaragePreview,now:number,still:boolean): void {
+  private desiredPanels(preview: GaragePreview): GaragePanel[] {
+    const out = new Set<GaragePanel>(preview.openPanels ?? []);
     const part = preview.inspect;
-    if (!part || part === 'cabin' || part === 'wheels') {
-      this.closePanel();
-      return;
+    if (part && part !== 'exterior' && part !== 'cabin' && part !== 'cabin_rear' && part !== 'wheels') {
+      out.add(part);
     }
-    if (part !== 'exterior' && this.panel?.kind !== part) {
-      this.closePanel();
-      this.panel = openGaragePanel(this.model!,preview.vehicle,part);
-      this.panelFrame = now;
+    // 开门进舱或退舱过渡时，自动打开对应的车门（主驾门或 V800 侧滑门）。
+    if (this.cabinTarget === 'cabin' && (this.cabinBlend < .98 || preview.vehicle === 'sedan-v1')) {
+      out.add('door');
+    } else if (this.cabinTarget === 'cabin_rear') {
+      out.add('slider');
+    } else if (this.cabinBlend > .02) {
+      out.add(this.lastCabinMode === 'cabin_rear' ? 'slider' : 'door');
     }
-    if (!this.panel) return;
-    const open = part !== 'exterior';
-    const duration = this.panel.kind === 'bed' ? 1280 : this.panel.kind === 'slider' ? 850 : 580;
-    const delta = (now-this.panelFrame)/duration;
-    this.panelFrame = now;
-    this.panelProgress = still ? Number(open) : THREE.MathUtils.clamp(this.panelProgress+(open ? delta : -delta),0,1);
-    if (!open && this.panelProgress === 0) this.closePanel();
-    else this.panel.set(smoothstep(this.panelProgress,0,1));
+    return [...out];
+  }
+
+  private syncPanels(preview: GaragePreview, now: number, still: boolean): void {
+    const desired = this.desiredPanels(preview);
+    if (!desired.length && !this.panelRig?.hasActive) return;
+    this.panelRig ??= new GaragePanelRig(this.model!, preview.vehicle);
+    this.panelRig.sync(desired, now, still);
+    if (!this.panelRig.hasActive) {
+      this.panelRig.dispose();
+      this.panelRig = undefined;
+    }
+  }
+
+  private syncHotspots(preview: GaragePreview | undefined, visible: boolean): void {
+    const layer = this.hotspotLayer;
+    if (!layer) return;
+    const hideAll = !visible || !preview || !this.model || this.isCabinView(preview.inspect) ||
+      this.dialog.classList.contains('photo-mode') || this.dialog.classList.contains('journal-mode');
+    layer.hidden = hideAll;
+    if (hideAll) return;
+
+    if (this.hotspotVehicle !== preview.vehicle) {
+      this.hotspotVehicle = preview.vehicle;
+      this.hotspotEls.clear();
+      layer.replaceChildren();
+      for (const anchor of panelHotspots(preview.vehicle)) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'bay-hotspot';
+        btn.dataset.hotspot = anchor.id;
+        btn.innerHTML = '<span class="bay-hotspot-dot"></span><span class="bay-hotspot-label"></span>';
+        btn.onclick = e => {
+          e.stopPropagation();
+          this.dialog.dispatchEvent(new CustomEvent('garage-hotspot', { detail: anchor.id }));
+        };
+        layer.append(btn);
+        this.hotspotEls.set(anchor.id, btn);
+      }
+    }
+
+    const openSet = new Set<GaragePanel>(preview.openPanels ?? []);
+    const eye = this.camera.position;
+    for (const anchor of panelHotspots(preview.vehicle)) {
+      const btn = this.hotspotEls.get(anchor.id);
+      if (!btn) continue;
+      this.point.set(anchor.pos[0], anchor.pos[1], anchor.pos[2]);
+      const dx = eye.x - this.point.x;
+      const dy = eye.y - this.point.y;
+      const dz = eye.z - this.point.z;
+      const len = Math.hypot(dx, dy, dz) || 1;
+      const facing = (anchor.normal[0] * dx + anchor.normal[1] * dy + anchor.normal[2] * dz) / len;
+      this.point.project(this.camera);
+      const inView = facing > -.16 && this.point.z < 1 && Math.abs(this.point.x) < .94 && Math.abs(this.point.y) < .92;
+      btn.hidden = !inView;
+      if (!inView) continue;
+      const active = anchor.id !== 'cabin' && openSet.has(anchor.id);
+      btn.setAttribute('aria-pressed', String(active));
+      btn.style.left = ((1 + this.point.x) * 50).toFixed(2) + '%';
+      btn.style.top = ((1 - this.point.y) * 50).toFixed(2) + '%';
+      const label = btn.querySelector('.bay-hotspot-label');
+      if (label && btn.dataset.label) label.textContent = btn.dataset.label;
+    }
   }
 
   private removeModel(): void {
@@ -502,6 +621,10 @@ export class Showroom {
     this.lighting = 'studio';
     this.lastRim = undefined;
     this.rimSwapStart = -1000;
+    this.cabinBlend = 0;
+    this.cabinTarget = 'none';
+    this.cabinMounted = false;
+    if (this.hotspotLayer) this.hotspotLayer.hidden = true;
     this.ready = false;
     this.poke.disabled = true;
     this.dialog.style.removeProperty('--bay-opacity');
@@ -614,10 +737,11 @@ export class Showroom {
 
     const now = performance.now();
     const rimAnimating = now - this.rimSwapStart < 440;
-    const panelAnimating = !!this.panel && this.panelProgress > 0 && this.panelProgress < 1;
+    const panelAnimating = !!this.panelRig?.isAnimating;
+    const cabinAnimating = this.cabinBlend > 0 && this.cabinBlend < 1;
     const mechanicAlive = !!this.mechanic?.visible && !(this.reduceMotion.matches || this.dialog.classList.contains('still'));
     const animate = !!(this.motion || this.door || this.preview?.job || rimAnimating || panelAnimating ||
-      mechanicAlive || (this.preview?.special && this.preview.finish === 'police'));
+      cabinAnimating || mechanicAlive || (this.preview?.special && this.preview.finish === 'police'));
 
     const highQuality = this.qualityTier === 'Q2' || this.qualityTier === 'Q3';
     const usePost = highQuality && !this.motion && pixelW > 16 && pixelH > 16;
@@ -646,8 +770,9 @@ export class Showroom {
 
     try {
       if (usePost) {
+        const panelsSig = this.preview?.openPanels?.join(',') ?? '';
         const cacheKey = allowCache && !animate
-          ? `${Math.round(pixelW)}x${Math.round(pixelH)}|${preset}|${this.mountedRevision}|${this.preview?.finish ?? ''}|${this.preview?.lamps ?? ''}|${this.preview?.special ?? ''}|${this.preview?.inspect ?? ''}|${this.preview?.rims ?? ''}|${this.preview?.dof ? 1 : 0}|${this.angle.toFixed(4)}|${this.elevation.toFixed(4)}|${this.zoom.toFixed(4)}|${this.camera.fov.toFixed(2)}`
+          ? `${Math.round(pixelW)}x${Math.round(pixelH)}|${preset}|${this.mountedRevision}|${this.preview?.finish ?? ''}|${this.preview?.lamps ?? ''}|${this.preview?.special ?? ''}|${this.preview?.inspect ?? ''}|${panelsSig}|${this.preview?.rims ?? ''}|${this.preview?.dof ? 1 : 0}|${this.angle.toFixed(4)}|${this.elevation.toFixed(4)}|${this.zoom.toFixed(4)}|${this.camera.fov.toFixed(2)}`
           : null;
         this.post.render(renderer, pixelW, pixelH, cacheKey, {
           bloom: true,
@@ -745,18 +870,37 @@ export class Showroom {
       else if (cover > 0) this.blend.mix(renderer,cover);
       return false;
     }
+    const now = performance.now();
     const requested = !!preview?.departing;
     const inspect = preview?.inspect;
-    const cabin = inspect === 'cabin';
+    const wantCabin: 'none' | 'cabin' | 'cabin_rear' =
+      inspect === 'cabin' ? 'cabin' : inspect === 'cabin_rear' ? 'cabin_rear' : 'none';
     const viewChanged = this.preview?.inspect !== inspect;
-    const remountCabin = (this.preview?.inspect === 'cabin') !== cabin;
     const changed = fromLobby || this.preview?.vehicle !== preview?.vehicle || this.last !== (result ?? undefined);
+    if (changed) {
+      this.cabinTarget = wantCabin;
+      if (wantCabin !== 'none') this.lastCabinMode = wantCabin;
+      this.cabinBlend = wantCabin !== 'none' ? 1 : 0;
+      this.cabinMounted = wantCabin === 'cabin';
+    } else if (wantCabin !== this.cabinTarget) {
+      this.cabinTarget = wantCabin;
+      if (wantCabin !== 'none') this.lastCabinMode = wantCabin;
+      this.cabinFrame = now;
+      if (still) this.cabinBlend = wantCabin !== 'none' ? 1 : 0;
+    } else if (!still && ((wantCabin !== 'none' && this.cabinBlend < 1) || (wantCabin === 'none' && this.cabinBlend > 0))) {
+      const dtCabin = Math.max(0, (now - this.cabinFrame) / (wantCabin !== 'none' ? 780 : 540));
+      this.cabinFrame = now;
+      this.cabinBlend = THREE.MathUtils.clamp(this.cabinBlend + (wantCabin !== 'none' ? dtCabin : -dtCabin), 0, 1);
+    }
+    const wantCabinMount = wantCabin === 'cabin' && (still || this.cabinBlend >= .72);
+    const remountCabin = this.cabinMounted !== wantCabinMount;
     const sameCar = !fromRoad && !fromLobby && this.idle?.vehicle === garageModel(car.spec.id);
     // 车漆、车灯和保养进度仅改材质，不必克隆整车和重新定位相机；按需加载或画质替换完成后原地重挂。
     const modelSwapped = this.mountedRevision !== car.modelRevision;
     if (!this.model || changed || modelSwapped || remountCabin || (!this.aero.length && this.preview?.special !== preview?.special) ||
         (this.preview?.finish === 'police') !== (preview?.finish === 'police')) {
-      this.mount(car,environment,result,cabin);
+      this.cabinMounted = wantCabinMount;
+      this.mount(car,environment,result,wantCabinMount);
       if (changed) {
         this.motion = fromRoad && !still ? {leaving:false,start:performance.now()} : undefined;
         this.stepPending = !sameCar && !preview?.job && !still;
@@ -768,13 +912,13 @@ export class Showroom {
     }
     this.preview = preview;
     if (changed || viewChanged) this.resetCamera();
-    const now = performance.now();
     if (preview?.rims !== this.lastRim) {
       if (this.lastRim && preview?.rims && !changed && !still) this.rimSwapStart = now;
       this.lastRim = preview?.rims;
     }
     const person = preview ?? this.idle!;
     const overlay = preview ? this.dialog : this.review;
+    const hasOpenPanels = !!(preview?.openPanels?.length || this.panelRig?.hasActive);
     // 下车中途点出发时先让脚落稳。操作已锁定，仍可按跳过直接接管。
     const leaving = requested && (fromRoad || still || this.motion?.leaving ||
       now >= this.entrance + doorDuration*1000);
@@ -782,7 +926,7 @@ export class Showroom {
       this.motion = {leaving:true,start:now};
       this.stepPending = false;
       this.cue('depart');
-    } else if (person.job || still || inspect) {
+    } else if (person.job || still || inspect || hasOpenPanels) {
       if (!leaving) this.motion = undefined;
       this.entrance = -3000;
       this.stepPending = false;
@@ -796,29 +940,33 @@ export class Showroom {
     const rimSpin = !still && rimT > 0 && rimT < 1 ? smoothstep(rimT, 0, 1) * Math.PI * 1.4 : 0;
     this.model!.position.set(0, rideHeight(car.spec) + rimLift, distance);
     // 展台克隆只同步尾翼和铰链，不为每次开合重新创建整辆车。
-    for (const {source,copy} of this.aero) {
-      copy.visible = source.visible;
-      copy.position.copy(source.position);
-      copy.quaternion.copy(source.quaternion);
+    if (this.panelRig) this.panelRig.syncAero(this.aero);
+    else {
+      for (const {source,copy} of this.aero) {
+        copy.visible = source.visible;
+        copy.position.copy(source.position);
+        copy.quaternion.copy(source.quaternion);
+      }
     }
     for (const {hub,radius,sign,pitch} of this.wheels) hub.rotation.x = pitch + sign * (distance / radius + rimSpin);
     this.bay!.open(motion?.shutter ?? 0);
     const seated = !!motion?.seated;
+    const hideMechanic = seated || !!inspect || this.cabinBlend > .02 || hasOpenPanels;
     if (this.driver) this.driver.visible = seated;
-    this.mechanic!.visible = !seated && !inspect;
-    this.ready = !person.job && !requested && !inspect && (still || age >= doorDuration);
+    this.mechanic!.visible = !hideMechanic;
+    this.ready = !person.job && !requested && !inspect && !hasOpenPanels && (still || age >= doorDuration);
     const disabled = !this.ready || !preview;
     if (this.poke.disabled !== disabled) this.poke.disabled = disabled;
-    if (!inspect && this.panel) this.closePanel();
-    if (inspect || seated || person.job || still || age >= doorDuration) {
+    if ((requested || person.job) && this.panelRig) this.closePanel();
+    if (inspect || hasOpenPanels || seated || person.job || still || age >= doorDuration || this.cabinBlend > .02) {
       this.door?.close();
       this.door = undefined;
     } else if (car.currentMode === 'glb') {
       this.door ??= openDriverDoor(this.model!,person.vehicle);
       this.door?.update(age);
     }
-    if (inspect && car.currentMode === 'glb') this.inspectPanel(person,now,still);
-    if (!seated && !inspect) this.mechanic!.update(person,car.spec,now,age,still,
+    if (!requested && !person.job && car.currentMode === 'glb') this.syncPanels(person,now,still);
+    if (!hideMechanic) this.mechanic!.update(person,car.spec,now,age,still,
       leaving ? 'Board' : this.door ? 'Exit' : undefined);
     const expand = motion?.expand ?? 0;
     if (motion) overlay.style.setProperty('--bay-opacity', String(1-smoothstep(expand,0,.76)));
@@ -842,6 +990,7 @@ export class Showroom {
       const w = lerp(width,target?.width ?? width,framing);
       const h = lerp(height,target?.height ?? height,framing);
       if (motion) this.trackCar(car,w/h,roadCamera,motion.chase,leaving ? smoothstep(time,0,.57) : 0);
+      else if (this.cabinBlend > .02 && !this.isCabinView(inspect)) this.frameCabin(car, w/h, this.lastCabinMode, this.cabinBlend);
       else if (inspect) this.frameDetail(car,w/h,inspect);
       else this.frame(this.camera,car,w/h,this.zoom);
       if (target && framing) {
@@ -852,6 +1001,7 @@ export class Showroom {
       this.draw(renderer,car,canvas,!!motion && !leaving,width*dpr,height*dpr,true);
       if (motion?.road) this.blend.mix(renderer,motion.road);
       if (result) this.pins(result,car,!!motion);
+      this.syncHotspots(preview, !motion && !result && !person.job && !requested && car.currentMode === 'glb');
     }
     renderer.setClearColor(prev,alpha);
     if (changed && !sameCar && !still && !person.job && !leaving && !inspect) {

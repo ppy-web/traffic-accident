@@ -370,7 +370,48 @@ html[data-input=gamepad] .bay-service kbd { display:inline; }
   color:#e0effa; background:#223948; padding:0 clamp(8px,1.1vw,18px); min-height:38px;
   font:600 14px var(--font-sans); border:1px solid #a6cbd338; white-space:nowrap;
 }
+#garage-views { flex-wrap:wrap; }
 #garage-views button[aria-pressed=true] { background:#214d55; color:#98f7ff; border-color:#76dce6; }
+#garage-open-all[aria-pressed=true] { background:#4a3c19; color:var(--yellow); border-color:var(--yellow); }
+
+/* 3D 车身热区圆点与舱内快捷互动条 */
+#garage-hotspots { position:absolute; inset:0; pointer-events:none; z-index:3; }
+#garage-hotspots[hidden] { display:none; }
+.bay-hotspot {
+  position:absolute; transform:translate(-50%,-50%); pointer-events:auto;
+  display:flex; align-items:center; gap:6px; padding:4px 9px 4px 6px;
+  min-height:28px; border-radius:999px !important;
+  background:#091824cc; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+  border:1px solid #88d8f56e; color:#eef8ff; font:600 12px/1 var(--font-sans);
+  cursor:pointer; white-space:nowrap; box-shadow:0 3px 12px #0006;
+  transition:transform var(--dur-fast),border-color var(--dur-fast),background var(--dur-fast);
+}
+.bay-hotspot[hidden] { display:none; }
+.bay-hotspot:hover { transform:translate(-50%,-50%) scale(1.06); border-color:var(--yellow); }
+.bay-hotspot[aria-pressed=true] { background:#18444fd9; border-color:#76e8d4; color:#a9fff0; }
+.bay-hotspot-dot {
+  width:9px; height:9px; border-radius:50%; background:var(--yellow);
+  box-shadow:0 0 0 3px #ffda5433; flex:none;
+}
+.bay-hotspot[aria-pressed=true] .bay-hotspot-dot { background:#76f7dc; box-shadow:0 0 0 3px #76f7dc44; }
+@media (max-width:620px) {
+  .bay-hotspot { padding:4px; min-height:24px; }
+  .bay-hotspot-label { display:none; }
+}
+#garage-cabin-bar {
+  position:absolute; bottom:4%; left:50%; transform:translateX(-50%); z-index:4;
+  display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:center;
+  max-width:94%; padding:6px 8px; border-radius:var(--radius-md);
+  background:#091824d6; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+  border:1px solid #a9d2ed38;
+}
+#garage-cabin-bar[hidden] { display:none; }
+#garage-cabin-bar button {
+  background:#1f3442; border:1px solid #a6cbd338; color:#eaf6ff;
+  font:600 13px var(--font-sans); padding:0 11px; min-height:34px; cursor:pointer; white-space:nowrap;
+}
+#garage-cabin-bar button[aria-pressed=true] { background:#214d55; color:#98f7ff; border-color:#76dce6; }
+#cabin-exit { background:var(--yellow) !important; color:#11202a !important; border-color:transparent !important; }
 #garage-rims button[aria-pressed=true] { color:var(--yellow); border-color:var(--yellow); background:#414134; }
 #garage-rims button::before {
   content:''; display:inline-block; width:15px; height:15px; vertical-align:-2px;

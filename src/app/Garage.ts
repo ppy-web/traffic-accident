@@ -57,8 +57,8 @@ export type RimStyle = typeof rimStyles[number];
 export type WheelStyles = Partial<Record<GarageModel, RimStyle>>;
 export const garageLights = ['studio', 'dusk', 'neon'] as const;
 export type GarageLightPreset = typeof garageLights[number];
-export type GaragePanel = 'door' | 'hood' | 'slider' | 'bed';
-export type GarageInspection = 'exterior' | 'cabin' | 'wheels' | GaragePanel;
+export type GaragePanel = 'door' | 'door_r' | 'door_rl' | 'door_rr' | 'slider' | 'slider_l' | 'hood' | 'trunk' | 'bed';
+export type GarageInspection = 'exterior' | 'cabin' | 'cabin_rear' | 'wheels' | GaragePanel;
 
 export type VehicleDetail = 'standard' | 'light';
 interface VehicleAssets {
@@ -82,26 +82,26 @@ export const vehicleAssets: Record<GarageModel, VehicleAssets> = {
     models:{standard:'player-sedan', light:'player-sedan-mobile'},
     original:{body:'#f0f0eb'}, finishes:SEDAN_FINISHES, paintParts:['Coachwork'],
     lamps:{...commonLamps, LED:'front', Projector:'front', LED_Red:'tail', Stop_lamp:'tail', Lens_Smoke:'tail'},
-    action:'police', panels:['door','hood'],
+    action:'police', panels:['door','door_r','door_rl','door_rr','hood','trunk'],
   },
   su7: {
     thumbnail:'./assets/garage/su7.webp',
     models:{standard:'player-su7', light:'player-su7-mobile'}, cockpit:'player-su7-cockpit',
     original:{body:SU7_ORIGINAL_SWATCH}, finishes:SU7_FINISHES, paintParts:['Coachwork','Spoiler'],
-    lamps:commonLamps, action:'wing', panels:['door','hood'],
+    lamps:commonLamps, action:'wing', panels:['door','door_r','door_rl','door_rr','hood','trunk'],
   },
   v800: {
     thumbnail:'./assets/garage/v800.webp',
     models:{standard:'player-v800', light:'player-v800-mobile'}, cockpit:'player-v800-cockpit',
     original:{body:V800_ORIGINAL_SWATCH.bottom, accent:V800_ORIGINAL_SWATCH.top},
     finishes:V800_FINISHES, paintParts:['Coachwork','Accent'],
-    lamps:{...commonLamps, TailKoi:'koi'}, lampMap:'v800-koi', panels:['door','hood','slider'],
+    lamps:{...commonLamps, TailKoi:'koi'}, lampMap:'v800-koi', panels:['door','door_r','slider','slider_l','hood','trunk'],
   },
   'heavy-truck': {
     thumbnail:'./assets/garage/heavy-truck.webp',
     models:{standard:'player-howo', light:'player-howo-mobile'}, cockpit:'player-howo-cockpit',
     original:{body:'#f46721'}, finishes:COMMON_FINISHES, paintParts:['Coachwork'], lamps:commonLamps,
-    panels:['door','bed'],
+    panels:['door','door_r','bed'],
   },
 };
 
@@ -135,6 +135,7 @@ export interface GaragePreview {
   job?: import('./VehicleCare').GarageJob;
   departing?: boolean;
   inspect?: GarageInspection;
+  openPanels?: readonly GaragePanel[];
   rims?: RimStyle;
   lighting?: GarageLightPreset;
   dof?: boolean;

@@ -122,13 +122,49 @@ export class GarageScreen {
       if (!preview.inspect) this.views[0]?.focus({preventScroll:true});
     };
     for (const button of this.views) {
-      const view = button.dataset.view as GaragePanel | 'cabin';
+      const view = button.dataset.view as GaragePanel | 'cabin' | 'cabin_rear';
       button.onclick = () => {
         const preview = store.snapshot.garage;
-        if (!preview?.inspect || button.hidden || preview.departing) return;
-        this.update({inspect:preview.inspect === view ? 'exterior' : view});
+        if (!preview || button.hidden || preview.departing) return;
+        this.toggleViewOrPanel(view);
       };
     }
+    element('garage-open-all').onclick = () => {
+      const preview = store.snapshot.garage;
+      if (!preview || preview.departing) return;
+      const all = vehicleAssets[preview.vehicle].panels;
+      const open = new Set(preview.openPanels ?? []);
+      const allOpen = all.every(p => open.has(p));
+      this.commands.garageSound('latch');
+      this.update({
+        openPanels: allOpen ? [] : [...all],
+        inspect: allOpen ? 'exterior' : (preview.inspect === 'cabin' || preview.inspect === 'cabin_rear' ? 'exterior' : preview.inspect),
+      });
+    };
+    this.dialog.addEventListener('garage-hotspot', e => {
+      const target = (e as CustomEvent<GaragePanel | 'cabin'>).detail;
+      const preview = store.snapshot.garage;
+      if (!preview || preview.departing || (preview.job && preview.job.kind !== 'paint')) return;
+      if (preview.job) { this.stop(); this.finish(); }
+      this.toggleViewOrPanel(target);
+    });
+    element('cabin-exit').onclick = () => {
+      const preview = store.snapshot.garage;
+      if (!preview || preview.departing) return;
+      this.commands.garageSound('latch');
+      this.update({ inspect: 'exterior' });
+    };
+    element('cabin-seat').onclick = () => {
+      const preview = store.snapshot.garage;
+      if (!preview || preview.vehicle !== 'v800' || preview.departing) return;
+      this.commands.garageSound('latch');
+      this.update({ inspect: preview.inspect === 'cabin_rear' ? 'cabin' : 'cabin_rear' });
+    };
+    element('cabin-horn').onclick = () => this.commands.garageSound('horn');
+    element('cabin-lamps').onclick = () => element('garage-lamps').click();
+    element('cabin-door').onclick = () => this.togglePanelOnly('door');
+    element('cabin-hood').onclick = () => this.togglePanelOnly('hood');
+    element('cabin-trunk').onclick = () => this.togglePanelOnly('trunk');
     for (const button of this.rims) {
       button.onclick = () => {
         const preview = store.snapshot.garage;
@@ -178,6 +214,36 @@ export class GarageScreen {
     i18n.onChange(() => { if (this.dialog.open) this.render(); });
   }
 
+  private togglePanelOnly(panel: GaragePanel): void {
+    const preview = this.store.snapshot.garage;
+    if (!preview || preview.departing || !vehicleAssets[preview.vehicle].panels.includes(panel)) return;
+    const set = new Set<GaragePanel>(preview.openPanels ?? []);
+    if (set.has(panel)) set.delete(panel);
+    else set.add(panel);
+    this.commands.garageSound('latch');
+    this.update({ openPanels: [...set] });
+  }
+
+  private toggleViewOrPanel(view: GaragePanel | 'cabin' | 'cabin_rear'): void {
+    const preview = this.store.snapshot.garage;
+    if (!preview || preview.departing) return;
+    if (view === 'cabin' || view === 'cabin_rear') {
+      const leaving = preview.inspect === view;
+      this.commands.garageSound('latch');
+      this.update({ inspect: leaving ? (preview.inspect ? 'exterior' : undefined) : view });
+      return;
+    }
+    const set = new Set<GaragePanel>(preview.openPanels ?? []);
+    const opening = !set.has(view);
+    if (opening) set.add(view);
+    else set.delete(view);
+    this.commands.garageSound('latch');
+    this.update({
+      openPanels: [...set],
+      inspect: opening ? view : (preview.inspect === view ? 'exterior' : preview.inspect),
+    });
+  }
+
   private step(delta: number): void {
     const index = ids.indexOf(this.store.snapshot.garage!.vehicle);
     this.select(ids[(index + delta + ids.length) % ids.length]!);
@@ -192,7 +258,7 @@ export class GarageScreen {
       const finish = id === 'police' ? 'police'
         : (saved && isFinishForVehicle(vehicle, saved) ? saved : 'original');
       this.store.patch({garage:{vehicle, finish, lamps:'running', special:false,
-        lighting: s.garage?.lighting ?? 'studio', dof: s.garage?.dof ?? false,
+        lighting: s.garage?.lighting ?? 'studio', dof: s.garage?.dof ?? false, openPanels: [],
         rims:s.wheelStyles?.[vehicle] ?? 'factory', inspect:s.garage?.inspect ? 'exterior' : undefined}});
     }
     this.render();
@@ -211,8 +277,15 @@ export class GarageScreen {
 
   private closeDetail(): boolean {
     if (this.extras.back()) return true;
-    if (!this.store.snapshot.garage?.inspect) return false;
-    this.update({inspect:undefined});
+    const g = this.store.snapshot.garage;
+    if (!g) return false;
+    if (g.inspect === 'cabin' || g.inspect === 'cabin_rear') {
+      this.commands.garageSound('latch');
+      this.update({ inspect: 'exterior' });
+      return true;
+    }
+    if (!g.inspect && !g.openPanels?.length) return false;
+    this.update({ inspect: undefined, openPanels: [] });
     element('garage-inspect').focus({preventScroll:true});
     return true;
   }
@@ -252,7 +325,7 @@ export class GarageScreen {
     const duration = jobFrames[kind] * 1000 / 24;
     const job = { kind, duration, started: performance.now(), from: preview.finish };
     this.commands.garageSound(kind);
-    this.update({ ...change, job, inspect:undefined });
+    this.update({ ...change, job, inspect:undefined, openPanels:[] });
     const label = element('garage-job');
     label.style.setProperty('--duration', duration + 'ms');
     if (!this.dialog.classList.contains('still')) {
@@ -296,7 +369,7 @@ export class GarageScreen {
   }
 
   private render(): void {
-    const {vehicle,finish,lamps,special,job,inspect,rims,lighting = 'studio'} = this.store.snapshot.garage!;
+    const {vehicle,finish,lamps,special,job,inspect,rims,lighting = 'studio',openPanels = []} = this.store.snapshot.garage!;
     const t = (key:string) => this.i18n.t(key);
     const profile = drivingProfile(vehicle,finish);
     const spec = PLAYER_VEHICLES[profile];
@@ -332,14 +405,68 @@ export class GarageScreen {
     element('garage-lamps').setAttribute('aria-pressed',String(lamps !== 'off'));
     const action = element('garage-special');
     const assets = vehicleAssets[vehicle];
+    const inCabin = inspect === 'cabin' || inspect === 'cabin_rear';
+    const openSet = new Set<GaragePanel>(openPanels);
     this.dialog.classList.toggle('inspecting',!!inspect);
-    this.dialog.classList.toggle('in-cabin',inspect === 'cabin');
+    this.dialog.classList.toggle('in-cabin',inCabin);
     element('garage-inspect').setAttribute('aria-expanded',String(!!inspect));
     element('garage-details').hidden = !inspect;
     for (const button of this.views) {
-      const view = button.dataset.view as GaragePanel | 'cabin';
-      button.hidden = view !== 'cabin' && !assets.panels.includes(view);
-      button.setAttribute('aria-pressed',String(view === inspect));
+      const view = button.dataset.view as GaragePanel | 'cabin' | 'cabin_rear';
+      const supported = view === 'cabin' || (view === 'cabin_rear' ? vehicle === 'v800' : assets.panels.includes(view));
+      button.hidden = !supported;
+      if (view === 'hood') button.textContent = t(vehicle === 'su7' ? 'garageFrunk' : 'garageHood');
+      else if (view === 'trunk') button.textContent = t(vehicle === 'v800' ? 'garageTailgate' : 'garageTrunk');
+      const pressed = view === 'cabin' || view === 'cabin_rear' ? inspect === view : openSet.has(view);
+      button.setAttribute('aria-pressed', String(pressed));
+    }
+    const allOpen = assets.panels.every(p => openSet.has(p));
+    const openAllBtn = element('garage-open-all');
+    openAllBtn.textContent = t(allOpen ? 'garageCloseAll' : 'garageOpenAll');
+    openAllBtn.setAttribute('aria-pressed', String(allOpen));
+
+    // 更新 3D 车身热区标签文案。
+    for (const pin of this.dialog.querySelectorAll<HTMLButtonElement>('#garage-hotspots [data-hotspot]')) {
+      const id = pin.dataset.hotspot as GaragePanel | 'cabin';
+      const keyMap: Record<GaragePanel | 'cabin', string> = {
+        cabin: 'garageEnterCabin',
+        door: 'garageDoor',
+        door_r: 'garageDoorRight',
+        door_rl: 'garageDoorRearLeft',
+        door_rr: 'garageDoorRearRight',
+        slider: 'garageSlider',
+        slider_l: 'garageSliderLeft',
+        hood: vehicle === 'su7' ? 'garageFrunk' : 'garageHood',
+        trunk: vehicle === 'v800' ? 'garageTailgate' : 'garageTrunk',
+        bed: 'garageBed',
+      };
+      const text = t(keyMap[id]);
+      pin.dataset.label = text;
+      pin.setAttribute('aria-label', text);
+      const span = pin.querySelector('.bay-hotspot-label');
+      if (span) span.textContent = text;
+    }
+
+    // 进舱内专属交互栏：按喇叭、开关灯、开关门与前后备箱、V800 二排切换。
+    const cabinBar = element('garage-cabin-bar');
+    cabinBar.hidden = !inCabin;
+    if (inCabin) {
+      const seatBtn = element('cabin-seat');
+      seatBtn.hidden = vehicle !== 'v800';
+      seatBtn.textContent = t(inspect === 'cabin_rear' ? 'garageCabinFront' : 'garageCabinRear');
+      element('cabin-lamps').textContent = t(({off:'garageOff',running:'garageRunning',full:'garageFull'})[lamps]);
+      element('cabin-lamps').setAttribute('aria-pressed', String(lamps !== 'off'));
+      const doorBtn = element('cabin-door');
+      doorBtn.textContent = t(openSet.has('door') ? 'garageCloseDoor' : 'garageOpenDoor');
+      doorBtn.setAttribute('aria-pressed', String(openSet.has('door')));
+      const hoodBtn = element('cabin-hood');
+      hoodBtn.hidden = !assets.panels.includes('hood');
+      hoodBtn.textContent = t(vehicle === 'su7' ? 'garageFrunk' : 'garageHood');
+      hoodBtn.setAttribute('aria-pressed', String(openSet.has('hood')));
+      const trunkBtn = element('cabin-trunk');
+      trunkBtn.hidden = !assets.panels.includes('trunk');
+      trunkBtn.textContent = t(vehicle === 'v800' ? 'garageTailgate' : 'garageTrunk');
+      trunkBtn.setAttribute('aria-pressed', String(openSet.has('trunk')));
     }
     for (const button of this.rims) button.setAttribute('aria-pressed',String(button.dataset.rim === rims));
     action.hidden = !assets.action || (assets.action === 'police' && profile !== 'police');

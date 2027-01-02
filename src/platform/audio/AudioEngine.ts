@@ -194,9 +194,55 @@ export class AudioEngine {
     if (!kind || !this.itemSfxEnabled) return;
     this.unlock();
     if (!this.ctx) return;
+    if (kind === 'latch') {
+      this.playGarageLatch(this.ctx);
+      return;
+    }
+    if (kind === 'horn') {
+      this.playGarageHorn(this.ctx);
+      return;
+    }
     this.pendingGarage = typeof kind === 'object' ? {name:'frog', started:kind.hit, poke:kind}
       : {name:`garage-${kind}`, started:performance.now()};
     this.playPendingGarage();
+  }
+
+  private playGarageLatch(ctx: AudioContext): void {
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(165, t);
+    osc.frequency.exponentialRampToValueAtTime(52, t + 0.085);
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(0.24, t + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
+    osc.connect(gain);
+    gain.connect(this.itemBus ?? ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.1);
+  }
+
+  private playGarageHorn(ctx: AudioContext): void {
+    const t = ctx.currentTime;
+    for (const freq of [405, 508]) {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, t);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(1650, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.14, t + 0.02);
+      gain.gain.setValueAtTime(0.13, t + 0.24);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.itemBus ?? ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.35);
+    }
   }
 
   private laugh(ctx: AudioContext, buffer: AudioBuffer, poke: FrogPoke): void {

@@ -151,6 +151,16 @@
             <span id="garage-load-text"></span>
             <button id="garage-retry" type="button" data-i18n="garageRetry" hidden></button>
           </div>
+          <div id="garage-hotspots" hidden></div>
+          <div id="garage-cabin-bar" hidden>
+            <button id="cabin-exit" type="button" data-i18n="garageCabinExit"></button>
+            <button id="cabin-seat" type="button" hidden></button>
+            <button id="cabin-horn" type="button" data-i18n="garageHorn"></button>
+            <button id="cabin-lamps" type="button"></button>
+            <button id="cabin-door" type="button"></button>
+            <button id="cabin-hood" type="button" hidden></button>
+            <button id="cabin-trunk" type="button" hidden></button>
+          </div>
           <div class="bay-zoom">
             <button id="garage-plus">+</button><button id="garage-reset" data-i18n="garageReset"></button><button id="garage-minus">−</button>
           </div>
@@ -177,10 +187,17 @@
           <div id="garage-details" hidden>
             <div id="garage-views" role="group" aria-labelledby="garage-inspect">
               <button type="button" data-view="cabin" data-i18n="garageCabin"></button>
+              <button type="button" data-view="cabin_rear" data-i18n="garageCabinRear"></button>
               <button type="button" data-view="door" data-i18n="garageDoor"></button>
-              <button type="button" data-view="hood" data-i18n="garageHood"></button>
+              <button type="button" data-view="door_r" data-i18n="garageDoorRight"></button>
+              <button type="button" data-view="door_rl" data-i18n="garageDoorRearLeft"></button>
+              <button type="button" data-view="door_rr" data-i18n="garageDoorRearRight"></button>
               <button type="button" data-view="slider" data-i18n="garageSlider"></button>
+              <button type="button" data-view="slider_l" data-i18n="garageSliderLeft"></button>
+              <button type="button" data-view="hood" data-i18n="garageHood"></button>
+              <button type="button" data-view="trunk" data-i18n="garageTrunk"></button>
               <button type="button" data-view="bed" data-i18n="garageBed"></button>
+              <button type="button" id="garage-open-all"></button>
             </div>
             <div id="garage-rims" role="group" aria-labelledby="garage-rim-title">
               <span id="garage-rim-title" data-i18n="garageRims"></span>
