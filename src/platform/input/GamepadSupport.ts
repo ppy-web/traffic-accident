@@ -53,7 +53,12 @@ export interface GamepadSample {
 export interface GamepadConfig {
   stickDeadzone: number;
   steerExponent: number;
+  steerLinearBlend: number;
+  axialAntiDrift: number;
   triggerDeadzone: number;
+  triggerOuterSaturation: number;
+  pedalExponent: number;
+  pedalLinearBlend: number;
   navThreshold: number;
   navInitialDelayMs: number;
   navRepeatIntervalMs: number;
@@ -61,8 +66,13 @@ export interface GamepadConfig {
 
 const DEFAULT_CONFIG: GamepadConfig = {
   stickDeadzone: 0.14,
-  steerExponent: 1.45,
+  steerExponent: 2.15,
+  steerLinearBlend: 0.18,
+  axialAntiDrift: 0.025,
   triggerDeadzone: 0.06,
+  triggerOuterSaturation: 0.96,
+  pedalExponent: 1.65,
+  pedalLinearBlend: 0.35,
   navThreshold: 0.55,
   navInitialDelayMs: 380,
   navRepeatIntervalMs: 130,
@@ -112,10 +122,35 @@ export function applyRadialDeadzone(
   return { x: x * scaled, y: y * scaled };
 }
 
-export function curveSteering(value: number, exponent = DEFAULT_CONFIG.steerExponent): number {
+/**
+ * 渐进式扳机油门/刹车开度曲线：
+ * - 低行程提供更细腻的定速巡航与轻踩点刹控制；
+ * - 顶部保留外死区饱和（默认 0.96），确保略有磨损的实体扳机也能稳定踩满 100%。
+ */
+export function curvePedal(
+  value: number,
+  exponent = DEFAULT_CONFIG.pedalExponent,
+  linearBlend = DEFAULT_CONFIG.pedalLinearBlend,
+  outerSaturation = DEFAULT_CONFIG.triggerOuterSaturation,
+): number {
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  const sat = Math.max(0.1, Math.min(1, outerSaturation));
+  const t = Math.min(1, value / sat);
+  const blend = Math.max(0, Math.min(1, linearBlend));
+  return Math.min(1, blend * t + (1 - blend) * Math.pow(t, exponent));
+}
+
+export function curveSteering(
+  value: number,
+  exponent = DEFAULT_CONFIG.steerExponent,
+  linearBlend = DEFAULT_CONFIG.steerLinearBlend,
+): number {
   if (!Number.isFinite(value) || value === 0) return 0;
   const clamped = Math.max(-1, Math.min(1, value));
-  return Math.sign(clamped) * Math.pow(Math.abs(clamped), exponent);
+  const abs = Math.abs(clamped);
+  const blend = Math.max(0, Math.min(1, linearBlend));
+  const mag = blend * abs + (1 - blend) * Math.pow(abs, exponent);
+  return Math.sign(clamped) * Math.min(1, mag);
 }
 
 function emptyActions(): GamepadEdgeActions {
@@ -203,6 +238,8 @@ export class GamepadDriver {
   private suppressedButtons = new Set<number>();
   private lastDir: NavDirection | null = null;
   private nextRepeatAt = 0;
+  /** 记录非标准手柄已观察到负向休息位的模拟扳机轴（-1..+1 -> 0..1），防止普通摇杆轴误触发油门/刹车。 */
+  private readonly analogTriggerAxes = new Set<number>();
   private readonly connectionListeners = new Set<(connected: boolean, pad: Gamepad | null) => void>();
 
   private readonly onConnected = (e: GamepadEvent): void => {
@@ -289,8 +326,22 @@ export class GamepadDriver {
   private resetTracking(): void {
     this.prevButtons = [];
     this.suppressedButtons.clear();
+    this.analogTriggerAxes.clear();
     this.lastDir = null;
     this.nextRepeatAt = 0;
+  }
+
+  private readTrigger(pad: Gamepad, buttonIndex: number, fallbackAxisIndex: number): number {
+    const btnVal = buttonValue(pad, buttonIndex);
+    if (pad.mapping === 'standard' || btnVal > 0 && btnVal < 1) return btnVal;
+    const rawAxis = pad.axes[fallbackAxisIndex];
+    if (rawAxis !== undefined && Number.isFinite(rawAxis)) {
+      if (rawAxis < -0.5) this.analogTriggerAxes.add(fallbackAxisIndex);
+      if (this.analogTriggerAxes.has(fallbackAxisIndex)) {
+        return Math.max(btnVal, Math.max(0, Math.min(1, (rawAxis + 1) * 0.5)));
+      }
+    }
+    return btnVal;
   }
 
   private selectPad(pad: Gamepad): void {
@@ -364,21 +415,40 @@ export class GamepadDriver {
       if (isPressed(i) && !isSuppressed(i)) anyButtonActivity = true;
     }
 
-    // 摇杆：左摇杆圆形死区，驾驶转向叠加指数曲线，菜单导航使用独立阈值。
+    // 摇杆：左摇杆圆形死区，贴边滚动时附带微弱中心轴向防抖，驾驶转向叠加双段精细曲线。
     const leftStick = applyRadialDeadzone(axisValue(pad, 0), axisValue(pad, 1), this.cfg.stickDeadzone);
     const rightStick = applyRadialDeadzone(axisValue(pad, 2), axisValue(pad, 3), this.cfg.stickDeadzone);
+    const steerAxisX = Math.abs(leftStick.y) > 0.55 && Math.abs(leftStick.x) <= this.cfg.axialAntiDrift
+      ? 0
+      : leftStick.x;
 
     const dpadUp = isPressed(PAD_BUTTON.DPAD_UP) && !isSuppressed(PAD_BUTTON.DPAD_UP);
     const dpadDown = isPressed(PAD_BUTTON.DPAD_DOWN) && !isSuppressed(PAD_BUTTON.DPAD_DOWN);
     const dpadLeft = isPressed(PAD_BUTTON.DPAD_LEFT) && !isSuppressed(PAD_BUTTON.DPAD_LEFT);
     const dpadRight = isPressed(PAD_BUTTON.DPAD_RIGHT) && !isSuppressed(PAD_BUTTON.DPAD_RIGHT);
 
-    const analogSteer = curveSteering(leftStick.x, this.cfg.steerExponent);
+    const analogSteer = curveSteering(steerAxisX, this.cfg.steerExponent, this.cfg.steerLinearBlend);
     const digitalSteer = (dpadRight ? 1 : 0) - (dpadLeft ? 1 : 0);
     const steer = Math.abs(digitalSteer) > Math.abs(analogSteer) ? digitalSteer : analogSteer;
 
-    const throttle = isSuppressed(PAD_BUTTON.RT) ? 0 : applyTriggerDeadzone(buttonValue(pad, PAD_BUTTON.RT), this.cfg.triggerDeadzone);
-    const brake = isSuppressed(PAD_BUTTON.LT) ? 0 : applyTriggerDeadzone(buttonValue(pad, PAD_BUTTON.LT), this.cfg.triggerDeadzone);
+    const rawThrottle = isSuppressed(PAD_BUTTON.RT)
+      ? 0
+      : applyTriggerDeadzone(this.readTrigger(pad, PAD_BUTTON.RT, 5), this.cfg.triggerDeadzone);
+    const rawBrake = isSuppressed(PAD_BUTTON.LT)
+      ? 0
+      : applyTriggerDeadzone(this.readTrigger(pad, PAD_BUTTON.LT, 4), this.cfg.triggerDeadzone);
+    const throttle = curvePedal(
+      rawThrottle,
+      this.cfg.pedalExponent,
+      this.cfg.pedalLinearBlend,
+      this.cfg.triggerOuterSaturation,
+    );
+    const brake = curvePedal(
+      rawBrake,
+      this.cfg.pedalExponent,
+      this.cfg.pedalLinearBlend,
+      this.cfg.triggerOuterSaturation,
+    );
     const boost = isPressed(PAD_BUTTON.A) && !isSuppressed(PAD_BUTTON.A);
     const horn = isPressed(PAD_BUTTON.L3) && !isSuppressed(PAD_BUTTON.L3);
 

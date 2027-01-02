@@ -141,6 +141,7 @@ export interface AppCommands {
   useItem(): void;
   selectItem(slot: number): void;
   setTouchButton(button: 'left' | 'right' | 'throttle' | 'brake' | 'horn', pressed: boolean): void;
+  setTouchSteer(value: number | null): void;
 }
 
 /**

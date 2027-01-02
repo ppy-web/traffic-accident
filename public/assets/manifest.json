@@ -44,7 +44,7 @@
       "group": "critical",
       "critical": true,
       "licenseId": "project-internal",
-      "bytes": 37361
+      "bytes": 37364
     },
     {
       "id": "locale-en",
@@ -53,7 +53,7 @@
       "group": "critical",
       "critical": true,
       "licenseId": "project-internal",
-      "bytes": 36295
+      "bytes": 36280
     },
     {
       "id": "player-sedan",

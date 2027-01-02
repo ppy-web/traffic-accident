@@ -19,6 +19,28 @@ export interface UnifiedInputFrame {
 }
 
 /**
+ * 将触屏转向区的归一化横向偏移 [-1..1] 映射为渐进精细转向值 [-1..1]：
+ * - 中心死区防误抖，便于直行微调回正；
+ * - 内侧区域线性与幂次混合，高速下可做 5%~40% 精细微调；
+ * - 外侧边缘区域（>= fullLockAt）舒适满舵，紧急变道不拖沓。
+ */
+export function computeTouchSteer(
+  offsetNorm: number,
+  deadzone = 0.08,
+  fullLockAt = 0.88,
+  exponent = 1.55,
+): number {
+  if (!Number.isFinite(offsetNorm)) return 0;
+  const clamped = Math.max(-1, Math.min(1, offsetNorm));
+  const abs = Math.abs(clamped);
+  if (abs <= deadzone) return 0;
+  const span = Math.max(0.01, fullLockAt - deadzone);
+  const t = Math.min(1, (abs - deadzone) / span);
+  const mag = 0.36 * t + 0.64 * Math.pow(t, exponent);
+  return Math.sign(clamped) * Math.min(1, mag);
+}
+
+/**
  * 统一输入层（对应 doc/plan.md §4 & doc/architecture.md §5.11）
  * 键盘、移动端触屏与原生手柄同时可用、无需切换模式，支持左手转向同时右手制动/加速。
  */
@@ -27,6 +49,8 @@ export class InputSystem {
   private readonly keysDown = new Set<string>();
   private readonly gamepad = new GamepadDriver();
   private latestNav = emptyNav();
+  private touchAnalogSteer: number | null = null;
+  private touchAnalogTap: { value: number; expiry: number } | null = null;
   private readonly touchState = {
     left: false,
     right: false,
@@ -80,6 +104,8 @@ export class InputSystem {
     this.taps.clear();
     this.pendingActions = { switchView: false, pause: false, slowmo: false, recover: false, siren: false, bgm: false, useItem: false, cycleItem: false };
     this.keysDown.clear();
+    this.touchAnalogSteer = null;
+    this.touchAnalogTap = null;
     this.touchState.left = false;
     this.touchState.right = false;
     this.touchState.throttle = false;
@@ -124,9 +150,32 @@ export class InputSystem {
   }
 
   setTouchButton(button: 'left' | 'right' | 'throttle' | 'brake' | 'horn', pressed: boolean): void {
-    if (pressed && (button === 'left' || button === 'right')) this.taps.delete(button === 'left' ? 'right' : 'left');
+    if (pressed && (button === 'left' || button === 'right')) {
+      this.taps.delete(button === 'left' ? 'right' : 'left');
+      this.touchAnalogSteer = null;
+      this.touchAnalogTap = null;
+    }
     if (pressed) this.taps.set(button, performance.now() + (button === 'horn' ? 95 : 75));
     this.touchState[button] = pressed;
+  }
+
+  /** 设置移动端精细模拟转向输入（-1 左满舵 .. 0 直行 .. +1 右满舵；null 表示抬手释放）。 */
+  setTouchSteer(value: number | null): void {
+    if (value === null || !Number.isFinite(value)) {
+      this.touchAnalogSteer = null;
+      return;
+    }
+    const clamped = Math.max(-1, Math.min(1, value));
+    this.touchState.left = false;
+    this.touchState.right = false;
+    this.taps.delete('left');
+    this.taps.delete('right');
+    this.touchAnalogSteer = clamped;
+    if (Math.abs(clamped) > 0.01) {
+      this.touchAnalogTap = { value: clamped, expiry: performance.now() + 75 };
+    } else {
+      this.touchAnalogTap = null;
+    }
   }
 
   triggerAction(action: keyof EdgeActions): void {
@@ -158,11 +207,21 @@ export class InputSystem {
     const left = keyLeft || this.touchState.left || active('left') ? 1 : 0;
     const right = keyRight || this.touchState.right || active('right') ? 1 : 0;
     const digitalSteer = right - left;
+    const touchSteer = uiActive
+      ? 0
+      : this.touchAnalogSteer !== null
+        ? this.touchAnalogSteer
+        : this.touchAnalogTap && now < this.touchAnalogTap.expiry
+          ? this.touchAnalogTap.value
+          : 0;
+    if (this.touchAnalogTap && now >= this.touchAnalogTap.expiry) {
+      this.touchAnalogTap = null;
+    }
     const horn = !uiActive && (keyHorn || this.touchState.horn || active('horn') || padHorn);
 
     const throttle = Math.max(digitalThrottle, padThrottle);
     const brake = Math.max(digitalBrake, padBrake);
-    const steer = Math.max(-1, Math.min(1, digitalSteer + padSteer));
+    const steer = Math.max(-1, Math.min(1, digitalSteer + touchSteer + padSteer));
 
     for (const [key, expiry] of this.taps) if (now >= expiry) this.taps.delete(key);
     const actions = {

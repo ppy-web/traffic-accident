@@ -28,8 +28,11 @@
   cursor: pointer;
   padding: 0;
   color: #e2edf2;
-  background: #112230e8;
-  border: 1px solid #f0faff55;
+  background: rgba(13, 25, 36, 0.86);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--sheen-top), 0 3px 10px rgba(4, 10, 16, 0.34);
+  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 #item-rack .item-slot {
   position: relative;
@@ -75,9 +78,11 @@
 }
 #item-rack #touch-item:enabled {
   color: #092234;
-  background: #7df7c4;
+  background: linear-gradient(180deg, #86fbd0 0%, #5ce8b3 100%);
+  border-color: rgba(154, 255, 220, 0.72);
+  box-shadow: 0 3px 14px rgba(110, 232, 183, 0.32);
 }
-#item-rack #touch-item:disabled { color: #c2cdd1; cursor: default; }
+#item-rack #touch-item:disabled { color: #8da2ae; cursor: default; opacity: 0.72; }
 #item-rack button:active:enabled { transform: translateY(2px); }
 #mission-badge, #etc-pass {
   grid-column: 1 / -1;
@@ -236,13 +241,16 @@
   display: grid;
   place-items: center;
   border-radius: var(--radius-sm);
+  border: 1px solid rgba(255, 162, 148, 0.52);
   background: rgba(156, 22, 34, 0.88);
   color: #ffe28a;
-  font-size: 18px;
-  font-weight: 900;
   box-shadow: 0 0 18px rgba(255, 56, 72, 0.65);
   pointer-events: none;
   animation: targetEdgePulse 0.8s ease-in-out infinite;
+}
+.target-edge-arrow svg {
+  width: 22px;
+  height: 22px;
 }
 
 .target-edge-arrow.left {

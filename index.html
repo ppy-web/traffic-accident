@@ -8,7 +8,7 @@
     />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.webmanifest" />
-    <meta name="theme-color" content="#0b151e" />
+    <meta name="theme-color" content="#0a131a" />
     <title>高速判官 · Highway Judge</title>
     <style>
       /* 首屏关键样式：在 JS 与主样式表加载完成前即刻生效，彻底消除白屏闪烁与未样式化的错误提示 */
@@ -18,8 +18,8 @@
         width: 100%;
         height: 100%;
         overflow: hidden;
-        background: #0b151e;
-        color: #f4f9fc;
+        background: #0a131a;
+        color: #f8fcff;
         font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
       }
       .hidden, [hidden] { display: none !important; }
@@ -37,10 +37,11 @@
       .loading-card {
         width: min(460px, 92vw);
         padding: 26px 28px;
-        background: rgba(16, 30, 42, 0.92);
-        border: 1px solid rgba(210, 232, 248, 0.22);
+        border-radius: 11px;
+        background: linear-gradient(180deg, rgba(22, 36, 48, 0.96) 0%, rgba(13, 23, 32, 0.98) 100%);
+        border: 1px solid rgba(206, 232, 248, 0.2);
         border-left: 3px solid #f5d94e;
-        box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 18px 48px rgba(0, 0, 0, 0.52);
         display: flex;
         flex-direction: column;
         gap: 12px;
@@ -50,8 +51,8 @@
       .title-bilingual { display: flex; flex-direction: column; gap: 3px; }
       .title-bilingual .zh { font-size: 30px; font-weight: 800; font-style: italic; letter-spacing: 0.08em; }
       .title-bilingual .en { font-size: 13px; font-weight: 700; font-style: italic; letter-spacing: 0.2em; color: #f5d94e; text-transform: uppercase; }
-      .loading-bar-track { height: 6px; background: rgba(246, 251, 255, 0.14); overflow: hidden; }
-      .loading-bar-fill { height: 100%; width: 12%; background: #f5d94e; transition: width 0.2s ease; }
+      .loading-bar-track { height: 6px; border-radius: 999px; background: rgba(246, 251, 255, 0.14); overflow: hidden; }
+      .loading-bar-fill { height: 100%; width: 12%; border-radius: 999px; background: linear-gradient(90deg, #5ce1e6, #f5d94e); transition: width 0.2s ease; }
     </style>
   </head>
   <body>
@@ -64,10 +65,12 @@
       <main id="home" hidden>
         <div class="home-top-left">
           <button id="btn-bgm" class="chamfer-box bgm-pill" type="button" aria-pressed="true">
+            <span data-icon="music"></span>
             <span id="bgm-pill-label" data-i18n="bgmOn"></span>
             <kbd class="pad-chip">X</kbd>
           </button>
           <button id="btn-item-sfx" class="chamfer-box bgm-pill" type="button" aria-pressed="true">
+            <span data-icon="sfx"></span>
             <span id="item-sfx-pill-label" data-i18n="itemSfxOn"></span>
           </button>
         </div>
@@ -103,21 +106,21 @@
           </div>
         </div>
         <nav class="home-nav">
-          <button id="btn-garage" class="chamfer-box" data-i18n="garage"></button>
-          <button class="chamfer-box" data-panel="settings"><span data-i18n="settings"></span><kbd class="pad-chip">Y</kbd></button>
-          <button class="chamfer-box" data-panel="controls" data-i18n="controls"></button>
-          <button class="chamfer-box" data-panel="records" data-i18n="records"></button>
+          <button id="btn-garage" class="chamfer-box"><span data-icon="garage"></span><span data-i18n="garage"></span></button>
+          <button class="chamfer-box" data-panel="settings"><span data-icon="settings"></span><span data-i18n="settings"></span><kbd class="pad-chip">Y</kbd></button>
+          <button class="chamfer-box" data-panel="controls"><span data-icon="keyboard"></span><span data-i18n="controls"></span></button>
+          <button class="chamfer-box" data-panel="records"><span data-icon="trophy"></span><span data-i18n="records"></span></button>
         </nav>
       </main>
 
       <dialog id="garage" aria-labelledby="garage-name">
         <header class="bay-header">
-          <button id="garage-back" class="chamfer-box"><span aria-hidden="true">←</span><span data-i18n="garageBack"></span></button>
+          <button id="garage-back" class="chamfer-box"><span data-icon="back"></span><span data-i18n="garageBack"></span></button>
           <strong data-i18n="garage"></strong>
           <span id="garage-index" class="tnum"></span>
-          <button id="garage-inspect" type="button" data-i18n="garageInspect" aria-controls="garage-details" aria-expanded="false"></button>
-          <button id="garage-journal" type="button" data-i18n="journalTitle" aria-controls="garage-dossier" aria-expanded="false"></button>
-          <button id="garage-photo" type="button" data-i18n="garagePhoto"></button>
+          <button id="garage-inspect" type="button" aria-controls="garage-details" aria-expanded="false"><span data-icon="inspect"></span><span data-i18n="garageInspect"></span></button>
+          <button id="garage-journal" type="button" aria-controls="garage-dossier" aria-expanded="false"><span data-icon="journal"></span><span data-i18n="journalTitle"></span></button>
+          <button id="garage-photo" type="button"><span data-icon="camera"></span><span data-i18n="garagePhoto"></span></button>
         </header>
         <section id="garage-stage" tabindex="0" aria-labelledby="garage-name">
           <div class="bay-spec">
@@ -127,16 +130,17 @@
           </div>
           <div class="bay-service">
             <button id="garage-repair">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4 1 4 4 1 2-2a6 6 0 0 1-7.6 7.4L7 21.3a3 3 0 0 1-4.3-4.2l7-7.3A6 6 0 0 1 17 2Z"/><path d="m5.3 18.7.5-.5"/></svg>
+              <span data-icon="wrench"></span>
               <span><strong data-i18n="garageRepair"></strong><small id="garage-wear"></small></span>
               <kbd>X</kbd>
             </button>
             <button id="garage-wash">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 15.5a6.5 6.5 0 0 1-13 0c0-4.1 4.4-9.4 6.5-13 1.7 3 6.5 8.8 6.5 13Z"/><path d="M7.5 15a3 3 0 0 0 2 3M19 3v6m-3-3h6"/></svg>
+              <span data-icon="droplet"></span>
               <span><strong data-i18n="garageWash"></strong><small id="garage-dirt"></small></span>
               <kbd>Y</kbd>
             </button>
             <button id="garage-scars-btn" type="button" hidden>
+              <span data-icon="scar"></span>
               <span><strong data-i18n="garageScars"></strong><small id="garage-scars-count"></small></span>
             </button>
             <div id="garage-scars-bar" hidden>
@@ -153,27 +157,27 @@
           </div>
           <div id="garage-hotspots" hidden></div>
           <div id="garage-cabin-bar" hidden>
-            <button id="cabin-exit" type="button" data-i18n="garageCabinExit"></button>
+            <button id="cabin-exit" type="button"><span data-icon="back"></span><span data-i18n="garageCabinExit"></span></button>
             <button id="cabin-seat" type="button" hidden></button>
-            <button id="cabin-horn" type="button" data-i18n="garageHorn"></button>
+            <button id="cabin-horn" type="button"><span data-icon="horn"></span><span data-i18n="garageHorn"></span></button>
             <button id="cabin-lamps" type="button"></button>
             <button id="cabin-door" type="button"></button>
             <button id="cabin-hood" type="button" hidden></button>
             <button id="cabin-trunk" type="button" hidden></button>
           </div>
           <div class="bay-zoom">
-            <button id="garage-plus">+</button><button id="garage-reset" data-i18n="garageReset"></button><button id="garage-minus">−</button>
+            <button id="garage-plus" type="button"><span data-icon="plus"></span></button><button id="garage-reset" type="button" data-i18n="garageReset"></button><button id="garage-minus" type="button"><span data-icon="minus"></span></button>
           </div>
           <div class="bay-interact">
             <button id="garage-poke" aria-keyshortcuts="P" disabled>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10a5 5 0 1 1 6-1M10 17V6a1.5 1.5 0 0 1 3 0v6l5.8 1.5a2 2 0 0 1 1.4 2.4l-1.1 4.5A2 2 0 0 1 17 22h-5a3 3 0 0 1-2.3-1L5 16a1.5 1.5 0 0 1 2.1-2.1Z"/></svg>
+              <span data-icon="hand"></span>
               <span data-i18n="garagePoke"></span><kbd>P</kbd>
             </button>
             <span class="bay-help" data-i18n="garageHelp"></span>
             <span class="bay-help bay-pad" data-i18n="padBayHelp"></span>
           </div>
         </section>
-        <button id="garage-skip" class="chamfer-box" data-i18n="padHintSkip" hidden></button>
+        <button id="garage-skip" class="chamfer-box" hidden><span data-icon="skip"></span><span data-i18n="padHintSkip"></span></button>
         <div class="bay-console">
           <div class="bay-trim">
             <div id="garage-paint" role="group"></div>
@@ -200,7 +204,7 @@
               </div>
               <button id="plate-random" type="button" data-i18n="plateRandom"></button>
               <button id="plate-flip" type="button" data-i18n="plateFlip"></button>
-              <button id="plate-done" type="button" data-i18n="plateDone"></button>
+              <button id="plate-done" type="button"><span data-icon="check"></span><span data-i18n="plateDone"></span></button>
             </div>
           </div>
           <div id="garage-details" hidden>
@@ -243,8 +247,8 @@
           <div id="garage-cars" role="group"></div>
           <footer>
             <p id="garage-info"></p>
-            <button id="garage-apply" class="chamfer-box" data-i18n="garageApply"></button>
-            <button id="garage-drive" class="chamfer-box main-action" data-i18n="startDriving"></button>
+            <button id="garage-apply" class="chamfer-box"><span data-icon="check"></span><span data-i18n="garageApply"></span></button>
+            <button id="garage-drive" class="chamfer-box main-action"><span data-icon="play"></span><span data-i18n="startDriving"></span></button>
           </footer>
         </div>
         <section id="garage-dossier" aria-labelledby="journal-car" hidden>
@@ -256,22 +260,22 @@
             <h3 data-i18n="clipTitle"></h3>
             <p id="clip-info" role="status"></p>
             <div>
-              <button id="clip-play" type="button" data-i18n="clipPlay" hidden></button>
+              <button id="clip-play" type="button" hidden><span data-icon="play"></span><span data-i18n="clipPlay"></span></button>
               <button id="clip-delete" type="button" hidden></button>
             </div>
           </div>
           <p id="journal-note"></p>
-          <button id="journal-close" type="button" data-i18n="garageBack"></button>
+          <button id="journal-close" type="button"><span data-icon="back"></span><span data-i18n="garageBack"></span></button>
         </section>
         <div id="photo-tools" hidden>
-          <button id="photo-close" type="button" data-i18n="garageBack"></button>
+          <button id="photo-close" type="button"><span data-icon="back"></span><span data-i18n="garageBack"></span></button>
           <button id="photo-light" type="button"></button>
           <button id="photo-pose" type="button"></button>
           <button id="photo-filter" type="button"></button>
           <button id="photo-shot" type="button"></button>
           <button id="photo-dof" type="button" aria-pressed="false" data-i18n="photoDof"></button>
           <span id="photo-status" role="status" data-i18n="photoTip"></span>
-          <button id="photo-save" type="button" data-i18n="photoSave"></button>
+          <button id="photo-save" type="button"><span data-icon="download"></span><span data-i18n="photoSave"></span></button>
         </div>
       </dialog>
 
@@ -350,10 +354,10 @@
         </div>
         <div id="truck-ram-caption" data-i18n="truckRamCaption" hidden></div>
         <div id="practice-badge" data-i18n="practiceMode" hidden></div>
-        <button id="touch-slowmo" class="hud-btn chamfer slowmo-button" type="button" hidden><span data-i18n="slowmo"></span><kbd class="pad-chip">X</kbd></button>
-        <!-- 底部叠层：车速/车损/里程紧贴触控区上方，竖屏双拇指触控区稳稳贴底 -->
-        <div id="target-offscreen-left" class="target-edge-arrow left" hidden aria-hidden="true">◀</div>
-        <div id="target-offscreen-right" class="target-edge-arrow right" hidden aria-hidden="true">▶</div>
+        <button id="touch-slowmo" class="hud-btn slowmo-button" type="button" hidden><span data-icon="slowmo"></span><span data-i18n="slowmo"></span><kbd class="pad-chip">X</kbd></button>
+        <!-- 底部叠层：车速/遥测/车损/里程紧贴触控区上方，竖屏双拇指触控区稳稳贴底 -->
+        <div id="target-offscreen-left" class="target-edge-arrow left" hidden aria-hidden="true"><span data-icon="chevronLeft"></span></div>
+        <div id="target-offscreen-right" class="target-edge-arrow right" hidden aria-hidden="true"><span data-icon="chevronRight"></span></div>
         <button id="capture-banner" type="button" hidden data-i18n="captureFlash"></button>
         <div class="hud-bottom-stack">
           <footer class="hud-bottom-row">
@@ -377,11 +381,21 @@
                     <path id="load-rear" pathLength="100" d="M128 43 A64 64 0 0 0 76 6" stroke="var(--accent-cyan)"/>
                   </g>
                 </svg>
+                <div class="pedal-meter pedal-meter-brake" aria-hidden="true">
+                  <span id="hud-brake-fill" class="pedal-meter-fill"></span>
+                </div>
+                <div class="pedal-meter pedal-meter-gas" aria-hidden="true">
+                  <span id="hud-gas-fill" class="pedal-meter-fill"></span>
+                </div>
                 <div class="hud-speed-main">
                   <span id="reverse-gear" hidden>R</span>
                   <span id="hud-speed-val" class="hud-speed-val tnum">80</span>
                   <span class="hud-speed-unit" data-i18n="speedUnit">km/h</span>
                 </div>
+              </div>
+              <div class="hud-steer-bar" aria-hidden="true">
+                <span class="hud-steer-center"></span>
+                <span id="hud-steer-fill" class="hud-steer-fill"></span>
               </div>
               <div id="arcade-strip" class="arcade-strip" hidden>
                 <span id="arcade-mult">1.0×</span>
@@ -395,7 +409,7 @@
               <button type="button" class="item-slot" id="item-slot-0"></button>
               <button type="button" class="item-slot" id="item-slot-1"></button>
               <button type="button" class="item-slot" id="item-slot-2"></button>
-              <button type="button" id="touch-item" class="chamfer"><span data-i18n="useItem"></span><kbd class="hud-kbd" data-kbd-action="useItem">F</kbd></button>
+              <button type="button" id="touch-item"><span data-i18n="useItem"></span><kbd class="hud-kbd" data-kbd-action="useItem">F</kbd></button>
             </div>
             <div class="hud-right-cluster">
               <div id="distance-hint" class="tnum" hidden></div>
@@ -430,23 +444,34 @@
             </div>
           </footer>
 
-          <!-- 移动端双拇指多点触控区 -->
+          <!-- 移动端双拇指多点触控区：左手连续精细转向区 + 右手油门刹车踏板 -->
           <div class="touch-controls">
-            <div class="touch-group">
-              <button id="touch-left" class="touch-btn chamfer" type="button">
-                <span data-icon="arrowLeft"></span>
-                <span data-i18n="steerLeft">左转</span>
-              </button>
-              <button id="touch-right" class="touch-btn chamfer" type="button">
-                <span data-icon="arrowRight"></span>
-                <span data-i18n="steerRight">右转</span>
-              </button>
+            <div id="touch-steer-pad" class="touch-group touch-steer-group">
+              <div class="touch-steer-rail" aria-hidden="true">
+                <span class="touch-steer-ticks"><i></i><i></i><i></i></span>
+                <span id="touch-steer-fill" class="touch-steer-fill"></span>
+                <span id="touch-steer-knob-wrap" class="touch-steer-knob-wrap">
+                  <span class="touch-steer-knob"></span>
+                </span>
+              </div>
+              <div class="touch-steer-buttons">
+                <button id="touch-left" class="touch-btn touch-steer-btn" type="button">
+                  <span data-icon="arrowLeft"></span>
+                  <span data-i18n="steerLeft">左转</span>
+                </button>
+                <button id="touch-right" class="touch-btn touch-steer-btn" type="button">
+                  <span data-icon="arrowRight"></span>
+                  <span data-i18n="steerRight">右转</span>
+                </button>
+              </div>
             </div>
-            <div class="touch-group">
-              <button id="touch-brake" class="touch-btn chamfer pedal-brake" type="button">
+            <div class="touch-group touch-pedal-group">
+              <button id="touch-brake" class="touch-btn pedal-brake" type="button">
+                <span data-icon="brakePedal"></span>
                 <span id="brake-label">刹车</span>
               </button>
-              <button id="touch-gas" class="touch-btn chamfer pedal-gas" type="button">
+              <button id="touch-gas" class="touch-btn pedal-gas" type="button">
+                <span data-icon="gasPedal"></span>
                 <span data-i18n="throttleBtn">油门</span>
               </button>
             </div>
@@ -477,11 +502,11 @@
             <kbd class="pad-chip pad-chip-dark">B / Menu</kbd>
           </button>
           <div class="menu-row">
-            <button class="chamfer-box" data-panel="settings" data-i18n="settings"></button>
-            <button class="chamfer-box" data-panel="controls" data-i18n="controls"></button>
+            <button class="chamfer-box" data-panel="settings"><span data-icon="settings"></span><span data-i18n="settings"></span></button>
+            <button class="chamfer-box" data-panel="controls"><span data-icon="keyboard"></span><span data-i18n="controls"></span></button>
           </div>
-          <button id="btn-end" class="chamfer-box"><span id="btn-end-label" data-i18n="endDrive"></span><kbd class="pad-chip">X</kbd></button>
-          <button id="btn-home" class="chamfer-box"><span id="btn-home-label" data-i18n="backHome"></span><kbd class="pad-chip">Y</kbd></button>
+          <button id="btn-end" class="chamfer-box"><span data-icon="flag"></span><span id="btn-end-label" data-i18n="endDrive"></span><kbd class="pad-chip">X</kbd></button>
+          <button id="btn-home" class="chamfer-box"><span data-icon="home"></span><span id="btn-home-label" data-i18n="backHome"></span><kbd class="pad-chip">Y</kbd></button>
           </div>
           <div id="inline-settings"></div>
         </div>
@@ -489,7 +514,7 @@
 
       <section id="highlight" hidden>
         <div class="crash-badge"><span data-icon="warning"></span><span data-i18n="crashTag"></span></div>
-        <button id="btn-skip" class="chamfer-box"><span data-i18n="skipHighlight"></span><kbd class="pad-chip">A / B</kbd></button>
+        <button id="btn-skip" class="chamfer-box"><span data-icon="skip"></span><span data-i18n="skipHighlight"></span><kbd class="pad-chip">A / B</kbd></button>
       </section>
 
       <section id="result-overlay" aria-labelledby="result-title" hidden>
@@ -505,13 +530,11 @@
           </div>
           <div class="result-tools">
             <button id="btn-skip-celebration" class="chamfer-box" hidden>
-              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 4v16l12-8zM17 4h3v16h-3z"/></svg>
+              <span data-icon="skip"></span>
               <span data-i18n="judgeSkip"></span>
             </button>
             <button id="btn-poster" type="button" class="chamfer-box" aria-labelledby="poster-caption">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>
-              </svg>
+              <span data-icon="download"></span>
               <span id="poster-caption" aria-live="polite" data-i18n="posterSave"></span>
             </button>
             <button class="chamfer-box language" data-language aria-labelledby="result-language"><span data-icon="globe"></span><span id="result-language" data-i18n="langSwitch"></span><kbd class="pad-chip">View</kbd></button>
@@ -576,13 +599,13 @@
               <strong id="garage-result-name"></strong>
               <span class="drag-label"><span data-icon="rotate360"></span><span id="drag-caption"></span></span>
             </div>
-            <button id="btn-result-garage" class="chamfer-box"><span data-i18n="garageChange"></span><kbd class="pad-chip">L3</kbd></button>
+            <button id="btn-result-garage" class="chamfer-box"><span data-icon="garage"></span><span data-i18n="garageChange"></span><kbd class="pad-chip">L3</kbd></button>
           </div>
           <div class="result-actions">
-            <button id="btn-timeline" class="chamfer-box"><span data-i18n="padHintTimeline"></span><kbd class="pad-chip">X</kbd></button>
+            <button id="btn-timeline" class="chamfer-box"><span data-icon="timeline"></span><span data-i18n="padHintTimeline"></span><kbd class="pad-chip">X</kbd></button>
             <button id="btn-replay" class="chamfer-box"><span data-icon="replay"></span><span id="replay-label"></span><span class="brief" data-i18n="padHintReplay"></span><kbd class="pad-chip">Y</kbd></button>
-            <button id="btn-result-home" class="chamfer-box"><span data-i18n="backHome"></span><span class="brief" data-i18n="padHintHome"></span><kbd class="pad-chip">B</kbd></button>
-            <button id="btn-restart" class="chamfer-box main-action"><span data-i18n="restartDrive"></span><kbd class="pad-chip pad-chip-dark">Menu</kbd></button>
+            <button id="btn-result-home" class="chamfer-box"><span data-icon="home"></span><span data-i18n="backHome"></span><span class="brief" data-i18n="padHintHome"></span><kbd class="pad-chip">B</kbd></button>
+            <button id="btn-restart" class="chamfer-box main-action"><span data-icon="retry"></span><span data-i18n="restartDrive"></span><kbd class="pad-chip pad-chip-dark">Menu</kbd></button>
           </div>
         </footer>
       </section>
@@ -591,7 +614,7 @@
         <header class="report-header">
           <h2 id="timeline-title" data-i18n="timelineTitle"></h2>
           <button class="chamfer-box language" data-language><span data-icon="globe"></span><span data-i18n="langSwitch"></span><kbd class="pad-chip">View</kbd></button>
-          <button class="chamfer-box" id="btn-close-timeline"><span data-i18n="backResult"></span><kbd class="pad-chip">B</kbd></button>
+          <button class="chamfer-box" id="btn-close-timeline"><span data-icon="back"></span><span data-i18n="backResult"></span><kbd class="pad-chip">B</kbd></button>
         </header>
         <div id="timeline-events"></div>
       </dialog>
@@ -605,8 +628,8 @@
           <div id="practice-comparison"></div>
           <p data-i18n="retryBadge"></p>
           <div class="menu-row">
-            <button class="chamfer-box" id="btn-practice-exit"><span data-i18n="backResult"></span><kbd class="pad-chip">B</kbd></button>
-            <button class="chamfer-box main-action" id="btn-practice-again"><span data-i18n="tryAgain"></span><kbd class="pad-chip pad-chip-dark">Menu</kbd></button>
+            <button class="chamfer-box" id="btn-practice-exit"><span data-icon="back"></span><span data-i18n="backResult"></span><kbd class="pad-chip">B</kbd></button>
+            <button class="chamfer-box main-action" id="btn-practice-again"><span data-icon="retry"></span><span data-i18n="tryAgain"></span><kbd class="pad-chip pad-chip-dark">Menu</kbd></button>
           </div>
         </div>
       </section>
@@ -617,7 +640,7 @@
             <span><span data-i18n="damage"></span> <b id="replay-damage"></b></span></div>
           <div class="replay-actions">
             <button id="clip-save" type="button" aria-live="polite"></button>
-            <button id="btn-replay-exit" class="chamfer-box"><span data-i18n="exitReplay"></span><kbd class="pad-chip">B</kbd></button>
+            <button id="btn-replay-exit" class="chamfer-box"><span data-icon="back"></span><span data-i18n="exitReplay"></span><kbd class="pad-chip">B</kbd></button>
           </div>
         </header>
         <div class="player">
@@ -633,8 +656,8 @@
               <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1">1×</option>
             </select>
             <span id="replay-rate-label" data-i18n="replaySpeed" hidden></span>
-            <button id="btn-replay-view" class="chamfer-box"><span data-i18n="switchView"></span><kbd class="pad-chip">Y</kbd></button>
-            <button class="chamfer-box language" data-language><span data-i18n="langSwitch"></span><kbd class="pad-chip">View</kbd></button>
+            <button id="btn-replay-view" class="chamfer-box"><span data-icon="cockpit"></span><span data-i18n="switchView"></span><kbd class="pad-chip">Y</kbd></button>
+            <button class="chamfer-box language" data-language><span data-icon="globe"></span><span data-i18n="langSwitch"></span><kbd class="pad-chip">View</kbd></button>
           </div>
         </div>
       </section>
@@ -713,7 +736,7 @@
               <div id="records-list"></div>
             </div>
           </section>
-          <button class="chamfer-box main-action" id="btn-close"><span data-i18n="back"></span><kbd class="pad-chip pad-chip-dark">B</kbd></button>
+          <button class="chamfer-box main-action" id="btn-close"><span data-icon="back"></span><span data-i18n="back"></span><kbd class="pad-chip pad-chip-dark">B</kbd></button>
         </div>
       </dialog>
 
@@ -750,8 +773,9 @@
             关键资源加载失败
           </h2>
           <p id="error-body" style="font-size: 13px; line-height: 1.6"></p>
-          <button id="btn-retry-load" class="primary-btn chamfer" type="button" data-i18n="errRetry">
-            重新加载资源
+          <button id="btn-retry-load" class="primary-btn chamfer" type="button">
+            <span data-icon="retry"></span>
+            <span data-i18n="errRetry">重新加载资源</span>
           </button>
         </div>
       </section>

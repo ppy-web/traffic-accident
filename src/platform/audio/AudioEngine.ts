@@ -744,7 +744,14 @@ export class AudioEngine {
     this.pulse(0, 128, 52, 0.28, 0.085, HORN_IMPACT_SEC);
   }
 
-  update(state: SimReadonlyState, warning: boolean, throttle: number, playerSiren = false, playerHorn = false): void {
+  update(
+    state: SimReadonlyState,
+    warning: boolean,
+    throttle: number,
+    playerSiren = false,
+    playerHorn = false,
+    brake?: number,
+  ): void {
     const c = this.ctx;
     if (!c || c.state !== 'running' || state.demo || state.replay) return;
     // 连环相撞时同一帧只突出最重一击，防止多层玻璃和低音叠成一团。
@@ -807,13 +814,15 @@ export class AudioEngine {
     smooth(this.rain!.filter.frequency, (2650 + load * 530) * rate);
     smooth(this.wind!.gain.gain, Math.min(0.19, load * load * 0.08 + highLoad * 0.04));
     smooth(this.wind!.filter.frequency, (300 + 620 * Math.min(1.5, load) + highLoad * 420) * rate);
-    smooth(this.tyre!.gain.gain, Math.min(1.2, load) * (state.pose.braking ? 0.16 : 0.048));
+    const brakeLevel = brake !== undefined ? Math.max(0, Math.min(1, brake)) : (state.pose.braking ? 1 : 0);
+    const hardBraking = state.pose.braking && brakeLevel >= 0.45;
+    smooth(this.tyre!.gain.gain, Math.min(1.2, load) * (state.pose.braking ? 0.048 + 0.112 * brakeLevel : 0.048));
     smooth(this.tyre!.filter.frequency, (620 + Math.min(1.5, load) * 690) * rate);
-    if (state.pose.braking && !this.braking && !state.pose.skidding && speed > 75 && t - this.lastSquealAt > 1.7) {
+    if (hardBraking && !this.braking && !state.pose.skidding && speed > 75 && t - this.lastSquealAt > 1.7) {
       this.lastSquealAt = t;
-      this.cue('squeal', 0.21 + 0.22 * highLoad, { rate: 1.36 - 0.24 * highLoad });
+      this.cue('squeal', (0.21 + 0.22 * highLoad) * (0.65 + 0.35 * brakeLevel), { rate: 1.36 - 0.24 * highLoad });
     }
-    this.braking = state.pose.braking;
+    this.braking = hardBraking;
 
     const s = state.originOffsetZ - state.pose.position.z;
     const { x, y, z, w } = state.pose.rotation;

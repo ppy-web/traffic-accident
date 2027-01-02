@@ -3,7 +3,7 @@ import { Simulation } from '../../src/core/Simulation';
 import { RapierAdapter } from '../../src/core/physics/RapierAdapter';
 import { TrafficSystem } from '../../src/core/traffic/TrafficSystem';
 import { getForwardLaneCenterX, HIGHWAY_SPEC, TOTAL_ROAD_WIDTH } from '../../src/core/world/HighwayConfig';
-import { InputSystem } from '../../src/platform/input/InputSystem';
+import { computeTouchSteer, InputSystem } from '../../src/platform/input/InputSystem';
 
 const h = 1 / 60;
 const center = getForwardLaneCenterX(1);
@@ -150,5 +150,45 @@ describe('M1 车流与输入', () => {
     expect(input.sample().controls).toMatchObject({ throttle: 0, boost: false });
     now.mockRestore();
     vi.unstubAllGlobals();
+  });
+
+  it('移动端精细转向映射支持中心死区、低幅细腻微调、外缘满舵与同时踩踏板', () => {
+    expect(computeTouchSteer(0)).toBe(0);
+    expect(computeTouchSteer(0.06)).toBe(0);
+    expect(computeTouchSteer(-0.07)).toBe(0);
+    expect(computeTouchSteer(Number.NaN)).toBe(0);
+
+    const fine = computeTouchSteer(0.25);
+    const mid = computeTouchSteer(0.5);
+    const hard = computeTouchSteer(0.75);
+    const full = computeTouchSteer(0.92);
+    expect(fine).toBeGreaterThan(0.03);
+    expect(fine).toBeLessThan(0.2);
+    expect(mid).toBeGreaterThan(fine);
+    expect(mid).toBeLessThan(0.55);
+    expect(hard).toBeGreaterThan(mid);
+    expect(full).toBe(1);
+    expect(computeTouchSteer(-0.5)).toBeCloseTo(-mid, 6);
+    expect(computeTouchSteer(-1.2)).toBe(-1);
+
+    const now = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const input = new InputSystem();
+    input.setTouchSteer(-0.28);
+    input.setTouchButton('throttle', true);
+    expect(input.sample().controls).toMatchObject({ throttle: 1, brake: 0, steer: -0.28 });
+
+    // 平滑滑过中心到右转
+    input.setTouchSteer(0);
+    expect(input.sample().controls.steer).toBe(0);
+    input.setTouchSteer(0.42);
+    expect(input.sample().controls.steer).toBeCloseTo(0.42, 5);
+
+    // 抬手释放回正，短促轻触至少保留一帧
+    input.setTouchSteer(null);
+    now.mockReturnValue(40);
+    expect(input.sample().controls.steer).toBeCloseTo(0.42, 5);
+    now.mockReturnValue(120);
+    expect(input.sample().controls.steer).toBe(0);
+    now.mockRestore();
   });
 });

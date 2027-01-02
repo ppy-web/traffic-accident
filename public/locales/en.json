@@ -415,7 +415,7 @@
   "keySlowmo": "Manual slow motion",
   "keyCam": "Chase / Cockpit",
   "keyPause": "Pause & Settings",
-  "mobileTip": "Steer and use a pedal together. Hold the brake at a stop to reverse. Tap the gas to drive forward.",
+  "mobileTip": "Slide the steering pad for fine control with pedals. Hold brake stopped to reverse.",
   "controlsGamepad": "Gamepad",
   "keyBgm": "Toggle music",
   "gamepadConnected": "Gamepad connected · {name}",

@@ -250,6 +250,9 @@ async function bootstrap(): Promise<void> {
     setTouchButton: (button, pressed) => {
       input.setTouchButton(button, pressed);
     },
+    setTouchSteer: (value) => {
+      input.setTouchSteer(value);
+    },
   };
 
   const hud = new GameHud(uiStore, i18n, commands);
@@ -611,6 +614,7 @@ async function bootstrap(): Promise<void> {
       onGarageCue: commands.garageSound,
       // 手柄在部分浏览器不一定被视为音频手势，因此不提前移除指针/键盘解锁监听。
       onGamepadActivity: unlockFromPad,
+      onControlsSample: (steer, throttle, brake, boost) => hud.updateLiveControls(steer, throttle, brake, boost),
     };
 
     viewer.add(new InputComponent(ctx));

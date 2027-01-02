@@ -24,8 +24,15 @@
   position: relative; min-width: 0; pointer-events: none;
 }
 #result-overlay button { pointer-events: auto; white-space: nowrap; backdrop-filter: none; }
-#result-overlay button:not(.main-action) { background-color: #111c26ce; }
-#result-overlay button:not(.main-action):hover { background-color: #304758; }
+#result-overlay button:not(.main-action) {
+  background-color: rgba(17, 30, 41, 0.84);
+  border: 1px solid var(--border-control);
+  box-shadow: var(--sheen-top), var(--shadow-btn);
+}
+#result-overlay button:not(.main-action):hover {
+  background-color: var(--btn-bg-hover);
+  border-color: var(--border-hover);
+}
 .result-header, .result-footer, .result-tools, .result-actions, .result-car, .drag-label {
   display: flex; align-items: center; gap: 10px;
 }
@@ -84,8 +91,13 @@
 /* 面板本身不参与场景取景；收起键始终可见，只有战绩正文滚动。 */
 #result-panel:has([aria-expanded=true]) {
   --inset: clamp(14px,1.4vw,24px);
-  pointer-events: auto; align-items: stretch; gap: 0; background: #09131cf5;
-  clip-path: polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px);
+  pointer-events: auto; align-items: stretch; gap: 0;
+  background: rgba(10, 20, 29, 0.95);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-md);
+  box-shadow: var(--sheen-top), var(--shadow-card);
+  overflow: hidden;
+  clip-path: none;
 }
 #result-sheet[tabindex="0"] {
   overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y;
@@ -93,7 +105,7 @@
 }
 #result-sheet:focus-visible { outline: 2px solid var(--accent-yellow); outline-offset: -3px; }
 #result-panel #btn-result-details[aria-expanded=true] {
-  background: #213442; clip-path: none; min-height: 46px;
+  background: rgba(30, 49, 63, 0.94); clip-path: none; border-radius: 0; border-width: 1px 0 0 0; min-height: 46px;
 }
 #result-panel #btn-result-details[aria-expanded=true]::after { display: none; }
 #result-panel #btn-result-details[aria-expanded=true]:hover { background: #374e5e; }
@@ -206,7 +218,7 @@ html.has-gamepad #result-overlay { padding-bottom: max(50px,calc(env(safe-area-i
   #result-title { font-size: 21px; }
   #result-reason { margin-top: 3px; }
   .drag-label { font-size: 12px; }
-  .result-footer #btn-replay [data-icon] { display: none; }
+  .result-footer .result-actions [data-icon] { display: none; }
 }
 @media (orientation: portrait) {
   #result-overlay {
@@ -245,9 +257,10 @@ html.has-gamepad #result-overlay { padding-bottom: max(50px,calc(env(safe-area-i
 @media (max-width: 680px) {
   #result-overlay { --label: 12px; }
   #result-overlay .result-tools button { min-width: 44px; padding: 0 8px; }
-  .result-tools #result-language, #btn-poster:not(.poster-status) #poster-caption, #btn-skip-celebration span {
+  .result-tools #result-language, #btn-poster:not(.poster-status) #poster-caption, #btn-skip-celebration [data-i18n] {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
   }
+  #btn-result-garage [data-icon] { display: none; }
   .result-tools #btn-poster:disabled { color: var(--accent-yellow); }
   #btn-poster.poster-status svg { display: none; }
   #btn-poster.poster-status #poster-caption { font-size: 12px; }

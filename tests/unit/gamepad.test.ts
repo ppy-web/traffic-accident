@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DriveControls } from '../../src/core/physics/DriveControls';
+import { PLAYER_VEHICLES } from '../../src/core/PlayerVehicles';
 import type { SimReadonlyState } from '../../src/core/Simulation';
 import {
   applyRadialDeadzone,
   applyTriggerDeadzone,
+  curvePedal,
   curveSteering,
   GamepadDriver,
   PAD_BUTTON,
@@ -129,13 +132,61 @@ describe('原生手柄信号处理', () => {
     expect(applyTriggerDeadzone(Number.NaN)).toBe(0);
   });
 
-  it('左摇杆圆形死区与转向曲线过滤对角漂移并可打满方向', () => {
+  it('左摇杆圆形死区与双段精细转向曲线提供更细中心微调且可打满方向', () => {
     expect(applyRadialDeadzone(0.09, 0.09)).toEqual({ x: 0, y: 0 });
     const mid = applyRadialDeadzone(0.57, 0);
     expect(mid.x).toBeCloseTo(0.5, 3);
     expect(curveSteering(mid.x)).toBeLessThan(mid.x);
+    expect(curveSteering(0.2)).toBeGreaterThan(0.02);
+    expect(curveSteering(0.2)).toBeLessThan(0.08);
+    expect(curveSteering(0.6)).toBeGreaterThan(curveSteering(0.3));
     expect(curveSteering(-1)).toBe(-1);
     expect(curveSteering(1)).toBe(1);
+  });
+
+  it('推杆贴边滚动微调时过滤微小横向漂移，非标准手柄支持扳机模拟轴回退', () => {
+    // 上推左摇杆时极微小的 X 偏移不会造成直行跑偏
+    let pad = makePad({ axes: [0.02, -0.95, 0, 0] });
+    const driver = new GamepadDriver({}, () => [pad]);
+    expect(driver.sample(0).controls.steer).toBe(0);
+
+    // 明显向右上滚杆时平滑输出小幅右转
+    pad = makePad({ axes: [0.28, -0.92, 0, 0] });
+    const rim = driver.sample(16).controls.steer;
+    expect(rim).toBeGreaterThan(0.05);
+    expect(rim).toBeLessThan(0.25);
+
+    // 非标准手柄在观察到负休息位后，可将 axes[4]/axes[5] 解析为渐进 LT/RT 开度
+    let dpad = makePad({ mapping: '', axes: [0, 0, 0, 0, -1, -1], buttons: {} });
+    const nonStd = new GamepadDriver({}, () => [dpad]);
+    expect(nonStd.sample(0).controls).toMatchObject({ throttle: 0, brake: 0 });
+    dpad = makePad({ mapping: '', axes: [0, 0, 0, 0, -0.2, 0.4], buttons: {} });
+    const analog = nonStd.sample(16).controls;
+    expect(analog.brake).toBeGreaterThan(0.2);
+    expect(analog.brake).toBeLessThan(0.38);
+    expect(analog.throttle).toBeGreaterThan(0.5);
+    expect(analog.throttle).toBeLessThan(0.68);
+  });
+
+  it('油门/刹车渐进曲线与轻踩点刹过渡提升手柄踏板开度精度', () => {
+    expect(curvePedal(0)).toBe(0);
+    expect(curvePedal(0.15)).toBeGreaterThan(0.05);
+    expect(curvePedal(0.15)).toBeLessThan(0.12);
+    expect(curvePedal(0.5)).toBeLessThan(0.5);
+    expect(curvePedal(0.96)).toBe(1);
+    expect(curvePedal(1)).toBe(1);
+
+    // V800 轻踩模拟点刹（20% 开度）不断刹，深踩重刹（65% 开度）按规则触发断刹
+    const controls = new DriveControls();
+    const spec = PLAYER_VEHICLES.v800;
+    for (let i = 0; i < 60; i++) controls.step({ throttle: 0, brake: 0.2, steer: 0 }, 130 / 3.6, spec, 1 / 60);
+    expect(controls.brakeFailed).toBe(false);
+    // 轻带刹车并踩油门时保留平滑驱动力过渡
+    const trail = controls.step({ throttle: 0.8, brake: 0.15, steer: 0 }, 100 / 3.6, spec, 1 / 60);
+    expect(trail.drive).toBeGreaterThan(0.4);
+    expect(trail.brake).toBeCloseTo(0.15, 5);
+    for (let i = 0; i < 36; i++) controls.step({ throttle: 0, brake: 0.65, steer: 0 }, 130 / 3.6, spec, 1 / 60);
+    expect(controls.brakeFailed).toBe(true);
   });
 });
 
@@ -184,7 +235,7 @@ describe('GamepadDriver 多手柄与防穿透', () => {
     ];
     const second = driver.sample(16);
     expect(second.id).toContain('8BitDo');
-    expect(second.controls.throttle).toBeGreaterThan(0.75);
+    expect(second.controls.throttle).toBeGreaterThan(0.68);
   });
 
   it('正确映射模拟油门刹车、转向、加速与单帧动作边沿', () => {
@@ -210,8 +261,9 @@ describe('GamepadDriver 多手柄与防穿透', () => {
     const driver = new GamepadDriver({}, () => pads);
 
     const frame1 = driver.sample(0);
-    expect(frame1.controls.throttle).toBeCloseTo(0.5, 3);
-    expect(frame1.controls.brake).toBeGreaterThan(0.18);
+    expect(frame1.controls.throttle).toBeCloseTo(curvePedal(0.5), 3);
+    expect(frame1.controls.brake).toBeGreaterThan(0.1);
+    expect(frame1.controls.brake).toBeLessThan(0.2);
     expect(frame1.controls.steer).toBeLessThan(0);
     expect(frame1.controls.boost).toBe(true);
     expect(frame1.horn).toBe(true);
@@ -282,7 +334,7 @@ describe('GamepadDriver 多手柄与防穿透', () => {
     pads = [makePad({})];
     driver.sample(32);
     pads = [makePad({ buttons: { [PAD_BUTTON.LT]: { value: 0.25 } } })];
-    expect(driver.sample(48).controls.brake).toBeGreaterThan(0.15);
+    expect(driver.sample(48).controls.brake).toBeGreaterThan(0.1);
   });
 
   it('方向导航支持首按立即响应与长按连发节流', () => {
@@ -394,5 +446,14 @@ describe('空间导航与震动反馈', () => {
     // 暂停时调用 reset 停振
     haptics.update(pad, blown, false, false, 48);
     expect(reset).toHaveBeenCalled();
+
+    // 高速重刹触发轻度 ABS 脉冲反馈
+    playEffect.mockClear();
+    const cleanFast = makeSimState({
+      pose: { ...base.pose, speedKmh: 145 },
+    });
+    haptics.reset(cleanFast);
+    haptics.update(pad, cleanFast, true, false, 300, { throttle: 0, brake: 0.88, boost: false });
+    expect(playEffect).toHaveBeenCalledTimes(1);
   });
 });

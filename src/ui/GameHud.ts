@@ -11,6 +11,7 @@ import { choiceKeys, speedFacts } from './VehicleChoice';
 import { vehicleAssetUrl } from '../platform/assets/AssetPipeline';
 import { drivingProfile, garageModel, vehicleAssets, type GarageModel } from '../app/Garage';
 import { iconMarkup } from './icons';
+import { computeTouchSteer } from '../platform/input/InputSystem';
 
 import type { GamepadScreenKey } from '../platform/input/GamepadUiNavigator';
 import { element, ReviewScreens, segments } from './ReviewScreens';
@@ -63,6 +64,19 @@ export class GameHud {
   private readonly reverseGear = element('reverse-gear');
   private readonly brakeLabel = element('brake-label');
   private readonly touchBrake = element('touch-brake');
+  private readonly touchSteerPad = element('touch-steer-pad');
+  private readonly touchLeft = element('touch-left');
+  private readonly touchRight = element('touch-right');
+  private readonly touchSteerFill = document.getElementById('touch-steer-fill');
+  private readonly touchSteerKnobWrap = document.getElementById('touch-steer-knob-wrap');
+  private readonly hudSteerFill = document.getElementById('hud-steer-fill');
+  private readonly hudGasFill = document.getElementById('hud-gas-fill');
+  private readonly hudBrakeFill = document.getElementById('hud-brake-fill');
+  private liveSteer = 0;
+  private liveThrottle = 0;
+  private liveBrake = 0;
+  private liveBoost = false;
+  private steerPointerId: number | null = null;
   private readonly hazardWarning = element('hazard-warning');
   private readonly hazardWarningSecondary = element('hazard-warning-secondary');
   private readonly arcadeToast = element('arcade-toast');
@@ -777,7 +791,64 @@ export class GameHud {
   }
 
 
+  /** 以零回流 GPU transform 实时刷新 HUD 油门/刹车/转向开度与移动端转向导轨。 */
+  updateLiveControls(steer: number, throttle: number, brake: number, boost: boolean): void {
+    const q = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
+    const s = q(steer, -1, 1);
+    const t = q(throttle, 0, 1);
+    const b = q(brake, 0, 1);
+    const steerChanged = Math.abs(s - this.liveSteer) >= 0.012 || ((s === 0 || Math.abs(s) === 1) && s !== this.liveSteer);
+    const throttleChanged = Math.abs(t - this.liveThrottle) >= 0.012 || ((t === 0 || t === 1) && t !== this.liveThrottle);
+    const brakeChanged = Math.abs(b - this.liveBrake) >= 0.012 || ((b === 0 || b === 1) && b !== this.liveBrake);
+    const boostChanged = boost !== this.liveBoost;
+
+    if (steerChanged) {
+      this.liveSteer = s;
+      if (this.hudSteerFill) {
+        this.hudSteerFill.style.transform = `scaleX(${s.toFixed(3)})`;
+      }
+      if (this.steerPointerId === null) {
+        this.renderTouchSteerVisual(s, false);
+      }
+    }
+    if (throttleChanged || boostChanged) {
+      this.liveThrottle = t;
+      this.liveBoost = boost;
+      if (this.hudGasFill) {
+        this.hudGasFill.style.transform = `scaleY(${t.toFixed(3)})`;
+        this.hudGasFill.classList.toggle('is-boost', boost && t > 0.05);
+      }
+    }
+    if (brakeChanged) {
+      this.liveBrake = b;
+      if (this.hudBrakeFill) {
+        this.hudBrakeFill.style.transform = `scaleY(${b.toFixed(3)})`;
+      }
+    }
+  }
+
+  private renderTouchSteerVisual(steer: number, active: boolean): void {
+    this.touchSteerPad.classList.toggle('is-active', active);
+    if (this.touchSteerFill) {
+      this.touchSteerFill.style.transform = `scaleX(${steer.toFixed(3)})`;
+    }
+    if (this.touchSteerKnobWrap) {
+      this.touchSteerKnobWrap.style.transform = `translateX(${(steer * 48).toFixed(2)}%)`;
+    }
+    const leftAmt = steer < -0.02 ? Math.min(1, -steer) : 0;
+    const rightAmt = steer > 0.02 ? Math.min(1, steer) : 0;
+    this.touchLeft.style.setProperty('--steer-amt', leftAmt.toFixed(3));
+    this.touchRight.style.setProperty('--steer-amt', rightAmt.toFixed(3));
+    this.touchLeft.classList.toggle('is-pressed', active && leftAmt > 0);
+    this.touchRight.classList.toggle('is-pressed', active && rightAmt > 0);
+  }
+
   private resetPointers(): void {
+    if (this.steerPointerId !== null) {
+      this.steerPointerId = null;
+      this.commands.setTouchSteer(null);
+      this.renderTouchSteerVisual(0, false);
+    }
     for (const {button, key} of this.pointers.values()) {
       button.classList.remove('is-pressed');
       this.commands.setTouchButton(key,false);
@@ -786,9 +857,47 @@ export class GameHud {
   }
 
   private bindTouchPedals(): void {
-    const map: Array<{ id: string; key: 'left' | 'right' | 'throttle' | 'brake' | 'horn' }> = [
-      { id: '#touch-left', key: 'left' },
-      { id: '#touch-right', key: 'right' },
+    // 1. 左手连续精细模拟转向区：按住左右按键或横向平滑拖动，按距中心比例输出 [-1..1] 转向开度。
+    const steerPad = this.touchSteerPad;
+    const sampleSteer = (clientX: number): number => {
+      const leftRect = this.touchLeft.getBoundingClientRect();
+      const rightRect = this.touchRight.getBoundingClientRect();
+      const minX = leftRect.left;
+      const maxX = rightRect.right;
+      const span = maxX - minX;
+      if (span <= 2) return 0;
+      const centerX = (minX + maxX) * 0.5;
+      const norm = (clientX - centerX) / (span * 0.5);
+      return computeTouchSteer(norm);
+    };
+    const applySteerAt = (clientX: number) => {
+      const value = sampleSteer(clientX);
+      this.commands.setTouchSteer(value);
+      this.renderTouchSteerVisual(value, true);
+    };
+    const releaseSteer = (e: PointerEvent) => {
+      if (this.steerPointerId !== e.pointerId) return;
+      this.steerPointerId = null;
+      this.commands.setTouchSteer(null);
+      this.renderTouchSteerVisual(0, false);
+    };
+    steerPad.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+    steerPad.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      this.steerPointerId = e.pointerId;
+      try { steerPad.setPointerCapture(e.pointerId); } catch { /* synthetic event fallback */ }
+      applySteerAt(e.clientX);
+    });
+    steerPad.addEventListener('pointermove', e => {
+      if (this.steerPointerId !== e.pointerId) return;
+      applySteerAt(e.clientX);
+    });
+    steerPad.addEventListener('pointerup', releaseSteer);
+    steerPad.addEventListener('pointercancel', releaseSteer);
+    steerPad.addEventListener('lostpointercapture', releaseSteer);
+
+    // 2. 右手油门/刹车踏板与喇叭：独立多点触控指针跟踪，互不干扰。
+    const map: Array<{ id: string; key: 'throttle' | 'brake' | 'horn' }> = [
       { id: '#touch-brake', key: 'brake' },
       { id: '#touch-gas', key: 'throttle' },
       { id: '#btn-horn', key: 'horn' },
@@ -815,17 +924,8 @@ export class GameHud {
       btn.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
       btn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
-        btn.setPointerCapture(e.pointerId);
-        press(e,control);
-      });
-      // 捕获原指针，在两枚方向键之间滑动时保留另一根手指的踏板输入。
-      btn.addEventListener('pointermove', e => {
-        const held = this.pointers.get(e.pointerId);
-        if (!held || (held.key !== 'left' && held.key !== 'right')) return;
-        const other = controls.find(c => c.key === (held.key === 'left' ? 'right' : 'left'))!;
-        if (!other.button.contains(document.elementFromPoint(e.clientX,e.clientY))) return;
-        release(e);
-        press(e,other);
+        try { btn.setPointerCapture(e.pointerId); } catch { /* synthetic event fallback */ }
+        press(e, control);
       });
       btn.addEventListener('pointerup', release);
       btn.addEventListener('pointercancel', release);

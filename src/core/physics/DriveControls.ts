@@ -3,6 +3,8 @@ import type { ControlInput, RoadHazardKind, VehicleSpec } from '../types';
 export const REVERSE_LIMIT_MS = 32 / 3.6;
 export const FRAGILE_BRAKE_MIN_KMH = 100;
 export const FRAGILE_BRAKE_HOLD_SEC = 0.5;
+/** 触发 V800 脆弱刹车计时的最小制动开度：轻踩点刹/带刹微调可避免误断，重刹稳定触发。 */
+export const FRAGILE_BRAKE_PEDAL_THRESHOLD = 0.3;
 
 export type SlipperyKind = Exclude<RoadHazardKind, 'nails'>;
 
@@ -140,7 +142,7 @@ export class DriveControls {
     const throttle = Math.max(0, Math.min(1, input.throttle));
     const pedal = Math.max(0, Math.min(1, input.brake));
     if (spec.fragileBrakes && !s.brakeFailed && !s.brakeReinforced) {
-      if (pedal > 0.05) {
+      if (pedal > FRAGILE_BRAKE_PEDAL_THRESHOLD) {
         if (!s.brakePressActive) {
           s.brakePressActive = true;
           // 按踩下瞬间的车速判定，避免 105~120 km/h 重刹途中减速到 100 以下导致无法触发。
@@ -162,8 +164,8 @@ export class DriveControls {
       s.brakePressTime = 0;
     }
 
-    // 刹停后继续踩住需稍等，避免急刹时误倒车。停车后重新踩下会更快切换。
-    const wantReverse = !s.brakeFailed && pedal > 0.5 && throttle < 0.05;
+    // 刹停后继续踩住需稍等，避免急刹时误倒车；已挂入倒挡时允许轻踩踏板精细控制倒车速度。
+    const wantReverse = !s.brakeFailed && throttle < 0.05 && pedal > (s.reversing ? 0.08 : 0.5);
     if (!wantReverse) s.reverseDelay = 0.3;
     else if (speedMs > 0.25) s.reverseDelay = 1.5;
     else s.reverseDelay = Math.max(0, s.reverseDelay - dt);
@@ -175,7 +177,9 @@ export class DriveControls {
     const brakingFromReverse = s.reversing && throttle > 0.05 && speedMs < -0.25;
     const reversePower = s.reversing && wantReverse;
     const brake = s.brakeFailed || reversePower ? 0 : Math.max(pedal, brakingFromReverse ? throttle : 0);
-    const drive = reversePower ? -pedal : brake > 0.05 ? 0 : throttle;
+    // 轻踩点刹时平滑过渡驱动力，允许手柄带刹微调；深踩制动时完全切断油门。
+    const brakeCutoff = brake <= 0.05 ? 1 : Math.max(0, 1 - (brake - 0.05) / 0.35);
+    const drive = reversePower ? -pedal : throttle * brakeCutoff;
 
     // 对转向架施加左右交替的角度扰动，减速后立即撤销外部输入，方向盘自然回正。
     let sway = 0;

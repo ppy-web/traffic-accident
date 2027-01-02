@@ -1,6 +1,6 @@
 /* ==========================================================================
-   高速判官 · Highway Judge — Design Tokens v3（克制的赛车仪表）
-   三层表面（无底/半透明按钮/实色菜单）+ 统一字号阶梯 + 动效规范
+   高速判官 · Highway Judge — Design Tokens v4（精密驾驶舱与赛车遥测）
+   三层表面 + 统一金属微高光边框 + 4 级按钮语法 + 定制拨片开关与滑块
    ========================================================================== */
 
 @font-face {
@@ -34,32 +34,49 @@
 }
 
 :root {
-  --bg-deep: #0d161d;
-  --bg-dark: #12202a;
+  --bg-deep: #0a131a;
+  --bg-dark: #101d27;
 
-  /* 三层表面层级 */
+  /* 三层表面层级（HUD 禁止 backdrop-filter，保证移动端与集显高帧率） */
   --surface-0: transparent;
-  --surface-1: rgba(14, 24, 34, 0.56);
-  --surface-2: #101c26;
+  --surface-1: rgba(12, 22, 31, 0.68);
+  --surface-2: #0f1b25;
+  --surface-card: linear-gradient(180deg, rgba(22, 36, 48, 0.96) 0%, rgba(13, 23, 32, 0.98) 100%);
+
+  /* 统一按钮表面与微高光体系 */
+  --btn-bg: rgba(21, 36, 48, 0.84);
+  --btn-bg-hover: rgba(34, 54, 69, 0.94);
+  --btn-bg-active: rgba(38, 60, 74, 0.96);
+  --btn-bg-selected: rgba(34, 56, 62, 0.94);
+  --btn-primary-bg: linear-gradient(180deg, #fae268 0%, #f0ce3a 100%);
+  --btn-primary-hover: linear-gradient(180deg, #ffeb82 0%, #f7da4c 100%);
+
+  --border-subtle: rgba(206, 232, 248, 0.14);
+  --border-control: rgba(206, 232, 248, 0.22);
+  --border-hover: rgba(226, 244, 255, 0.42);
+  --border-active: rgba(245, 217, 78, 0.72);
+  --sheen-top: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --shadow-btn: 0 2px 8px rgba(3, 9, 15, 0.34);
+  --shadow-card: 0 18px 46px rgba(2, 8, 14, 0.56);
 
   --glass-bg: rgba(246, 251, 255, 0.14);
-  --glass-bg-strong: rgba(16, 25, 31, 0.52);
-  --glass-primary: rgba(246, 251, 255, 0.92);
-  --glass-line: rgba(241, 248, 255, 0.22);
-  --glass-line-strong: rgba(241, 248, 255, 0.44);
+  --glass-bg-strong: rgba(15, 25, 34, 0.62);
+  --glass-primary: rgba(246, 251, 255, 0.94);
+  --glass-line: rgba(216, 238, 250, 0.24);
+  --glass-line-strong: rgba(228, 244, 255, 0.44);
 
-  --ink-white: #fbfdff;
-  --ink-muted: #b7c8d2;
-  --ink-dark: #101c26;
+  --ink-white: #f8fcff;
+  --ink-muted: #adc2cf;
+  --ink-dark: #0e1820;
 
-  /* 语义色与装饰色分离 */
+  /* 语义色与遥测色 */
   --accent-yellow: #f5d94e;
   --accent-cyan: #5ce1e6;
   --accent-red: #ff8e78;
-  --accent-green: #8ddbbb;
+  --accent-green: #6ee8b7;
   --danger: #ff453a;
 
-  /* 字体族：西文与数字 Chakra Petch，中文优先现代无衬线 */
+  /* 字体族：西文与数字 Chakra Petch，中文优先子集字体 */
   --font-display: 'Chakra Petch', 'Judge Display', 'Judge SC', 'Bahnschrift', 'Segoe UI', sans-serif;
   --font-sans: 'Judge SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
   --font-mono: 'Consolas', 'JetBrains Mono', ui-monospace, monospace;
@@ -72,19 +89,19 @@
   --fs-xl: 30px;
   --fs-display: clamp(42px, 5.5vw, 62px);
 
-  /* 圆角与切角（切角仅用于主按钮、品牌与评级） */
-  --radius-sm: 6px;
-  --radius-md: 10px;
+  /* 圆角与间距体系 */
+  --radius-sm: 7px;
+  --radius-md: 11px;
   --gap-xs: 4px;
   --gap-sm: 8px;
   --gap-md: 12px;
   --gap-lg: 20px;
   --hit: 44px;
   --hit-compact: 36px;
-  --control-bg: #192b37;
-  --control-hover: #2b414f;
-  --control-active: #293b3e;
-  --rule: #c8e2ed29;
+  --control-bg: #172834;
+  --control-hover: #253c4c;
+  --control-active: #223a3f;
+  --rule: rgba(200, 226, 237, 0.16);
   --focus: #85f2f5;
   --chamfer-sm: 8px;
   --chamfer-md: 12px;
@@ -96,7 +113,7 @@
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
 
   /* 无底 HUD 可读阴影 */
-  --hud-text-shadow: 0 1px 3px rgba(4, 10, 16, 0.86), 0 2px 10px rgba(4, 10, 16, 0.55);
+  --hud-text-shadow: 0 1px 3px rgba(4, 10, 16, 0.88), 0 2px 10px rgba(4, 10, 16, 0.56);
 }
 
 *,
@@ -125,7 +142,20 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* 45° 切角容器：静态菜单保留轻度毛玻璃，驾驶 HUD 禁用 backdrop-filter（U6） */
+/* 统一 SVG 图标居中与防压缩 */
+[data-icon] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+[data-icon] svg {
+  display: block;
+}
+
+/* 45° 切角容器：仅主 CTA 与品牌卡片保留切角，常规交互按钮统一使用圆角与细边框 */
 .chamfer,
 .chamfer-box {
   position: relative;
@@ -161,25 +191,123 @@ body {
 }
 
 [hidden] { display: none !important; }
-button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-button:focus-visible { box-shadow: inset 0 0 0 3px var(--focus); }
+button {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button:focus-visible {
+  box-shadow: inset 0 0 0 2.5px var(--focus);
+}
 
-:is(#home,#garage,#menu,#pause-overlay,#result-overlay,#timeline) button.chamfer-box:not(.main-action) {
+/* 统一全站常规按钮造型（用 :where 保持零特异度，便于各页语义高亮按钮无冲突覆盖） */
+:where(#home, #garage, #menu, #pause-overlay, #result-overlay, #timeline, #replay-bar, #highlight, #practice-result) :where(button.chamfer-box:not(.main-action)) {
   clip-path: none;
   border-radius: var(--radius-sm);
+  background: var(--btn-bg);
+  border: 1px solid var(--border-control);
+  box-shadow: var(--sheen-top), var(--shadow-btn);
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
-:is(#home,#garage,#menu,#pause-overlay,#result-overlay,#timeline) button.chamfer-box:not(.main-action)::after {
+:where(#home, #garage, #menu, #pause-overlay, #result-overlay, #timeline, #replay-bar, #highlight, #practice-result) :where(button.chamfer-box:not(.main-action))::after {
   display: none;
 }
-:is(#home,#garage,#menu,#pause-overlay,#result-overlay,#timeline) button:focus-visible,
-html[data-input=gamepad] :is(#home,#garage,#menu,#pause-overlay,#result-overlay,#timeline) button:focus {
+:where(#home, #garage, #menu, #pause-overlay, #result-overlay, #timeline, #replay-bar, #highlight, #practice-result) :where(button.chamfer-box:not(.main-action)):enabled:hover {
+  background: var(--btn-bg-hover);
+  border-color: var(--border-hover);
+}
+:where(#home, #garage, #menu, #pause-overlay, #result-overlay, #timeline, #replay-bar, #highlight, #practice-result) :where(button.chamfer-box:not(.main-action)):enabled:active {
+  transform: scale(0.975);
+}
+
+:is(#home, #garage, #menu, #pause-overlay, #result-overlay, #timeline, #replay-bar, #highlight, #practice-result) button:focus-visible,
+html[data-input=gamepad] :is(#home, #garage, #menu, #pause-overlay, #result-overlay, #timeline, #replay-bar, #highlight, #practice-result) button:focus {
   outline: 2px solid var(--focus);
   outline-offset: -3px;
 }
-:is(#home,#garage,#menu,#pause-overlay,#result-overlay) button.main-action:focus-visible,
+:is(#home, #garage, #menu, #pause-overlay, #result-overlay, #practice-result) button.main-action:focus-visible,
 html[data-input=gamepad] button.main-action:focus {
-  box-shadow: inset 0 0 0 4px var(--ink-dark);
+  box-shadow: inset 0 0 0 3px var(--ink-dark), 0 0 0 2px var(--accent-yellow);
 }
+
+/* 统一全站下拉选择器（暗色金属拉丝底 + 定制 SVG 箭头） */
+:is(#settings, #garage-plate-panel, #replay-bar) select {
+  appearance: none;
+  -webkit-appearance: none;
+  color: var(--ink-white);
+  background-color: #162734;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23adc2cf' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 13px 13px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  padding: 6px 28px 6px 10px;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  box-shadow: var(--sheen-top);
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+:is(#settings, #garage-plate-panel, #replay-bar) select:hover {
+  background-color: #1e3343;
+  border-color: var(--border-hover);
+}
+:is(#settings, #garage-plate-panel, #replay-bar) select:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+  border-color: var(--focus);
+}
+:is(#settings, #garage-plate-panel, #replay-bar) select option {
+  background: #101d27;
+  color: var(--ink-white);
+}
+
+/* 统一车机级拨片开关（原生 checkbox 语义完全保留，零额外 DOM） */
+.setting-row input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 42px;
+  height: 23px;
+  border-radius: 999px;
+  background: rgba(10, 18, 25, 0.85);
+  border: 1px solid rgba(196, 224, 240, 0.28);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+.setting-row input[type="checkbox"]::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #9bb3c2;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  transition: transform var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+.setting-row input[type="checkbox"]:checked {
+  background: rgba(245, 217, 78, 0.26);
+  border-color: var(--accent-yellow);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35), 0 0 10px rgba(245, 217, 78, 0.2);
+}
+.setting-row input[type="checkbox"]:checked::after {
+  transform: translateX(19px);
+  background: var(--accent-yellow);
+}
+.setting-row input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .vehicle-role {
   color: var(--ink-muted);
   font: 500 var(--fs-xs)/1.22 var(--font-sans);
@@ -227,20 +355,22 @@ html:not(.has-gamepad) #gamepad-controls {
   min-width: 20px;
   height: 19px;
   padding: 0 5px;
-  border-radius: 3px;
-  font: 700 11px/1 var(--font-mono);
+  border-radius: 4px;
+  font: 700 10.5px/1 var(--font-mono);
   letter-spacing: 0.02em;
   color: var(--accent-yellow);
-  background: rgba(12, 22, 30, 0.82);
-  border: 1px solid rgba(245, 217, 78, 0.55);
+  background: rgba(10, 19, 27, 0.88);
+  border: 1px solid rgba(245, 217, 78, 0.52);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   white-space: nowrap;
   flex-shrink: 0;
 }
 
 .pad-chip-dark {
   color: var(--ink-dark);
-  background: var(--accent-yellow);
-  border-color: rgba(16, 25, 31, 0.3);
+  background: rgba(14, 24, 32, 0.14);
+  border-color: rgba(14, 24, 32, 0.32);
+  box-shadow: none;
 }
 
 #gamepad-toast {
@@ -255,9 +385,10 @@ html:not(.has-gamepad) #gamepad-controls {
   border-radius: var(--radius-sm);
   font: 700 var(--fs-sm)/1.2 var(--font-sans), var(--font-display);
   color: #fffbe0;
-  background: var(--surface-2);
+  background: rgba(14, 25, 35, 0.94);
+  border: 1px solid var(--border-control);
   border-left: 3px solid var(--accent-yellow);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--sheen-top), 0 10px 28px rgba(0, 0, 0, 0.48);
   width: max-content;
   text-align: center;
   overflow-wrap: anywhere;
@@ -288,8 +419,9 @@ html:not(.has-gamepad) #gamepad-controls {
   max-width: calc(100vw - 24px);
   padding: 5px 12px;
   border-radius: var(--radius-sm);
-  background: rgba(10, 20, 28, 0.82);
-  border: 1px solid rgba(241, 248, 255, 0.16);
+  background: rgba(10, 20, 28, 0.86);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--sheen-top), 0 6px 18px rgba(2, 8, 14, 0.4);
   overflow: hidden;
 }
 
@@ -310,11 +442,11 @@ html:not(.has-gamepad) #gamepad-controls {
   justify-content: center;
   height: 18px;
   padding: 0 5px;
-  border-radius: 3px;
+  border-radius: 4px;
   font: 700 10px/1 var(--font-mono);
   color: var(--accent-yellow);
   background: rgba(245, 217, 78, 0.14);
-  border: 1px solid rgba(245, 217, 78, 0.5);
+  border: 1px solid rgba(245, 217, 78, 0.48);
 }
 
 #gamepad-prompt-bar[data-screen="drive"] {

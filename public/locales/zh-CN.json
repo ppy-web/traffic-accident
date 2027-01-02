@@ -415,7 +415,7 @@
   "keySlowmo": "手动慢动作（仅手动模式）",
   "keyCam": "切换跟车 / 驾驶舱视角",
   "keyPause": "暂停与设置",
-  "mobileTip": "触屏可同时按住转向和踏板。撞偏后可长按刹车倒出，再按油门回正。",
+  "mobileTip": "触屏滑动转向区可精细控制方向，支持同时踩踏板；停稳长按刹车倒车。",
   "controlsGamepad": "手柄操作",
   "keyBgm": "开关背景音乐",
   "gamepadConnected": "手柄已连接 · {name}",

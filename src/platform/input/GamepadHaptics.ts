@@ -55,6 +55,7 @@ export class GamepadHaptics {
     activeDrive: boolean,
     reducedMotion: boolean,
     now = performance.now(),
+    controls?: { throttle: number; brake: number; boost?: boolean },
   ): void {
     if (this.lastPad && this.lastPad !== pad) this.stop(this.lastPad);
     this.lastPad = pad;
@@ -100,7 +101,12 @@ export class GamepadHaptics {
 
     if (!pad?.vibrationActuator?.playEffect || reducedMotion) return;
 
-    // 优先级：爆炸 > 碰撞 > 爆胎 > 断刹 > 侧滑触发 > 扎钉 > 奖励轻震 > 持续路感微震
+    const brakeOpening = controls?.brake ?? 0;
+    const throttleOpening = controls?.throttle ?? 0;
+    const absBrake = !brakeFailed && brakeOpening > 0.72 && state.pose.speedKmh > 65;
+    const boostSurge = !!controls?.boost && throttleOpening > 0.5 && state.pose.speedKmh > 120;
+
+    // 优先级：爆炸 > 碰撞 > 爆胎 > 断刹 > 侧滑触发 > 扎钉 > 奖励轻震 > 持续路感与踏板微震
     if (newExplosion) {
       this.pulse(pad, 360, 0.95, 0.8);
     } else if (hasNewImpact) {
@@ -121,6 +127,13 @@ export class GamepadHaptics {
       this.lastContinuousAt = now;
       if (blowout) this.pulse(pad, 110, 0.28, 0.18);
       else this.pulse(pad, 110, 0.1, 0.24);
+    } else if (absBrake && now - this.lastContinuousAt >= 140) {
+      this.lastContinuousAt = now;
+      const intensity = Math.min(1, (brakeOpening - 0.72) / 0.28);
+      this.pulse(pad, 75, 0.08 + intensity * 0.16, 0.14 + intensity * 0.18);
+    } else if (boostSurge && now - this.lastContinuousAt >= 180) {
+      this.lastContinuousAt = now;
+      this.pulse(pad, 95, 0.06 + throttleOpening * 0.08, 0.05 + throttleOpening * 0.06);
     }
   }
 

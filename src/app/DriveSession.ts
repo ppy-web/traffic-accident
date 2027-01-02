@@ -371,7 +371,7 @@ export class DriveSession {
       damagePct: Math.round(state.damagePct), distanceKm: state.distanceMeters / 1000 });
   };
 
-  update(dt: number, throttle: number, horn = false): SimReadonlyState {
+  update(dt: number, throttle: number, horn = false, brake?: number): SimReadonlyState {
     const s = this.store.snapshot;
     if (s.highlight) {
       this.highlightTime += dt * (s.result?.reason === 'exit' ? 0.14 : 0.37);
@@ -386,7 +386,7 @@ export class DriveSession {
     }
     const state = this.current.update(dt);
     if (!s.home && !s.result && !s.paused) {
-      this.audio.update(state, s.warning, throttle, s.policeSiren, horn);
+      this.audio.update(state, s.warning, throttle, s.policeSiren, horn, brake);
       if (state.result) {
         this.finish(state.result);
         return this.current.getReadonlyState();

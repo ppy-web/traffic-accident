@@ -66,6 +66,7 @@ export interface PipelineContext {
   onGarageCue?: (kind?: import('../../app/VehicleCare').GarageCue) => void;
   showroomOpaque?: boolean;
   onGamepadActivity?: () => void;
+  onControlsSample?: (steer: number, throttle: number, brake: number, boost: boolean) => void;
   session: DriveSession;
   effects?: CollisionEffects;
   speedFx?: SpeedFx;
@@ -147,7 +148,12 @@ export class SimulationComponent extends Component {
     const activeHorn = !this.ctx.uiStore.snapshot.home && !this.ctx.uiStore.snapshot.paused &&
       !this.ctx.uiStore.snapshot.result && !this.ctx.uiStore.snapshot.replay &&
       !this.ctx.uiStore.snapshot.highlight && this.ctx.latestInput.horn;
-    this.ctx.latestSimState = this.ctx.session.update(dt, this.ctx.latestInput.controls.throttle, activeHorn);
+    this.ctx.latestSimState = this.ctx.session.update(
+      dt,
+      this.ctx.latestInput.controls.throttle,
+      activeHorn,
+      this.ctx.latestInput.controls.brake,
+    );
     const snap = this.ctx.uiStore.snapshot;
     const activeDrive = !snap.home && !snap.paused && !snap.result && !snap.highlight && !snap.replay;
     this.ctx.gamepadHaptics?.update(
@@ -155,6 +161,8 @@ export class SimulationComponent extends Component {
       this.ctx.latestSimState,
       activeDrive,
       snap.reducedMotion,
+      performance.now(),
+      this.ctx.latestInput.controls,
     );
   }
 }
@@ -310,6 +318,12 @@ export class PresenterComponent extends Component {
       state.mode === 'arcade' && !state.demo ? state.distanceMeters + state.pose.position.z - carZ : null);
     const { shelterAt } = this.ctx.roadView;
     const activeDrive = !screen.home && !screen.paused && !screen.highlight && (!screen.result || screen.replay);
+    if (activeDrive && !screen.replay) {
+      const c = this.ctx.latestInput.controls;
+      this.ctx.onControlsSample?.(c.steer, c.throttle, c.brake, !!c.boost);
+    } else {
+      this.ctx.onControlsSample?.(0, 0, 0, false);
+    }
     const { exposureBoost, darkAdapt, glareAdapt } = this.speedFx.update(
       dt,
       state,

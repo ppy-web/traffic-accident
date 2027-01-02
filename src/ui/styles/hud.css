@@ -262,7 +262,7 @@ html:not(.reduced-motion) #truck-ram-caption {
   justify-content: flex-end;
 }
 
-/* U2 顶部系统按钮：极简图标化、低不透明度、圆角容器 */
+/* U2 顶部系统按钮：极简图标化、精密驾驶舱按键质感（零 backdrop-filter） */
 .hud-btn {
   pointer-events: auto;
   display: inline-flex;
@@ -272,17 +272,22 @@ html:not(.reduced-motion) #truck-ram-caption {
   min-width: 36px;
   height: 36px;
   padding: 0 9px;
-  border: none;
+  border: 1px solid rgba(210, 234, 248, 0.22);
   border-radius: var(--radius-sm);
   background: var(--surface-1);
+  box-shadow: var(--sheen-top), 0 2px 8px rgba(4, 10, 16, 0.3);
   color: var(--ink-white);
   font-family: var(--font-sans);
   font-size: var(--fs-sm);
   font-weight: 600;
-  opacity: 0.64;
+  opacity: 0.72;
   clip-path: none;
   cursor: pointer;
-  transition: opacity var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
 
 .hud-btn::after {
@@ -295,11 +300,12 @@ html:not(.reduced-motion) #truck-ram-caption {
 .hud-btn.is-pressed,
 .hud-btn.is-alert {
   opacity: 1;
-  background: rgba(24, 38, 52, 0.78);
+  background: rgba(24, 40, 54, 0.88);
+  border-color: var(--border-hover);
 }
 
 .hud-btn:active {
-  transform: scale(0.96);
+  transform: scale(0.95);
 }
 
 .hud-btn-text {
@@ -483,18 +489,87 @@ html:not(.reduced-motion) #truck-ram-caption {
   gap: 10px;
 }
 
-/* U2 无底 HUD：去切角框，靠大字号与阴影在底部渐变上建立层级 */
+/* U2 无底 HUD：去切角框，靠大字号与底部实时遥测条建立清晰层级 */
 .hud-speed-box {
-  min-width: 164px;
+  min-width: 158px;
   padding: 4px 10px 6px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 3px;
   background: var(--surface-0);
   clip-path: none;
   text-shadow: var(--hud-text-shadow);
-  border-bottom: 2px solid var(--accent-yellow);
-  transition: border-color var(--dur-base) var(--ease-out);
+  transition: box-shadow var(--dur-base) var(--ease-out);
+}
+
+/* 实时油门/刹车开度微柱（纯 GPU scaleY，零回流） */
+.pedal-meter {
+  position: absolute;
+  bottom: 10px;
+  width: 3.5px;
+  height: 40px;
+  border-radius: 999px;
+  background: rgba(226, 242, 255, 0.14);
+  overflow: hidden;
+  pointer-events: none;
+}
+.pedal-meter-brake {
+  left: 0;
+}
+.pedal-meter-gas {
+  right: 0;
+}
+.pedal-meter-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  transform-origin: bottom center;
+  transform: scaleY(0);
+  will-change: transform;
+}
+.pedal-meter-brake .pedal-meter-fill {
+  background: linear-gradient(to top, #ff4b3e, #ff967d);
+}
+.pedal-meter-gas .pedal-meter-fill {
+  background: linear-gradient(to top, #38d99a, #8bf7cb);
+}
+.pedal-meter-gas .pedal-meter-fill.is-boost {
+  background: linear-gradient(to top, #38d5f5, #b4fbff);
+}
+
+/* 实时转向平衡导轨（中心向左右展开，纯 GPU scaleX，零回流） */
+.hud-steer-bar {
+  position: relative;
+  width: 100%;
+  height: 3.5px;
+  border-radius: 999px;
+  background: rgba(226, 242, 255, 0.16);
+  overflow: visible;
+  pointer-events: none;
+}
+.hud-steer-center {
+  position: absolute;
+  left: 50%;
+  top: -1.5px;
+  width: 2px;
+  height: 6.5px;
+  transform: translateX(-50%);
+  border-radius: 1px;
+  background: rgba(248, 252, 255, 0.56);
+}
+.hud-steer-fill {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 50%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent-cyan), var(--accent-yellow));
+  transform-origin: left center;
+  transform: scaleX(0);
+  will-change: transform;
 }
 
 .hud-speed-box::after,
@@ -511,6 +586,7 @@ html:not(.reduced-motion) #truck-ram-caption {
 }
 
 .arcade-strip {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -526,22 +602,20 @@ html:not(.reduced-motion) #truck-ram-caption {
   color: #7df7c4;
 }
 
-.hud-speed-box.speed-fast {
-  border-bottom-color: #ffae34;
+.hud-speed-box.speed-fast .hud-steer-bar {
+  box-shadow: 0 1px 8px rgba(255, 174, 52, 0.35);
 }
 
-.hud-speed-box.speed-super {
-  border-bottom-color: #ff6238;
-  box-shadow: 0 0 16px rgba(255, 98, 56, 0.32);
+.hud-speed-box.speed-super .hud-steer-bar {
+  box-shadow: 0 0 12px rgba(255, 98, 56, 0.48);
 }
 
 .hud-speed-box.speed-super .hud-speed-val {
   color: #ffd5a8;
 }
 
-.hud-speed-box.speed-max {
-  border-bottom-color: #ff2f4b;
-  box-shadow: 0 0 22px rgba(255, 47, 75, 0.48);
+.hud-speed-box.speed-max .hud-steer-bar {
+  box-shadow: 0 0 16px rgba(255, 47, 75, 0.65);
 }
 
 .hud-speed-box.speed-max .hud-speed-val {
@@ -688,59 +762,201 @@ html:not(.reduced-motion) #truck-ram-caption {
   white-space: nowrap;
 }
 
-/* ================= 移动端多点触控区（横竖屏通用） ================= */
+/* ================= 移动端多点触控区（左手连续模拟转向 + 右手油门刹车踏板） ================= */
 .touch-controls {
   display: none;
   pointer-events: none;
   align-items: flex-end;
   justify-content: space-between;
   width: 100%;
-  gap: 16px;
+  gap: 14px;
 }
 
 .touch-group {
   display: flex;
   align-items: flex-end;
-  gap: 10px;
+  gap: 8px;
   pointer-events: auto;
 }
 
+.touch-steer-group {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  touch-action: none;
+}
+
+.touch-steer-rail {
+  position: relative;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(11, 21, 30, 0.72);
+  border: 1px solid rgba(206, 232, 248, 0.24);
+  box-shadow: var(--sheen-top);
+  overflow: visible;
+  pointer-events: none;
+}
+
+.touch-steer-ticks {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+}
+
+.touch-steer-ticks i {
+  display: block;
+  width: 1.5px;
+  height: 5px;
+  border-radius: 1px;
+  background: rgba(214, 236, 250, 0.34);
+}
+
+.touch-steer-ticks i:nth-child(2) {
+  height: 9px;
+  width: 2px;
+  background: rgba(248, 252, 255, 0.72);
+}
+
+.touch-steer-fill {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(92, 225, 230, 0.88), rgba(245, 217, 78, 0.96));
+  transform-origin: left center;
+  transform: scaleX(0);
+  will-change: transform;
+}
+
+.touch-steer-knob-wrap {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform: translateX(0%);
+  will-change: transform;
+}
+
+.touch-steer-knob {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #f8fcff;
+  border: 2px solid #0b1620;
+  box-shadow: 0 0 8px rgba(245, 217, 78, 0.65);
+  transition: transform var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+
+.touch-steer-group.is-active .touch-steer-rail {
+  border-color: rgba(245, 217, 78, 0.62);
+}
+
+.touch-steer-group.is-active .touch-steer-knob {
+  background: var(--accent-yellow);
+  transform: scale(1.22);
+}
+
+.touch-steer-buttons {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
 .touch-btn {
-  width: 68px;
-  height: 60px;
-  border: 1.5px solid var(--glass-line-strong);
-  background: rgba(16, 25, 31, 0.56);
+  position: relative;
+  overflow: hidden;
+  width: 70px;
+  height: 58px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(214, 236, 250, 0.3);
+  background: rgba(13, 24, 34, 0.72);
+  box-shadow: var(--sheen-top), 0 4px 12px rgba(4, 10, 16, 0.38);
   color: var(--ink-white);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
   touch-action: none;
   cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.touch-steer-btn {
+  height: 56px;
+}
+
+.touch-steer-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.9;
+  transform: scaleX(var(--steer-amt, 0));
+  will-change: transform;
+}
+
+#touch-left::before {
+  transform-origin: right center;
+  background: linear-gradient(to left, rgba(92, 225, 230, 0.24), rgba(245, 217, 78, 0.44));
+}
+
+#touch-right::before {
+  transform-origin: left center;
+  background: linear-gradient(to right, rgba(92, 225, 230, 0.24), rgba(245, 217, 78, 0.44));
+}
+
+.touch-btn > * {
+  position: relative;
+  z-index: 1;
 }
 
 .touch-btn.is-pressed {
-  background: rgba(245, 217, 78, 0.34);
+  background: rgba(24, 42, 56, 0.86);
   border-color: var(--accent-yellow);
+  box-shadow: var(--sheen-top), 0 0 14px rgba(245, 217, 78, 0.24);
 }
 
 .touch-btn.pedal-brake {
-  height: 64px;
-  border-color: rgba(255, 142, 120, 0.55);
+  height: 62px;
+  border-color: rgba(255, 134, 114, 0.5);
+  background: linear-gradient(180deg, rgba(46, 22, 24, 0.78), rgba(24, 14, 18, 0.84));
+}
+
+.touch-btn.pedal-brake.is-pressed {
+  background: linear-gradient(180deg, rgba(168, 42, 38, 0.86), rgba(96, 22, 24, 0.92));
+  border-color: #ff8e78;
+  box-shadow: 0 0 16px rgba(255, 86, 74, 0.36);
+  transform: scale(0.96);
 }
 
 .touch-btn.pedal-gas {
-  height: 78px;
-  border-color: rgba(141, 219, 187, 0.65);
+  height: 76px;
+  border-color: rgba(110, 232, 183, 0.56);
+  background: linear-gradient(180deg, rgba(16, 44, 40, 0.78), rgba(11, 26, 28, 0.84));
+}
+
+.touch-btn.pedal-gas.is-pressed {
+  background: linear-gradient(180deg, rgba(32, 136, 102, 0.86), rgba(18, 78, 62, 0.92));
+  border-color: var(--accent-green);
+  box-shadow: 0 0 16px rgba(110, 232, 183, 0.36);
+  transform: scale(0.96);
 }
 
 .touch-btn svg {
-  width: 20px;
-  height: 20px;
+  width: 19px;
+  height: 19px;
 }
 
 /* ================= 加载页与关键资源失败重试页（§8.2） ================= */
@@ -765,6 +981,16 @@ html:not(.reduced-motion) #truck-ram-caption {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  clip-path: none;
+  border-radius: var(--radius-md);
+  background: var(--surface-card);
+  border: 1px solid var(--border-control);
+  border-left: 3px solid var(--accent-yellow);
+  box-shadow: var(--sheen-top), var(--shadow-card);
+}
+
+.loading-card::after {
+  display: none;
 }
 
 .title-bilingual {
@@ -793,27 +1019,55 @@ html:not(.reduced-motion) #truck-ram-caption {
 
 .loading-bar-track {
   height: 6px;
+  border-radius: 999px;
   background: rgba(246, 251, 255, 0.14);
+  overflow: hidden;
 }
 
 .loading-bar-fill {
   height: 100%;
   width: 0%;
-  background: var(--accent-yellow);
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent-cyan), var(--accent-yellow));
   transition: width 0.2s ease;
 }
 
 .primary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   border: none;
-  background: var(--glass-primary);
+  border-radius: var(--radius-sm);
+  clip-path: none;
+  background: var(--btn-primary-bg);
   color: var(--ink-dark);
   font-family: var(--font-sans);
   font-size: 14px;
   font-weight: 700;
   padding: 10px 20px;
+  min-height: 44px;
   cursor: pointer;
   align-self: flex-start;
-  border-bottom: 3px solid var(--accent-yellow);
+  box-shadow: 0 4px 16px rgba(245, 217, 78, 0.24);
+  transition: background var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+
+.primary-btn::after {
+  display: none;
+}
+
+.primary-btn:hover {
+  background: var(--btn-primary-hover);
+}
+
+.primary-btn:active {
+  transform: scale(0.975);
+}
+
+.primary-btn svg {
+  width: 17px;
+  height: 17px;
 }
 
 /* ================= 移动端横屏与竖屏自适应（融合方案 §6：竖屏顶部单排三联镜） ================= */
@@ -1029,6 +1283,11 @@ html:not(.reduced-motion) #truck-ram-caption {
   }
   .speed-arc-wrap .hud-speed-val {
     font-size: 32px;
+  }
+  .pedal-meter {
+    height: 32px;
+    bottom: 9px;
+    width: 3px;
   }
   .car-damage-svg {
     width: 18px;

@@ -1,5 +1,13 @@
 .home-nav:has(#btn-garage) { grid-template-columns:repeat(4,minmax(0,1fr)); width:min(94vw,568px); }
-#btn-garage { background:var(--control-active); color:var(--accent-yellow); }
+#btn-garage {
+  background: rgba(24, 46, 52, 0.92);
+  color: var(--accent-yellow);
+  border-color: rgba(245, 217, 78, 0.36);
+}
+#btn-garage:enabled:hover {
+  background: rgba(34, 62, 68, 0.96);
+  border-color: rgba(245, 217, 78, 0.62);
+}
 #btn-garage:disabled { opacity:.5; cursor:default; }
 body:has(#garage[open]) :is(#home,#result-overlay,#gamepad-prompt-bar) { visibility:hidden; }
 #garage {
@@ -23,11 +31,16 @@ body:has(#garage[open]) :is(#home,#result-overlay,#gamepad-prompt-bar) { visibil
   display:flex; align-items:center; gap:10px;
 }
 .bay-header {
-  padding:max(10px,env(safe-area-inset-top)) var(--gutter) 10px; background:#0c151d;
-  border-bottom:1px solid #a9d2ed30;
+  padding:max(10px,env(safe-area-inset-top)) var(--gutter) 10px;
+  background:linear-gradient(180deg,#111f2b,#0b151e);
+  border-bottom:1px solid var(--border-subtle);
 }
 .bay-header strong { font-size:18px; letter-spacing:.04em; }
-.bay-header button { border:0; cursor:pointer; font:600 14px var(--font-sans); }
+.bay-header button {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  cursor:pointer; font:600 14px var(--font-sans);
+}
+.bay-header button svg { width:16px; height:16px; flex-shrink:0; }
 #garage button:not(#garage-paint button):not(.main-action) { border-radius:var(--radius-sm); }
 #garage-back { min-height:38px; padding:0 14px; }
 #garage-index { font:600 15px var(--font-display); margin-left:auto; color:var(--ink-muted); }
@@ -51,12 +64,15 @@ body:has(#garage[open]) :is(#home,#result-overlay,#gamepad-prompt-bar) { visibil
 .bay-help { font-size:13px; color:#e4f1f9; pointer-events:none; text-shadow:0 1px 4px #081520; }
 #garage-poke {
   display:flex; align-items:center; padding:0 12px; min-height:38px; gap:7px; white-space:nowrap;
-  font:700 14px var(--font-sans); color:var(--yellow); background:#0b1925e0; cursor:pointer;
-  border:1px solid #ffdf6f70; touch-action:manipulation;
+  font:700 14px var(--font-sans); color:var(--yellow); background:rgba(11, 25, 37, 0.88); cursor:pointer;
+  border:1px solid rgba(255, 223, 111, 0.48); box-shadow:var(--sheen-top), var(--shadow-btn);
+  touch-action:manipulation;
+  transition:background var(--dur-fast), border-color var(--dur-fast), transform var(--dur-fast);
 }
 #garage-poke:disabled { opacity:.5; cursor:default; }
-#garage-poke:active:not(:disabled) { background:#554313; }
-#garage-poke svg { width:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; }
+#garage-poke:enabled:hover { background:rgba(32, 46, 56, 0.94); border-color:var(--yellow); }
+#garage-poke:active:not(:disabled) { background:#554313; transform:scale(0.97); }
+#garage-poke svg { width:19px; height:19px; }
 #garage-poke kbd { font:600 11px var(--font-sans); border:1px solid #fbe08870; padding:1px 4px; border-radius:3px; }
 html[data-input=gamepad] #garage-poke kbd { display:none; }
 html[data-input=gamepad] #garage-poke:focus::after { content:'A'; }
@@ -79,29 +95,31 @@ html[data-input=gamepad] #garage-poke:focus::after { content:'A'; }
 .bay-service button {
   --tool:#ffda54;
   display:flex; align-items:center; gap:12px; padding:9px 14px;
-  color:#f4faff; background:#0b1b29c2; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
-  border:1px solid #b6d8eb2e;
+  color:var(--ink-white); background:rgba(12, 26, 38, 0.8); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+  border:1px solid var(--border-control); box-shadow:var(--sheen-top), var(--shadow-btn);
   text-align:left; cursor:pointer; min-height:var(--hit);
-  transition:background var(--dur-fast),border-color var(--dur-fast);
+  transition:background var(--dur-fast), border-color var(--dur-fast), transform var(--dur-fast);
 }
+.bay-service button:enabled:hover { background:rgba(24, 42, 56, 0.92); border-color:var(--border-hover); }
+.bay-service button:enabled:active { transform:scale(0.975); }
 #garage-wash { --tool:var(--accent-cyan); }
 #garage-scars-btn { --tool:#f5a65b; padding:7px 14px; min-height:38px; }
 #garage-scars-btn[hidden] { display:none; }
 #garage-scars-bar {
   display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px;
-  padding:6px; background:#0b1b29d6; border:1px solid #f5a65b55; border-radius:var(--radius-sm);
+  padding:6px; background:rgba(11, 27, 41, 0.88); border:1px solid rgba(245, 166, 91, 0.4); border-radius:var(--radius-sm);
 }
 #garage-scars-bar[hidden] { display:none; }
 #garage-scars-bar button {
   padding:4px 6px; min-height:30px; justify-content:center; font:600 12px var(--font-sans);
-  background:#1c2d3a; color:#d7e8f5; border:1px solid #8eb8d030;
+  background:var(--btn-bg); color:#d7e8f5; border:1px solid var(--border-subtle); box-shadow:none;
 }
 #garage-scars-bar button[aria-pressed=true] { background:#4b2f16; color:#ffcb7d; border-color:#f5a65b; }
 #garage-scars-bar button:disabled { opacity:.38; cursor:default; }
 #garage-repair.needs-repair { --tool:var(--accent-red); border-color:#ed927c8c; }
 #garage-repair.needs-repair small { color:var(--tool); }
 .bay-service svg {
-  width:25px; fill:none; stroke:var(--tool); stroke-linecap:round; stroke-linejoin:round; stroke-width:2;
+  width:22px; height:22px; color:var(--tool);
 }
 .bay-service small { display:block; color:#c3d6e3; font:500 12px var(--font-sans); font-variant-numeric:tabular-nums; }
 .bay-service strong { font:700 16px var(--font-sans); }
@@ -192,27 +210,36 @@ html[data-input=gamepad] .bay-service kbd { display:inline; }
 .plate-error { color:#ff9d91; font-size:12px; font-weight:600; }
 .plate-controls { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
 .plate-controls select, .plate-controls input {
-  background:#152531; border:1px solid #a6cbd348; color:#f2faff;
+  background-color:#152531; border:1px solid var(--border-control); color:#f2faff;
   border-radius:var(--radius-sm); min-height:36px; padding:0 8px;
   font:700 14px var(--font-sans);
 }
+.plate-controls select { padding-right:26px; }
 #plate-code { width:92px; text-transform:uppercase; letter-spacing:.08em; font-family:var(--font-display); text-align:center; }
 .plate-style-group { display:flex; gap:4px; }
 .plate-controls button {
-  background:#223948; border:1px solid #a6cbd338; color:#eaf6ff;
-  min-height:36px; padding:0 11px; font:600 13px var(--font-sans); cursor:pointer; white-space:nowrap;
+  display:inline-flex; align-items:center; justify-content:center; gap:5px;
+  background:var(--btn-bg); border:1px solid var(--border-control); box-shadow:var(--sheen-top);
+  color:#eaf6ff; min-height:36px; padding:0 11px; font:600 13px var(--font-sans); cursor:pointer; white-space:nowrap;
+  transition:background var(--dur-fast), border-color var(--dur-fast);
 }
+.plate-controls button svg { width:15px; height:15px; }
 .plate-controls button[aria-pressed=true] { background:#214d55; color:#98f7ff; border-color:#76dce6; }
-#plate-done { background:var(--yellow); color:#12202a; border-color:transparent; }
+#plate-done { background:var(--btn-primary-bg); color:var(--ink-dark); border-color:transparent; }
 #photo-tools button[aria-pressed=true] { background:#214d55; color:#98f7ff; border:1px solid #76dce6; }
 .bay-switches button,.bay-zoom button,#garage-cars button,#garage-paint button {
-  background:#233541; border:1px solid #b6d0dd36; color:#ecf8ff; font:600 14px var(--font-sans);
+  background:var(--btn-bg); border:1px solid var(--border-control); box-shadow:var(--sheen-top);
+  color:#ecf8ff; font:600 14px var(--font-sans);
   padding:0 14px; min-height:38px; cursor:pointer; white-space:nowrap;
+  transition:background var(--dur-fast), border-color var(--dur-fast), transform var(--dur-fast);
 }
 .bay-switches button::before { content:''; display:inline-block; width:7px; height:7px; border-radius:50%; background:#79919f; margin-right:9px; }
 .bay-switches button[aria-pressed=true]::before { background:#89fad0; box-shadow:0 0 8px #76e8bb88; }
-.bay-zoom button { background:#0b1925cc; min-width:42px; }
-#garage-plus,#garage-minus { font-size:20px; }
+.bay-zoom button {
+  display:inline-flex; align-items:center; justify-content:center;
+  background:rgba(11, 25, 37, 0.84); min-width:40px; padding:0 10px;
+}
+.bay-zoom button svg { width:16px; height:16px; }
 #garage-paint { gap:6px; }
 #garage-paint button[hidden] { display:none; }
 #garage-paint button {
@@ -340,11 +367,16 @@ html[data-input=gamepad] .bay-service kbd { display:inline; }
 
 /* 车辆档案与拍照均沿用当前展台的镜头和涂装。 */
 #garage-journal, #garage-photo, #garage-dossier button, #photo-tools button {
-  background:#203543; color:#f5fafc; min-height:38px; padding:7px 14px;
-  font-size:14px; border-radius:var(--radius-sm); white-space:nowrap;
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  background:var(--btn-bg); color:var(--ink-white); border:1px solid var(--border-control);
+  box-shadow:var(--sheen-top), var(--shadow-btn);
+  min-height:38px; padding:7px 13px;
+  font-size:14px; border-radius:var(--radius-sm); white-space:nowrap; cursor:pointer;
+  transition:background var(--dur-fast), border-color var(--dur-fast), transform var(--dur-fast);
 }
+#garage-dossier button svg, #photo-tools button svg { width:16px; height:16px; flex-shrink:0; }
 #garage-journal[aria-expanded=true], #garage-dossier #journal-favorite[aria-pressed=true],
-#photo-tools #photo-save { background:var(--yellow); color:#12202a; }
+#photo-tools #photo-save { background:var(--btn-primary-bg); color:var(--ink-dark); border-color:transparent; }
 :is(.vehicle-options,#garage-cars) button.favorite { position:relative; }
 :is(.vehicle-options,#garage-cars) button.favorite::after {
   content:'★'; color:#ffdf63; position:absolute; top:3px; right:4px;
@@ -402,10 +434,14 @@ html[data-input=gamepad] .bay-service kbd { display:inline; }
 
 /* 细看沿用整备工具栏的槽位。切回整备可保留试装轮毂。 */
 #garage-inspect {
-  background:#203543; color:#f5fafc; min-height:38px; padding:7px 14px;
-  border-radius:var(--radius-sm); font-size:14px; white-space:nowrap;
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  background:var(--btn-bg); color:var(--ink-white); border:1px solid var(--border-control);
+  box-shadow:var(--sheen-top), var(--shadow-btn);
+  min-height:38px; padding:7px 13px;
+  border-radius:var(--radius-sm); font-size:14px; white-space:nowrap; cursor:pointer;
+  transition:background var(--dur-fast), border-color var(--dur-fast);
 }
-#garage-inspect[aria-expanded=true] { background:var(--yellow); color:#12202a; }
+#garage-inspect[aria-expanded=true] { background:var(--btn-primary-bg); color:var(--ink-dark); border-color:transparent; }
 #garage-inspect:disabled,#garage-details button:disabled { opacity:.48; cursor:default; }
 #garage.inspecting :is(.bay-trim,.bay-interact,.bay-service),
 #garage.in-cabin .bay-spec { display:none; }
@@ -415,10 +451,11 @@ html[data-input=gamepad] .bay-service kbd { display:inline; }
 #garage-finish-mat button[aria-pressed=true], #garage-stickers button[aria-pressed=true] {
   color:var(--yellow); border-color:var(--yellow); background:#414134;
 }
-#photo-tools { flex-wrap:wrap; justify-content:center; }
+#photo-tools { flex-wrap:wrap; justify-content:center; border:1px solid var(--border-subtle); box-shadow:var(--sheen-top), var(--shadow-card); }
 #garage-details button {
-  color:#e0effa; background:#223948; padding:0 clamp(8px,1.1vw,18px); min-height:38px;
-  font:600 14px var(--font-sans); border:1px solid #a6cbd338; white-space:nowrap;
+  color:#e0effa; background:var(--btn-bg); padding:0 clamp(8px,1.1vw,18px); min-height:38px;
+  font:600 14px var(--font-sans); border:1px solid var(--border-control); box-shadow:var(--sheen-top); white-space:nowrap;
+  cursor:pointer; transition:background var(--dur-fast), border-color var(--dur-fast);
 }
 #garage-views { flex-wrap:wrap; }
 #garage-views button[aria-pressed=true] { background:#214d55; color:#98f7ff; border-color:#76dce6; }
@@ -452,11 +489,13 @@ html[data-input=gamepad] .bay-hotspot:focus { opacity:1; }
 }
 #garage-cabin-bar[hidden] { display:none; }
 #garage-cabin-bar button {
-  background:#1f3442; border:1px solid #a6cbd338; color:#eaf6ff;
-  font:600 13px var(--font-sans); padding:0 11px; min-height:34px; cursor:pointer; white-space:nowrap;
+  display:inline-flex; align-items:center; justify-content:center; gap:5px;
+  background:var(--btn-bg); border:1px solid var(--border-control); box-shadow:var(--sheen-top);
+  color:#eaf6ff; font:600 13px var(--font-sans); padding:0 11px; min-height:34px; cursor:pointer; white-space:nowrap;
 }
+#garage-cabin-bar button svg { width:15px; height:15px; flex-shrink:0; }
 #garage-cabin-bar button[aria-pressed=true] { background:#214d55; color:#98f7ff; border-color:#76dce6; }
-#cabin-exit { background:var(--yellow) !important; color:#11202a !important; border-color:transparent !important; }
+#cabin-exit { background:var(--btn-primary-bg) !important; color:#11202a !important; border-color:transparent !important; }
 #garage-rims button[aria-pressed=true] { color:var(--yellow); border-color:var(--yellow); background:#414134; }
 #garage-rims button::before {
   content:''; display:inline-block; width:15px; height:15px; vertical-align:-2px;
@@ -486,8 +525,8 @@ html[data-input=gamepad] .bay-hotspot:focus { opacity:1; }
   #garage-details button { font-size:clamp(10px,3vw,12px); padding-inline:2px; }
 }
 @media(max-width:370px) {
-  #garage .bay-header button { padding-inline:5px; }
-  #garage-back > span:first-child { display:none; }
+  #garage .bay-header button { padding-inline:5px; gap:3px; }
+  #garage .bay-header button [data-icon] { display:none; }
 }
 @media(max-height:380px) {
   #garage-details:not([hidden]) { gap:3px; padding-block:3px; }
