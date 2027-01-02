@@ -87,6 +87,7 @@ smoke = material("Lens bed", "252931", .38, .22)
 ruby = material("Ruby glass", "8F0016", .32, .21)
 backup = material("Reverse", "5A616C", .3, .23, "Backup")
 white = material("Porcelain", "F2F2F3", .06, .4)
+plate = material("Plate", "FFFFFF", .08, .32, "Plate")
 seat = material("Black leather", "272D32", .015, .6, "Interior")
 pad = material("Seat panels", "424C54", .04, .57, "Interior")
 bsdf(glass).inputs["Alpha"].default_value = .59

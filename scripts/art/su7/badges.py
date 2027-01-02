@@ -9,7 +9,7 @@ from . import geometry as g
 from . import body as b
 from . import canopy as c
 from .geometry import (P, ramp, lod, sequence, path, rounded, block, tube, mesh, join_rings,
-                       material, trim, piano, inset, bright, silver, white)
+                       material, trim, piano, inset, bright, silver, white, plate)
 
 enamel = material("Max  /  vermilion enamel","DA1424",.24,.23)
 # Stroke coordinates start at the lower left of a 10-unit lettering height.
@@ -92,11 +92,26 @@ def plates():
             block("Number light shelf",piano,(1089,0,124.5),(7.1,155,4),1.5)
             block("Parking camera shroud",piano,(1090.8,0,117.25),(5,12,6),1.8)
         block("Plate rim",piano,(u,0,h),(3.75,111.6,34.6),1.3)
-        block("Plate enamel",white,(u+2*d,0,h),(.89,108.4,31.4),.39)
-        def face(x,y):
-            return P(u+d*2.74,x*d,h+y)
-        lettering("Display plate  /  Xiaomi","xiaomi",inset,lambda x,y:face(x-18.6,y),50.8,9.2,1.96,2.36)
-        lettering("Display plate  /  SU7","SU7",inset,lambda x,y:face(x+28.2,y),29.5,10.5,1.72,2.25)
+        if g.GAME:
+            hw, hh = 54.2, 15.7
+            # 朝前(d=-1)法线 +Y，观众左手为 +X；朝后(d=+1)法线 -Y，观众左手为 -X。
+            sx = -d
+            verts = [
+                P(u + d * 2.55, sx * hw, h - hh),
+                P(u + d * 2.55, -sx * hw, h - hh),
+                P(u + d * 2.55, -sx * hw, h + hh),
+                P(u + d * 2.55, sx * hw, h + hh),
+            ]
+            obj = mesh("Plate  /  front" if front else "Plate  /  rear", plate, verts, [(0, 1, 2, 3)], False)
+            uv = obj.data.uv_layers.new(name="UVMap")
+            for idx, coord in enumerate(((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+                uv.data[idx].uv = coord
+        else:
+            block("Plate enamel",white,(u+2*d,0,h),(.89,108.4,31.4),.39)
+            def face(x,y):
+                return P(u+d*2.74,x*d,h+y)
+            lettering("Display plate  /  Xiaomi","xiaomi",inset,lambda x,y:face(x-18.6,y),50.8,9.2,1.96,2.36)
+            lettering("Display plate  /  SU7","SU7",inset,lambda x,y:face(x+28.2,y),29.5,10.5,1.72,2.25)
     hood_emblem()
     def garnish(w,h,d=1):
         p = b.TAIL-abs(w)

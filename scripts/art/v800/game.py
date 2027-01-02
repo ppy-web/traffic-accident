@@ -73,6 +73,7 @@ def export_glb(directory):
             origin = Vector()
             instances = {name: origin}
 
+        kind = {"HoodPanel": "Accent"}.get(kind, kind)
         data = batch(name, objects, origin, graph)
         if kind not in materials:
             metallic, rough = {
@@ -85,6 +86,7 @@ def export_glb(directory):
                 "Rubber":    (0.0,  0.62),
                 "Interior":  (0.0,  0.66),
                 "TailKoi":   (0.12, 0.14),
+                "Plate":     (0.08, 0.32),
             }.get(kind, (0.14, 0.32))
             mat = g.material(kind, "FFFFFF", metallic, rough, kind)
             g.bsdf(mat).inputs["Coat Weight"].default_value = 0

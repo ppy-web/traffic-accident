@@ -2,7 +2,7 @@
 from math import hypot
 
 from . import geometry as g
-from .geometry import SIDES, black, box, chrome, iron, mesh, panel, steel, trim, white, yellow
+from .geometry import SIDES, black, box, chrome, iron, mesh, panel, plate, steel, trim, white, yellow
 
 # Stroke endpoints on a 12 x 12 grid, with the origin at the top left.
 STROKES = {
@@ -70,8 +70,23 @@ def build():
     for s in SIDES:
         y, z = (3.839,.577) if s > 0 else (-3.796,.929)
         box("Plate plinth", trim, (0,y,z), (.536,.028,.193), .012)
-        box("Plate", yellow, (0,y+s*.018,z), (.512,.012,.167), .005)
-        lettering("沪B·H165", black, (0,y+s*.027,z), .066,.049,.107,.009, s > 0)
+        if g.GAME:
+            hw, hh = .254, .082
+            py = y + s * .024
+            # s > 0 朝前 (+Y)，观众左手为 +X；s < 0 朝后 (-Y)，观众左手为 -X。
+            pts = [
+                (s * hw, py, z - hh),
+                (-s * hw, py, z - hh),
+                (-s * hw, py, z + hh),
+                (s * hw, py, z + hh),
+            ]
+            obj = mesh("Plate front" if s > 0 else "Plate rear", plate, pts, [(0, 1, 2, 3)])
+            uv = obj.data.uv_layers.new(name="UVMap")
+            for idx, coord in enumerate(((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+                uv.data[idx].uv = coord
+        else:
+            box("Plate", yellow, (0,y+s*.018,z), (.512,.012,.167), .005)
+            lettering("沪B·H165", black, (0,y+s*.027,z), .066,.049,.107,.009, s > 0)
         for x in (-.238,.238):
             box("Plate rivet", steel, (x,y+s*.026,z+.056), (.012,.005,.012))
     # Three-facet shield and individual chrome letters.

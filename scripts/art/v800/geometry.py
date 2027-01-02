@@ -123,6 +123,7 @@ tail = material("Starlight tail  /  ruby", "FF3422", .04, .22, "Tail", 1.65)
 tail_koi = material("Starlight Koi OLED", "FFFFFF", .12, .14, "TailKoi", 1.8)
 backup = material("Reverse lamp", "9BA6B4", .28, .22, "Backup", 0.0)
 white = material("Porcelain", "F0F2F4", .05, .38, "Chrome")
+plate = material("Plate", "FFFFFF", .08, .32, "Plate")
 seat_beige = material("Warm beige leather", "C4BCB0", .015, .58, "Interior")
 dash_dark = material("Graphite cabin", "242930", .03, .56, "Interior")
 
@@ -178,6 +179,8 @@ def mesh(name, m, verts, faces, smooth=True):
     obj = link(name, geo)
     geo.materials.append(m)
     role = wheel_label or roles[m]
+    if name == "Champagne hood":
+        role = "HoodPanel"
     parts[role].append(obj)
     return obj
 

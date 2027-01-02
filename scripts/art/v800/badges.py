@@ -6,7 +6,7 @@ extra draw calls after the game mesh bake.
 from mathutils import Vector
 from . import geometry as g
 from . import body as b
-from .geometry import lod, mix, sequence, path, tube, block, mesh, P, piano, chrome, brushed, white, inset
+from .geometry import lod, mix, sequence, path, tube, block, mesh, P, piano, chrome, brushed, white, inset, plate
 
 # Stroke coordinates in a 10-unit tall box (width, [strokes])
 LETTERS = {
@@ -83,24 +83,50 @@ def _rear_plate_pt(x_px, y_px, d_out=0.0):
 def build():
     g.group = "08  /  Badging and registration"
 
-    # 1. Front black-enamel display plate: MAEXTRO V800 (dynamically clear protruding central shield!)
+    # 1. Front license plate (GAME exports UV-mapped Plate; studio keeps display lettering)
     fp_h = 102.0
     fp_base = b.side(-170.0, fp_h, 1.0, 0.0)
     fp_u = (g.MID - fp_base.y / g.SX) - 1.2
     block("Front plate rim", chrome, (fp_u - 1.2, 0.0, fp_h), (2.8, 102.0, 26.0), 0.9)
-    block("Front plate enamel", piano, (fp_u - 2.3, 0.0, fp_h), (1.1, 98.5, 22.8), 0.4)
-    lettering("Front plate  /  MAEXTRO V800", "MAEXTRO V800", white,
-              lambda x, y: P(fp_u - 3.05, -x, fp_h + y), 82.0, 9.0, 1.8, 1.65)
+    if g.GAME:
+        hw, hh = 49.25, 11.4
+        verts = [
+            P(fp_u - 2.9, hw, fp_h - hh),
+            P(fp_u - 2.9, -hw, fp_h - hh),
+            P(fp_u - 2.9, -hw, fp_h + hh),
+            P(fp_u - 2.9, hw, fp_h + hh),
+        ]
+        obj = mesh("Plate  /  front", plate, verts, [(0, 1, 2, 3)], False)
+        uv = obj.data.uv_layers.new(name="UVMap")
+        for idx, coord in enumerate(((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+            uv.data[idx].uv = coord
+    else:
+        block("Front plate enamel", piano, (fp_u - 2.3, 0.0, fp_h), (1.1, 98.5, 22.8), 0.4)
+        lettering("Front plate  /  MAEXTRO V800", "MAEXTRO V800", white,
+                  lambda x, y: P(fp_u - 3.05, -x, fp_h + y), 82.0, 9.0, 1.8, 1.65)
 
-    # 2. Rear black-enamel display plate: V800 (dynamically aligned to recessed tailgate dish)
+    # 2. Rear license plate (aligned to recessed tailgate dish; moves with tailgate)
     rp_h = 186.0
     rp_base = b.side(1295.0, rp_h, 1.0, 0.0)
     rp_u = (g.MID - rp_base.y / g.SX) + 0.5
     block("Rear plate recess", inset, (rp_u - 0.5, 0.0, rp_h), (2.6, 98.0, 32.0), 1.4)
     block("Rear plate rim", chrome, (rp_u + 1.2, 0.0, rp_h), (2.4, 88.0, 25.0), 0.8)
-    block("Rear plate enamel", piano, (rp_u + 2.2, 0.0, rp_h), (1.0, 84.6, 22.0), 0.4)
-    lettering("Rear plate  /  V800", "V800", white,
-              lambda x, y: P(rp_u + 3.0, x, rp_h + y), 44.0, 9.2, 2.2, 1.55)
+    if g.GAME:
+        hw, hh = 42.3, 11.0
+        verts = [
+            P(rp_u + 2.8, -hw, rp_h - hh),
+            P(rp_u + 2.8, hw, rp_h - hh),
+            P(rp_u + 2.8, hw, rp_h + hh),
+            P(rp_u + 2.8, -hw, rp_h + hh),
+        ]
+        obj = mesh("Plate  /  rear", plate, verts, [(0, 1, 2, 3)], False)
+        uv = obj.data.uv_layers.new(name="UVMap")
+        for idx, coord in enumerate(((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+            uv.data[idx].uv = coord
+    else:
+        block("Rear plate enamel", piano, (rp_u + 2.2, 0.0, rp_h), (1.0, 84.6, 22.0), 0.4)
+        lettering("Rear plate  /  V800", "V800", white,
+                  lambda x, y: P(rp_u + 3.0, x, rp_h + y), 44.0, 9.2, 2.2, 1.55)
 
     # 3. Spaced metallic MAEXTRO lettering across the FRONT chrome header bar (exact surface offset!)
     lettering("Front header  /  MAEXTRO", "MAEXTRO", piano,

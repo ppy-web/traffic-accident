@@ -7,22 +7,34 @@ from .wheels import centres
 
 
 def batch(name, objects, origin, graph):
-    positions, normals, tints, faces = [], [], [], []
+    positions, normals, tints, faces, uvs = [], [], [], [], []
+    has_uv = any(obj.evaluated_get(graph).data.uv_layers.active is not None for obj in objects)
     for obj in objects:
         source = obj.evaluated_get(graph)
         geo = source.data
+        geo.calc_loop_triangles()
         world = source.matrix_world
         to_world_normal = world.to_3x3().inverted().transposed()
+        uv_layer = geo.uv_layers.active
         base = len(positions)
         positions.extend(world @ v.co - origin for v in geo.vertices)
         tints.extend([tuple(source.active_material.diffuse_color)] * len(geo.vertices))
         for tri in geo.loop_triangles:
             faces.append(tuple(base+i for i in tri.vertices))
             normals.extend((to_world_normal @ geo.corner_normals[k].vector).normalized() for k in tri.loops)
+            if has_uv:
+                if uv_layer is not None:
+                    uvs.extend(tuple(uv_layer.data[k].uv) for k in tri.loops)
+                else:
+                    uvs.extend([(0.0, 0.0)] * 3)
     data = bpy.data.meshes.new(name)
     data.from_pydata(positions, [], faces)
     data.polygons.foreach_set("use_smooth", [True]*len(faces))
     data.normals_split_custom_set(normals)
+    if has_uv:
+        layer = data.uv_layers.new(name="UVMap")
+        for idx, uv in enumerate(uvs):
+            layer.data[idx].uv = uv
     attr = data.color_attributes.new(name="Tint", type="BYTE_COLOR", domain="POINT")
     for item, tint in zip(attr.data, tints):
         item.color = tint
@@ -57,7 +69,7 @@ def export_glb(directory):
             metallic, rough = {
                 "Coachwork":(.46,.255), "Glass":(.16,.17), "Wheel":(.21,.45),
                 "Spoiler":(.46,.255), "Chrome":(.62,.23), "Caliper":(.28,.3),
-                "Rubber":(0,.6), "Interior":(0,.68),
+                "Rubber":(0,.6), "Interior":(0,.68), "Plate":(.08,.32),
             }.get(kind,(.13,.34))
             mat = g.material(kind,"FFFFFF",metallic,rough,kind)
             # Do not export an extra clearcoat shader for the lightweight game.

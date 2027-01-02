@@ -10,6 +10,7 @@ SURFACES = {
     "Coachwork": (.32,.28), "Rubber": (0,.66), "Metal": (.73,.25),
     "Wheel": (.22,.43), "Glass": (.14,.11), "Canvas": (.01,.83),
     "Interior": (.02,.61), "Led": (.24,.17), "Tail": (.12,.18), "Backup": (.25,.21),
+    "Plate": (.08,.32),
 }
 
 
@@ -43,12 +44,14 @@ def shade(tree, point, normal):
 
 
 def batch(name, objects, origin, graph, tree):
-    positions, faces, normals, colors = [], [], [], []
+    positions, faces, normals, colors, uvs = [], [], [], [], []
+    has_uv = any(obj.evaluated_get(graph).data.uv_layers.active is not None for obj in objects)
     for obj in objects:
         evaluated = obj.evaluated_get(graph)
         data = evaluated.data
         matrix = evaluated.matrix_world
         normal_matrix = matrix.to_3x3().inverted().transposed()
+        uv_layer = data.uv_layers.active
         start = len(positions)
         positions.extend(matrix @ v.co - origin for v in data.vertices)
         if name == "Coachwork":
@@ -60,6 +63,11 @@ def batch(name, objects, origin, graph, tree):
         for tri in data.loop_triangles:
             faces.append(tuple(start+i for i in tri.vertices))
             normals.extend((normal_matrix @ data.corner_normals[i].vector).normalized() for i in tri.loops)
+            if has_uv:
+                if uv_layer is not None:
+                    uvs.extend(tuple(uv_layer.data[i].uv) for i in tri.loops)
+                else:
+                    uvs.extend([(0.0, 0.0)] * 3)
     geo = bpy.data.meshes.new(name)
     geo.from_pydata(positions, [], faces)
     geo.polygons.foreach_set("use_smooth", [True]*len(faces))
@@ -69,6 +77,10 @@ def batch(name, objects, origin, graph, tree):
         for loop in geo.loops:
             x, y, z = positions[loop.vertex_index]
             layer.data[loop.index].uv = ((y+3.7)/4.9, (x+1.15)/2.3 + (z-3)*.15)
+    elif has_uv:
+        layer = geo.uv_layers.new(name="UVMap")
+        for idx, uv in enumerate(uvs):
+            layer.data[idx].uv = uv
     tint = geo.color_attributes.new(name="Tint", type='BYTE_COLOR', domain='POINT')
     for vertex, rgba in zip(tint.data, colors):
         vertex.color = rgba
