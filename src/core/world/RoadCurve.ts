@@ -84,31 +84,53 @@ function startPhysicsMask(s: number): number {
   return smoothstep(s, 360, 620);
 }
 
+/**
+ * 周期弯道包络：每个周期 period 米中仅在 [0, curveLen] 内平滑入弯、保持弧度并平滑回正，
+ * 其余 (period - curveLen) 米为曲率严格等于 0 的长直道（确保非隧道开阔高速直道占比稳超 60%）。
+ */
+function periodicCurve(
+  s: number,
+  origin: number,
+  period: number,
+  curveLen: number,
+  peakK: number,
+  initialDir: 1 | -1 = 1,
+): number {
+  const shifted = s - origin;
+  const idx = Math.floor(shifted / period);
+  const local = shifted - idx * period;
+  if (local <= 0 || local >= curveLen) return 0;
+  const edge = curveLen * 0.28;
+  const env = smoothstep(local, 0, edge) * smoothstep(curveLen - local, 0, edge);
+  const dir = (idx & 1) === 0 ? initialDir : -initialDir;
+  return peakK * dir * env;
+}
+
 // 各大地貌专属原始曲率（单位 rad/m；正值向右弯、负值向左弯）
-// 刻意调校相位使各经典地貌（雪山、海岸、沙漠、大桥、梯田、森林）都呈现最具电影张力的 S 弯或大长弯。
+// 采用“长直道冲刺 + 间隔出现的地形特色弯道”节奏：开阔路段直道占比 64%–75%，全线直道占比约 72%。
 function rawCurvature(theme: RoadShapeTheme, s: number): number {
   switch (theme) {
     case 'foothills':
-      // 首页与山麓：舒展大气的城际高速大弯，类似 overview.webp 远方向右缓缓盘绕
-      return 0.00105 * Math.sin(s * 0.0042 + 0.35) + 0.00055 * Math.cos(s * 0.0091 - 0.4);
+      // 起步山麓段（0–1000m 直通首条隧道）：保持笔直起伏冲刺跑道，确保起步加速、跟车与追击稳定
+      return 0;
     case 'terraces':
-      // 梯田丘陵：缠绕山腰的优雅连续盘山 S 弯（2540m 前方优美左转再右转）
-      return 0.00195 * Math.sin((s - 2350) * 0.0068) + 0.00075 * Math.sin((s - 2200) * 0.0132 + 0.6);
+      // 梯田丘陵：67% 直道 + 优雅盘山弯（2480–2820m 右弯绕梯田）
+      return periodicCurve(s, 2480, 1020, 340, 0.00205, 1);
     case 'forest':
-      // 森林隧道：幽深修长的弧形林荫长弯（5680m 前方缓缓向左弯入林海深处）
-      return -0.00165 * Math.sin((s - 5480) * 0.0056 + 0.55) + 0.00065 * Math.cos((s - 5600) * 0.0112);
+      // 森林绿廊：68% 直道 + 林荫长弧弯（5640–5980m 左弯入林海）
+      return periodicCurve(s, 5640, 1050, 340, 0.00185, -1);
     case 'alpine':
-      // 雪山峡谷：险峻壮丽的高山大峡谷连续 S 弯（8280m 与 14340m 均紧贴雪崖优雅盘旋！）
-      return 0.00225 * Math.sin((s - 8140) * 0.0064 + 0.42) + 0.00085 * Math.cos((s - 8220) * 0.0124 - 0.3);
+      // 雪山峡谷：65% 高速峡谷直道 + 险峻雪崖大弯（8240–8590m / 14240–14590m 紧贴雪峰转弯）
+      return periodicCurve(s, 8240, 1000, 350, 0.00235, 1);
     case 'desert':
-      // 沙漠戈壁：西部荒野丝带公路，大半径舒展弯道蜿蜒通向大落日（11530m 呈优雅右弧接沙丘起伏）
-      return 0.00172 * Math.sin((s - 11420) * 0.0052 + 0.88) - 0.00052 * Math.sin((s - 11380) * 0.0108);
+      // 沙漠戈壁：73% 笔直起伏荒野直道 + 偶尔出现的大半径西部丝带弯（11680–12000m 远弯）
+      return periodicCurve(s, 11680, 1200, 320, 0.00165, 1);
     case 'coast':
-      // 海岸悬崖：标志性沿海悬崖盘海 S 弯（15945m 贴着暖橙峭壁缓缓向右再向左绕向灯塔！）
-      return 0.00215 * Math.sin((s - 15830) * 0.0066 + 0.38) - 0.00082 * Math.sin((s - 15750) * 0.0135);
+      // 海岸悬崖：64% 观海直道 + 标志性悬崖盘海弯（15900–16250m 右弯直奔灯塔）
+      return periodicCurve(s, 15900, 980, 350, 0.00225, 1);
     case 'city':
-      // 跨江大桥：复刻 city-bridge.webp，宏伟洁白斜拉桥优雅向左弧形跨越大江（18320m 清晰左弧！）
-      return -0.00155 * Math.sin((s - 18120) * 0.0044 + 0.72) - 0.00045 * Math.cos((s - 18250) * 0.0086);
+      // 跨江大桥：69% 笔直引桥与桥面 + 主跨优雅左弧跨江（18270–18620m）
+      return periodicCurve(s, 18270, 1120, 350, 0.00175, -1);
   }
 }
 

@@ -50,6 +50,42 @@ describe('全地形弯道与纵坡道路系统', () => {
     expect(roadThemeAt(18320)).toBe('city');
   });
 
+  it('全线与非隧道开阔路段直道占比均严格大于 60%，具备成段直道冲刺空间', () => {
+    let total = 0;
+    let totalStraight = 0;
+    let openTotal = 0;
+    let openStraight = 0;
+    let currentStraightRun = 0;
+    let longStraightRuns = 0;
+
+    for (let s = 0; s < 40000; s += 20) {
+      const k = Math.abs(roadCurvatureAt(s));
+      const isStraight = k < 1e-6;
+      const t = nextTunnelBounds(s);
+      const inTunnel = s >= t.enterS && s <= t.exitS;
+      total++;
+      if (isStraight) {
+        totalStraight++;
+        currentStraightRun += 20;
+      } else {
+        if (currentStraightRun >= 400) longStraightRuns++;
+        currentStraightRun = 0;
+      }
+      if (!inTunnel) {
+        openTotal++;
+        if (isStraight) openStraight++;
+      }
+    }
+    if (currentStraightRun >= 400) longStraightRuns++;
+
+    const overallRatio = totalStraight / total;
+    const openRatio = openStraight / openTotal;
+    expect(overallRatio, 'overall straight road ratio').toBeGreaterThan(0.65);
+    expect(overallRatio, 'overall straight road ratio still has curves').toBeLessThan(0.85);
+    expect(openRatio, 'open non-tunnel straight road ratio').toBeGreaterThan(0.60);
+    expect(longStraightRuns, 'number of >=400m continuous straightaways').toBeGreaterThanOrEqual(20);
+  });
+
   it('隧道、出口匝道、快修站与负里程段平滑放直放平，无穿帮突变', () => {
     for (const s of [-500, -100]) {
       expect(roadCurvatureAt(s)).toBe(0);
