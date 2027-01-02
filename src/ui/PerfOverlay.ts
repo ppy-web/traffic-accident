@@ -38,7 +38,8 @@ export class PerfOverlay {
       fontFamily: 'ui-monospace, Consolas, monospace',
       fontSize: '11px',
       lineHeight: '1.45',
-      pointerEvents: 'auto',
+      // 让浮层下方的菜单和驾驶控件仍能接收点击。
+      pointerEvents: 'none',
       maxWidth: '300px',
       userSelect: 'text',
     });
@@ -65,6 +66,7 @@ export class PerfOverlay {
     this.btn.type = 'button';
     this.btn.textContent = i18n.t('perfStart');
     Object.assign(this.btn.style, {
+      pointerEvents: 'auto',
       marginTop: '4px',
       padding: '2px 8px',
       fontSize: '11px',

@@ -720,6 +720,8 @@ html.reduced-motion .result-grade {
   .brand-wordmark { width: min(28vw,44vh); }
   .hero h1 span[lang] { font-size: 10px; margin-top: 1px; }
   #home .hero { width: min(94vw,720px); }
+  /* 标题两侧的透明区域不能挡住音量和语言按钮。 */
+  #home .lang, #home .home-top-left { z-index: 1; }
   #home .vehicle-options { gap: 2px; }
   #home .judge-intro { margin-top: 5px; }
   #home #vehicle-picker { width: 65%; margin: 4px 0; }
