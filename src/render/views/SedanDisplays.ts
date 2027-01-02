@@ -159,11 +159,8 @@ export class SedanDisplays {
   }
 }
 
-/** 仅为游戏设计的虚构牌号。UV 沿用 glTF 左上角原点。支持标准蓝牌与新能源绿牌渐变。 */
-export function plateTexture(text: string, nev = false): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 162;
+/** 仅为游戏设计的虚构牌号。支持就地重绘蓝牌与新能源绿牌渐变，避免反复新建显存纹理。 */
+export function drawPlateCanvas(canvas: HTMLCanvasElement, text: string, nev = false): void {
   const g = canvas.getContext('2d')!;
   if (nev) {
     // 中国小型新能源汽车号牌：上白下绿渐变，深色边框与深炭黑 8 位字样
@@ -209,6 +206,14 @@ export function plateTexture(text: string, nev = false): THREE.CanvasTexture {
       g.fill();
     }
   }
+}
+
+/** 仅为游戏设计的虚构牌号。UV 沿用 glTF 左上角原点。支持标准蓝牌与新能源绿牌渐变。 */
+export function plateTexture(text: string, nev = false): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 162;
+  drawPlateCanvas(canvas, text, nev);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.flipY = false;

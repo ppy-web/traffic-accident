@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { DriveSession } from './app/DriveSession';
 import {
-  drivingProfile, garageModel, loadPaints, loadWheelStyles, savePaints, vehicleAssets, vehicleDetail,
+  drivingProfile, garageModel, loadPaints, loadPlates, loadWheelStyles, savePaints, vehicleAssets, vehicleDetail,
   type GarageModel,
 } from './app/Garage';
 import { AudioEngine } from './platform/audio/AudioEngine';
@@ -166,7 +166,7 @@ async function bootstrap(): Promise<void> {
   const requested = isPlayerVehicle(urlVehicle) ? urlVehicle : uiStore.snapshot.vehicle;
   const model = garageModel(requested);
   const selected = requested === 'police' ? requested : drivingProfile(model, paints[model]);
-  uiStore.patch({ paints, wheelStyles:loadWheelStyles(),
+  uiStore.patch({ paints, wheelStyles:loadWheelStyles(), plates: loadPlates(),
     vehicle:selected, speedKmh:PLAYER_VEHICLES[selected].startSpeedKmh });
   const saveAssists = () => {
     try {

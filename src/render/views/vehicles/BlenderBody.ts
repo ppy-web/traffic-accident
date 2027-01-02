@@ -29,6 +29,7 @@ export class BlenderBody {
   private readonly id: BlenderVehicle;
 
   private readonly calipers: THREE.Object3D[] = [];
+  private readonly plateMaterials: THREE.MeshStandardMaterial[] = [];
   private readonly wing?: Su7Spoiler;
 
   constructor(
@@ -76,6 +77,12 @@ export class BlenderBody {
       if (!(o instanceof THREE.Mesh)) return;
       if (o.material instanceof THREE.MeshStandardMaterial) {
         o.material = vehicleMaterial(o.material, id, o.name);
+        if (o.name === 'Plate' || o.material.name === 'Plate') {
+          o.material.color.setHex(0xffffff);
+          o.material.roughness = 0.34;
+          o.material.metalness = 0.08;
+          this.plateMaterials.push(o.material);
+        }
       }
       o.castShadow = o.receiveShadow = true;
     });
@@ -127,6 +134,15 @@ export class BlenderBody {
     this.headlights = lamp('Led', 0xd8eeff);
     this.backup.emissiveIntensity = 0;
     light.reflect(this.root);
+  }
+
+  setPlateTexture(texture: THREE.Texture): void {
+    for (const mat of this.plateMaterials) {
+      if (mat.map !== texture) {
+        mat.map = texture;
+        mat.needsUpdate = true;
+      }
+    }
   }
 
   updateHorn(recoil: number): void {

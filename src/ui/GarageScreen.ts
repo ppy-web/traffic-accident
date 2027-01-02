@@ -1,7 +1,9 @@
 import {
-  drivingProfile, finishAccents, finishes, garageLights, garageModel, isFinishForVehicle, savePaints,
-  rimStyles, saveWheelStyles, vehicleAssets,
+  CITY_LETTERS, defaultPlate, drivingProfile, finishAccents, finishes, formatPlate, garageLights,
+  garageModel, isFinishForVehicle, normalizePlateCode, plateCodeLength, PROVINCES, randomPlate,
+  rimStyles, savePaints, savePlates, saveWheelStyles, validatePlate, vehicleAssets,
   type Finish, type GarageLightPreset, type GarageModel, type GaragePanel, type GaragePreview,
+  type PlateConfig, type PlateStyle,
 } from '../app/Garage';
 import { PLAYER_VEHICLES, type AppCommands, type PlayerVehicle, type UIStore } from '../app/UIStore';
 import { cleanCar, damagePercent, jobFrames, saveCondition, serviceCar, type GarageJob } from '../app/VehicleCare';
@@ -35,6 +37,8 @@ export class GarageScreen {
   private readonly views = this.dialog.querySelectorAll<HTMLButtonElement>('[data-view]');
   private readonly rims = this.dialog.querySelectorAll<HTMLButtonElement>('[data-rim]');
   private timer?: number;
+  private editingPlate = false;
+  private plateDraft?: PlateConfig;
   private readonly extras: GarageExtras;
 
   constructor(private store: UIStore, private i18n: I18n, private commands: AppCommands) {
@@ -103,6 +107,7 @@ export class GarageScreen {
     element('garage-skip').onclick = () => this.handoff();
     this.dialog.onkeydown = e => {
       if (store.snapshot.garage?.departing || this.extras.active) return;
+      if (e.target instanceof HTMLElement && e.target.closest('input,select,textarea')) return;
       if (e.code === 'KeyP' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat) {
         element('garage-poke').click();
         e.preventDefault();
@@ -117,10 +122,12 @@ export class GarageScreen {
       const preview = store.snapshot.garage;
       if (!preview || preview.departing || (preview.job && preview.job.kind !== 'paint')) return;
       if (preview.job) { this.stop(); this.finish(); }
+      this.editingPlate = false;
       this.extras.back();
       this.update({inspect:preview.inspect ? undefined : 'exterior'});
       if (!preview.inspect) this.views[0]?.focus({preventScroll:true});
     };
+    this.setupPlateEditor();
     for (const button of this.views) {
       const view = button.dataset.view as GaragePanel | 'cabin' | 'cabin_rear';
       button.onclick = () => {
@@ -214,6 +221,108 @@ export class GarageScreen {
     i18n.onChange(() => { if (this.dialog.open) this.render(); });
   }
 
+  private setupPlateEditor(): void {
+    const provSel = element('plate-province') as HTMLSelectElement;
+    const citySel = element('plate-city') as HTMLSelectElement;
+    const codeInput = element('plate-code') as HTMLInputElement;
+    for (const p of PROVINCES) {
+      const opt = document.createElement('option');
+      opt.value = opt.textContent = p;
+      provSel.append(opt);
+    }
+    for (const c of CITY_LETTERS) {
+      const opt = document.createElement('option');
+      opt.value = opt.textContent = c;
+      citySel.append(opt);
+    }
+    const applyDraft = (next: PlateConfig, updateInput = false) => {
+      this.plateDraft = next;
+      if (updateInput) {
+        provSel.value = next.province;
+        citySel.value = next.city;
+        codeInput.value = next.code;
+        codeInput.maxLength = plateCodeLength(next.style);
+      }
+      const res = validatePlate(next);
+      const err = element('plate-error');
+      if (res.ok) {
+        err.hidden = true;
+        err.textContent = '';
+        this.update({ plate: next });
+      } else {
+        err.hidden = false;
+        err.textContent = this.i18n.t('plateErr_' + res.reason);
+        this.renderPlatePreview(next);
+      }
+    };
+    const readDraft = (styleOverride?: PlateStyle): PlateConfig => {
+      const cur = this.plateDraft ?? this.store.snapshot.garage?.plate ?? defaultPlate(this.store.snapshot.garage!.vehicle);
+      const style = styleOverride ?? cur.style;
+      const code = normalizePlateCode(codeInput.value, style);
+      return { province: provSel.value || cur.province, city: citySel.value || cur.city, code, style };
+    };
+    provSel.onchange = () => applyDraft(readDraft());
+    citySel.onchange = () => applyDraft(readDraft());
+    codeInput.oninput = () => {
+      const cur = this.plateDraft ?? defaultPlate(this.store.snapshot.garage!.vehicle);
+      const cleaned = normalizePlateCode(codeInput.value, cur.style);
+      if (codeInput.value !== cleaned) codeInput.value = cleaned;
+      applyDraft(readDraft());
+    };
+    for (const btn of this.dialog.querySelectorAll<HTMLButtonElement>('[data-plate-style]')) {
+      btn.onclick = () => {
+        const style = btn.dataset.plateStyle as PlateStyle;
+        const cur = readDraft(style);
+        const targetLen = plateCodeLength(style);
+        let code = cur.code;
+        if (code.length < targetLen) code = (style === 'green' ? 'D' + code : code).padEnd(targetLen, '8').slice(0, targetLen);
+        else if (code.length > targetLen) code = code.slice(0, targetLen);
+        applyDraft({ ...cur, style, code }, true);
+      };
+    }
+    element('plate-random').onclick = () => {
+      const cur = this.plateDraft ?? this.store.snapshot.garage?.plate ?? defaultPlate(this.store.snapshot.garage!.vehicle);
+      applyDraft(randomPlate(cur.style), true);
+    };
+    element('plate-flip').onclick = () => {
+      const g = this.store.snapshot.garage;
+      if (!g) return;
+      this.update({ inspect: g.inspect === 'plate_rear' ? 'plate_front' : 'plate_rear' });
+    };
+    element('plate-done').onclick = () => {
+      this.editingPlate = false;
+      this.plateDraft = undefined;
+      this.update({ inspect: undefined });
+    };
+    element('garage-plate-btn').onclick = () => {
+      const g = this.store.snapshot.garage;
+      if (!g || g.departing || (g.job && g.job.kind !== 'paint')) return;
+      if (drivingProfile(g.vehicle, g.finish) === 'police') return;
+      this.editingPlate = !this.editingPlate;
+      if (this.editingPlate) {
+        const cur = g.plate ?? defaultPlate(g.vehicle);
+        this.plateDraft = { ...cur };
+        provSel.value = cur.province;
+        citySel.value = cur.city;
+        codeInput.value = cur.code;
+        codeInput.maxLength = plateCodeLength(cur.style);
+        element('plate-error').hidden = true;
+        this.update({ inspect: 'plate_front' });
+      } else {
+        this.plateDraft = undefined;
+        this.update({ inspect: undefined });
+      }
+    };
+  }
+
+  private renderPlatePreview(plate: PlateConfig): void {
+    const chip = element('plate-preview');
+    chip.textContent = formatPlate(plate);
+    chip.classList.toggle('nev', plate.style === 'green');
+    element('plate-style-blue').setAttribute('aria-pressed', String(plate.style === 'blue'));
+    element('plate-style-green').setAttribute('aria-pressed', String(plate.style === 'green'));
+  }
+
   private togglePanelOnly(panel: GaragePanel): void {
     const preview = this.store.snapshot.garage;
     if (!preview || preview.departing || !vehicleAssets[preview.vehicle].panels.includes(panel)) return;
@@ -257,8 +366,11 @@ export class GarageScreen {
       const saved = s.paints?.[vehicle];
       const finish = id === 'police' ? 'police'
         : (saved && isFinishForVehicle(vehicle, saved) ? saved : 'original');
+      this.editingPlate = false;
+      this.plateDraft = undefined;
       this.store.patch({garage:{vehicle, finish, lamps:'running', special:false,
         lighting: s.garage?.lighting ?? 'studio', dof: s.garage?.dof ?? false, openPanels: [],
+        plate: s.plates?.[vehicle] ?? defaultPlate(vehicle),
         rims:s.wheelStyles?.[vehicle] ?? 'factory', inspect:s.garage?.inspect ? 'exterior' : undefined}});
     }
     this.render();
@@ -279,6 +391,13 @@ export class GarageScreen {
     if (this.extras.back()) return true;
     const g = this.store.snapshot.garage;
     if (!g) return false;
+    if (this.editingPlate) {
+      this.editingPlate = false;
+      this.plateDraft = undefined;
+      this.update({ inspect: undefined });
+      element('garage-plate-btn').focus({ preventScroll: true });
+      return true;
+    }
     if (g.inspect === 'cabin' || g.inspect === 'cabin_rear') {
       this.commands.garageSound('latch');
       this.update({ inspect: 'exterior' });
@@ -291,6 +410,8 @@ export class GarageScreen {
   }
 
   private cancel(): void {
+    this.editingPlate = false;
+    this.plateDraft = undefined;
     this.extras.back();
     // 原生 close 事件在下一帧才送达。先同步撤销，避免快速重新进库时沿用旧工单。
     this.stop();
@@ -355,13 +476,17 @@ export class GarageScreen {
     this.finish();
     const next = {...paints, [garage.vehicle]: garage.finish};
     const wheelStyles = {...this.store.snapshot.wheelStyles, [garage.vehicle]: garage.rims ?? 'factory'};
+    const plates = { ...this.store.snapshot.plates, [garage.vehicle]: garage.plate ?? defaultPlate(garage.vehicle) };
     savePaints(next);
     saveWheelStyles(wheelStyles);
+    savePlates(plates);
+    this.editingPlate = false;
+    this.plateDraft = undefined;
     const animate = drive && !this.dialog.classList.contains('still');
     if (animate) this.departing(true);
     if (!drive) this.dialog.close();
-    this.store.patch({garage:drive ? {...garage,job:undefined,inspect:undefined,departing:true} : undefined,
-      paints:next,wheelStyles});
+    this.store.patch({garage:drive ? {...garage,job:undefined,inspect:undefined,openPanels:[],departing:true} : undefined,
+      paints:next,wheelStyles,plates});
     if (result) this.commands.backHome();
     this.commands.setVehicle(drivingProfile(garage.vehicle,garage.finish));
     // 倒计时、碰撞与计分从镜头交接开始。过场只使用首页演示的公路。
@@ -369,7 +494,7 @@ export class GarageScreen {
   }
 
   private render(): void {
-    const {vehicle,finish,lamps,special,job,inspect,rims,lighting = 'studio',openPanels = []} = this.store.snapshot.garage!;
+    const {vehicle,finish,lamps,special,job,inspect,rims,lighting = 'studio',openPanels = [],plate} = this.store.snapshot.garage!;
     const t = (key:string) => this.i18n.t(key);
     const profile = drivingProfile(vehicle,finish);
     const spec = PLAYER_VEHICLES[profile];
@@ -396,6 +521,21 @@ export class GarageScreen {
     element('garage-index').textContent = String(ids.indexOf(vehicle)+1).padStart(2,'0') + ' / ' + String(ids.length).padStart(2,'0');
     element('garage-plus').setAttribute('aria-label',t('garageZoomIn'));
     element('garage-minus').setAttribute('aria-label',t('garageZoomOut'));
+    const isPolice = profile === 'police';
+    if (isPolice && this.editingPlate) {
+      this.editingPlate = false;
+      this.plateDraft = undefined;
+    }
+    const plateBtn = element('garage-plate-btn') as HTMLButtonElement;
+    plateBtn.disabled = busy || isPolice;
+    plateBtn.title = isPolice ? t('plateLockedPolice') : '';
+    plateBtn.setAttribute('aria-expanded', String(this.editingPlate));
+    this.dialog.classList.toggle('editing-plate', this.editingPlate);
+    const platePanel = element('garage-plate-panel');
+    platePanel.hidden = !this.editingPlate;
+    if (this.editingPlate) {
+      this.renderPlatePreview(this.plateDraft ?? plate ?? defaultPlate(vehicle));
+    }
     element('garage-lighting').textContent = t('garageLight_' + lighting);
     element('garage-lighting').setAttribute('aria-pressed', String(lighting !== 'studio'));
     const collapsed = this.dialog.classList.contains('tray-collapsed');
@@ -406,11 +546,12 @@ export class GarageScreen {
     const action = element('garage-special');
     const assets = vehicleAssets[vehicle];
     const inCabin = inspect === 'cabin' || inspect === 'cabin_rear';
+    const plateInspect = inspect === 'plate_front' || inspect === 'plate_rear';
     const openSet = new Set<GaragePanel>(openPanels);
-    this.dialog.classList.toggle('inspecting',!!inspect);
+    this.dialog.classList.toggle('inspecting',!!inspect && !plateInspect);
     this.dialog.classList.toggle('in-cabin',inCabin);
-    element('garage-inspect').setAttribute('aria-expanded',String(!!inspect));
-    element('garage-details').hidden = !inspect;
+    element('garage-inspect').setAttribute('aria-expanded',String(!!inspect && !plateInspect));
+    element('garage-details').hidden = !inspect || plateInspect;
     for (const button of this.views) {
       const view = button.dataset.view as GaragePanel | 'cabin' | 'cabin_rear';
       const supported = view === 'cabin' || (view === 'cabin_rear' ? vehicle === 'v800' : assets.panels.includes(view));

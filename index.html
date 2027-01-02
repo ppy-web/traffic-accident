@@ -178,10 +178,29 @@
           <div class="bay-trim">
             <div id="garage-paint" role="group"></div>
             <div class="bay-switches">
+              <button id="garage-plate-btn" type="button" data-i18n="garagePlate"></button>
               <button id="garage-lighting" type="button"></button>
               <button id="garage-lamps" type="button"></button>
               <button id="garage-special" type="button"></button>
               <button id="garage-tray-toggle" type="button" aria-expanded="true"></button>
+            </div>
+          </div>
+          <div id="garage-plate-panel" hidden>
+            <div class="plate-preview-wrap">
+              <span id="plate-preview" class="plate-chip"></span>
+              <span id="plate-error" class="plate-error" role="alert" hidden></span>
+            </div>
+            <div class="plate-controls">
+              <select id="plate-province" aria-label="Province"></select>
+              <select id="plate-city" aria-label="City"></select>
+              <input id="plate-code" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+              <div class="plate-style-group" role="group">
+                <button id="plate-style-blue" type="button" data-plate-style="blue" data-i18n="plateBlue"></button>
+                <button id="plate-style-green" type="button" data-plate-style="green" data-i18n="plateGreen"></button>
+              </div>
+              <button id="plate-random" type="button" data-i18n="plateRandom"></button>
+              <button id="plate-flip" type="button" data-i18n="plateFlip"></button>
+              <button id="plate-done" type="button" data-i18n="plateDone"></button>
             </div>
           </div>
           <div id="garage-details" hidden>

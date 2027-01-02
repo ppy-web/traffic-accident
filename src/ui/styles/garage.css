@@ -159,6 +159,38 @@ html[data-input=gamepad] .bay-service kbd { display:inline; }
 #garage.tray-collapsed #garage-cars { display:none; }
 #garage-tray-toggle::before { display:none; }
 #garage-tray-toggle { background:#182b37; color:#b8d7e8; }
+#garage-plate-btn::before { display:none; }
+#garage-plate-btn[aria-expanded=true] { background:var(--yellow); color:#12202a; border-color:var(--yellow); }
+#garage.editing-plate .bay-trim { display:none; }
+#garage-plate-panel:not([hidden]) {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+  gap:10px; padding:10px 0;
+}
+.plate-preview-wrap { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.plate-chip {
+  display:inline-flex; align-items:center; justify-content:center; min-width:136px; height:40px;
+  padding:0 14px; border-radius:6px; font:700 18px/1 var(--font-display); letter-spacing:.06em;
+  background:#114ea8; color:#f9fcff; border:2px solid #e2ecf6; box-shadow:0 2px 10px #0006;
+}
+.plate-chip.nev {
+  background:linear-gradient(180deg,#f2f7f3 0 28%,#e3f3e8 30%,#46c86e 100%);
+  color:#141c18; border-color:#1b3022;
+}
+.plate-error { color:#ff9d91; font-size:12px; font-weight:600; }
+.plate-controls { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.plate-controls select, .plate-controls input {
+  background:#152531; border:1px solid #a6cbd348; color:#f2faff;
+  border-radius:var(--radius-sm); min-height:36px; padding:0 8px;
+  font:700 14px var(--font-sans);
+}
+#plate-code { width:92px; text-transform:uppercase; letter-spacing:.08em; font-family:var(--font-display); text-align:center; }
+.plate-style-group { display:flex; gap:4px; }
+.plate-controls button {
+  background:#223948; border:1px solid #a6cbd338; color:#eaf6ff;
+  min-height:36px; padding:0 11px; font:600 13px var(--font-sans); cursor:pointer; white-space:nowrap;
+}
+.plate-controls button[aria-pressed=true] { background:#214d55; color:#98f7ff; border-color:#76dce6; }
+#plate-done { background:var(--yellow); color:#12202a; border-color:transparent; }
 #photo-tools button[aria-pressed=true] { background:#214d55; color:#98f7ff; border:1px solid #76dce6; }
 .bay-switches button,.bay-zoom button,#garage-cars button,#garage-paint button {
   background:#233541; border:1px solid #b6d0dd36; color:#ecf8ff; font:600 14px var(--font-sans);

@@ -16,7 +16,8 @@ import { PlayerBody, rideHeight } from './vehicles/PlayerBody';
 import { BlenderCockpit } from './vehicles/BlenderCockpit';
 import { VehicleRims } from './VehicleRims';
 import { paintLayers } from './vehicles/VehicleMaterials';
-import { plateTexture, SedanDisplays } from './SedanDisplays';
+import { drawPlateCanvas, plateTexture, SedanDisplays } from './SedanDisplays';
+import { defaultPlate, formatPlate, type PlateConfig } from '../../core/PlateFilter';
 import type { ModelMode } from '../../app/UIStore';
 import { finishColors, garageModel, type Finish, type GarageModel, type RimStyle, type VehicleDetail } from '../../app/Garage';
 import { BodyDamage } from '../effects/BodyDamage';
@@ -180,6 +181,7 @@ export class CarView {
   private readonly displays = new SedanDisplays();
   private readonly plate = plateTexture('沪A·CD080');
   private readonly policePlate = plateTexture('沪A·0118警');
+  private lastPlateKey = '沪A·CD080|blue';
   private readonly patrolLights = new PoliceLights();
   private readonly reverseLamps = new THREE.Group();
   private readonly policePaint: ((active: boolean) => void)[] = [];
@@ -408,6 +410,7 @@ export class CarView {
     if (id === 'v800' && extraMap) this.v800KoiMap = extraMap;
     const koiMap = extraMap ?? (id === 'v800' ? this.v800KoiMap : undefined);
     const next = new BlenderBody(id, template, this.bodyDamage, this.light, koiMap, detail);
+    next.setPlateTexture(this.plate);
     variants[detail] = next;
     if (this.vehicle === id && !this.manualFallback && this.getBlenderBody(id) === next) this.swapBody(next);
     return next;
@@ -655,6 +658,22 @@ export class CarView {
     this.studioPreset = preset;
     if (this.bodyDamage.studio.value) {
       this.bodyDamage.weather.value.set(preset === 'dusk' ? 1 : 0, preset === 'neon' ? 1 : 0, 0, 0);
+    }
+  }
+
+  /** 四车共用一张动态重绘的车牌画布，警用涂装强制锁定警牌，零额外纹理分配。 */
+  setPlate(plate?: PlateConfig): void {
+    if (this.vehicle === 'police') return;
+    const resolved = plate ?? defaultPlate(garageModel(this.vehicle));
+    const text = formatPlate(resolved);
+    const key = `${text}|${resolved.style}`;
+    if (key !== this.lastPlateKey) {
+      this.lastPlateKey = key;
+      drawPlateCanvas(this.plate.image as HTMLCanvasElement, text, resolved.style === 'green');
+      this.plate.needsUpdate = true;
+    }
+    if (this.body instanceof BlenderBody) {
+      this.body.setPlateTexture(this.plate);
     }
   }
 

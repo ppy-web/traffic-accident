@@ -25,6 +25,7 @@ export interface HudSnapshot {
   vehicleLoad?: import('../platform/assets/VehicleAssetManager').VehicleLoadNotice;
   paints?: import('./Garage').Paints;
   wheelStyles?: import('./Garage').WheelStyles;
+  plates?: import('./Garage').Plates;
   daily?: import('../platform/storage/DailyStore').DailyProgress;
   combat?: import('../core/combat/CombatSystem').CombatState;
   rampMeters?: number;
@@ -82,7 +83,7 @@ export interface HudSnapshot {
   records: Records | null;
   storageAvailable: boolean;
   replay: boolean;
-  archived?: Pick<import('./ReplayLibrary').ClipPlayback,'finish'|'rims'|'mode'>;
+  archived?: Pick<import('./ReplayLibrary').ClipPlayback,'finish'|'rims'|'mode'|'plate'>;
   replayPlaying: boolean;
   replayProgress: number;
   replaySeconds: number;

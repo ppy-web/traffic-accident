@@ -1,6 +1,14 @@
 import type { PlayerVehicle } from '../core/types';
 import type { HudSnapshot, QualityTier } from './UIStore';
 import { isPlayerVehicle } from '../core/PlayerVehicles';
+import {
+  CITY_LETTERS, defaultPlate, formatPlate, normalizePlateCode, plateCodeLength, PROVINCES,
+  randomPlate, validatePlate, type PlateConfig, type PlateStyle,
+} from '../core/PlateFilter';
+export {
+  CITY_LETTERS, defaultPlate, formatPlate, normalizePlateCode, plateCodeLength, PROVINCES,
+  randomPlate, validatePlate, type PlateConfig, type PlateStyle,
+};
 
 // 卡布里蓝已烘焙在 SU7 的车身和尾翼中，保留 original，避免重复上色。
 // 其余为按实车官图调校的游戏 sRGB 近似值，按色相排列，来源见 doc/su7-paints.md。
@@ -58,7 +66,8 @@ export type WheelStyles = Partial<Record<GarageModel, RimStyle>>;
 export const garageLights = ['studio', 'dusk', 'neon'] as const;
 export type GarageLightPreset = typeof garageLights[number];
 export type GaragePanel = 'door' | 'door_r' | 'door_rl' | 'door_rr' | 'slider' | 'slider_l' | 'hood' | 'trunk' | 'bed';
-export type GarageInspection = 'exterior' | 'cabin' | 'cabin_rear' | 'wheels' | GaragePanel;
+export type GarageInspection = 'exterior' | 'cabin' | 'cabin_rear' | 'wheels' | 'plate_front' | 'plate_rear' | GaragePanel;
+export type Plates = Partial<Record<GarageModel, PlateConfig>>;
 
 export type VehicleDetail = 'standard' | 'light';
 interface VehicleAssets {
@@ -137,6 +146,7 @@ export interface GaragePreview {
   inspect?: GarageInspection;
   openPanels?: readonly GaragePanel[];
   rims?: RimStyle;
+  plate?: PlateConfig;
   lighting?: GarageLightPreset;
   dof?: boolean;
   vehicle: GarageModel;
@@ -189,4 +199,28 @@ export function loadWheelStyles(): WheelStyles {
 
 export function saveWheelStyles(styles: WheelStyles): void {
   try { localStorage.setItem(rimKey, JSON.stringify(styles)); } catch { /* 当前会话仍可换装。 */ }
+}
+
+const plateKey = 'hj_plates_v1';
+export function loadPlates(): Plates {
+  const plates: Plates = {};
+  try {
+    const saved = JSON.parse(localStorage.getItem(plateKey) ?? '{}');
+    for (const id of Object.keys(vehicleAssets) as GarageModel[]) {
+      const item = saved?.[id];
+      if (!item || typeof item !== 'object') continue;
+      const candidate: PlateConfig = {
+        province: String(item.province ?? ''),
+        city: String(item.city ?? '').toUpperCase(),
+        code: String(item.code ?? '').toUpperCase(),
+        style: item.style === 'green' ? 'green' : 'blue',
+      };
+      if (validatePlate(candidate).ok) plates[id] = candidate;
+    }
+  } catch { /* 无有效车牌存档时使用默认牌号。 */ }
+  return plates;
+}
+
+export function savePlates(plates: Plates): void {
+  try { localStorage.setItem(plateKey, JSON.stringify(plates)); } catch { /* 保留本次会话车牌。 */ }
 }

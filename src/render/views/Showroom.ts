@@ -166,6 +166,8 @@ export class Showroom {
       case 'hood': this.angle = 2.78; this.elevation = .58; break;
       case 'trunk': this.angle = .32; this.elevation = .34; break;
       case 'bed': this.angle = 1.86; this.elevation = .24; break;
+      case 'plate_front': this.angle = Math.PI - .18; this.elevation = .08; break;
+      case 'plate_rear': this.angle = .18; this.elevation = .12; break;
     }
   }
 
@@ -459,6 +461,12 @@ export class Showroom {
     } else if (view === 'bed') {
       focus.set(0,2.81,.12);
       span = 10.5;
+    } else if (view === 'plate_front' || view === 'plate_rear') {
+      const halfLen = car.spec.chassisSize.length * .5;
+      const front = view === 'plate_front';
+      const y = id === 'heavy-truck' ? (front ? .58 : .93) : id === 'v800' ? (front ? .50 : .90) : (front ? .44 : .64);
+      focus.set(0, y, front ? -halfLen : halfLen);
+      span = 1.45;
     } else {
       this.frame(camera,car,aspect,this.zoom);
       return;
@@ -515,7 +523,8 @@ export class Showroom {
   private desiredPanels(preview: GaragePreview): GaragePanel[] {
     const out = new Set<GaragePanel>(preview.openPanels ?? []);
     const part = preview.inspect;
-    if (part && part !== 'exterior' && part !== 'cabin' && part !== 'cabin_rear' && part !== 'wheels') {
+    if (part && part !== 'exterior' && part !== 'cabin' && part !== 'cabin_rear' &&
+        part !== 'wheels' && part !== 'plate_front' && part !== 'plate_rear') {
       out.add(part);
     }
     // 开门进舱或退舱过渡时，自动打开对应的车门（主驾门或 V800 侧滑门）。
@@ -771,8 +780,9 @@ export class Showroom {
     try {
       if (usePost) {
         const panelsSig = this.preview?.openPanels?.join(',') ?? '';
+        const plateSig = this.preview?.plate ? `${this.preview.plate.province}${this.preview.plate.city}${this.preview.plate.code}${this.preview.plate.style}` : '';
         const cacheKey = allowCache && !animate
-          ? `${Math.round(pixelW)}x${Math.round(pixelH)}|${preset}|${this.mountedRevision}|${this.preview?.finish ?? ''}|${this.preview?.lamps ?? ''}|${this.preview?.special ?? ''}|${this.preview?.inspect ?? ''}|${panelsSig}|${this.preview?.rims ?? ''}|${this.preview?.dof ? 1 : 0}|${this.angle.toFixed(4)}|${this.elevation.toFixed(4)}|${this.zoom.toFixed(4)}|${this.camera.fov.toFixed(2)}`
+          ? `${Math.round(pixelW)}x${Math.round(pixelH)}|${preset}|${this.mountedRevision}|${this.preview?.finish ?? ''}|${this.preview?.lamps ?? ''}|${this.preview?.special ?? ''}|${this.preview?.inspect ?? ''}|${panelsSig}|${plateSig}|${this.preview?.rims ?? ''}|${this.preview?.dof ? 1 : 0}|${this.angle.toFixed(4)}|${this.elevation.toFixed(4)}|${this.zoom.toFixed(4)}|${this.camera.fov.toFixed(2)}`
           : null;
         this.post.render(renderer, pixelW, pixelH, cacheKey, {
           bloom: true,

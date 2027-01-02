@@ -7,6 +7,7 @@ import { biomeAt } from '../core/world/BiomeTimeline';
 import { isPlayerVehicle, PLAYER_VEHICLES } from '../core/PlayerVehicles';
 import type { PlayerVehicle } from '../core/types';
 import { garageModel, isFinishForVehicle, rimStyles, type Finish, type GarageModel, type RimStyle } from './Garage';
+import { validatePlate, type PlateConfig } from '../core/PlateFilter';
 import type { VehicleCondition } from './VehicleCare';
 import { readClip, writeClip, type ClipWrite } from '../platform/storage/ReplayStorage';
 
@@ -19,6 +20,7 @@ interface ClipMetadata {
   mode: GameMode;
   finish: Finish;
   rims: RimStyle;
+  plate?: PlateConfig;
   departure: VehicleCondition;
   result: Result;
   impacts: SimReadonlyState['impacts'];
@@ -70,7 +72,8 @@ export async function loadClip(id:GarageModel,trip:string):Promise<ClipPlayback>
       !meta.departure?.damage || !meta.result?.damage || !Array.isArray(meta.impacts) || !meta.arcade ||
       !['classic','arcade'].includes(meta.mode)) throw Error('Invalid replay');
   const ring = FrameRing.fromFrames({index:data.index,values:data.values,combat});
-  return {...meta,ring};
+  const plate = meta.plate && validatePlate(meta.plate).ok ? meta.plate : undefined;
+  return {...meta,plate,ring};
 }
 
 /** 只从收藏帧产生渲染输入。正式物理世界保持暂停，不能在这里推进、重试或结算。 */

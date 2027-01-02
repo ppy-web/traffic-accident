@@ -294,7 +294,9 @@ export class DriveSession {
       vehicle:state.vehicle,mode:state.mode,trip:this.driveId,duration:s.replayDuration,
       result:s.result,impacts:state.impacts,arcade:state.arcade,rampMeters:state.rampMeters,
       finish:state.vehicle==='police' ? 'police' : s.paints?.[id] ?? 'original',
-      rims:s.wheelStyles?.[id] ?? 'factory',departure:s.daily ? pristine : this.departure,
+      rims:s.wheelStyles?.[id] ?? 'factory',
+      plate: s.daily || state.vehicle === 'police' ? undefined : s.plates?.[id],
+      departure:s.daily ? pristine : this.departure,
     },frames,expected);
   };
 
@@ -309,7 +311,7 @@ export class DriveSession {
     this.camera.setMode('chase');
     this.camera.snapOrientation();
     this.store.patch({home:false,garage:undefined,vehicle:clip.vehicle,result:clip.result,
-      archived:{finish:clip.finish,rims:clip.rims,mode:clip.mode},cameraMode:'chase',replay:true,replayPlaying:true,
+      archived:{finish:clip.finish,rims:clip.rims,mode:clip.mode,plate:clip.plate},cameraMode:'chase',replay:true,replayPlaying:true,
       replayRate:1,replayStart:range.start,replayProgress:0,replaySeconds:0,replayDuration:range.end-range.start});
     return true;
   };

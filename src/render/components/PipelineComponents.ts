@@ -216,6 +216,11 @@ export class PresenterComponent extends Component {
     const car = this.ctx.carView;
     car.setVehicle(preview ? drivingProfile(preview.vehicle, preview.finish) : state.vehicle);
     car.setRimStyle(preview?.rims ?? screen.archived?.rims ?? screen.wheelStyles?.[garageModel(car.spec.id)] ?? 'factory');
+    const activeModel = garageModel(car.spec.id);
+    const activePlate = screen.daily
+      ? undefined
+      : (preview ? preview.plate : screen.archived ? screen.archived.plate : screen.plates?.[activeModel]);
+    car.setPlate(activePlate);
     const finish = state.vehicle === 'police' ? 'police' : screen.paints?.[state.vehicle] ?? 'original';
     const paint = finishColors(preview?.finish ?? screen.archived?.finish ?? finish);
     const job = preview?.job;
