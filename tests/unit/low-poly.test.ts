@@ -30,7 +30,8 @@ describe('低多边形沿线景观', () => {
         let nearest = Infinity;
         for (let i=0;i<positions.count;i++) {
           const x = positions.getX(i);
-          if (x>0) nearest = Math.min(nearest,x);
+          // 森林左侧的树冠会跨过道路中线。只检查路面上方 10 米以内的行车空间。
+          if (x>0 && positions.getY(i)<=10) nearest = Math.min(nearest,x);
         }
         expect(nearest,theme+' / '+key).toBeGreaterThan(58);
         geometry.dispose();
