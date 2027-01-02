@@ -197,13 +197,13 @@ def section(p, v):
     pa, pb, pc, pd = pts[k:k + 4]
     u, w, h = (pa[i] * a + pb[i] * b + pc[i] * c + pd[i] * d for i in range(3))
 
-    # 1. Subtle refined lip around both wheel arches
+    # 1. Silky Class-A refined flare around both wheel arches (wide smooth bell, zero shading ripples)
     for axle in (FRONT, REAR):
-        if abs(p - axle) < 128:
+        if abs(p - axle) < 136:
             x = (p - axle) * SX
             y = max(0.0, h * SZ - WHEEL_RADIUS)
             distance = sqrt(x * x + y * y) - WHEEL_RADIUS - 0.036
-            w += (0.82 * bell(distance, 0.015, 0.036) - 0.18 * bell(distance, 0.068, 0.022)) * ramp(128, 94, abs(p - axle))
+            w += 0.48 * bell(distance, 0.032, 0.068) * ramp(136, 92, abs(p - axle))
 
     # 2. Protruding central front shield with twin vertical relief creases (Photos 1 & 3)
     if p < 12.0 and 82.0 < h < 232.0:
@@ -395,29 +395,18 @@ def shell(s, low_holes=(), high_holes=()):
             s < 0,
         )
 
-    # Two-part lower sill system matching real studio photos (Photos 1 & 2):
-    # (1) Satin titanium warm-grey lower rocker cladding (sides & lower rear valance)
-    def cladding_band(p, t):
-        h_lo = 42.0 if p < 980.0 else mix(42.0, 59.0, ramp(980.0, 1085.0, p))
-        h_hi = 77.0 if p < 960.0 else mix(77.0, 102.0, ramp(960.0, 1085.0, p))
-        return side(p, mix(h_lo, h_hi, t), s, 0.48 + 0.25 * sin(pi * t))
-
-    for a, b in [(arches[0][-1][0] + 1.5, arches[1][0][0] - 1.5), (arches[1][-1][0] + 1.5, TAIL)]:
+    # Real-photo clean body-colored lower sill & rear bumper (zero grey SUV cladding, zero z-fighting)
+    # accented by straight horizontal mirror-chrome moldings (rocker h=56, rear quarter+bumper straight h=82)!
+    for a, b, h_base in [
+        (arches[0][-1][0] + 1.5, arches[1][0][0] - 1.5, 55.5),
+        (arches[1][-1][0] + 1.5, TAIL, 83.0),
+    ]:
         ps = [a] + [p for p in P_ROWS if a < p < b] + [b]
-        patch("Titanium lower cladding", cladding, ps, sequence(0, 1, lod(4, 2, 2)), cladding_band, s > 0)
+        patch("Chrome lower rocker molding", chrome, ps, sequence(0, 1, lod(4, 2, 2)),
+              lambda p, t, hb=h_base: side(p, hb + 6.8 * t, s, 1.45 + 0.65 * sin(pi * t)), s > 0)
 
-    # (2) Prominent warm champagne-chrome horizontal waist trim bar above the grey cladding
-    def trim_band(p, t):
-        h_base = 76.5 if p < 960.0 else mix(76.5, 101.5, ramp(960.0, 1085.0, p))
-        h_band = 6.2
-        return side(p, h_base + h_band * t, s, 0.95 + 0.68 * sin(pi * t))
-
-    for a, b in [(arches[0][-1][0] + 1.5, arches[1][0][0] - 1.5), (arches[1][-1][0] + 1.5, TAIL)]:
-        ps = [a] + [p for p in P_ROWS if a < p < b] + [b]
-        patch("Champagne-chrome belt molding", champ_chrome, ps, sequence(0, 1, lod(4, 2, 2)), trim_band, s > 0)
-
-    # Front corner lower return chrome molding leading cleanly into the front air-curtain pod
+    # Front corner lower return chrome molding aligned cleanly with lower rocker & front bumper chrome lip
     ps_fc = [p for p in P_ROWS if 18.0 <= p <= arches[0][0][0] - 1.5]
     if len(ps_fc) >= 2:
         patch("Front corner chrome return", chrome, ps_fc, [0.0, 0.5, 1.0],
-              lambda p, t: side(p, mix(62.0, 68.0, t), s, 0.95 + 0.55 * sin(pi * t)), s > 0)
+              lambda p, t: side(p, mix(55.5, 62.3, t), s, 1.45 + 0.55 * sin(pi * t)), s > 0)

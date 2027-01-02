@@ -1,10 +1,10 @@
-"""Front sculpted MAEXTRO chrome header bar, 3-zone lower bumper & stacked diamond emblem."""
+"""Front brushed-silver MAEXTRO header bar, unbroken sleek lower bumper & luminous crystal emblem."""
 from math import cos, pi, sin
 from mathutils import Vector
 
 from . import geometry as g
 from . import body as b
-from .geometry import lod, mix, sequence, grid, line, tube, block, patch, piano, chrome, inset, trim, P
+from .geometry import lod, mix, sequence, grid, line, tube, block, patch, piano, chrome, champ_chrome, brushed, inset, trim, led, P
 
 
 def _front_p(w_abs):
@@ -21,55 +21,55 @@ def _front_p(w_abs):
 def front_side(s):
     g.group = "04  /  Front fascia & grille"
 
-    # ---- 1. Wide sculpted front chrome header bar (h=216..234 center, tapering to slim brow over headlamps) ----
-    p_mid = _front_p(109.0)
-    p_end = _front_p(174.0)
+    # ---- 1. Refined satin brushed-silver front MAEXTRO header bar (matching official photos & rear bar) ----
+    p_mid = _front_p(108.0)
+    p_end = _front_p(172.0)
     ps_c = sequence(-170.0, p_mid, lod(12, 7, 4))
     ps_o = sequence(p_mid, p_end, lod(10, 6, 4))
-    patch("Front MAEXTRO chrome header", chrome, ps_c, sequence(0, 1, lod(4, 2, 1)),
-          lambda p, t: b.side(p, mix(217.0, 234.0, t), s, 1.85 + 0.72 * sin(pi * t)), s < 0)
-    patch("Front chrome eyebrow", chrome, ps_o, sequence(0, 1, lod(3, 2, 1)),
-          lambda p, t: b.side(p, mix(219.5, 226.5, t), s, 1.55 + 0.50 * sin(pi * t)), s < 0)
-    # Crisp shadow reveal beneath chrome header bar
+    patch("Front MAEXTRO brushed header", brushed, ps_c, sequence(0, 1, lod(4, 2, 1)),
+          lambda p, t: b.side(p, mix(217.0, 232.0, t), s, 1.65 + 0.55 * sin(pi * t)), s < 0)
+    # Slim bright upper chrome accent lip unifying header & headlamp brows
+    line("Front header top chrome lip", chrome, lod(16, 10, 6),
+         lambda u: b.side(mix(-170.0, p_end, u), 232.2 if u < 0.62 else mix(231.5, 224.5, (u - 0.62) / 0.38), s, 1.95),
+         lod(0.65, 0.80, 0.95), 4)
+    # Crisp shadow reveal beneath brushed header bar
     line("Front header groove", inset, lod(16, 10, 6),
-         lambda u: b.side(mix(-170.0, p_end, u), 216.2 if u < 0.62 else 218.8, s, 0.92),
-         lod(0.68, 0.78, 0.88), 4)
+         lambda u: b.side(mix(-170.0, p_end, u), 216.2 if u < 0.62 else 218.5, s, 0.88),
+         lod(0.60, 0.72, 0.85), 4)
 
-    # ---- 2. Architectural 3-zone lower front bumper (Photos 1 & 3) ----
-    # Center intake zone (w = 0..92 px, h = 52..88 px)
-    p_ctr = _front_p(92.0)
-    ps_gc = sequence(-170.0, p_ctr, lod(12, 7, 4))
-    patch("Lower center intake recess", inset, ps_gc, [0.0, 0.5, 1.0],
-          lambda p, t: b.side(p, mix(54.0, 88.0, t), s, 0.55), s < 0)
-    # Crisp horizontal splitter slats inside center intake
-    for hh in (66.0, 77.0):
-        line("Center intake horizontal slat", piano, lod(10, 6, 4),
-             lambda u: b.side(mix(-170.0, p_ctr, u), hh, s, 1.15), lod(0.95, 1.15, 1.35), 4)
-    # Vertical ribs inside center intake (3 per side = 6 total!)
-    for w_rib in (30.0, 56.0, 82.0):
-        pr = _front_p(w_rib)
-        line("Center intake vertical rib", piano, 4,
-             lambda t: b.side(pr, mix(55.0, 87.0, t), s, 1.25), lod(1.1, 1.3, 1.5), 4)
-    # Continuous bottom mirror-chrome splitter lip across center
-    patch("Lower center chrome lip", chrome, ps_gc, [0.0, 0.5, 1.0],
-          lambda p, t: b.side(p, mix(52.0, 56.5, t), s, 1.65 + 0.45 * sin(pi * t)), s < 0)
+    # ---- 2. Sleek unbroken horizontal lower front bumper with glowing LED fog blades (kv.jpg!) ----
+    p_outer = _front_p(168.0)
+    p_fog_in = _front_p(94.0)
+    p_fog_out = _front_p(164.0)
+    ps_all = sequence(-170.0, p_outer, lod(18, 11, 7))
+    ps_ctr = sequence(-170.0, p_fog_in, lod(10, 6, 4))
+    ps_fog = sequence(p_fog_in, p_fog_out, lod(8, 5, 3))
 
-    # Outer air-curtain pod (w = 94..168 px, h = 56..92 px) framed by gleaming thick chrome L/C bracket!
-    p_pod_in = _front_p(94.0)
-    p_pod_out = _front_p(168.0)
-    ps_pod = sequence(p_pod_in, p_pod_out, lod(10, 6, 4))
-    patch("Air-curtain pod recess", piano, ps_pod, [0.0, 0.5, 1.0],
-          lambda p, t: b.side(p, mix(58.0, 90.0, t), s, 0.72), s < 0)
-    # Thick mirror-chrome inboard vertical pillar & bottom sweeping L-bracket
-    patch("Air-curtain chrome inner pillar", chrome, sequence(_front_p(92.0), _front_p(103.5), 3),
-          [0.0, 0.5, 1.0], lambda p, t: b.side(p, mix(56.0, 92.0, t), s, 2.05), s < 0)
-    patch("Air-curtain chrome lower sill", chrome, ps_pod, [0.0, 0.5, 1.0],
-          lambda p, t: b.side(p, mix(56.0, 62.5, t), s, 1.95 + 0.4 * sin(pi * t)), s < 0)
-    # Twin parallel bright silver horizontal accent louvres inside each air-curtain pod
-    for hh in (70.0, 81.5):
-        line("Air-curtain louvre", chrome, lod(8, 5, 3),
-             lambda u: b.side(mix(p_pod_in + 6.0, p_pod_out - 2.0, u), hh, s, 1.85),
-             lod(1.15, 1.35, 1.6), 4)
+    # Full-width recessed dark lower intake apron (h = 54..87 px)
+    patch("Lower front intake recess", inset, ps_all, [0.0, 0.5, 1.0],
+          lambda p, t: b.side(p, mix(54.0, 86.0, t), s, 0.55), s < 0)
+    # Clean horizontal dark aero slats across center intake (no jail-bar vertical ribs!)
+    for hh in (65.0, 74.5, 83.0):
+        line("Center intake horizontal slat", piano, lod(12, 7, 4),
+             lambda u: b.side(mix(-170.0, p_fog_in, u), hh, s, 1.15), lod(0.85, 1.05, 1.25), 4)
+
+    # Outer dark gloss fog-lamp pockets + signature glowing white horizontal LED light blades (kv.jpg!)
+    patch("Lower fog pocket gloss", piano, ps_fog, [0.0, 0.5, 1.0],
+          lambda p, t: b.side(p, mix(65.0, 84.5, t), s, 0.85), s < 0)
+    line("Lower fog LED blade", led, lod(10, 6, 4),
+         lambda u: b.side(mix(p_fog_in + 4.0, p_fog_out - 3.0, u), 76.5, s, 1.88),
+         lod(1.45, 1.70, 2.0), lod(5, 4, 3))
+    # Subtle chrome brow above outer fog pocket
+    line("Lower fog chrome brow", chrome, lod(8, 5, 3),
+         lambda u: b.side(mix(p_fog_in + 2.0, p_fog_out - 2.0, u), 84.8, s, 1.65),
+         lod(0.65, 0.78, 0.92), 4)
+
+    # Continuous sweeping mirror-chrome lower bumper bar (wraps seamlessly into front-corner chrome return!)
+    patch("Lower bumper chrome bar", chrome, ps_all, [0.0, 0.5, 1.0],
+          lambda p, t: b.side(p, mix(58.5, 64.0, t), s, 1.85 + 0.50 * sin(pi * t)), s < 0)
+    # Slim bottom mirror-chrome front chin splitter lip
+    patch("Lower chin chrome lip", chrome, ps_ctr, [0.0, 0.5, 1.0],
+          lambda p, t: b.side(p, mix(51.5, 55.2, t), s, 1.55 + 0.35 * sin(pi * t)), s < 0)
 
     # Ultrasonic parking sensors (studio & desktop)
     if not g.MOBILE:
@@ -88,53 +88,60 @@ def _emblem_pt(x_px, h_px, d_px=0.0):
 def center():
     g.group = "04  /  Front fascia & grille"
 
-    # Centered square twin-lens ADAS radar/camera box directly below the front license plate (Photo 3)
+    # Centered square twin-lens ADAS radar/camera box directly below the front license plate (kv.jpg)
     base_rad = b.side(-170.0, 72.0, 1.0, 0.0)
     rad_u = (g.MID - base_rad.y / g.SX) + 0.8
-    block("Front ADAS radar module", piano, (rad_u, 0.0, 71.0), (4.2, 24.0, 22.0), 1.4)
+    block("Front ADAS radar module", piano, (rad_u, 0.0, 72.0), (4.2, 23.0, 20.0), 1.4)
     if not g.GAME:
-        for dx in (-5.0, 5.0):
-            loop = [Vector(((dx + 3.2 * cos(a)) * g.SY, base_rad.y + 0.012, (71.5 + 3.2 * sin(a)) * g.SZ))
+        for dx in (-4.8, 4.8):
+            loop = [Vector(((dx + 3.0 * cos(a)) * g.SY, base_rad.y + 0.012, (72.5 + 3.0 * sin(a)) * g.SZ))
                     for a in sequence(0, 2 * pi, 14)[:-1]]
             tube("Front radar lens ring", chrome, loop, 0.35, 5, True)
 
-    # True stacked-diamond MAEXTRO emblem with central nameplate band (Photos 1 & 3)
-    cy_bot, cy_mid, cy_top, hw = 138.0, 173.0, 208.0, 14.8
+    # Illuminated faceted hexagonal MAEXTRO emblem with luminous crystal backing + dark MAEXTRO center band (light-01.jpg!)
+    cy_bot, cy_mid, cy_top, hw = 138.0, 173.0, 208.0, 14.6
     outline = [
         (0.0, cy_top),
-        (hw, cy_top - 16.0),
-        (hw, cy_bot + 16.0),
+        (hw, cy_top - 15.5),
+        (hw, cy_bot + 15.5),
         (0.0, cy_bot),
-        (-hw, cy_bot + 16.0),
-        (-hw, cy_top - 16.0),
+        (-hw, cy_bot + 15.5),
+        (-hw, cy_top - 15.5),
     ]
-    ring_back = [_emblem_pt(x * 1.06, mix(cy_mid, y, 1.04), 0.75) for x, y in outline]
-    ring_front = [_emblem_pt(x, y, 1.95) for x, y in outline]
-    g.join_rings("MAEXTRO emblem bezel", piano, [ring_back, ring_front], False, True, False)
-    g.mesh("MAEXTRO emblem bed", piano, ring_front, [tuple(range(len(ring_front)))], False)
+    ring_back = [_emblem_pt(x * 1.08, mix(cy_mid, y, 1.05), 0.72) for x, y in outline]
+    ring_front = [_emblem_pt(x, y, 1.88) for x, y in outline]
+    g.join_rings("MAEXTRO emblem bezel", champ_chrome, [ring_back, ring_front], False, True, False)
+    # Softly luminous crystal interior face (illuminated jewel look like light-01.jpg)
+    inner_glow = [_emblem_pt(x * 0.90, mix(cy_mid, y, 0.93), 1.98) for x, y in outline]
+    g.mesh("MAEXTRO crystal glow bed", led, inner_glow, [tuple(range(len(inner_glow)))], False)
 
-    # Bold beveled mirror-chrome hexagonal outer frame
+    # Bold beveled champagne-chrome hexagonal outer frame
     chrome_pts = [_emblem_pt(x, y, 2.38) for x, y in outline]
-    tube("MAEXTRO emblem chrome frame", chrome, chrome_pts, lod(1.15, 1.32, 1.50), lod(6, 4, 3), True)
+    tube("MAEXTRO emblem chrome frame", champ_chrome, chrome_pts, lod(1.15, 1.30, 1.48), lod(6, 4, 3), True)
 
-    # Central horizontal nameplate band dividing upper and lower geometric triangles
-    r_lat = lod(0.68, 0.85, 1.0)
-    for hh in (cy_mid - 5.0, cy_mid + 5.0):
-        tube("MAEXTRO band edge", chrome,
-             [_emblem_pt(-hw + 1.0, hh, 2.48), _emblem_pt(hw - 1.0, hh, 2.48)], r_lat * 0.9, lod(5, 3, 3))
+    # Solid dark obsidian central horizontal nameplate band (crisp contrast against luminous crystal!)
+    band_pts = [
+        _emblem_pt(-hw + 1.2, cy_mid - 4.8, 2.18),
+        _emblem_pt(hw - 1.2, cy_mid - 4.8, 2.18),
+        _emblem_pt(hw - 1.2, cy_mid + 4.8, 2.18),
+        _emblem_pt(-hw + 1.2, cy_mid + 4.8, 2.18),
+    ]
+    g.mesh("MAEXTRO center band", piano, band_pts, [(0, 1, 2, 3)], False)
 
-    # Upper & lower geometric V / diamond crystal lattice triangles
+    r_lat = lod(0.62, 0.78, 0.95)
+    for hh in (cy_mid - 4.8, cy_mid + 4.8):
+        tube("MAEXTRO band edge", champ_chrome,
+             [_emblem_pt(-hw + 1.0, hh, 2.45), _emblem_pt(hw - 1.0, hh, 2.45)], r_lat * 0.85, lod(5, 3, 3))
+
+    # Upper & lower geometric V / diamond crystal lattice ribs
     for dx in (-1, 1):
-        # Upper section triangles
-        tube("MAEXTRO upper lattice", chrome,
-             [_emblem_pt(0.0, cy_top - 1.5, 2.46), _emblem_pt(dx * hw * 0.55, cy_mid + 5.0, 2.46)], r_lat, 4)
-        tube("MAEXTRO upper lattice outer", chrome,
-             [_emblem_pt(dx * (hw - 1.2), cy_top - 16.0, 2.46), _emblem_pt(0.0, cy_mid + 5.0, 2.46)], r_lat, 4)
-        # Lower section triangles
-        tube("MAEXTRO lower lattice", chrome,
-             [_emblem_pt(0.0, cy_bot + 1.5, 2.46), _emblem_pt(dx * hw * 0.55, cy_mid - 5.0, 2.46)], r_lat, 4)
-        tube("MAEXTRO lower lattice outer", chrome,
-             [_emblem_pt(dx * (hw - 1.2), cy_bot + 16.0, 2.46), _emblem_pt(0.0, cy_mid - 5.0, 2.46)], r_lat, 4)
-    # Central vertical spine above and below band
-    tube("MAEXTRO upper spine", chrome, [_emblem_pt(0.0, cy_mid + 5.0, 2.52), _emblem_pt(0.0, cy_top - 1.5, 2.52)], r_lat * 1.1, 4)
-    tube("MAEXTRO lower spine", chrome, [_emblem_pt(0.0, cy_bot + 1.5, 2.52), _emblem_pt(0.0, cy_mid - 5.0, 2.52)], r_lat * 1.1, 4)
+        tube("MAEXTRO upper lattice", champ_chrome,
+             [_emblem_pt(0.0, cy_top - 1.5, 2.44), _emblem_pt(dx * hw * 0.55, cy_mid + 4.8, 2.44)], r_lat, 4)
+        tube("MAEXTRO upper lattice outer", champ_chrome,
+             [_emblem_pt(dx * (hw - 1.2), cy_top - 15.5, 2.44), _emblem_pt(0.0, cy_mid + 4.8, 2.44)], r_lat, 4)
+        tube("MAEXTRO lower lattice", champ_chrome,
+             [_emblem_pt(0.0, cy_bot + 1.5, 2.44), _emblem_pt(dx * hw * 0.55, cy_mid - 4.8, 2.44)], r_lat, 4)
+        tube("MAEXTRO lower lattice outer", champ_chrome,
+             [_emblem_pt(dx * (hw - 1.2), cy_bot + 15.5, 2.44), _emblem_pt(0.0, cy_mid - 4.8, 2.44)], r_lat, 4)
+    tube("MAEXTRO upper spine", champ_chrome, [_emblem_pt(0.0, cy_mid + 4.8, 2.50), _emblem_pt(0.0, cy_top - 1.5, 2.50)], r_lat * 1.05, 4)
+    tube("MAEXTRO lower spine", champ_chrome, [_emblem_pt(0.0, cy_bot + 1.5, 2.50), _emblem_pt(0.0, cy_mid - 4.8, 2.50)], r_lat * 1.05, 4)

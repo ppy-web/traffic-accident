@@ -109,7 +109,7 @@
       "group": "firstDrive",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 131908
+      "bytes": 131808
     },
     {
       "id": "player-v800-cockpit",
@@ -127,7 +127,7 @@
       "group": "firstDrive",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 85236
+      "bytes": 83668
     },
     {
       "id": "player-howo",
@@ -809,7 +809,7 @@
       "group": "deferred",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 12360
+      "bytes": 12632
     },
     {
       "id": "garage-heavy-truck",

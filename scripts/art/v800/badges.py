@@ -128,9 +128,9 @@ def build():
         lettering("Rear plate  /  V800", "V800", white,
                   lambda x, y: P(rp_u + 3.0, x, rp_h + y), 44.0, 9.2, 2.2, 1.55)
 
-    # 3. Spaced metallic MAEXTRO lettering across the FRONT chrome header bar (exact surface offset!)
+    # 3. Spaced metallic MAEXTRO lettering across the FRONT brushed-silver header bar (centered & crisp!)
     lettering("Front header  /  MAEXTRO", "MAEXTRO", piano,
-              lambda x, y: _front_header_pt(-x, 224.8 + y, 3.05), 118.0, 6.2, 8.6, 1.55)
+              lambda x, y: _front_header_pt(-x, 224.2 + y, 2.65), 114.0, 6.4, 8.8, 1.65)
 
     # 4. Spaced metallic MAEXTRO lettering across the rear brushed champagne bar (Photo 2)
     lettering("Rear bar  /  MAEXTRO", "MAEXTRO", piano,

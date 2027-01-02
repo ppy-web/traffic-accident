@@ -1,4 +1,4 @@
-"""Deep vertical dual-projector Galactic Starlight Headlights matching real V800 photos."""
+"""Deep vertical 3-lens Galactic Starlight Headlights with starry dot matrix matching official V800 photos."""
 from math import cos, pi, sin
 from mathutils import Vector
 
@@ -22,88 +22,114 @@ def _front_p(w_abs):
 def headlamp(s):
     g.group = "06  /  Galactic Starlight Headlights"
 
-    # ---- 1. Sweeping upper horizontal brow wrapping around fender corner (h = 205..221) ----
-    p_in = _front_p(109.0)
-    p_corner = _front_p(172.0)
-    p_side_end = 112.0
-    ps_h = sorted(set(sequence(p_in, p_corner, lod(9, 6, 4)) + sequence(p_corner, p_side_end, lod(7, 4, 3))))
+    # ---- 1. Flush sweeping upper horizontal brow wrapping gently around fender corner (h = 206..222) ----
+    p_in = _front_p(108.0)
+    p_corner = _front_p(171.0)
+    p_side_end = 94.0
+    ps_h = sorted(set(sequence(p_in, p_corner, lod(9, 6, 4)) + sequence(p_corner, p_side_end, lod(6, 4, 3))))
 
     def brow_pt(p, t, d=0.0):
-        h_mid = mix(212.5, 224.0, (max(0.0, p - p_in) / (p_side_end - p_in)) ** 1.3)
-        half_h = mix(8.8, 4.4, max(0.0, (p - p_corner) / (p_side_end - p_corner)) ** 1.05)
+        frac = max(0.0, (p - p_in) / (p_side_end - p_in))
+        h_mid = mix(214.0, 223.0, frac ** 1.25)
+        half_h = mix(8.2, 4.2, max(0.0, (p - p_corner) / (p_side_end - p_corner)) ** 1.05)
         return b.side(p, h_mid + (2 * t - 1) * half_h, s, d)
 
-    patch("Headlamp brow housing", piano, ps_h, sequence(0, 1, 2), lambda p, t: brow_pt(p, t, 0.72), s < 0)
-    # Crisp chrome upper rim above LED brow
+    patch("Headlamp brow housing", piano, ps_h, sequence(0, 1, 2), lambda p, t: brow_pt(p, t, 0.55), s < 0)
+    # Refined chrome upper trim line merging seamlessly into front MAEXTRO header bar
     line("Headlamp brow chrome rim", chrome, lod(16, 10, 6),
-         lambda u: brow_pt(mix(p_in + 2.0, p_side_end - 4.0, u), 0.96, 1.55),
-         lod(0.85, 1.0, 1.2), 4)
-    # Glowing crisp horizontal crystal LED blade
+         lambda u: brow_pt(mix(p_in + 1.0, p_side_end - 3.0, u), 0.96, 1.38),
+         lod(0.75, 0.90, 1.1), 4)
+    # Glowing crisp horizontal crystal DRL blade
     line("DRL horizontal brow blade", led, lod(18, 11, 7),
-         lambda u: brow_pt(mix(p_in + 3.0, p_side_end - 8.0, u), 0.56, 1.78),
-         lod(1.75, 2.05, 2.45), lod(6, 4, 3))
+         lambda u: brow_pt(mix(p_in + 2.0, p_side_end - 6.0, u), 0.54, 1.65),
+         lod(1.85, 2.10, 2.45), lod(6, 4, 3))
     if not g.GAME:
         patch("Curved polycarbonate brow", crystal, ps_h, sequence(0, 1, 4),
-              lambda p, t: brow_pt(p, t, 2.25 + 0.5 * sin(pi * t)), s < 0)
+              lambda p, t: brow_pt(p, t, 2.10 + 0.45 * sin(pi * t)), s < 0)
 
-    # ---- 2. Deep monumental vertical dual-projector optical tower (w = 136..170, h = 104..214) ----
-    p_v_in = _front_p(136.0)
-    p_v_out = _front_p(170.5)
-    hs_v = sequence(104.0, 214.0, lod(14, 9, 5))
+    # ---- 2. Deep monumental vertical 3-lens optical tower (w = 132..172, h = 104..215) ----
+    p_v_in = _front_p(132.0)
+    p_v_out = _front_p(171.5)
+    hs_v = sequence(104.0, 215.0, lod(14, 9, 5))
     ps_v = sequence(p_v_in, p_v_out, lod(6, 4, 2))
 
     def vert_pt(p, h, d=0.0):
-        frac = (h - 104.0) / (214.0 - 104.0)
-        return b.side(p + (1.0 - frac) * 3.0, h, s, d)
+        frac = (h - 104.0) / (215.0 - 104.0)
+        return b.side(p + (1.0 - frac) * 2.5, h, s, d)
 
-    # Deep gloss-black optical cavity
-    patch("Headlamp tower housing", piano, ps_v, hs_v, lambda p, h: vert_pt(p, h, 0.78), s < 0)
-    patch("Headlamp tower bed", smoke, sequence(p_v_in + 2.5, p_v_out - 2.5, 2), sequence(107.0, 211.0, 6),
-          lambda p, h: vert_pt(p, h, 1.10), s < 0)
+    # Deep gloss-black optical cavity & smoked metallic reflector bed
+    patch("Headlamp tower housing", piano, ps_v, hs_v, lambda p, h: vert_pt(p, h, 0.68), s < 0)
+    patch("Headlamp tower bed", smoke, sequence(p_v_in + 2.5, p_v_out - 2.5, 2), sequence(107.0, 212.0, 6),
+          lambda p, h: vert_pt(p, h, 1.05), s < 0)
 
-    # Gleaming outer & lower metallic chrome L-bezel wrapping the vertical tower (Photos 1 & 3!)
-    bezel_path = [
-        vert_pt(p_v_out, 213.0, 1.72),
-        vert_pt(p_v_out, 105.0, 1.72),
-        vert_pt(mix(p_v_in, p_v_out, 0.12), 104.5, 1.72),
-        vert_pt(p_v_in, 114.0, 1.72),
-    ]
-    tube("Headlamp chrome L-bezel", chrome, bezel_path, lod(1.45, 1.70, 2.0), lod(6, 4, 3))
+    # Sleek contour-hugging chrome L-bezel (follows curved surface smoothly with zero bulky overhang)
+    line("Headlamp bezel outer", chrome, lod(12, 8, 5),
+         lambda u: vert_pt(p_v_out, mix(106.0, 213.0, u), 1.52), lod(1.05, 1.25, 1.5), 4)
+    line("Headlamp bezel bottom", chrome, lod(6, 4, 3),
+         lambda u: vert_pt(mix(p_v_in + 1.5, p_v_out, u), 105.5, 1.52), lod(1.05, 1.25, 1.5), 4)
+    line("Headlamp bezel inner", chrome, lod(10, 6, 4),
+         lambda u: vert_pt(p_v_in + 1.0, mix(107.0, 206.0, u), 1.38), lod(0.82, 0.95, 1.15), 4)
 
-    # Stacked dual recessed crystal projector cups (upper rounded-square + lower taller twin-lens module)
-    p_mid = mix(p_v_in, p_v_out, 0.46)
-    for h_lo, h_hi, half_p in [(164.0, 196.0, 11.5), (118.0, 156.0, 11.5)]:
+    # ---- 3. Official 3-lens layout (HUAWEI XPIXEL top square + lower vertical twin-lens capsule!) ----
+    p_mid = mix(p_v_in, p_v_out, 0.44)
+
+    def projector_module(h_lo, h_hi, half_p, lens_centers):
         corners = [
             (p_mid - half_p, h_lo), (p_mid + half_p, h_lo),
             (p_mid + half_p, h_hi), (p_mid - half_p, h_hi),
         ]
-        cup_pts = rounded(corners, 0.25, lod(4, 2, 1))
+        cup_pts = rounded(corners, 0.26, lod(4, 2, 1))
         join_rings("Projector silver cup", alloy_dark, [
-            [vert_pt(pp, hh, 1.12) for pp, hh in cup_pts],
-            [vert_pt(mix(p_mid, pp, 0.90), mix((h_lo + h_hi) * 0.5, hh, 0.90), 1.65) for pp, hh in cup_pts],
+            [vert_pt(pp, hh, 1.08) for pp, hh in cup_pts],
+            [vert_pt(mix(p_mid, pp, 0.88), mix((h_lo + h_hi) * 0.5, hh, 0.90), 1.58) for pp, hh in cup_pts],
         ], s < 0, True)
-        tube("Projector chrome rim", chrome, [vert_pt(pp, hh, 1.72) for pp, hh in cup_pts], lod(0.68, 0.85, 1.0), 4, True)
-        # Inner dark projector lens disc
-        hc = (h_lo + h_hi) * 0.5
-        disc_loop = [vert_pt(p_mid + 6.5 * cos(a), hc + 6.5 * sin(a), 1.55)
-                     for a in sequence(0, 2 * pi, lod(14, 8, 6))[:-1]]
-        g.mesh("Projector optical lens", piano, disc_loop,
-               [tuple(range(len(disc_loop))) if s < 0 else tuple(reversed(range(len(disc_loop))))], False)
-        # Bright crisp LED signature inside cup
-        line("Projector DRL element", led, 6,
-             lambda u: vert_pt(mix(p_mid - 7.5, p_mid + 7.5, u), h_hi - 3.5, 1.88),
-             lod(1.05, 1.25, 1.55), 4)
+        tube("Projector chrome rim", chrome, [vert_pt(pp, hh, 1.66) for pp, hh in cup_pts], lod(0.62, 0.78, 0.95), 4, True)
+        for hc, r_lens, is_sq in lens_centers:
+            # Dark optical bezel around each projector
+            if is_sq:
+                l_pts = rounded([
+                    (p_mid - r_lens, hc - r_lens * 0.82), (p_mid + r_lens, hc - r_lens * 0.82),
+                    (p_mid + r_lens, hc + r_lens * 0.82), (p_mid - r_lens, hc + r_lens * 0.82),
+                ], 0.24, lod(3, 2, 1))
+            else:
+                l_pts = [(p_mid + r_lens * cos(a), hc + r_lens * sin(a))
+                         for a in sequence(0, 2 * pi, lod(14, 8, 6))[:-1]]
+            disc_loop = [vert_pt(pp, hh, 1.55) for pp, hh in l_pts]
+            g.mesh("Projector optical lens", piano, disc_loop,
+                   [tuple(range(len(disc_loop))) if s < 0 else tuple(reversed(range(len(disc_loop))))], False)
+            # Crisp glowing crystal projector core
+            c_rad = r_lens * 0.52
+            core_loop = [vert_pt(p_mid + c_rad * cos(a), hc + c_rad * sin(a), 1.78)
+                         for a in sequence(0, 2 * pi, lod(14, 10, 6))[:-1]]
+            g.mesh("Projector crystal core", led, core_loop,
+                   [tuple(range(len(core_loop))) if s < 0 else tuple(reversed(range(len(core_loop))))], False)
 
-    # Lower bright white LED L-hook accent at bottom of optical tower
-    tube("Headlamp lower LED hook", led, [
-        vert_pt(p_v_out - 2.5, 128.0, 1.92),
-        vert_pt(p_v_out - 2.5, 108.5, 1.92),
-        vert_pt(p_v_in + 4.0, 108.5, 1.92),
-    ], lod(1.45, 1.70, 2.05), lod(5, 4, 3))
+    # Top HUAWEI XPIXEL square projector module
+    projector_module(172.0, 200.0, 11.2, [(186.0, 7.6, True)])
+    # Lower tall capsule housing two stacked crystal projector lenses
+    projector_module(114.0, 163.0, 11.0, [(149.0, 7.4, False), (127.0, 6.8, False)])
+
+    # ---- 4. Sparkling "浩瀚星河" starry micro-dot matrix along outer & bottom perimeter (Photo light-02!) ----
+    if not g.MOBILE:
+        p_star_out = mix(p_v_in, p_v_out, 0.85)
+        p_star_in2 = mix(p_v_in, p_v_out, 0.74)
+        star_pts = [(p_star_out, mix(110.0, 204.0, k / 10)) for k in range(11)]
+        star_pts.extend([(p_star_in2, mix(116.0, 198.0, k / 5)) for k in range(6)])
+        star_pts.extend([(mix(p_v_in + 5.0, p_v_out - 4.0, k / 3), 109.0) for k in range(4)])
+        star_r = lod(1.05, 1.25, 1.5)
+        for sp, sh in star_pts:
+            diamond = [
+                vert_pt(sp, sh + star_r, 1.72),
+                vert_pt(sp + star_r * 0.9, sh, 1.72),
+                vert_pt(sp, sh - star_r, 1.72),
+                vert_pt(sp - star_r * 0.9, sh, 1.72),
+            ]
+            g.mesh("Starlight micro crystal", led, diamond,
+                   [(0, 1, 2, 3) if s < 0 else (3, 2, 1, 0)], False)
 
     # Clear curved outer polycarbonate lens cover (studio only)
     if not g.GAME:
         patch("Curved polycarbonate column", crystal, ps_v, hs_v,
-              lambda p, h: vert_pt(p, h, 2.42), s < 0)
+              lambda p, h: vert_pt(p, h, 2.32), s < 0)
 
     return [], []

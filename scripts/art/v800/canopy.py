@@ -7,7 +7,7 @@ from . import geometry as g
 from . import body as b
 from .geometry import (
     P, SY, SZ, Rail, rails, path, mix, bell, ramp, sequence,
-    champagne, glass, windshield_glass, privacy, piano, chrome, trim, inset, tail,
+    champagne, glass, windshield_glass, privacy, piano, chrome, brushed, trim, inset, tail,
     patch, trimmed, line, tube, grid, join_rings, lod,
 )
 
@@ -252,25 +252,21 @@ def canopy(s):
         return green(p_edge + mix(0.0, 12.0, u), t, s, 0.42)
     grid("A-pillar frame", champagne, 2, lod(10, 6, 4), a_pillar_band, s > 0)
 
-    # Signature refined chrome perimeter molding wrapping the rear quarter window (Photo 2)
+    # Signature refined chrome perimeter molding & wide real-photo silver D-pillar hockey-stick (no black bar!)
     grid("Chrome window sill", chrome, lod(36, 20, 12), 2,
-         lambda u, t: green(mix(226.0, d_pillar_front(0.03) + 1.0, u), 0.004 + 0.036 * t, s, 0.85), s > 0)
+         lambda u, t: green(mix(226.0, d_pillar_front(0.03) + 21.0, u), 0.004 + 0.036 * t, s, 0.90), s > 0)
     grid("Chrome upper drip line", chrome, lod(32, 18, 10), 2,
-         lambda u, t: green(mix(252.0, d_pillar_front(0.95) + 1.0, u), 0.958 + 0.036 * t, s, 0.88), s > 0)
-    # Gloss-black recessed D-pillar vertical trim strip bordered by slim chrome outer C-clamp
-    def d_black_pt(u, t):
-        tt = mix(0.004, 0.994, t)
-        w_blk = 14.0 + 4.5 * sin(pi * t)
-        p = d_pillar_front(tt) + u * w_blk
-        return green(p, tt, s, 0.65)
-    grid("D-pillar black glass wrap", piano, lod(4, 2, 2), lod(12, 8, 5), d_black_pt, s > 0)
+         lambda u, t: green(mix(252.0, d_pillar_front(0.95) + 17.0, u), 0.958 + 0.036 * t, s, 0.92), s > 0)
 
-    def d_chrome_edge(u, t):
+    def d_hockey_stick(u, t):
         tt = mix(0.004, 0.994, t)
-        w_blk = 14.0 + 4.5 * sin(pi * t)
-        p = d_pillar_front(tt) + w_blk + u * 5.2
-        return green(p, tt, s, 1.02 + 0.18 * sin(pi * u))
-    grid("Chrome D-pillar slim trim", chrome, lod(3, 2, 2), lod(14, 9, 6), d_chrome_edge, s > 0)
+        w_band = mix(22.0, 16.5, t) + 2.5 * sin(pi * t)
+        p = d_pillar_front(tt) + u * w_band
+        return green(p, tt, s, 0.92 + 0.25 * sin(pi * u))
+    grid("Chrome D-pillar hockey-stick", chrome, lod(4, 3, 2), lod(14, 9, 6), d_hockey_stick, s > 0)
+    if not g.MOBILE:
+        line("Chrome D-pillar front lip", chrome, lod(14, 9, 6),
+             lambda t: green(d_pillar_front(mix(0.01, 0.99, t)), mix(0.01, 0.99, t), s, 1.10), 0.65, 4)
 
     # 4. Rear dark-tinted windshield (vertical luxury MPV tailgate glass)
     def rear_glass_pt(q, t):

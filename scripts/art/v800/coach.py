@@ -23,41 +23,48 @@ def bodyside(s):
                for h in hs]
         tube("Door shut line", inset, pts, lod(0.40, 0.55, 0.68), lod(6, 4, 3))
 
-    # 2. Paired chrome-bridged luxury pull handles straddling B-pillar (Photos 1 & 2)
-    for p_ctr in (472.0, 558.0):
-        h_ctr = 211.0
-        half_len = 23.0
+    # 2. Paired B-pillar-hugging "摘星" chrome pull handles with recessed starry pocket (light-03.jpg!)
+    for p_ctr in (483.0, 545.0):
+        h_ctr = 212.0
+        half_len = 27.5
         bezel_pts = [
-            b.side(p_ctr - half_len - 2.0, h_ctr - 4.2, s, 0.25),
-            b.side(p_ctr + half_len + 2.0, h_ctr - 4.2, s, 0.25),
-            b.side(p_ctr + half_len + 2.0, h_ctr + 4.2, s, 0.25),
-            b.side(p_ctr - half_len - 2.0, h_ctr + 4.2, s, 0.25),
+            b.side(p_ctr - half_len - 2.5, h_ctr - 5.2, s, 0.30),
+            b.side(p_ctr + half_len + 2.5, h_ctr - 5.2, s, 0.30),
+            b.side(p_ctr + half_len + 2.5, h_ctr + 5.2, s, 0.30),
+            b.side(p_ctr - half_len - 2.5, h_ctr + 5.2, s, 0.30),
         ]
-        g.mesh("Handle recessed pocket", inset, bezel_pts, [(0, 1, 2, 3) if s > 0 else (3, 2, 1, 0)], False)
-        # Gleaming mirror-chrome upper pull bridge
-        line("Door handle chrome bridge", chrome, lod(8, 5, 3),
-             lambda u: b.side(mix(p_ctr - half_len, p_ctr + half_len, u), h_ctr + 1.5, s, 1.85),
-             lod(1.45, 1.65, 1.95), lod(6, 4, 3))
-        # Lower sculpted espresso-bronze handle grip
-        line("Door handle body grip", paint, lod(8, 5, 3),
-             lambda u: b.side(mix(p_ctr - half_len + 1.0, p_ctr + half_len - 1.0, u), h_ctr - 1.7, s, 1.45),
-             lod(1.15, 1.35, 1.65), lod(6, 4, 3))
+        g.mesh("Handle recessed pocket", piano, bezel_pts, [(0, 1, 2, 3) if s > 0 else (3, 2, 1, 0)], False)
+        # Bold sculpted mirror-chrome pull bar bridging right up to the B-pillar seam
+        line("Door handle chrome bridge", chrome, lod(10, 6, 4),
+             lambda u: b.side(mix(p_ctr - half_len, p_ctr + half_len, u), h_ctr + 0.6, s, 2.25),
+             lod(1.85, 2.05, 2.30), lod(6, 4, 3))
+        # Subtle starry micro-glints recessed behind handle bar (studio & desktop)
+        if not g.MOBILE:
+            for k in (-2, -1, 0, 1, 2):
+                sp = p_ctr + k * 9.0
+                dot = [
+                    b.side(sp, h_ctr - 2.2, s, 1.05),
+                    b.side(sp + 1.1, h_ctr - 3.1, s, 1.05),
+                    b.side(sp, h_ctr - 4.0, s, 1.05),
+                    b.side(sp - 1.1, h_ctr - 3.1, s, 1.05),
+                ]
+                g.mesh("Handle starry accent", led, dot, [(0, 1, 2, 3) if s > 0 else (3, 2, 1, 0)], False)
 
-    # 3. Sleek chrome-framed front fender ADAS spear garnish (Photo 1!)
-    p_cam, h_cam = 278.0, 224.0
+    # 3. Prominent chrome-topped front fender ADAS spear cleanly ahead of front door seam (p < 290, kv.jpg!)
+    p_cam, h_cam = 259.0, 223.0
     spear_pts = rounded([
-        (p_cam - 15.0, h_cam - 4.5),
-        (p_cam + 22.0, h_cam - 3.2),
-        (p_cam + 25.0, h_cam + 3.2),
-        (p_cam - 13.0, h_cam + 4.8),
-    ], 0.30, lod(4, 2, 1))
-    rim_out = [b.side(p, h, s, 0.32) for p, h in spear_pts]
-    rim_front = [b.side(p, h, s, 2.20) for p, h in spear_pts]
+        (p_cam - 21.0, h_cam - 5.2),
+        (p_cam + 21.0, h_cam - 3.8),
+        (p_cam + 22.0, h_cam + 4.0),
+        (p_cam - 19.0, h_cam + 5.6),
+    ], 0.28, lod(4, 2, 1))
+    rim_out = [b.side(p, h, s, 0.35) for p, h in spear_pts]
+    rim_front = [b.side(p, h, s, 2.35) for p, h in spear_pts]
     join_rings("ADAS spear chrome bezel", chrome, [rim_out, rim_front], s > 0, True)
     g.mesh("ADAS spear gloss face", piano, rim_front,
            [tuple(range(len(rim_front))) if s > 0 else tuple(reversed(range(len(rim_front))))], False)
-    line("ADAS spear accent bar", chrome, 4,
-         lambda u: b.side(mix(p_cam - 8.0, p_cam + 18.0, u), h_cam + 0.3, s, 2.48), 0.72, 4)
+    line("ADAS spear chrome wing", chrome, 6,
+         lambda u: b.side(mix(p_cam - 16.0, p_cam + 19.0, u), h_cam + 2.4, s, 2.72), lod(1.35, 1.55, 1.8), 4)
 
     # 4. Rear quarter charging flap (Photo 2)
     flap = rounded([(922.0, 188.0), (982.0, 188.0), (982.0, 222.0), (922.0, 222.0)], 0.25, lod(5, 3, 2))
@@ -78,14 +85,14 @@ def mirror(s):
     arm = [[P(u + du * cos(a), s * w, h + dz * sin(a)) for a in theta] for u, w, h, du, dz in arm_coords]
     join_rings("Mirror champagne stalk", champagne, arm, s > 0)
 
-    # Sculpted teardrop shell: gleaming mirror-chrome upper cap + obsidian lower base!
+    # Sculpted executive rectangular-teardrop mirror: mirror-chrome upper cap + obsidian lower base (kv.jpg!)
     outline = path([
-        (-25.0, -4.5), (-23.0, 9.5), (-13.0, 15.8), (5.0, 15.2),
-        (20.0, 9.5), (25.0, 1.5), (21.5, -8.5), (7.0, -13.2), (-15.0, -12.8),
+        (-29.0, -4.0), (-27.0, 10.5), (-14.0, 15.2), (9.0, 14.8),
+        (24.0, 10.2), (28.5, 1.8), (24.5, -8.8), (8.0, -12.6), (-18.0, -12.2),
     ], lod(4, 2, 1), True)
 
     def mpt(x, y, d, t=1.0):
-        return P(314.0 + d - 9.5 * (x / 25.0) * t, s * (207.0 + x * t), 278.0 + y * t)
+        return P(314.0 + d - 8.5 * (x / 29.0) * t, s * (206.0 + x * t), 278.0 + y * t)
 
     def ring(t, d):
         return [mpt(x, y, d, t) for x, y in outline]

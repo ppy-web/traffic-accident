@@ -77,29 +77,33 @@ def taillight(s):
         patch("Smoked lens  /  encapsulation tail", smoke_lens, ps, hs,
               lambda p, h: tl_pt(p, h, 2.36), s > 0)
 
-    # ---- Sculpted silver trapezoidal lower rear diffuser bar + inset red reflectors (Photo 2) ----
-    p_diff = _rear_p(158.0)
+    # ---- Sculpted brushed-silver trapezoidal lower rear diffuser surround + dark center + red reflectors ----
+    p_diff = _rear_p(156.0)
     ps_d = sequence(p_diff, 1295.0, lod(10, 6, 4))
     patch("Rear silver diffuser bar", brushed, ps_d, [0.0, 0.5, 1.0],
-          lambda p, t: b.side(p, mix(59.0, 79.0 - 4.0 * max(0.0, (1295.0 - p) / (1295.0 - p_diff)), t), s, 1.35 + 0.45 * sin(pi * t)), s > 0)
+          lambda p, t: b.side(p, mix(59.0, 79.0 - 4.0 * max(0.0, (1295.0 - p) / (1295.0 - p_diff)), t), s, 1.65 + 0.45 * sin(pi * t)), s > 0)
+    # Dark obsidian lower center diffuser inlay framed by the silver surround (step_42_shot_1.png!)
+    p_din = _rear_p(90.0)
+    patch("Rear diffuser center inlay", piano, sequence(p_din, 1295.0, lod(8, 5, 3)), [59.0, 68.5],
+          lambda p, h: b.side(p, h, s, 2.02), s > 0)
 
     # Inset slim horizontal red reflectors cleanly embedded inside left & right wings of diffuser
-    p_ref_in = _rear_p(92.0)
+    p_ref_in = _rear_p(94.0)
     p_ref_out = _rear_p(144.0)
     ps_r = sequence(p_ref_out, p_ref_in, lod(5, 3, 2))
     patch("Rear reflector recess", piano, ps_r, [66.5, 73.5],
-          lambda p, h: b.side(p, h, s, 1.78), s > 0)
+          lambda p, h: b.side(p, h, s, 2.10), s > 0)
     patch("Rear red reflector", ruby, sequence(p_ref_out + 2.0, p_ref_in - 2.0, lod(4, 3, 2)), [67.8, 72.2],
-          lambda p, h: b.side(p, h, s, 2.05), s > 0)
+          lambda p, h: b.side(p, h, s, 2.32), s > 0)
     line("Rear reflector LED", tail, lod(5, 3, 2),
-         lambda u: b.side(mix(p_ref_out + 3.0, p_ref_in - 3.0, u), 70.0, s, 2.28),
+         lambda u: b.side(mix(p_ref_out + 3.0, p_ref_in - 3.0, u), 70.0, s, 2.52),
          lod(0.60, 0.78, 0.98), 4)
 
     # Discreet reverse lamp lens (`Backup` material, illuminated when reversing in-game)
     p_bk_in = _rear_p(106.0)
     p_bk_out = _rear_p(132.0)
     patch("Rear reverse lamp", backup, sequence(p_bk_out, p_bk_in, lod(4, 2, 2)), [74.5, 78.0],
-          lambda p, h: b.side(p, h, s, 1.98), s > 0)
+          lambda p, h: b.side(p, h, s, 2.22), s > 0)
 
     if not g.MOBILE:
         for w_s in (54.0, 122.0):

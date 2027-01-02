@@ -72,46 +72,46 @@ def build(label):
         (w - 8, rim + 4), (w + 1, rim + 2), (w + 3, rim - 12), (w + 2, rim - 38), (w - 6, rim - 42),
     ])
 
-    # 3. Dark recessed backing strictly behind the outer crown vents (r = 186..278 mm)
-    revolve("Outer crown vent backing", alloy_dark, [(w - 22, rim - 32), (w - 20, 184.0)])
+    # 3. Dark recessed backing strictly behind the outer 20 milled crown vents (r = 198..278 mm)
+    revolve("Outer crown vent backing", alloy_dark, [(w - 22, rim - 30), (w - 20, 196.0)])
 
-    # 4. HUGE solid mirror-polished Champagne-Gold center dish (r = 0..192 mm, subtle concave luxury contour!)
+    # 4. HUGE solid mirror-polished forged concave pie-dish (r = 0..204 mm, sculpted luxury bowl matching light-05.jpg!)
     revolve("Solid champagne pie-dish", dish_gold, [
-        (w + 2.0, 192.0),
-        (w + 0.5, 174.0),
-        (w - 3.5, 142.0),
-        (w - 5.5, 108.0),
-        (w - 3.0, 76.0),
-        (w + 1.0, 52.0),
+        (w + 2.4, 204.0),
+        (w + 0.6, 184.0),
+        (w - 4.8, 148.0),
+        (w - 8.2, 110.0),
+        (w - 4.5, 76.0),
+        (w + 1.2, 54.0),
     ])
-    # Crisp machined chamfer ring separating solid dish from outer crown vents
-    revolve("Pie-dish transition ring", chrome, [(w + 1.2, 196.0), (w + 2.6, 192.0), (w + 1.2, 186.0)])
+    # Crisp machined chamfer ring separating solid concave dish from 20 outer crown vents
+    revolve("Pie-dish transition ring", chrome, [(w + 1.2, 208.0), (w + 2.8, 203.0), (w + 1.2, 198.0)])
 
-    # 5. Outer crown ring of 16 short sculpted diamond-cut radial bridges (r = 192..274 mm)
-    num_spokes = 16
+    # 5. Official 20-hole outer crown ring of compact rounded-look diamond-cut radial bridges (r = 202..276 mm)
+    num_spokes = 20
     az_step = 2 * pi / num_spokes
     for j in range(num_spokes):
         a0 = j * az_step
-        w_in = 0.25 * az_step
+        w_in = 0.28 * az_step
         w_out = 0.30 * az_step
-        r_in = 190.0
-        r_out = rim - 36.0   # 276 mm
+        r_in = 202.0
+        r_out = rim - 35.0   # 277 mm
         face_pts = [
-            at(r_in * cos(a0 - w_in), r_in * sin(a0 - w_in), w + 1.4),
-            at(r_out * cos(a0 - w_out), r_out * sin(a0 - w_out), w + 2.2),
-            at(r_out * cos(a0 + w_out), r_out * sin(a0 + w_out), w + 2.2),
-            at(r_in * cos(a0 + w_in), r_in * sin(a0 + w_in), w + 1.4),
+            at(r_in * cos(a0 - w_in), r_in * sin(a0 - w_in), w + 1.8),
+            at(r_out * cos(a0 - w_out), r_out * sin(a0 - w_out), w + 2.4),
+            at(r_out * cos(a0 + w_out), r_out * sin(a0 + w_out), w + 2.4),
+            at(r_in * cos(a0 + w_in), r_in * sin(a0 + w_in), w + 1.8),
         ]
         mesh("Crown radial bridge", machined, face_pts,
              [(0, 1, 2, 3) if s > 0 else (3, 2, 1, 0)], False)
         if not g.MOBILE:
-            back_pts = [p - Vector((s * 0.016, 0, 0)) for p in face_pts]
+            back_pts = [p - Vector((s * 0.018, 0, 0)) for p in face_pts]
             join_rings("Crown bridge depth", alloy_dark, [face_pts, back_pts], s < 0, True, False)
 
-    # 6. Sculpted center medallion cap + miniature chrome MAEXTRO diamond emblem
-    revolve("Center medallion collar", machined, [(w - 2.0, 56.0), (w + 3.0, 50.0), (w + 3.2, 44.0)])
-    revolve("Center cap champagne", dish_gold, [(w + 2.5, 44.0), (w + 4.5, 40.0), (w + 4.8, 0.2)], lod(36, 16, 10))
-    revolve("Center cap chrome ring", chrome, [(w + 3.5, 45.0), (w + 5.2, 42.5), (w + 4.0, 40.0)], lod(32, 16, 10))
+    # 6. Official sculpted black-enamel center medallion + concentric mirror-chrome rings + MAEXTRO diamond crest (light-05.jpg!)
+    revolve("Center medallion outer ring", chrome, [(w - 1.5, 58.0), (w + 3.4, 52.0), (w + 3.6, 46.0)])
+    revolve("Center cap obsidian medallion", piano, [(w + 2.8, 46.0), (w + 4.4, 42.0), (w + 4.6, 0.2)], lod(36, 16, 10))
+    revolve("Center cap chrome ring", chrome, [(w + 3.8, 47.0), (w + 5.4, 44.0), (w + 4.2, 41.0)], lod(32, 16, 10))
     d_pts = [
         at(0, 22, w + 5.6), at(10, 9, w + 5.6), at(10, -9, w + 5.6),
         at(0, -22, w + 5.6), at(-10, -9, w + 5.6), at(-10, 9, w + 5.6),
