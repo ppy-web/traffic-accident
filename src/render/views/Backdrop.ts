@@ -11,7 +11,9 @@ function ridge(layer: number) {
   const count = 88-layer*12;
   const rings = Array.from({length:count},(_,i)=>{
     const a = Math.PI*2*i/count;
-    const h = (.53+.23*Math.sin(7*a+layer)+rng.range(-.19,.33))*(1-layer*.19);
+    // 顺着公路留出一条逐层变窄的谷口，让远处天光透进来。
+    const valley = THREE.MathUtils.smoothstep(Math.abs(Math.sin(a)),.03,.43-layer*.09);
+    const h = (.53+.23*Math.sin(7*a+layer)+rng.range(-.19,.33))*(1-layer*.19)*(.39+.61*valley);
     const ridgePoint = (r:number,y:number,shift:number) =>
       [Math.sin(a+shift)*r,y,-Math.cos(a+shift)*r];
     return [ridgePoint(.8,-.13,0),ridgePoint(rng.range(.82,.97),h*rng.range(.24,.64),rng.range(-.06,.06)),
@@ -31,8 +33,8 @@ function cloudBank() {
   const rng = new SeededRandom(901);
   const parts = new StaticBatch(), puff = new THREE.IcosahedronGeometry(1,0);
   for (let i=0;i<34;i++) {
-    const a = i*Math.PI/17, y = rng.range(.13,.49);
-    const size = rng.range(.032,.089);
+    const a = i*Math.PI/17+rng.range(-.048,.048), y = rng.range(.11,.48);
+    const size = rng.range(.024,.077);
     for (let j=-2;j<=2;j++) {
       const b = a+j*size*.83;
       const r = size*(1-Math.abs(j)*.24)*rng.range(.8,1.2);
@@ -80,16 +82,18 @@ export class Backdrop {
             float lit = max(0.,dot(n,normalize(vec3(.65,.45,-.45))));
             vec3 color;
             if(layer<0.) {
-              vec3 shadow = mix(vec3(.37,.36,.56),vec3(.32,.125,.24),dusk);
+              vec3 shadow = mix(vec3(.45,.43,.62),vec3(.39,.16,.29),dusk);
               color = mix(shadow,vec3(1.,.88,.71),clamp(.34+lit*.6+n.y*.43,0.,1.));
+              color += vec3(.29,.088,.01)*dusk*max(0.,-n.y);
               color *= 1.-.92*night;
             } else {
               float ice = snow*smoothstep(.26,.46,local.y/height+.22*n.y);
               vec3 face = mix(rock,vec3(.72,.84,1.),ice);
               face = face*(.57+lit*1.24)+vec3(.22,.095,.064)*lit;
               face *= 1.-.83*night;
-              float mist = .49-layer*.17+.45*(1.-smoothstep(.0,.14,local.y));
-              color = mix(face,haze,clamp(mist,0.,1.));
+              float mist = .51-layer*.18+.41*(1.-smoothstep(.0,.12,local.y));
+              vec3 skyTint = mix(haze,vec3(.31,.45,.67),snow*.47*(1.-night));
+              color = mix(face,skyTint,clamp(mist,0.,1.));
             }
             gl_FragColor = vec4(color,1.);
             #include <colorspace_fragment>

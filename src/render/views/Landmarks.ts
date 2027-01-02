@@ -56,7 +56,7 @@ function lighthouse(b:StaticBatch,z:number) {
 
 function terraces(b:StaticBatch,key:number,side:number) {
   // 相邻分段在同一等高线上取样。台面和田埂分开着色。
-  const soil = new THREE.Color(0x818544);
+  const soil = new THREE.Color(0x6d7135);
   for (let i=0;i<9;i++) {
     const y = 1.2+i*3.65;
     const crop = new THREE.Color([0xc8c741,0x91b940,0x698e39,0xeac552][i%4]!);
@@ -68,15 +68,49 @@ function terraces(b:StaticBatch,key:number,side:number) {
       const a = side*(100-j*12.5), c=a-side*12.5;
       const x=line(a,i), u=line(c,i);
       b.quad([x,y,a],[line(a,i+1),y,a],[line(c,i+1),y,c],[u,y,c],crop);
-      b.quad([x,y-4,a],[x,y,a],[u,y,c],[u,y-4,c],soil);
+      // 低机位看不到完整田面，让作物色延续到田埂的外缘。
+      b.quad([x,y-4,a],[x,y-1.1,a],[u,y-1.1,c],[u,y-4,c],soil,crop);
+      b.quad([x,y-1.1,a],[x,y,a],[u,y,c],[u,y-1.1,c],crop);
     }
   }
-  const x=side*43, z=side*51;
+  const x=side*39, z=side*51+17*Math.sin(key*1.32);
+  // 让农舍朝向车道，屋檐略宽于墙体。
   b.box(0xffedbe,x,6,z,10,9,7);
   b.box(0x543c34,x-side*5.02,6.3,z,.12,4.4,2);
-  for (const dir of [-1,1]) b.beam(0xa14432,[x,13.5,z],[x+dir*6,10.5,z],.65,8.7);
+  for (const dir of [-1,1]) {
+    b.box(0x395063,x+dir*2.6,8.1,z+3.53,1.6,1.8,.1);
+    b.box(0x395063,x-side*5.03,8.1,z+dir*2.2,.14,1.7,1.2);
+    b.beam(0xa14432,[x,13.5,z],[x+dir*6,10.5,z],.65,8.7);
+  }
+  b.box(0xc6ab88,x+2.9,12.4,z-1,1,3.1,1.2);
   for (const dir of [-1,1]) {
     b.triangle([x-dir*5,10.5,z+dir*3.5],[x+dir*5,10.5,z+dir*3.5],[x,13.5,z+dir*3.5],0xd99764);
+  }
+}
+
+// 日落在波峰上形成的断续反光。用细长三角形代替长方体，复用海面批次。
+function shoreline(b:StaticBatch,key:number,rng:SeededRandom) {
+  for (let j=0;j<58;j++) {
+    const x=rng.range(24,145), z=rng.range(-96,96), w=rng.range(1,6);
+    const y=-2.49+rng.range(-.08,.06);
+    b.triangle([x-w,y,z],[x+w,y,z+.3],[x+w*.3,y+.13,z-1.4],j%4 ? 0x9ce1e6 : 0xffda95);
+  }
+  for (let j=0;j<6;j++) {
+    const x=rng.range(28,48),z=rng.range(-88,88),r=rng.range(1.3,4.6);
+    b.add(stone,0x466079,x,-3,z,r,r*.92,r*1.45);
+    b.add(stone,0xc0ecdd,x,-2.78,z,r*1.28,.56,r*1.66);
+  }
+  if (key%3!==1) return;
+  const x=104,z=-42;
+  b.add(stone,0x263c50,x,-2.38,z,2.8,1.7,8);
+  b.box(0x655043,x,5,z,.16,13,.16);
+  for (const side of [-1,1]) {
+    const tip:Point = [x,side>0 ? 11 : 8,z];
+    const base:Point = [x,-.65,z];
+    const clew:Point = [x+side*1.5,.6,z+side*6];
+    const color = side>0 ? 0xffefce : 0xf07142;
+    b.triangle(base,clew,tip,color);
+    b.triangle(base,tip,clew,color);
   }
 }
 
@@ -105,17 +139,16 @@ export function landmarks(b:StaticBatch,key:number,theme:Theme,interchange:boole
     }
     if (theme==='coast' && side>0) {
       if (!gap && key%3===2) lighthouse(b,-22);
-      for (let j=0;j<35;j++) {
-        b.box(j%3 ? 0x87e2ed : 0xffda90,rng.range(23,132),-2.46,rng.range(-96,96),rng.range(2,9),.03,.38);
-      }
+      if (!gap) shoreline(b,key,rng);
       continue;
     }
     if (theme==='alpine') {
-      crag(b,rng,side*109,rng.range(-60,60),75,rng.range(51,104),true);
+      // 近岸有匝道时将山脚移至匝道外，避免山石侵入可行驶区域。
+      crag(b,rng,side*(gap ? 156 : 109),rng.range(-60,60),75,rng.range(51,104),true);
       if (!gap) crag(b,rng,side*69,rng.range(-80,80),43,rng.range(19,40),true);
     }
     if (theme==='desert') {
-      for (let j=0;j<4;j++) crag(b,rng,side*rng.range(82,114),rng.range(-90,90),
+      for (let j=0;j<4;j++) crag(b,rng,side*(rng.range(82,114)+(gap ? 42 : 0)),rng.range(-90,90),
         j===0 ? 54 : rng.range(12,26),rng.range(28,76),false);
     }
     if (gap) continue;

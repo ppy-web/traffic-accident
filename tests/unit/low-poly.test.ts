@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { sceneryBlend, themeAt, themes } from '../../src/render/views/ScenicRoute';
+import { landmarks } from '../../src/render/views/Landmarks';
+import { StaticBatch } from '../../src/render/views/StaticBatch';
+import { SeededRandom } from '../../src/core/rng/SeededRandom';
 import { Terrain, terrainHeight } from '../../src/render/views/Terrain';
 
 describe('低多边形沿线景观', () => {
@@ -15,6 +18,24 @@ describe('低多边形沿线景观', () => {
     expect(sceneryBlend(15000)).toEqual({from:'alpine',to:'coast',t:.5});
     expect(terrainHeight(60,15900)).toBeLessThan(-2);
     expect(terrainHeight(-60,15900)).toBeGreaterThan(2);
+  });
+
+  it('地标避开右侧匝道，不能只裁掉树木', () => {
+    for (const theme of themes) {
+      for (let key=0;key<12;key++) {
+        const batch = new StaticBatch();
+        landmarks(batch,key,theme,true,new SeededRandom(2314+key*911));
+        const geometry = batch.geometry();
+        const positions = geometry.getAttribute('position');
+        let nearest = Infinity;
+        for (let i=0;i<positions.count;i++) {
+          const x = positions.getX(i);
+          if (x>0) nearest = Math.min(nearest,x);
+        }
+        expect(nearest,theme+' / '+key).toBeGreaterThan(58);
+        geometry.dispose();
+      }
+    }
   });
 
   it('地标和树木按分段确定性生成，复用原型且保留匝道净空', () => {
