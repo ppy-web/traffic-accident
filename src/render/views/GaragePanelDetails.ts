@@ -244,10 +244,12 @@ function rearTrunk(b: DetailBatches, id: Exclude<GarageModel, 'heavy-truck'>, ra
     }
   }
   for (const s of [-1, 1]) {
-    b.bodyFelt.box(carpet, s * (t.width - .04), floorY + (t.tailgate ? .36 : .22), midZ, .08, t.tailgate ? .68 : .42, depth);
-    b.bodyFelt.box(sealCol, s * (t.width - .02), t.tailgate ? 1.18 : t.pivotY - .06, t.tailgate ? t.tailZ - .14 : midZ + .12,
-      .028, t.tailgate ? 1.24 : .03, t.tailgate ? .04 : depth * .76);
-    const rx = s * (t.width - .07);
+    const wallH = t.tailgate ? .64 : .24;
+    const wallX = s * (t.width - (t.tailgate ? .06 : .11));
+    b.bodyFelt.box(carpet, wallX, floorY + wallH * .5 + .01, midZ, .06, wallH, depth * .92);
+    b.bodyFelt.box(sealCol, wallX, t.tailgate ? 1.16 : floorY + wallH + .01, t.tailgate ? t.tailZ - .14 : midZ + .06,
+      .024, t.tailgate ? 1.18 : .024, t.tailgate ? .035 : depth * .78);
+    const rx = s * (t.width - .09);
     if (t.tailgate) {
       rams.push({
         base: new THREE.Vector3(rx, t.sillY + .52, t.tailZ - .18),
@@ -257,7 +259,7 @@ function rearTrunk(b: DetailBatches, id: Exclude<GarageModel, 'heavy-truck'>, ra
       });
     } else {
       rams.push({
-        base: new THREE.Vector3(rx, t.sillY + .18, t.pivotZ + .14),
+        base: new THREE.Vector3(rx, t.sillY + .16, t.pivotZ + .14),
         top: new THREE.Vector3(rx, t.pivotY - .05, t.pivotZ + .34),
         radius: .013,
         stages: 2,

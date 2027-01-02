@@ -433,7 +433,7 @@ async function verifyGarageFlow() {
     });
     assert.deepEqual(issues,[],width+'×'+height+' '+issues);
   }
-  for (const [car, selected, count] of [['su7','su7_lavender_purple',16], ['v800','v800_azure',6]]) {
+  for (const [car, selected, count] of [['su7','su7_lavender_purple',17], ['v800','v800_azure',6]]) {
     await click(`[data-car="${car}"]`);
     await page.locator(`[data-paint="${selected}"][aria-pressed=true]`).waitFor();
     if (car === 'su7') assert.equal(await page.innerText('#garage-paint-name'), 'Paint · Lavender Purple');
@@ -466,6 +466,85 @@ async function verifyGarageFlow() {
   await page.evaluate(() => window.setGarageQuality('Q3'));
   await frame();
   assert.equal((await view()).detail, 'light', '触屏设备即使升到 Q3 仍用轻量版');
+
+  // V1–V5 车库升级专项回归：灯光预设、多门与前后备箱全开、进舱内、蓝绿自定义车牌、漆面材质/贴纸与拍照。
+  await page.evaluate(() => window.finishGarageRun('exit'));
+  await click('#btn-result-home');
+  await click('#btn-garage');
+  await click('[data-car="su7"]');
+  await page.waitForFunction(() => window.garageView().car === 'su7' && window.garageView().detail !== 'fallback');
+  await frame();
+  // V1: 切换黄昏暖调与夜间霓虹灯光
+  await click('#garage-lighting');
+  await frame();
+  await shot('v2-dusk');
+  await click('#garage-lighting');
+  await frame();
+  await shot('v2-neon');
+  await click('#garage-lighting');
+  await frame();
+  // V2: 细看全开（含主副驾门、前备箱、后备箱+尾翼联动）与进车内互动条
+  await click('#garage-inspect');
+  await click('#garage-open-all');
+  await page.waitForTimeout(900);
+  await frame();
+  await shot('v2-su7-allopen');
+  await click('[data-view="cabin"]');
+  await page.waitForTimeout(900);
+  await frame();
+  assert.ok(await page.isVisible('#garage-cabin-bar'));
+  await click('#cabin-horn');
+  await click('#cabin-exit');
+  await page.waitForTimeout(650);
+  await frame();
+  // V5: 哑光漆面 + 赛道条纹贴纸
+  await click('[data-mat="matte"]');
+  await click('[data-sticker="stripe"]');
+  await frame();
+  await shot('v2-su7-matte-stripe');
+  await click('#garage-inspect');
+  await frame();
+  // V3: 自定义车牌校验、合法修改、正反特写与持久化
+  await click('#garage-plate-btn');
+  await page.selectOption('#plate-province', '粤');
+  await page.selectOption('#plate-city', 'B');
+  await page.fill('#plate-code', 'SB1234');
+  assert.ok(await page.isVisible('#plate-error'));
+  await page.fill('#plate-code', 'D88668');
+  assert.ok(await page.isHidden('#plate-error'));
+  await frame();
+  await shot('v2-plate-front');
+  await click('#plate-flip');
+  await frame();
+  await shot('v2-plate-rear');
+  await click('#plate-done');
+  // 选用确认 SU7 的车牌、哑光漆面与贴纸，并刷新核对持久化
+  await click('#garage-apply');
+  await page.reload({ waitUntil: 'commit' });
+  await page.locator('#btn-start').waitFor();
+  const saved = await snap();
+  assert.equal(saved.plates?.su7?.province, '粤');
+  assert.equal(saved.plates?.su7?.code, 'D88668');
+  assert.equal(saved.paintMaterials?.su7, 'matte');
+  assert.equal(saved.stickers?.su7, 'stripe');
+  // 尊界 V800 全开（含电动侧滑门与电动尾门）与拍照模式测试
+  await click('#btn-garage');
+  await click('[data-car="v800"]');
+  await page.waitForFunction(() => window.garageView().car === 'v800' && window.garageView().detail !== 'fallback');
+  await click('#garage-inspect');
+  await click('#garage-open-all');
+  await page.waitForTimeout(950);
+  await drag('#garage-stage', -260, 18);
+  await frame();
+  await shot('v2-v800-tailgate');
+  await click('#garage-photo');
+  await click('#photo-pose');
+  await click('#photo-filter');
+  await frame();
+  await click('#photo-close');
+  await click('#garage-open-all');
+  await click('#garage-back');
+
   assert.deepEqual(errors,[]);
   console.log('Garage checks passed');
 }

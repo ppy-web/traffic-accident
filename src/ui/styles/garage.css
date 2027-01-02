@@ -500,23 +500,50 @@ html[data-input=gamepad] .bay-service kbd { display:inline; }
   #garage.inspecting #garage-info { display:none; }
 }
 
-/* 专属车漆加入色板后保持单条横向滑动，不挤压灯光和专属动作。 */
+/* 专属车漆加入色板后在窄屏自动折行成紧凑网格，避免色块被滚出可视区域。 */
 #garage-paint:has([data-paint^="reward_"]:not([hidden])) {
-  display:flex; min-width:0; max-width:100%; overflow-x:auto; scrollbar-width:thin;
-  scroll-snap-type:x proximity;
+  display:flex; flex-wrap:wrap; min-width:0; max-width:100%;
 }
-#garage-paint:has([data-paint^="reward_"]:not([hidden])) button { flex-shrink:0; scroll-snap-align:center; }
+#garage-paint:has([data-paint^="reward_"]:not([hidden])) button { flex-shrink:0; }
+#garage-paint[data-model="su7"]:has([data-paint^="reward_"]:not([hidden])) {
+  display:grid; grid-template-columns:repeat(17,minmax(0,1fr));
+}
+@media (max-width:799px) {
+  #garage-paint[data-model="su7"]:has([data-paint^="reward_"]:not([hidden])) {
+    grid-template-columns:repeat(9,minmax(0,1fr));
+  }
+}
+@media (max-width:799px) and (orientation:landscape) and (max-height:375px) {
+  #garage-paint[data-model="su7"]:has([data-paint^="reward_"]:not([hidden])) {
+    grid-template-columns:repeat(9,28px);
+  }
+  #garage-paint[data-model="su7"]:has([data-paint^="reward_"]:not([hidden])) button {
+    width:28px; height:28px; padding:2px;
+  }
+}
 /* 操作目标保留足够面积。长色板在低屏上横滑，换车始终能看到四辆车。 */
 @media (pointer:coarse) and (min-height:541px) {
   .bay-header button,#garage-inspect,#garage-journal,#garage-photo,
   .bay-zoom button,.bay-switches button,#garage-details button { min-height:var(--hit); }
   #garage-paint[data-model=su7] { grid-template-columns:repeat(8,minmax(0,1fr)); }
-  #garage-paint[data-model=su7] button { width:clamp(33px,8.9vw,42px); }
+  #garage-paint[data-model=su7] button { width:clamp(31px,8.6vw,40px); }
+  #garage-paint[data-model=su7]:has([data-paint^="reward_"]:not([hidden])) {
+    grid-template-columns:repeat(9,minmax(0,1fr));
+  }
+  #garage-paint[data-model=su7]:has([data-paint^="reward_"]:not([hidden])) button {
+    width:clamp(26px,7.9vw,38px);
+  }
   .bay-zoom button { min-width:var(--hit); }
 }
 @media (max-height:540px) and (orientation:landscape) {
-  #garage-paint[data-model=su7] { display:flex; overflow-x:auto; scrollbar-width:none; }
-  #garage-paint[data-model=su7] button { width:33px; height:33px; flex-shrink:0; }
+  #garage-paint[data-model=su7],
+  #garage-paint[data-model=su7]:has([data-paint^="reward_"]:not([hidden])) {
+    display:grid; grid-template-columns:repeat(9,28px); gap:3px;
+  }
+  #garage-paint[data-model=su7] button,
+  #garage-paint[data-model=su7]:has([data-paint^="reward_"]:not([hidden])) button {
+    width:28px; height:28px; padding:2px;
+  }
   .bay-trim { flex-wrap:nowrap; gap:6px; }
   .bay-switches { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; gap:4px; min-width:0; }
   .bay-switches button { padding:0 7px; font-size:11px; min-height:28px; flex:none; }

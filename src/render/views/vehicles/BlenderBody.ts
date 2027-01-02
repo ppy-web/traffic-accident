@@ -77,12 +77,6 @@ export class BlenderBody {
       if (!(o instanceof THREE.Mesh)) return;
       if (o.material instanceof THREE.MeshStandardMaterial) {
         o.material = vehicleMaterial(o.material, id, o.name);
-        if (o.name === 'Plate' || o.material.name === 'Plate') {
-          o.material.color.setHex(0xffffff);
-          o.material.roughness = 0.34;
-          o.material.metalness = 0.08;
-          this.plateMaterials.push(o.material);
-        }
       }
       o.castShadow = o.receiveShadow = true;
     });
@@ -101,6 +95,16 @@ export class BlenderBody {
     }
     if (id === 'su7') this.wing = new Su7Spoiler(shell);
     damage.bind(shell, this.root);
+    // 车损绑定会克隆零件材质，必须在 bind 之后抓取 Plate 材质引用。
+    shell.traverse(o => {
+      if (!(o instanceof THREE.Mesh) || !(o.material instanceof THREE.MeshStandardMaterial)) return;
+      if (o.name === 'Plate' || o.material.name.startsWith('Plate')) {
+        o.material.color.setHex(0xffffff);
+        o.material.roughness = 0.34;
+        o.material.metalness = 0.08;
+        this.plateMaterials.push(o.material);
+      }
+    });
     const lamp = (name: string, color: number) => {
       const mesh = shell.getObjectByName(name);
       if (!(mesh instanceof THREE.Mesh) || !(mesh.material instanceof THREE.MeshStandardMaterial)) {

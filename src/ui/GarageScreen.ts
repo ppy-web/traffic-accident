@@ -231,6 +231,7 @@ export class GarageScreen {
     this.dialog.addEventListener('garage-memory-wall', () => {
       if (!this.extras.active) element('garage-journal').click();
     });
+    this.dialog.addEventListener('garage-hotspots-ready', () => this.syncHotspotLabels());
     element('garage-lighting').onclick = () => {
       const current = store.snapshot.garage!;
       const cur: GarageLightPreset = current.lighting ?? 'studio';
@@ -636,26 +637,7 @@ export class GarageScreen {
     openAllBtn.setAttribute('aria-pressed', String(allOpen));
 
     // 更新 3D 车身热区标签文案。
-    for (const pin of this.dialog.querySelectorAll<HTMLButtonElement>('#garage-hotspots [data-hotspot]')) {
-      const id = pin.dataset.hotspot as GaragePanel | 'cabin';
-      const keyMap: Record<GaragePanel | 'cabin', string> = {
-        cabin: 'garageEnterCabin',
-        door: 'garageDoor',
-        door_r: 'garageDoorRight',
-        door_rl: 'garageDoorRearLeft',
-        door_rr: 'garageDoorRearRight',
-        slider: 'garageSlider',
-        slider_l: 'garageSliderLeft',
-        hood: vehicle === 'su7' ? 'garageFrunk' : 'garageHood',
-        trunk: vehicle === 'v800' ? 'garageTailgate' : 'garageTrunk',
-        bed: 'garageBed',
-      };
-      const text = t(keyMap[id]);
-      pin.dataset.label = text;
-      pin.setAttribute('aria-label', text);
-      const span = pin.querySelector('.bay-hotspot-label');
-      if (span) span.textContent = text;
-    }
+    this.syncHotspotLabels();
 
     // 进舱内专属交互栏：按喇叭、开关灯、开关门与前后备箱、V800 二排切换。
     const cabinBar = element('garage-cabin-bar');
@@ -728,6 +710,32 @@ export class GarageScreen {
       }
       button.setAttribute('aria-label',button.title);
       button.setAttribute('aria-pressed',String(color === finish));
+    }
+  }
+
+  private syncHotspotLabels(): void {
+    const g = this.store.snapshot.garage;
+    if (!g) return;
+    const t = (key: string) => this.i18n.t(key);
+    const keyMap: Record<GaragePanel | 'cabin', string> = {
+      cabin: 'garageEnterCabin',
+      door: 'garageDoor',
+      door_r: 'garageDoorRight',
+      door_rl: 'garageDoorRearLeft',
+      door_rr: 'garageDoorRearRight',
+      slider: 'garageSlider',
+      slider_l: 'garageSliderLeft',
+      hood: g.vehicle === 'su7' ? 'garageFrunk' : 'garageHood',
+      trunk: g.vehicle === 'v800' ? 'garageTailgate' : 'garageTrunk',
+      bed: 'garageBed',
+    };
+    for (const pin of this.dialog.querySelectorAll<HTMLButtonElement>('#garage-hotspots [data-hotspot]')) {
+      const id = pin.dataset.hotspot as GaragePanel | 'cabin';
+      const text = t(keyMap[id]);
+      pin.dataset.label = text;
+      pin.setAttribute('aria-label', text);
+      const span = pin.querySelector('.bay-hotspot-label');
+      if (span) span.textContent = text;
     }
   }
 

@@ -588,6 +588,7 @@ export class Showroom {
         layer.append(btn);
         this.hotspotEls.set(anchor.id, btn);
       }
+      this.dialog.dispatchEvent(new Event('garage-hotspots-ready'));
     }
 
     const openSet = new Set<GaragePanel>(preview.openPanels ?? []);
