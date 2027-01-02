@@ -631,14 +631,31 @@ export class CarView {
     this.showEdge = glass;
     this.bodyDamage.studio.value = studio;
     const light = this.light;
-    this.bodyDamage.weather.value.set(light.dusk.value,light.night.value,light.aurora.value,
-      reducedMotion || !glass ? 0 : light.rain.value);
+    if (studio) {
+      this.bodyDamage.weather.value.set(
+        this.studioPreset === 'dusk' ? 1 : 0,
+        this.studioPreset === 'neon' ? 1 : 0,
+        0,
+        0,
+      );
+    } else {
+      this.bodyDamage.weather.value.set(light.dusk.value,light.night.value,light.aurora.value,
+        reducedMotion || !glass ? 0 : light.rain.value);
+    }
     this.bodyDamage.cover.value = cover;
     // 把浮动坐标还原到树带和灯具的公共周期，避免移动物理原点时高光跳动。
     this.bodyDamage.origin.value = (s+this.root.position.z)%200;
     const rise = this.root.position.y-rideHeight(this.spec);
     this.shade.opacity = studio ? .91 : (.94-.31*cover)*(1-THREE.MathUtils.smoothstep(rise,.05,1.75));
     if (this.glbWrapper.visible) this.visibleSedan?.setLights();
+  }
+
+  private studioPreset: import('../../app/Garage').GarageLightPreset = 'studio';
+  setStudioLighting(preset: import('../../app/Garage').GarageLightPreset): void {
+    this.studioPreset = preset;
+    if (this.bodyDamage.studio.value) {
+      this.bodyDamage.weather.value.set(preset === 'dusk' ? 1 : 0, preset === 'neon' ? 1 : 0, 0, 0);
+    }
   }
 
   private paint = '';

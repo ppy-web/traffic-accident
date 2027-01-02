@@ -627,7 +627,8 @@ export class MirrorComponent extends Component {
     if (s.home && s.garageHome && !s.garage && !s.loading) {
       this.wasMirrorsVisible = false;
       setNeutralGrading();
-      this.showroom.renderLobby(this.viewer.renderer,this.ctx.carView,this.viewer.scene.environment,s.reducedMotion);
+      this.showroom.renderLobby(this.viewer.renderer,this.ctx.carView,this.viewer.scene.environment,s.reducedMotion,
+        this.ctx.quality.preset.tier);
       this.ctx.showroomOpaque = true;
       return;
     }
@@ -636,7 +637,7 @@ export class MirrorComponent extends Component {
       setNeutralGrading();
       this.ctx.showroomOpaque = this.showroom.render(this.viewer.renderer,this.ctx.carView,
         this.viewer.camera,this.viewer.scene.environment,s.garage ? null : s.result,s.garage,s.reducedMotion,
-        this.ctx.cameraRig.returnCover);
+        this.ctx.cameraRig.returnCover,this.ctx.quality.preset.tier);
       return;
     }
     this.ctx.showroomOpaque = false;

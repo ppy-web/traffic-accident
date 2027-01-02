@@ -168,8 +168,10 @@
           <div class="bay-trim">
             <div id="garage-paint" role="group"></div>
             <div class="bay-switches">
-              <button id="garage-lamps"></button>
-              <button id="garage-special"></button>
+              <button id="garage-lighting" type="button"></button>
+              <button id="garage-lamps" type="button"></button>
+              <button id="garage-special" type="button"></button>
+              <button id="garage-tray-toggle" type="button" aria-expanded="true"></button>
             </div>
           </div>
           <div id="garage-details" hidden>
@@ -212,6 +214,8 @@
         </section>
         <div id="photo-tools" hidden>
           <button id="photo-close" type="button" data-i18n="garageBack"></button>
+          <button id="photo-light" type="button"></button>
+          <button id="photo-dof" type="button" aria-pressed="false" data-i18n="photoDof"></button>
           <span id="photo-status" role="status" data-i18n="photoTip"></span>
           <button id="photo-save" type="button" data-i18n="photoSave"></button>
         </div>

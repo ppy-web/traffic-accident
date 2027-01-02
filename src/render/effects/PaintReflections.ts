@@ -28,11 +28,19 @@ export const paintReflections = /* glsl */ `
     float strip = (1.-smoothstep(.025,.21,abs(wallHit.y-4.48)))*(1.-smoothstep(3.7,4.,alongWall));
     float task = (1.-smoothstep(.03,.19,abs(wallHit.y-2.18)))*
       (1.-smoothstep(1.62,2.,abs(wallHit.z-sign(wallHit.x)*1.68)));
-    vec3 fixtures = vec3(.76,.89,1.)*(.22*pane*(1.-.78*rail-.13*joint)+.56*wallBand+.64*strip);
-    fixtures += vec3(1.,.86,.67)*.28*task;
+    vec3 skyTint = mix(vec3(.76,.89,1.),vec3(1.,.80,.58),paintWeather.x);
+    skyTint = mix(skyTint,vec3(.24,.88,1.),paintWeather.y);
+    vec3 accentTint = mix(vec3(1.,.86,.67),vec3(1.,.64,.36),paintWeather.x);
+    accentTint = mix(accentTint,vec3(.96,.42,.86),paintWeather.y);
+    float skyScale = mix(1.,.74,paintWeather.x)*mix(1.,.38,paintWeather.y);
+    float stripScale = mix(1.,1.12,paintWeather.x)*mix(1.,1.48,paintWeather.y);
+    vec3 fixtures = skyTint*(.22*pane*(1.-.78*rail-.13*joint)*skyScale+(.56*wallBand+.64*strip)*stripScale);
+    fixtures += accentTint*(.28*task+.36*paintWeather.y*wallBand);
     // 地坪比深色墙面亮。反射线越过墙脚时在曲面上留下明暗分界。
     float floorGlow = (1.-smoothstep(-.55,.24,wallHit.y))*smoothstep(-.78,-.12,reflection.y);
-    fixtures += vec3(.068,.089,.112)*floorGlow;
+    vec3 floorTint = mix(vec3(.068,.089,.112),vec3(.112,.079,.055),paintWeather.x);
+    floorTint = mix(floorTint,vec3(.036,.078,.118),paintWeather.y);
+    fixtures += floorTint*floorGlow;
     outgoingLight += fixtures*gloss;
   } else {
     vec3 panel = cameraPosition - (vec4(vViewPosition,0.)*viewMatrix).xyz;

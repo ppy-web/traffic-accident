@@ -1,11 +1,17 @@
 import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import type { Result } from '../../core/model';
-import { garageModel, vehicleAssets, type GarageInspection, type GaragePreview } from '../../app/Garage';
+import {
+  garageModel, vehicleAssets,
+  type GarageInspection, type GarageLightPreset, type GaragePreview, type RimStyle,
+} from '../../app/Garage';
+import type { QualityTier } from '../../app/UIStore';
 import type { GarageCue } from '../../app/VehicleCare';
 import { GarageBlend, arrivalTime, garageMotion } from './GarageMotion';
 import { garageBay } from './GarageBay';
-import { studioLights } from './GarageLights';
+import { GARAGE_LIGHT_PALETTES, studioLights } from './GarageLights';
+import { GarageEnv } from './GarageEnv';
+import { GaragePost } from './GaragePost';
 import { GarageMechanic } from './GarageMechanic';
 import { doorDuration, openDriverDoor, openGaragePanel } from './GarageDoor';
 import { bonnets, jambs } from './GaragePanelDetails';
@@ -25,10 +31,39 @@ const anchors = {
   front: [0,0.05,-2.04], left: [-0.89,0.02,0], right: [0.89,0.02,0], rear: [0,0.08,2.01],
 } as const;
 
+function createWheelShadowTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(64, 64, 6, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(2, 6, 11, 0.86)');
+  grad.addColorStop(0.42, 'rgba(4, 10, 16, 0.52)');
+  grad.addColorStop(0.76, 'rgba(4, 10, 16, 0.14)');
+  grad.addColorStop(1, 'rgba(4, 10, 16, 0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /** 与驾驶场景共享 WebGL 上下文、几何和损伤材质，相机绕固定车辆运行。 */
 export class Showroom {
   private readonly scene = new THREE.Scene();
-  private readonly scaleLights = studioLights(this.scene);
+  private readonly lights = studioLights(this.scene);
+  private readonly env = new GarageEnv();
+  private readonly post = new GaragePost();
+  private readonly wheelShadowGeo = new THREE.PlaneGeometry(1, 1);
+  private readonly wheelShadowMat = new THREE.MeshBasicMaterial({
+    map: createWheelShadowTexture(),
+    transparent: true,
+    depthWrite: false,
+    opacity: 0.92,
+  });
+  private lighting: GarageLightPreset = 'studio';
+  private qualityTier: QualityTier = 'Q2';
+  private lastRim?: RimStyle;
+  private rimSwapStart = -1000;
   private bay?: ReturnType<typeof garageBay>;
   private mechanic?: GarageMechanic;
   private driver?: THREE.Object3D;
@@ -259,6 +294,10 @@ export class Showroom {
     const z = this.model.position.z;
     const mechanicVisible = this.mechanic?.visible;
     const seated = this.driver?.visible;
+    const wheelShadow = this.model.getObjectByName('GarageWheelShadow');
+    const wheelShadowVis = wheelShadow?.visible;
+    const preset = this.lighting;
+    const clearHex = GARAGE_LIGHT_PALETTES[preset].clearColor;
     try {
       if (!photo) {
         this.model.position.z = 0;
@@ -266,11 +305,12 @@ export class Showroom {
         if (this.driver) this.driver.visible = true;
         if (this.mechanic) this.mechanic.visible = false;
         if (this.bay) this.bay.visible = false;
+        if (wheelShadow) wheelShadow.visible = false;
       }
       renderer.setRenderTarget(target);
-      renderer.setClearColor(photo ? 0x10191f : 0, photo ? 1 : 0);
+      renderer.setClearColor(photo ? clearHex : 0, photo ? 1 : 0);
       renderer.clear();
-      if (photo) this.draw(renderer,null,false);
+      if (photo) this.draw(renderer, car, null, false, width, height, false);
       else renderer.render(this.scene, camera);
       renderer.readRenderTargetPixels(target, 0, 0, width, height, bytes);
     } finally {
@@ -278,6 +318,7 @@ export class Showroom {
       if (this.driver) this.driver.visible = !!seated;
       if (this.mechanic) this.mechanic.visible = !!mechanicVisible;
       if (this.bay && !photo) this.bay.visible = true;
+      if (wheelShadow && !photo) wheelShadow.visible = !!wheelShadowVis;
       renderer.setRenderTarget(previous);
       renderer.setClearColor(clear, alpha);
       target.dispose();
@@ -456,6 +497,11 @@ export class Showroom {
     this.motion = undefined;
     this.blend.release();
     this.bay?.floor.release();
+    this.env.release();
+    this.post.release();
+    this.lighting = 'studio';
+    this.lastRim = undefined;
+    this.rimSwapStart = -1000;
     this.ready = false;
     this.poke.disabled = true;
     this.dialog.style.removeProperty('--bay-opacity');
@@ -493,7 +539,8 @@ export class Showroom {
     this.bounds.min.set(-size.width/2,0,-size.length/2);
     this.bounds.max.set(size.width/2,roof,size.length/2);
     this.bay.scale.setScalar(car.spec.chassisSize.length/4.4);
-    this.scaleLights(this.bay.scale.x);
+    this.lights.scale(this.bay.scale.x);
+    this.applyLighting(this.lighting, car);
     // 撞击可能留下侧倾和腾空的姿态。展台另设水平地面，保留与海报共用的轮下阴影。
     const contact = this.model.getObjectByName('PlayerContact');
     if (contact) {
@@ -514,30 +561,106 @@ export class Showroom {
       const kind = lampMap[o.material.name];
       if (kind) this.lamps.push({material:o.material,kind,intensity:0});
     });
+    // 车库专属轮胎接地阴影：在每只轮心下方贴合柔和暗斑，消除展台飘浮感。
+    if (!cabin) {
+      const wheelShadow = new THREE.Group();
+      wheelShadow.name = 'GarageWheelShadow';
+      const groundY = 0.008 - this.model.position.y;
+      const chassisPatch = new THREE.Mesh(this.wheelShadowGeo, this.wheelShadowMat);
+      chassisPatch.rotation.x = -Math.PI / 2;
+      chassisPatch.position.set(0, groundY - 0.002, 0);
+      chassisPatch.scale.set(size.width * 1.12, size.length * 0.96, 1);
+      wheelShadow.add(chassisPatch);
+      const wp = new THREE.Vector3();
+      this.model.updateMatrixWorld(true);
+      for (const { hub, radius } of this.wheels) {
+        hub.getWorldPosition(wp);
+        const patch = new THREE.Mesh(this.wheelShadowGeo, this.wheelShadowMat);
+        patch.rotation.x = -Math.PI / 2;
+        patch.position.set(wp.x, groundY, wp.z - this.model.position.z);
+        patch.scale.set(radius * 1.38, radius * 2.15, 1);
+        wheelShadow.add(patch);
+      }
+      this.model.add(wheelShadow);
+    }
+    this.post.invalidate();
   }
 
-  private draw(renderer: THREE.WebGLRenderer, canvas: DOMRect | null, braking: boolean): void {
-    for (const lamp of this.lamps) {
-      lamp.intensity = lamp.material.emissiveIntensity;
-      if (braking && lamp.kind === 'tail') {
-        lamp.material.emissiveIntensity = 3.25;
-      } else if (!this.preview) continue;
-      else if (this.preview.lamps === 'full') {
-        lamp.material.emissiveIntensity = lamp.kind === 'front' ? 4 : lamp.kind === 'koi' ? 2.2 : 2.4;
-      } else if (this.preview.lamps === 'running') {
-        lamp.material.emissiveIntensity = lamp.kind === 'front' ? .8 : lamp.kind === 'koi' ? 1.35 : 0;
-      } else {
-        lamp.material.emissiveIntensity = 0;
-      }
+  private applyLighting(preset: GarageLightPreset, car: CarView): void {
+    this.lighting = preset;
+    this.lights.apply(preset);
+    this.bay?.setLighting(preset);
+    car.setStudioLighting(preset);
+  }
+
+  private draw(
+    renderer: THREE.WebGLRenderer,
+    car: CarView,
+    canvas: DOMRect | null,
+    braking: boolean,
+    pixelW: number,
+    pixelH: number,
+    allowCache = true,
+  ): void {
+    const preset = this.preview?.lighting ?? 'studio';
+    if (preset !== this.lighting) {
+      this.applyLighting(preset, car);
+      this.post.invalidate();
     }
+    const studioEnv = this.bay
+      ? this.env.update(renderer, this.scene, preset, this.bay.scale.x, [this.model, this.mechanic])
+      : null;
+    if (studioEnv) this.scene.environment = studioEnv;
+
+    const now = performance.now();
+    const rimAnimating = now - this.rimSwapStart < 440;
+    const panelAnimating = !!this.panel && this.panelProgress > 0 && this.panelProgress < 1;
+    const mechanicAlive = !!this.mechanic?.visible && !(this.reduceMotion.matches || this.dialog.classList.contains('still'));
+    const animate = !!(this.motion || this.door || this.preview?.job || rimAnimating || panelAnimating ||
+      mechanicAlive || (this.preview?.special && this.preview.finish === 'police'));
+
+    const highQuality = this.qualityTier === 'Q2' || this.qualityTier === 'Q3';
+    const usePost = highQuality && !this.motion && pixelW > 16 && pixelH > 16;
+
+    const renderScene = () => {
+      for (const lamp of this.lamps) {
+        lamp.intensity = lamp.material.emissiveIntensity;
+        if (braking && lamp.kind === 'tail') {
+          lamp.material.emissiveIntensity = 3.25;
+        } else if (!this.preview) continue;
+        else if (this.preview.lamps === 'full') {
+          lamp.material.emissiveIntensity = lamp.kind === 'front' ? 4 : lamp.kind === 'koi' ? 2.2 : 2.4;
+        } else if (this.preview.lamps === 'running') {
+          lamp.material.emissiveIntensity = lamp.kind === 'front' ? .8 : lamp.kind === 'koi' ? 1.35 : 0;
+        } else {
+          lamp.material.emissiveIntensity = 0;
+        }
+      }
+      try {
+        this.bay!.floor.update(renderer, this.scene, this.camera, this.bay!, this.model!, this.mechanic!, this.preview, animate);
+        renderer.render(this.scene, this.camera);
+      } finally {
+        for (const lamp of this.lamps) lamp.material.emissiveIntensity = lamp.intensity;
+      }
+    };
+
     try {
-      const animate = !!(this.motion || this.door || this.preview?.job ||
-        (this.preview?.special && this.preview.finish==='police'));
-      this.bay!.floor.update(renderer,this.scene,this.camera,this.bay!,this.model!,this.mechanic!,this.preview,animate);
-      renderer.render(this.scene,this.camera);
+      if (usePost) {
+        const cacheKey = allowCache && !animate
+          ? `${Math.round(pixelW)}x${Math.round(pixelH)}|${preset}|${this.mountedRevision}|${this.preview?.finish ?? ''}|${this.preview?.lamps ?? ''}|${this.preview?.special ?? ''}|${this.preview?.inspect ?? ''}|${this.preview?.rims ?? ''}|${this.preview?.dof ? 1 : 0}|${this.angle.toFixed(4)}|${this.elevation.toFixed(4)}|${this.zoom.toFixed(4)}|${this.camera.fov.toFixed(2)}`
+          : null;
+        this.post.render(renderer, pixelW, pixelH, cacheKey, {
+          bloom: true,
+          bloomStrength: preset === 'neon' ? 0.52 : preset === 'dusk' ? 0.34 : 0.22,
+          bloomThreshold: preset === 'neon' ? 0.7 : 0.96,
+          vignette: preset === 'neon' ? 0.54 : preset === 'dusk' ? 0.42 : 0.28,
+          dof: this.preview?.dof ? 1.0 : 0,
+        }, renderScene);
+      } else {
+        renderScene();
+      }
     } finally {
-      for (const lamp of this.lamps) lamp.material.emissiveIntensity = lamp.intensity;
-      if (canvas) renderer.setViewport(0,0,canvas.width,canvas.height);
+      if (canvas) renderer.setViewport(0, 0, canvas.width, canvas.height);
     }
   }
 
@@ -567,7 +690,8 @@ export class Showroom {
   }
 
   /** 首页只借展台和静态车位。按选车栏右方或下方的可见空间取景。 */
-  renderLobby(renderer:THREE.WebGLRenderer,car:CarView,environment:THREE.Texture|null,reduced:boolean):void {
+  renderLobby(renderer:THREE.WebGLRenderer,car:CarView,environment:THREE.Texture|null,reduced:boolean,tier:QualityTier='Q2'):void {
+    this.qualityTier = tier;
     const now = performance.now();
     if (!this.lobbyVehicle) {
       this.reset();
@@ -598,16 +722,18 @@ export class Showroom {
     const t = still ? 0 : (now-this.orbitStart)*Math.PI/10000;
     this.frame(this.camera,car,aspect,zoom,2.34+.35*Math.sin(t),garageElevation+.027*Math.cos(t));
     this.camera.setViewOffset(width,height,width*(.5-cx),height*(.5-cy),width,height);
+    const dpr = renderer.getPixelRatio();
     const color = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
-    renderer.setClearColor(0x10191f,1);
+    renderer.setClearColor(GARAGE_LIGHT_PALETTES.studio.clearColor,1);
     renderer.clear();
-    this.draw(renderer,null,false);
+    this.draw(renderer,car,null,false,width*dpr,height*dpr,still);
     renderer.setClearColor(color,alpha);
   }
 
   /** 首帧绘制完才开始下车计时并通知音效，避免首次着色器编译耗掉半段动作。 */
   render(renderer: THREE.WebGLRenderer, car: CarView, roadCamera: THREE.Camera, environment: THREE.Texture | null,
-    result: Result | null, preview?: GaragePreview, reduced = false, cover?: number): boolean {
+    result: Result | null, preview?: GaragePreview, reduced = false, cover?: number, tier: QualityTier = 'Q2'): boolean {
+    this.qualityTier = tier;
     const still = reduced || this.reduceMotion.matches;
     const fromRoad = !this.model;
     const fromLobby = !!this.lobbyVehicle;
@@ -643,6 +769,10 @@ export class Showroom {
     this.preview = preview;
     if (changed || viewChanged) this.resetCamera();
     const now = performance.now();
+    if (preview?.rims !== this.lastRim) {
+      if (this.lastRim && preview?.rims && !changed && !still) this.rimSwapStart = now;
+      this.lastRim = preview?.rims;
+    }
     const person = preview ?? this.idle!;
     const overlay = preview ? this.dialog : this.review;
     // 下车中途点出发时先让脚落稳。操作已锁定，仍可按跳过直接接管。
@@ -661,14 +791,17 @@ export class Showroom {
     const motion = this.motion ? garageMotion(still ? 4 : time,leaving) : undefined;
     const age = leaving ? time : (now-this.entrance)/1000;
     const distance = (motion?.z ?? 0)*car.spec.chassisSize.length/4.4;
-    this.model!.position.z = distance;
+    const rimT = THREE.MathUtils.clamp((now - this.rimSwapStart) / 420, 0, 1);
+    const rimLift = !still && rimT > 0 && rimT < 1 ? Math.sin(rimT * Math.PI) * 0.048 : 0;
+    const rimSpin = !still && rimT > 0 && rimT < 1 ? smoothstep(rimT, 0, 1) * Math.PI * 1.4 : 0;
+    this.model!.position.set(0, rideHeight(car.spec) + rimLift, distance);
     // 展台克隆只同步尾翼和铰链，不为每次开合重新创建整辆车。
     for (const {source,copy} of this.aero) {
       copy.visible = source.visible;
       copy.position.copy(source.position);
       copy.quaternion.copy(source.quaternion);
     }
-    for (const {hub,radius,sign,pitch} of this.wheels) hub.rotation.x = pitch+sign*distance/radius;
+    for (const {hub,radius,sign,pitch} of this.wheels) hub.rotation.x = pitch + sign * (distance / radius + rimSpin);
     this.bay!.open(motion?.shutter ?? 0);
     const seated = !!motion?.seated;
     if (this.driver) this.driver.visible = seated;
@@ -696,7 +829,8 @@ export class Showroom {
     const alpha = renderer.getClearAlpha();
     if (motion?.shutter) this.blend.saveRoad(renderer,motion.chase);
     else this.blend.release();
-    renderer.setClearColor(0x10191f,1);
+    const clearHex = GARAGE_LIGHT_PALETTES[preview?.lighting ?? 'studio'].clearColor;
+    renderer.setClearColor(clearHex,1);
     renderer.clear();
     if (rect.width && rect.height) {
       const width = lerp(rect.width,canvas.width,expand);
@@ -714,7 +848,8 @@ export class Showroom {
         this.camera.setViewOffset(w,h,(rect.left-target.left)*framing,(rect.top-target.top)*framing,width,height);
       }
       renderer.setViewport((rect.left-canvas.left)*(1-expand),(canvas.bottom-rect.bottom)*(1-expand),width,height);
-      this.draw(renderer,canvas,!!motion && !leaving);
+      const dpr = renderer.getPixelRatio();
+      this.draw(renderer,car,canvas,!!motion && !leaving,width*dpr,height*dpr,true);
       if (motion?.road) this.blend.mix(renderer,motion.road);
       if (result) this.pins(result,car,!!motion);
     }

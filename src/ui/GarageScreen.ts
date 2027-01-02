@@ -1,7 +1,7 @@
 import {
-  drivingProfile, finishAccents, finishes, garageModel, isFinishForVehicle, savePaints,
+  drivingProfile, finishAccents, finishes, garageLights, garageModel, isFinishForVehicle, savePaints,
   rimStyles, saveWheelStyles, vehicleAssets,
-  type Finish, type GarageModel, type GaragePanel, type GaragePreview,
+  type Finish, type GarageLightPreset, type GarageModel, type GaragePanel, type GaragePreview,
 } from '../app/Garage';
 import { PLAYER_VEHICLES, type AppCommands, type PlayerVehicle, type UIStore } from '../app/UIStore';
 import { cleanCar, damagePercent, jobFrames, saveCondition, serviceCar, type GarageJob } from '../app/VehicleCare';
@@ -142,6 +142,17 @@ export class GarageScreen {
     element('garage-apply').onclick = () => this.confirm(false);
     element('garage-repair').onclick = () => this.begin('repair');
     element('garage-wash').onclick = () => this.begin('wash');
+    element('garage-lighting').onclick = () => {
+      const current = store.snapshot.garage!;
+      const cur: GarageLightPreset = current.lighting ?? 'studio';
+      const next = garageLights[(garageLights.indexOf(cur) + 1) % garageLights.length]!;
+      this.update({ lighting: next });
+    };
+    element('garage-tray-toggle').onclick = () => {
+      const collapsed = this.dialog.classList.toggle('tray-collapsed');
+      element('garage-tray-toggle').setAttribute('aria-expanded', String(!collapsed));
+      this.render();
+    };
     element('garage-lamps').onclick = () => {
       const current = store.snapshot.garage!;
       this.update({ lamps: lamps[(lamps.indexOf(current.lamps)+1)%lamps.length]! });
@@ -181,6 +192,7 @@ export class GarageScreen {
       const finish = id === 'police' ? 'police'
         : (saved && isFinishForVehicle(vehicle, saved) ? saved : 'original');
       this.store.patch({garage:{vehicle, finish, lamps:'running', special:false,
+        lighting: s.garage?.lighting ?? 'studio', dof: s.garage?.dof ?? false,
         rims:s.wheelStyles?.[vehicle] ?? 'factory', inspect:s.garage?.inspect ? 'exterior' : undefined}});
     }
     this.render();
@@ -284,7 +296,7 @@ export class GarageScreen {
   }
 
   private render(): void {
-    const {vehicle,finish,lamps,special,job,inspect,rims} = this.store.snapshot.garage!;
+    const {vehicle,finish,lamps,special,job,inspect,rims,lighting = 'studio'} = this.store.snapshot.garage!;
     const t = (key:string) => this.i18n.t(key);
     const profile = drivingProfile(vehicle,finish);
     const spec = PLAYER_VEHICLES[profile];
@@ -311,6 +323,11 @@ export class GarageScreen {
     element('garage-index').textContent = String(ids.indexOf(vehicle)+1).padStart(2,'0') + ' / ' + String(ids.length).padStart(2,'0');
     element('garage-plus').setAttribute('aria-label',t('garageZoomIn'));
     element('garage-minus').setAttribute('aria-label',t('garageZoomOut'));
+    element('garage-lighting').textContent = t('garageLight_' + lighting);
+    element('garage-lighting').setAttribute('aria-pressed', String(lighting !== 'studio'));
+    const collapsed = this.dialog.classList.contains('tray-collapsed');
+    element('garage-tray-toggle').textContent = t(collapsed ? 'garageTrayShow' : 'garageTrayHide');
+    element('garage-tray-toggle').setAttribute('aria-expanded', String(!collapsed));
     element('garage-lamps').textContent = t(({off:'garageOff',running:'garageRunning',full:'garageFull'})[lamps]);
     element('garage-lamps').setAttribute('aria-pressed',String(lamps !== 'off'));
     const action = element('garage-special');

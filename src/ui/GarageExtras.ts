@@ -1,5 +1,5 @@
 import { favorite, vehicleProgress } from '../app/VehicleJournal';
-import { finishes, type Finish } from '../app/Garage';
+import { finishes, garageLights, type Finish, type GarageLightPreset } from '../app/Garage';
 import type { AppCommands, UIStore } from '../app/UIStore';
 import { vehicles } from '../platform/i18n/VehicleNames';
 import type { I18n } from '../platform/i18n/I18n';
@@ -22,6 +22,20 @@ export class GarageExtras {
     element('garage-journal').onclick = () => this.mode(this.panel.hidden ? 'journal' : null);
     element('garage-photo').onclick = () => this.mode('photo');
     element('journal-close').onclick = element('photo-close').onclick = () => this.mode(null);
+    element('photo-light').onclick = () => {
+      const g = store.snapshot.garage;
+      if (!g) return;
+      const cur: GarageLightPreset = g.lighting ?? 'studio';
+      const next = garageLights[(garageLights.indexOf(cur) + 1) % garageLights.length]!;
+      store.patch({ garage: { ...g, lighting: next } });
+      this.syncPhotoBar();
+    };
+    element('photo-dof').onclick = () => {
+      const g = store.snapshot.garage;
+      if (!g) return;
+      store.patch({ garage: { ...g, dof: !g.dof } });
+      this.syncPhotoBar();
+    };
     element('journal-favorite').onclick = () => {
       const {journal,garage} = store.snapshot;
       if (!garage) return;
@@ -67,13 +81,23 @@ export class GarageExtras {
       this.panel.scrollTop = 0;
       element('journal-favorite').focus({preventScroll:true});
     } else if (photo) {
+      this.syncPhotoBar();
       element('photo-status').textContent = this.i18n.t('photoTip');
       this.stage.focus({preventScroll:true});
     } else element(wasPhoto ? 'garage-photo' : 'garage-journal').focus({preventScroll:true});
   }
 
+  private syncPhotoBar(): void {
+    const g = this.store.snapshot.garage;
+    if (!g) return;
+    const lighting: GarageLightPreset = g.lighting ?? 'studio';
+    element('photo-light').textContent = this.i18n.t('garageLight_' + lighting);
+    element('photo-dof').setAttribute('aria-pressed', String(!!g.dof));
+  }
+
   render(): void {
     const {garage,journal} = this.store.snapshot;
+    if (garage && !this.tools.hidden) this.syncPhotoBar();
     if (!garage || this.panel.hidden) return;
     this.clips.render();
     const {stats,rewards} = vehicleProgress(journal,garage.vehicle);

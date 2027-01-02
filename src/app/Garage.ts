@@ -55,6 +55,8 @@ export type Paints = Partial<Record<GarageModel, Finish>>;
 export const rimStyles = ['factory', 'split', 'aero'] as const;
 export type RimStyle = typeof rimStyles[number];
 export type WheelStyles = Partial<Record<GarageModel, RimStyle>>;
+export const garageLights = ['studio', 'dusk', 'neon'] as const;
+export type GarageLightPreset = typeof garageLights[number];
 export type GaragePanel = 'door' | 'hood' | 'slider' | 'bed';
 export type GarageInspection = 'exterior' | 'cabin' | 'wheels' | GaragePanel;
 
@@ -134,6 +136,8 @@ export interface GaragePreview {
   departing?: boolean;
   inspect?: GarageInspection;
   rims?: RimStyle;
+  lighting?: GarageLightPreset;
+  dof?: boolean;
   vehicle: GarageModel;
   finish: Finish;
   lamps: 'off' | 'running' | 'full';
