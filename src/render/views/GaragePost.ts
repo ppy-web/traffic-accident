@@ -40,6 +40,7 @@ const COMPOSITE_FRAG = /* glsl */ `
   uniform float uBloomStrength;
   uniform float uVignette;
   uniform float uDof;
+  uniform float uFilter;
   uniform float uEncodeOut;
   uniform vec2 uTexel;
   varying vec2 vUv;
@@ -69,6 +70,14 @@ const COMPOSITE_FRAG = /* glsl */ `
     }
     vec3 bloom = texture2D(tBloom, vUv).rgb * uBloomStrength;
     vec3 color = base + bloom;
+    if (uFilter > 0.5 && uFilter < 1.5) {
+      // 冷峻银青质感滤镜
+      float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+      color = mix(vec3(luma), color, 0.88) * vec3(0.93, 1.0, 1.08);
+    } else if (uFilter >= 1.5) {
+      // 暖色胶片滤镜
+      color = color * vec3(1.07, 1.01, 0.91) + vec3(0.012, 0.006, 0.0);
+    }
     // 温和的电影暗角，引导视线聚焦展车。
     vec2 d = vUv - 0.5;
     float vig = 1.0 - dot(d, d) * uVignette;
@@ -89,6 +98,7 @@ export interface GaragePostOptions {
   bloomThreshold: number;
   vignette: number;
   dof: number;
+  filter?: number;
 }
 
 /**
@@ -112,6 +122,7 @@ export class GaragePost {
   private readonly uCompBloomStrength = { value: 0.34 };
   private readonly uCompVignette = { value: 0.45 };
   private readonly uCompDof = { value: 0 };
+  private readonly uCompFilter = { value: 0 };
   private readonly uCompEncodeOut = { value: 0 };
   private readonly uCompTexel = { value: new THREE.Vector2(1 / 1024, 1 / 640) };
 
@@ -140,6 +151,7 @@ export class GaragePost {
       uBloomStrength: this.uCompBloomStrength,
       uVignette: this.uCompVignette,
       uDof: this.uCompDof,
+      uFilter: this.uCompFilter,
       uEncodeOut: this.uCompEncodeOut,
       uTexel: this.uCompTexel,
     },
@@ -274,6 +286,7 @@ export class GaragePost {
       this.uCompBloomStrength.value = options.bloom ? options.bloomStrength : 0;
       this.uCompVignette.value = options.vignette;
       this.uCompDof.value = options.dof;
+      this.uCompFilter.value = options.filter ?? 0;
       this.uCompEncodeOut.value = prevTarget ? 1 : 0;
       this.uCompTexel.value.set(1 / this.width, 1 / this.height);
       this.quad.material = this.compositeMat;

@@ -1,5 +1,5 @@
 import type { Result } from '../core/model';
-import type { GarageModel } from './Garage';
+import type { GarageModel, StickerStyle } from './Garage';
 
 export interface VehicleStats {
   trips: number;
@@ -92,4 +92,13 @@ export function vehicleProgress(journal: VehicleJournal, id: GarageModel) {
     {finish:'reward_aurora', label:'rewardDaily', value:stats.dailyFinishes, goal:1},
   ] as const;
   return {stats,rewards};
+}
+
+/** 贴纸按车辆档案成就解锁：赛道条纹默认开放，其余随驾驶经历解锁。 */
+export function stickerUnlocked(journal: VehicleJournal, id: GarageModel, style: StickerStyle): boolean {
+  if (style === 'none' || style === 'stripe') return true;
+  const stats = journal.cars[id] ?? defaults();
+  if (style === 'frog') return stats.trips >= 1 || stats.meters >= 1000;
+  if (style === 'judge') return stats.meters >= 5000 || stats.dailyFinishes >= 1;
+  return stats.overtakes >= 5;
 }

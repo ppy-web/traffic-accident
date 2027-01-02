@@ -677,6 +677,22 @@ export class CarView {
     }
   }
 
+  /** 设置车漆质感（亮面/金属/珠光/哑光）与车身贴纸，零额外网格或着色器重编译。 */
+  setPaintStyle(
+    material: import('../../app/Garage').PaintMaterial = 'gloss',
+    sticker: import('../../app/Garage').StickerStyle = 'none',
+  ): void {
+    const surface = this.bodyDamage.paintSurface.value;
+    if (material === 'metallic') surface.set(0.36, -0.05, 1.0, 0);
+    else if (material === 'pearl') surface.set(0.18, -0.04, 1.0, 1);
+    else if (material === 'matte') surface.set(-0.22, 0.42, 0.08, 0);
+    else surface.set(0, 0, 1.0, 0);
+    const map: Record<import('../../app/Garage').StickerStyle, number> = {
+      none: 0, stripe: 1, frog: 2, judge: 3, num: 4,
+    };
+    this.bodyDamage.stickerKind.value = this.vehicle === 'police' ? 0 : map[sticker];
+  }
+
   private paint = '';
   private accentPaint = '';
 

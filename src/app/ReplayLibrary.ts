@@ -6,7 +6,10 @@ import type { SimReadonlyState } from '../core/Simulation';
 import { biomeAt } from '../core/world/BiomeTimeline';
 import { isPlayerVehicle, PLAYER_VEHICLES } from '../core/PlayerVehicles';
 import type { PlayerVehicle } from '../core/types';
-import { garageModel, isFinishForVehicle, rimStyles, type Finish, type GarageModel, type RimStyle } from './Garage';
+import {
+  garageModel, isFinishForVehicle, paintMaterials, rimStyles, stickerStyles,
+  type Finish, type GarageModel, type PaintMaterial, type RimStyle, type StickerStyle,
+} from './Garage';
 import { validatePlate, type PlateConfig } from '../core/PlateFilter';
 import type { VehicleCondition } from './VehicleCare';
 import { readClip, writeClip, type ClipWrite } from '../platform/storage/ReplayStorage';
@@ -21,6 +24,8 @@ interface ClipMetadata {
   finish: Finish;
   rims: RimStyle;
   plate?: PlateConfig;
+  paintMaterial?: PaintMaterial;
+  sticker?: StickerStyle;
   departure: VehicleCondition;
   result: Result;
   impacts: SimReadonlyState['impacts'];
@@ -73,7 +78,9 @@ export async function loadClip(id:GarageModel,trip:string):Promise<ClipPlayback>
       !['classic','arcade'].includes(meta.mode)) throw Error('Invalid replay');
   const ring = FrameRing.fromFrames({index:data.index,values:data.values,combat});
   const plate = meta.plate && validatePlate(meta.plate).ok ? meta.plate : undefined;
-  return {...meta,plate,ring};
+  const paintMaterial = meta.paintMaterial && paintMaterials.includes(meta.paintMaterial) ? meta.paintMaterial : undefined;
+  const sticker = meta.sticker && stickerStyles.includes(meta.sticker) ? meta.sticker : undefined;
+  return {...meta,plate,paintMaterial,sticker,ring};
 }
 
 /** 只从收藏帧产生渲染输入。正式物理世界保持暂停，不能在这里推进、重试或结算。 */

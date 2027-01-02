@@ -25,6 +25,8 @@ export interface HudSnapshot {
   garage?: import('./Garage').GaragePreview;
   vehicleLoad?: import('../platform/assets/VehicleAssetManager').VehicleLoadNotice;
   paints?: import('./Garage').Paints;
+  paintMaterials?: import('./Garage').PaintMaterials;
+  stickers?: import('./Garage').VehicleStickers;
   wheelStyles?: import('./Garage').WheelStyles;
   plates?: import('./Garage').Plates;
   daily?: import('../platform/storage/DailyStore').DailyProgress;
@@ -84,7 +86,7 @@ export interface HudSnapshot {
   records: Records | null;
   storageAvailable: boolean;
   replay: boolean;
-  archived?: Pick<import('./ReplayLibrary').ClipPlayback,'finish'|'rims'|'mode'|'plate'>;
+  archived?: Pick<import('./ReplayLibrary').ClipPlayback,'finish'|'rims'|'mode'|'plate'|'paintMaterial'|'sticker'>;
   replayPlaying: boolean;
   replayProgress: number;
   replaySeconds: number;

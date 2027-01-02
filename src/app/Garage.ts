@@ -63,6 +63,14 @@ export type Paints = Partial<Record<GarageModel, Finish>>;
 export const rimStyles = ['factory', 'split', 'aero'] as const;
 export type RimStyle = typeof rimStyles[number];
 export type WheelStyles = Partial<Record<GarageModel, RimStyle>>;
+export const paintMaterials = ['gloss', 'metallic', 'pearl', 'matte'] as const;
+export type PaintMaterial = typeof paintMaterials[number];
+export type PaintMaterials = Partial<Record<GarageModel, PaintMaterial>>;
+export const stickerStyles = ['none', 'stripe', 'frog', 'judge', 'num'] as const;
+export type StickerStyle = typeof stickerStyles[number];
+export type VehicleStickers = Partial<Record<GarageModel, StickerStyle>>;
+export const photoFilters = ['none', 'cool', 'film'] as const;
+export type PhotoFilter = typeof photoFilters[number];
 export const garageLights = ['studio', 'dusk', 'neon'] as const;
 export type GarageLightPreset = typeof garageLights[number];
 export type GaragePanel = 'door' | 'door_r' | 'door_rl' | 'door_rr' | 'slider' | 'slider_l' | 'hood' | 'trunk' | 'bed';
@@ -147,8 +155,11 @@ export interface GaragePreview {
   openPanels?: readonly GaragePanel[];
   rims?: RimStyle;
   plate?: PlateConfig;
+  paintMaterial?: PaintMaterial;
+  sticker?: StickerStyle;
   lighting?: GarageLightPreset;
   dof?: boolean;
+  photoFilter?: PhotoFilter;
   frogPose?: number;
   vehicle: GarageModel;
   finish: Finish;
@@ -224,4 +235,36 @@ export function loadPlates(): Plates {
 
 export function savePlates(plates: Plates): void {
   try { localStorage.setItem(plateKey, JSON.stringify(plates)); } catch { /* 保留本次会话车牌。 */ }
+}
+
+const paintMatKey = 'hj_paint_finish_v1';
+export function loadPaintMaterials(): PaintMaterials {
+  const out: PaintMaterials = {};
+  try {
+    const saved = JSON.parse(localStorage.getItem(paintMatKey) ?? '{}');
+    for (const id of Object.keys(vehicleAssets) as GarageModel[]) {
+      if (paintMaterials.includes(saved[id])) out[id] = saved[id];
+    }
+  } catch { /* 无存档时使用亮面漆。 */ }
+  return out;
+}
+
+export function savePaintMaterials(mats: PaintMaterials): void {
+  try { localStorage.setItem(paintMatKey, JSON.stringify(mats)); } catch { /* 保留当前会话。 */ }
+}
+
+const stickerKey = 'hj_stickers_v1';
+export function loadStickers(): VehicleStickers {
+  const out: VehicleStickers = {};
+  try {
+    const saved = JSON.parse(localStorage.getItem(stickerKey) ?? '{}');
+    for (const id of Object.keys(vehicleAssets) as GarageModel[]) {
+      if (stickerStyles.includes(saved[id])) out[id] = saved[id];
+    }
+  } catch { /* 无存档时默认无贴纸。 */ }
+  return out;
+}
+
+export function saveStickers(stickers: VehicleStickers): void {
+  try { localStorage.setItem(stickerKey, JSON.stringify(stickers)); } catch { /* 保留当前会话。 */ }
 }

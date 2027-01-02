@@ -223,6 +223,13 @@ export class PresenterComponent extends Component {
       ? undefined
       : (preview ? preview.plate : screen.archived ? screen.archived.plate : screen.plates?.[activeModel]);
     car.setPlate(activePlate);
+    const activePaintMat = screen.daily
+      ? 'gloss'
+      : (preview?.paintMaterial ?? screen.archived?.paintMaterial ?? screen.paintMaterials?.[activeModel] ?? 'gloss');
+    const activeSticker = screen.daily
+      ? 'none'
+      : (preview?.sticker ?? screen.archived?.sticker ?? screen.stickers?.[activeModel] ?? 'none');
+    car.setPaintStyle(activePaintMat, activeSticker);
     const finish = state.vehicle === 'police' ? 'police' : screen.paints?.[state.vehicle] ?? 'original';
     const paint = finishColors(preview?.finish ?? screen.archived?.finish ?? finish);
     const job = preview?.job;

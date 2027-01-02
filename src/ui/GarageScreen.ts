@@ -1,10 +1,12 @@
 import {
   CITY_LETTERS, defaultPlate, drivingProfile, finishAccents, finishes, formatPlate, garageLights,
-  garageModel, isFinishForVehicle, normalizePlateCode, plateCodeLength, PROVINCES, randomPlate,
-  rimStyles, savePaints, savePlates, saveWheelStyles, validatePlate, vehicleAssets,
+  garageModel, isFinishForVehicle, normalizePlateCode, paintMaterials, plateCodeLength, PROVINCES, randomPlate,
+  rimStyles, savePaintMaterials, savePaints, savePlates, saveStickers, saveWheelStyles, stickerStyles,
+  validatePlate, vehicleAssets,
   type Finish, type GarageLightPreset, type GarageModel, type GaragePanel, type GaragePreview,
-  type PlateConfig, type PlateStyle,
+  type PaintMaterial, type PlateConfig, type PlateStyle, type StickerStyle,
 } from '../app/Garage';
+import { stickerUnlocked, vehicleProgress } from '../app/VehicleJournal';
 import { PLAYER_VEHICLES, type AppCommands, type PlayerVehicle, type UIStore } from '../app/UIStore';
 import {
   cleanCar, damagePercent, damageSides, jobFrames, saveCondition, saveScars, serviceCar, toggleSideScar,
@@ -16,7 +18,6 @@ import { vehicles } from '../platform/i18n/VehicleNames';
 import { element } from './ReviewScreens';
 import { GarageExtras } from './GarageExtras';
 import { choiceKeys, speedFacts } from './VehicleChoice';
-import { vehicleProgress } from '../app/VehicleJournal';
 import './styles/garage.css';
 
 const ids = Object.keys(vehicleAssets) as GarageModel[];
@@ -39,6 +40,8 @@ export class GarageScreen {
   private readonly paints = new Map<Finish, HTMLButtonElement>();
   private readonly views = this.dialog.querySelectorAll<HTMLButtonElement>('[data-view]');
   private readonly rims = this.dialog.querySelectorAll<HTMLButtonElement>('[data-rim]');
+  private readonly paintMats = this.dialog.querySelectorAll<HTMLButtonElement>('[data-mat]');
+  private readonly stickers = this.dialog.querySelectorAll<HTMLButtonElement>('[data-sticker]');
   private timer?: number;
   private editingPlate = false;
   private plateDraft?: PlateConfig;
@@ -60,7 +63,7 @@ export class GarageScreen {
       element('garage-cars').append(button);
     }
     choiceKeys(element('garage-cars'),true);
-    for (const id of ['garage-paint','garage-views','garage-rims']) choiceKeys(element(id));
+    for (const id of ['garage-paint','garage-views','garage-rims','garage-finish-mat','garage-stickers']) choiceKeys(element(id));
     for (const color of colors) {
       const button = document.createElement('button');
       button.dataset.paint = color;
@@ -182,6 +185,22 @@ export class GarageScreen {
         if (!preview?.inspect || !rims || preview.departing) return;
         const whole = preview.inspect === 'wheels' && preview.rims === rims;
         this.update({rims,inspect:whole ? 'exterior' : 'wheels'});
+      };
+    }
+    for (const button of this.paintMats) {
+      button.onclick = () => {
+        const preview = store.snapshot.garage;
+        const mat = paintMaterials.find(m => m === button.dataset.mat);
+        if (!preview || !mat || preview.departing) return;
+        this.update({ paintMaterial: mat });
+      };
+    }
+    for (const button of this.stickers) {
+      button.onclick = () => {
+        const preview = store.snapshot.garage;
+        const st = stickerStyles.find(s => s === button.dataset.sticker);
+        if (!preview || !st || preview.departing || button.disabled) return;
+        this.update({ sticker: st });
       };
     }
     element('garage-drive').onclick = () => this.confirm(true);
@@ -398,6 +417,8 @@ export class GarageScreen {
       this.store.patch({garage:{vehicle, finish, lamps:'running', special:false,
         lighting: s.garage?.lighting ?? 'studio', dof: s.garage?.dof ?? false, openPanels: [],
         plate: s.plates?.[vehicle] ?? defaultPlate(vehicle),
+        paintMaterial: s.paintMaterials?.[vehicle] ?? 'gloss',
+        sticker: s.stickers?.[vehicle] ?? 'none',
         rims:s.wheelStyles?.[vehicle] ?? 'factory', inspect:s.garage?.inspect ? 'exterior' : undefined}});
     }
     this.render();
@@ -504,16 +525,20 @@ export class GarageScreen {
     const next = {...paints, [garage.vehicle]: garage.finish};
     const wheelStyles = {...this.store.snapshot.wheelStyles, [garage.vehicle]: garage.rims ?? 'factory'};
     const plates = { ...this.store.snapshot.plates, [garage.vehicle]: garage.plate ?? defaultPlate(garage.vehicle) };
+    const nextMats = { ...this.store.snapshot.paintMaterials, [garage.vehicle]: garage.paintMaterial ?? 'gloss' as PaintMaterial };
+    const nextStickers = { ...this.store.snapshot.stickers, [garage.vehicle]: garage.sticker ?? 'none' as StickerStyle };
     savePaints(next);
     saveWheelStyles(wheelStyles);
     savePlates(plates);
+    savePaintMaterials(nextMats);
+    saveStickers(nextStickers);
     this.editingPlate = false;
     this.plateDraft = undefined;
     const animate = drive && !this.dialog.classList.contains('still');
     if (animate) this.departing(true);
     if (!drive) this.dialog.close();
     this.store.patch({garage:drive ? {...garage,job:undefined,inspect:undefined,openPanels:[],departing:true} : undefined,
-      paints:next,wheelStyles,plates});
+      paints:next,wheelStyles,plates,paintMaterials:nextMats,stickers:nextStickers});
     if (result) this.commands.backHome();
     this.commands.setVehicle(drivingProfile(garage.vehicle,garage.finish));
     // 倒计时、碰撞与计分从镜头交接开始。过场只使用首页演示的公路。
@@ -521,7 +546,10 @@ export class GarageScreen {
   }
 
   private render(): void {
-    const {vehicle,finish,lamps,special,job,inspect,rims,lighting = 'studio',openPanels = [],plate} = this.store.snapshot.garage!;
+    const {
+      vehicle, finish, lamps, special, job, inspect, rims,
+      lighting = 'studio', openPanels = [], plate, paintMaterial = 'gloss', sticker = 'none',
+    } = this.store.snapshot.garage!;
     const t = (key:string) => this.i18n.t(key);
     const profile = drivingProfile(vehicle,finish);
     const spec = PLAYER_VEHICLES[profile];
@@ -555,7 +583,8 @@ export class GarageScreen {
     this.renderLoadState();
     element('garage-name').textContent = t(vehicles[profile]);
     element('garage-speed').replaceChildren(speedFacts(this.i18n,spec));
-    element('garage-paint-name').textContent = t('garagePaint') + ' · ' + t(paintI18nKey(finish, vehicle));
+    element('garage-paint-name').textContent = t('garagePaint') + ' · ' + t(paintI18nKey(finish, vehicle))
+      + (paintMaterial !== 'gloss' ? ' · ' + t('paintMat_' + paintMaterial) : '');
     element('garage-info').textContent = inspect ? t(inspect === 'wheels' ? 'garageRimHelp' : 'garageInspectHelp')
       : this.i18n.t('vehicleHint_'+profile,{speed:spec.maxSpeedKmh,sway:spec.swayAboveKmh ?? 0});
     element('garage-index').textContent = String(ids.indexOf(vehicle)+1).padStart(2,'0') + ' / ' + String(ids.length).padStart(2,'0');
@@ -650,6 +679,17 @@ export class GarageScreen {
       trunkBtn.setAttribute('aria-pressed', String(openSet.has('trunk')));
     }
     for (const button of this.rims) button.setAttribute('aria-pressed',String(button.dataset.rim === rims));
+    for (const button of this.paintMats) {
+      button.setAttribute('aria-pressed', String(button.dataset.mat === paintMaterial));
+    }
+    const journalState = this.store.snapshot.journal;
+    for (const button of this.stickers) {
+      const st = button.dataset.sticker as StickerStyle;
+      const unlocked = stickerUnlocked(journalState, vehicle, st);
+      button.disabled = busy || isPolice || (!unlocked && st !== sticker);
+      button.title = unlocked ? '' : t('stickerLock_' + st);
+      button.setAttribute('aria-pressed', String(!isPolice && st === sticker));
+    }
     action.hidden = !assets.action || (assets.action === 'police' && profile !== 'police');
     action.textContent = t(assets.action === 'wing' ? 'garageWing' : 'garagePolice');
     action.setAttribute('aria-pressed',String(special));

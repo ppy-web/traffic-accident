@@ -1,5 +1,8 @@
 import { favorite, vehicleProgress } from '../app/VehicleJournal';
-import { finishes, garageLights, type Finish, type GarageLightPreset } from '../app/Garage';
+import {
+  finishes, garageLights, photoFilters, vehicleAssets,
+  type Finish, type GarageLightPreset, type PhotoFilter,
+} from '../app/Garage';
 import type { AppCommands, UIStore } from '../app/UIStore';
 import { vehicles } from '../platform/i18n/VehicleNames';
 import type { I18n } from '../platform/i18n/I18n';
@@ -15,6 +18,7 @@ export class GarageExtras {
   private readonly save = element('photo-save') as HTMLButtonElement;
   private readonly clips:ClipShelf;
   private pointer?: {x:number; y:number};
+  private photoShot = 0;
 
   constructor(private readonly store: UIStore, private readonly i18n: I18n,
     private readonly commands: AppCommands, private readonly tryPaint: (paint: Finish)=>void) {
@@ -35,6 +39,29 @@ export class GarageExtras {
       if (!g) return;
       const cur = typeof g.frogPose === 'number' ? g.frogPose : 0;
       store.patch({ garage: { ...g, frogPose: (cur + 1) % 6 } });
+      this.syncPhotoBar();
+    };
+    element('photo-filter').onclick = () => {
+      const g = store.snapshot.garage;
+      if (!g) return;
+      const cur: PhotoFilter = g.photoFilter ?? 'none';
+      const next = photoFilters[(photoFilters.indexOf(cur) + 1) % photoFilters.length]!;
+      store.patch({ garage: { ...g, photoFilter: next } });
+      this.syncPhotoBar();
+    };
+    element('photo-shot').onclick = () => {
+      const g = store.snapshot.garage;
+      if (!g) return;
+      this.photoShot = (this.photoShot + 1) % 4;
+      if (this.photoShot === 0) {
+        store.patch({ garage: { ...g, inspect: undefined, openPanels: [] } });
+      } else if (this.photoShot === 1) {
+        store.patch({ garage: { ...g, inspect: 'plate_front', openPanels: [] } });
+      } else if (this.photoShot === 2) {
+        store.patch({ garage: { ...g, inspect: undefined, openPanels: [...vehicleAssets[g.vehicle].panels] } });
+      } else {
+        store.patch({ garage: { ...g, inspect: 'cabin', openPanels: [] } });
+      }
       this.syncPhotoBar();
     };
     element('photo-dof').onclick = () => {
@@ -93,8 +120,9 @@ export class GarageExtras {
       this.stage.focus({preventScroll:true});
     } else {
       const g = this.store.snapshot.garage;
-      if (wasPhoto && g && typeof g.frogPose === 'number') {
-        this.store.patch({ garage: { ...g, frogPose: undefined } });
+      if (wasPhoto && g) {
+        this.photoShot = 0;
+        this.store.patch({ garage: { ...g, frogPose: undefined, photoFilter: undefined } });
       }
       element(wasPhoto ? 'garage-photo' : 'garage-journal').focus({preventScroll:true});
     }
@@ -105,8 +133,11 @@ export class GarageExtras {
     if (!g) return;
     const lighting: GarageLightPreset = g.lighting ?? 'studio';
     const pose = typeof g.frogPose === 'number' ? g.frogPose : 0;
+    const filter: PhotoFilter = g.photoFilter ?? 'none';
     element('photo-light').textContent = this.i18n.t('garageLight_' + lighting);
     element('photo-pose').textContent = this.i18n.t('photoPose_' + pose);
+    element('photo-filter').textContent = this.i18n.t('photoFilter_' + filter);
+    element('photo-shot').textContent = this.i18n.t('photoShot_' + this.photoShot);
     element('photo-dof').setAttribute('aria-pressed', String(!!g.dof));
   }
 

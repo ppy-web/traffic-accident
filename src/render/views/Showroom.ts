@@ -795,8 +795,9 @@ export class Showroom {
       if (usePost) {
         const panelsSig = this.preview?.openPanels?.join(',') ?? '';
         const plateSig = this.preview?.plate ? `${this.preview.plate.province}${this.preview.plate.city}${this.preview.plate.code}${this.preview.plate.style}` : '';
+        const filterNum = this.preview?.photoFilter === 'cool' ? 1 : this.preview?.photoFilter === 'film' ? 2 : 0;
         const cacheKey = allowCache && !animate
-          ? `${Math.round(pixelW)}x${Math.round(pixelH)}|${preset}|${this.mountedRevision}|${this.preview?.finish ?? ''}|${this.preview?.lamps ?? ''}|${this.preview?.special ?? ''}|${this.preview?.inspect ?? ''}|${panelsSig}|${plateSig}|${this.preview?.rims ?? ''}|${this.preview?.dof ? 1 : 0}|${this.angle.toFixed(4)}|${this.elevation.toFixed(4)}|${this.zoom.toFixed(4)}|${this.camera.fov.toFixed(2)}`
+          ? `${Math.round(pixelW)}x${Math.round(pixelH)}|${preset}|${this.mountedRevision}|${this.preview?.finish ?? ''}|${this.preview?.paintMaterial ?? ''}|${this.preview?.sticker ?? ''}|${this.preview?.lamps ?? ''}|${this.preview?.special ?? ''}|${this.preview?.inspect ?? ''}|${panelsSig}|${plateSig}|${this.preview?.rims ?? ''}|${this.preview?.dof ? 1 : 0}|${filterNum}|${this.preview?.frogPose ?? ''}|${this.angle.toFixed(4)}|${this.elevation.toFixed(4)}|${this.zoom.toFixed(4)}|${this.camera.fov.toFixed(2)}`
           : null;
         this.post.render(renderer, pixelW, pixelH, cacheKey, {
           bloom: true,
@@ -804,6 +805,7 @@ export class Showroom {
           bloomThreshold: preset === 'neon' ? 0.7 : 0.96,
           vignette: preset === 'neon' ? 0.54 : preset === 'dusk' ? 0.42 : 0.28,
           dof: this.preview?.dof ? 1.0 : 0,
+          filter: filterNum,
         }, renderScene);
       } else {
         renderScene();

@@ -4,6 +4,91 @@ import { SeededRandom } from '../../core/rng/SeededRandom';
 import { ARCADE_DAMAGE_LIMIT, damageLoad, type Damage } from '../../core/model';
 
 let grain: THREE.DataTexture | undefined;
+let decals: THREE.CanvasTexture | undefined;
+
+/** 512² 程序化贴纸图集（2×2 象限）：奶蛙徽章、判官盾标、07 赛车号牌。 */
+function decalAtlas(): THREE.CanvasTexture {
+  if (decals) return decals;
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const g = c.getContext('2d')!;
+  g.clearRect(0, 0, 512, 512);
+
+  // 左上 (0,0): 奶蛙笑脸圆徽章
+  g.save();
+  g.translate(128, 128);
+  g.fillStyle = '#0e1d29';
+  g.beginPath(); g.arc(0, 0, 108, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#ffda54';
+  g.lineWidth = 10;
+  g.stroke();
+  g.fillStyle = '#f8d24c';
+  g.beginPath(); g.ellipse(0, 18, 72, 62, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#fff5cf';
+  g.beginPath(); g.ellipse(0, 34, 48, 36, 0, 0, Math.PI * 2); g.fill();
+  for (const sx of [-28, 28]) {
+    g.fillStyle = '#f8d24c';
+    g.beginPath(); g.arc(sx, -34, 22, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.arc(sx, -34, 15, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#1b5e36';
+    g.beginPath(); g.arc(sx + (sx < 0 ? 2 : -2), -34, 8, 0, Math.PI * 2); g.fill();
+  }
+  g.strokeStyle = '#4a3210';
+  g.lineWidth = 6;
+  g.lineCap = 'round';
+  g.beginPath(); g.arc(0, 2, 26, 0.2, Math.PI - 0.2); g.stroke();
+  g.restore();
+
+  // 右上 (256,0): 「高速判官」盾形徽标
+  g.save();
+  g.translate(384, 128);
+  g.fillStyle = '#0c1c28';
+  g.beginPath();
+  g.moveTo(0, -104);
+  g.lineTo(88, -66);
+  g.lineTo(74, 34);
+  g.lineTo(0, 104);
+  g.lineTo(-74, 34);
+  g.lineTo(-88, -66);
+  g.closePath();
+  g.fill();
+  g.strokeStyle = '#f6cf55';
+  g.lineWidth = 10;
+  g.stroke();
+  g.strokeStyle = '#4be3ff';
+  g.lineWidth = 5;
+  g.beginPath(); g.moveTo(-54, -22); g.lineTo(54, -22); g.stroke();
+  g.fillStyle = '#f6cf55';
+  g.font = '900 58px "Microsoft YaHei",sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('判官', 0, 24);
+  g.fillStyle = '#d9f6ff';
+  g.font = '700 22px "Bahnschrift",sans-serif';
+  g.fillText('HIGHWAY', 0, -48);
+  g.restore();
+
+  // 左下 (0,256): 经典白底黑字「07」赛车号牌
+  g.save();
+  g.translate(128, 384);
+  g.fillStyle = '#f5f8fa';
+  g.beginPath(); g.arc(0, 0, 104, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#121a22';
+  g.lineWidth = 12;
+  g.stroke();
+  g.fillStyle = '#101820';
+  g.font = 'italic 900 112px "Bahnschrift","Arial",sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('07', -4, 6);
+  g.restore();
+
+  decals = new THREE.CanvasTexture(c);
+  decals.colorSpace = THREE.SRGBColorSpace;
+  decals.anisotropy = 4;
+  return decals;
+}
 /** 128² 循环皮纹。RG 存微法线，B 存粗糙度，A 的独立随机样本供近景金属漆共用。 */
 export function surfaceGrain(): THREE.DataTexture {
   if (grain) return grain;
@@ -54,6 +139,8 @@ export class BodyDamage {
   readonly previous = {value: new THREE.Color(-1, -1, -1)};
   readonly previousAccent = {value: new THREE.Color(-1, -1, -1)};
   readonly blend = {value: 1};
+  readonly paintSurface = {value: new THREE.Vector4(0, 0, 1, 0)};
+  readonly stickerKind = {value: 0};
   private readonly grime = {value: 0};
   private readonly mud = mudTexture();
   private readonly bodyScale = new THREE.Vector3(1, 1, 1);
@@ -199,6 +286,35 @@ export class BodyDamage {
                                    garagePaint.r < 0. ? diffuseColor.rgb : garagePaint, coatMix);
           }` : ''}
           vec3 p = bodyPoint;
+          ${paint ? `
+          if (stickerKind > 0.5 && isWindow < 0.5) {
+            if (stickerKind < 1.5) {
+              // 赛道双条纹贯穿机盖、车顶与后备箱，外加车侧裙边流线。
+              float topStripe = (1. - smoothstep(0.048, 0.056, abs(abs(p.x) - 0.14)))
+                * smoothstep(0.02, 0.14, p.y) * (1. - smoothstep(1.92, 2.24, abs(p.z)));
+              float sideStripe = (1. - smoothstep(0.042, 0.052, abs(p.y + 0.17)))
+                * smoothstep(0.62, 0.72, abs(p.x)) * (1. - smoothstep(1.05, 1.32, abs(p.z)));
+              float sMask = clamp(max(topStripe, sideStripe), 0., 1.);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.86, 0.42), sMask * 0.92);
+            } else {
+              // 三个固定贴纸位（机盖居中、左右前门、后盖居中），随车损同步变形并随门盖一起开合。
+              vec2 quadOrigin = stickerKind < 2.5 ? vec2(0.0, 0.5) : stickerKind < 3.5 ? vec2(0.5, 0.5) : vec2(0.0, 0.0);
+              vec2 duv = vec2(-1.0);
+              if (p.z < -1.02 && p.z > -2.05 && abs(p.x) < 0.42 && p.y > 0.04) {
+                duv = vec2((p.x + 0.42) / 0.84, 1.0 - (p.z + 2.05) / 1.03);
+              } else if (abs(p.x) > 0.66 && p.z > -0.92 && p.z < 0.22 && p.y > -0.26 && p.y < 0.42) {
+                float uSide = p.x > 0.0 ? (0.22 - p.z) / 1.14 : (p.z + 0.92) / 1.14;
+                duv = vec2(uSide, (p.y + 0.26) / 0.68);
+              } else if (p.z > 1.42 && p.z < 2.28 && abs(p.x) < 0.34 && p.y > 0.02) {
+                duv = vec2((0.34 - p.x) / 0.68, (p.z - 1.42) / 0.86);
+              }
+              if (duv.x > 0.02 && duv.x < 0.98 && duv.y > 0.02 && duv.y < 0.98) {
+                vec4 decal = texture2D(decalAtlas, quadOrigin + duv * 0.5);
+                diffuseColor.rgb = mix(diffuseColor.rgb, decal.rgb, decal.a);
+              }
+            }
+          }
+          ` : ''}
           float dust = 0.;
           if (grime > 0.) {
             float h = p.y + groundOffset;
@@ -242,6 +358,7 @@ export class BodyDamage {
           #include <roughnessmap_fragment>
           float soil = max(scar*.87,dust);
           float finishLoss = max(soil,exposed);
+          ${paint ? 'roughnessFactor = clamp(roughnessFactor + paintSurface.y * (1. - finishLoss), .06, .95);' : ''}
           roughnessFactor = mix(roughnessFactor,.54,exposed);
           roughnessFactor = mix(roughnessFactor,.92,soil);
         `).replace('#include <metalnessmap_fragment>',`
@@ -253,7 +370,8 @@ export class BodyDamage {
           float detail = (1.-smoothstep(1.5,5.,length(vViewPosition)))*(1.-finishLoss);
           float flake = smoothstep(.64,.98,grain)*detail;
           roughnessFactor = max(.08,roughnessFactor+.05*(.5-grain)*detail-.045*flake);
-          metalnessFactor = mix(metalnessFactor,.83,.16*flake);
+          metalnessFactor = clamp(metalnessFactor + paintSurface.x * (1. - finishLoss), .02, .98);
+          metalnessFactor = mix(metalnessFactor,.83,(.16+.24*max(0.,paintSurface.x))*flake);
           metalnessFactor = mix(metalnessFactor,.9,exposed);
           ` : ''}
           metalnessFactor *= 1.-soil;
@@ -268,6 +386,14 @@ export class BodyDamage {
             float grazing = 1.-saturate(dot(normal,normalize(vViewPosition)));
             diffuseColor.a = mix(diffuseColor.a,1.,grazing*grazing*grazing);
           }
+          ${paint ? `
+          if (paintSurface.w > 0.5) {
+            // 珠光随视角角度产生冷暖虹彩偏色，哑光/伤痕区域自动减弱。
+            float pearlAng = 1. - saturate(dot(normal, normalize(vViewPosition)));
+            vec3 irid = mix(vec3(0.95, 1.03, 1.12), vec3(1.16, 0.92, 1.10), smoothstep(0.18, 0.85, pearlAng));
+            diffuseColor.rgb *= mix(vec3(1.0), irid, (1. - finishLoss) * 0.68);
+          }
+          ` : ''}
         `).replace('#include <clearcoat_normal_fragment_begin>',`
           #include <clearcoat_normal_fragment_begin>
           #ifdef USE_CLEARCOAT
@@ -276,7 +402,7 @@ export class BodyDamage {
         `).replace('#include <lights_physical_fragment>',`
           #include <lights_physical_fragment>
           #ifdef USE_CLEARCOAT
-            material.clearcoat *= 1.-finishLoss;
+            material.clearcoat *= ${paint ? 'paintSurface.z * ' : ''}(1.-finishLoss);
             material.clearcoatRoughness = mix(material.clearcoatRoughness,.82,finishLoss);
           #endif
         `).replace('#include <emissivemap_fragment>',`
@@ -285,7 +411,10 @@ export class BodyDamage {
         `);
         if (paint) {
           shader.uniforms.finishGrain = {value:surfaceGrain()};
-          shader.fragmentShader = 'uniform sampler2D finishGrain;\n'+shader.fragmentShader;
+          shader.uniforms.paintSurface = this.paintSurface;
+          shader.uniforms.stickerKind = this.stickerKind;
+          shader.uniforms.decalAtlas = {value:decalAtlas()};
+          shader.fragmentShader = 'uniform sampler2D finishGrain, decalAtlas; uniform vec4 paintSurface; uniform float stickerKind;\n'+shader.fragmentShader;
         }
         if (shiny) {
           shader.uniforms.treeStrip = {value:this.trees};
