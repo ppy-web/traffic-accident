@@ -28,10 +28,29 @@ try {
       const createCompressor = AudioContext.prototype.createDynamicsCompressor;
       const createOsc = AudioContext.prototype.createOscillator;
       const createNoise = AudioContext.prototype.createBufferSource;
-      const audio = window.audioCheck = { oscillators:0, buffers:0, peak:0, musicLoops:0, loopSeconds:0 };
+      const audio = window.audioCheck = { oscillators:0, uiPulses:0, buffers:0, peak:0, musicLoops:0, loopSeconds:0 };
       AudioContext.prototype.createOscillator = function() {
         audio.oscillators++;
-        return createOsc.call(this);
+        // 回放界面的正常点击、返回短音仍会响。按 AudioEngine.feedback 的扫频曲线
+        // 单独计数，保留对碰撞等驾驶声音重复触发的检查。
+        const osc = createOsc.call(this);
+        const freq = osc.frequency;
+        const set = freq.setValueAtTime.bind(freq);
+        const ramp = freq.exponentialRampToValueAtTime.bind(freq);
+        let startHz, startTime, counted = false;
+        freq.setValueAtTime = (hz, t) => {
+          startHz = hz;
+          startTime = t;
+          return set(hz,t);
+        };
+        freq.exponentialRampToValueAtTime = (hz, t) => {
+          if (!counted && (startHz===490 || startHz===880) && hz===260 && Math.abs(t-startTime-.058)<.0001) {
+            audio.uiPulses++;
+            counted = true;
+          }
+          return ramp(hz,t);
+        };
+        return osc;
       };
       AudioContext.prototype.createBufferSource = function() {
         audio.buffers++;
@@ -318,7 +337,8 @@ try {
         }
         report.seekMs=seeks;
         await click('#btn-replay-exit');
-        assert.equal(await page.evaluate(()=>window.audioCheck.oscillators),report.audio.oscillators);
+        const replayAudio = await page.evaluate(()=>window.audioCheck);
+        assert.equal(replayAudio.oscillators-replayAudio.uiPulses, report.audio.oscillators-report.audio.uiPulses);
         assert.equal(await value('#result-score'),score);
         await click('#btn-timeline');
         await el('#timeline-events button').last().click();
