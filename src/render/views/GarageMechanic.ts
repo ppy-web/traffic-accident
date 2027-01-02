@@ -98,18 +98,26 @@ export class GarageMechanic extends THREE.Group {
   }
 
   update(preview: GaragePreview, spec: VehicleSpec, now: number, age: number, reduced: boolean,
-    movement?: 'Board' | 'Exit'): void {
-    const { job, vehicle, finish } = preview;
+    movement?: 'Board' | 'Exit', mood: 'neutral' | 'dirty' | 'damaged' | 'pristine' = 'neutral'): void {
+    const { job, vehicle, finish, frogPose } = preview;
     const { width } = spec.chassisSize;
     const scale = vehicle === 'heavy-truck' ? 1.35 : vehicle === 'v800' ? 1.12 : 1;
-    const step = reduced || job || movement ? 1 : THREE.MathUtils.clamp(age/.875,0,1);
+    const poseActive = typeof frogPose === 'number' && !job && !movement;
+    if (poseActive && frogPose === 5) {
+      this.visible = false;
+      return;
+    }
+    const step = reduced || job || movement || poseActive ? 1 : THREE.MathUtils.clamp(age/.875,0,1);
     const progress = job ? reduced ? .43 : jobProgress(job,now) : 0;
     const work = job ? smooth(progress,0,.17)*(1-smooth(progress,.84,1)) : 0;
     if (job || movement) this.poke = undefined;
     const laugh = laughPose(this.poke,now,reduced);
     if (this.poke && !laugh && now-this.poke.hit > pokeInterval) this.poke = undefined;
+    const poseClip = poseActive
+      ? (frogPose === 1 ? 'Laugh' : frogPose === 3 ? 'Wrench' : frogPose === 4 ? 'Wash' : 'Idle')
+      : undefined;
     const action = this.clips.get(job ? clipNames[job.kind] :
-      movement ?? (laugh ? 'Laugh' : step < 1 ? 'Step' : 'Idle'));
+      movement ?? poseClip ?? (laugh ? 'Laugh' : step < 1 ? 'Step' : 'Idle'));
     const landingTime = vehicle === 'heavy-truck' ? 1.08 : .93;
     if (action !== this.action) {
       this.action?.stop();
@@ -125,7 +133,8 @@ export class GarageMechanic extends THREE.Group {
       const exitFrame = age < .5 ? age*24 : age < landingTime ? 12+10*(age-.5)/(landingTime-.5) :
         22+14*(age-landingTime)/(1.5-landingTime);
       action.time = job ? progress*duration : movement === 'Exit' ? exitFrame/24 :
-        movement === 'Board' ? age : laugh ? laugh.frame/24 :
+        movement === 'Board' ? age : poseActive ? (frogPose === 1 ? duration * .52 : frogPose === 3 || frogPose === 4 ? duration * .45 : 0) :
+        laugh ? laugh.frame/24 :
         step < 1 ? step*duration : reduced ? 0 : Math.max(0,age-1.5)%duration;
       this.mixer.update(0);
     }
@@ -134,9 +143,32 @@ export class GarageMechanic extends THREE.Group {
     const z = vehicle === 'heavy-truck' ? -1.3 : vehicle === 'v800' ? .14 : .46;
     // 转身迈近或退回时提脚，脚底落稳后再开工。
     const pivot = Math.sin(Math.PI*work);
-    this.actor.position.set(x, .058*scale*pivot, z - .57*(1-step));
+    const t = now * 0.0024;
+    let reactY = 0, reactYaw = 0, reactPitch = 0, reactRoll = 0;
+    if (!job && !movement && !laugh && step >= 1) {
+      if (poseActive && frogPose === 2) {
+        // 臭美叉腰转向车身照镜子
+        reactYaw = -0.62;
+        reactPitch = -0.06;
+      } else if (!poseActive && !reduced) {
+        if (mood === 'dirty') {
+          // 车身较脏时后仰轻轻摇头
+          reactPitch = -0.14;
+          reactRoll = Math.sin(t * 2.2) * 0.08;
+        } else if (mood === 'damaged') {
+          // 重损时低头心疼微微晃肩
+          reactPitch = 0.16;
+          reactRoll = Math.sin(t * 1.4) * 0.05;
+        } else if (mood === 'pristine') {
+          // 刚洗净无损时愉快轻弹并侧目欣赏车身
+          reactY = Math.abs(Math.sin(t * 1.6)) * 0.025 * scale;
+          reactYaw = -0.28 + Math.sin(t * 0.9) * 0.12;
+        }
+      }
+    }
+    this.actor.position.set(x, .058*scale*pivot + reactY, z - .57*(1-step));
     this.actor.scale.setScalar(.605*scale);
-    this.actor.rotation.set(0,3.60 + .35*(1-step) - work*(repair ? 1.48 : 1.36),0,'YXZ');
+    this.actor.rotation.set(reactPitch, 3.60 + .35*(1-step) - work*(repair ? 1.48 : 1.36) + reactYaw, reactRoll, 'YXZ');
     if (movement === 'Board') {
       const truck = vehicle === 'heavy-truck';
       const approach = smooth(age,.21,1.14);
@@ -178,8 +210,9 @@ export class GarageMechanic extends THREE.Group {
     this.shade.position.set(this.actor.position.x,.009,this.actor.position.z-.06);
     const shadowAge = movement === 'Board' ? doorDuration-age : age;
     this.shade.scale.setScalar(scale*(movement ? smooth(shadowAge,.36,1.1) : 1));
-    this.tools.visible = !!job;
-    if (!job) return;
+    const poseTool = poseActive && (frogPose === 3 || frogPose === 4) ? (frogPose === 3 ? 'repair' : 'wash') : undefined;
+    this.tools.visible = !!job || !!poseTool;
+    if (!job && !poseTool) return;
     // 夹持点在掌心偏指根，不能用屏幕坐标，否则转动镜头时喷嘴会脱手。
     if (this.hand) {
       this.palm.set(-.057,-.012,.018);
@@ -189,6 +222,6 @@ export class GarageMechanic extends THREE.Group {
       this.actor.localToWorld(this.palm);
     }
     const color = finishes[finish] || (finish === 'police' ? '#2869d5' : vehicleAssets[vehicle].original.body);
-    this.tools.update(job.kind,progress,this.palm,width,z,color,scale,reduced);
+    this.tools.update(job?.kind ?? poseTool!, job ? progress : 0.45, this.palm, width, z, color, scale, reduced || !job);
   }
 }

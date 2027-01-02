@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ARCADE_DAMAGE_LIMIT } from '../../src/core/model';
 import { garageModel } from '../../src/app/Garage';
 import {
-  cleanCar, damagePercent, loadFleet, roadCondition, saveCondition, serviceCar,
+  applyScars, cleanCar, damagePercent, loadFleet, loadScars, roadCondition, saveCondition, saveScars,
+  serviceCar, toggleSideScar,
 } from '../../src/app/VehicleCare';
 
 const impact = {front:20, rear:4, left:0, right:6};
@@ -67,5 +68,27 @@ describe('车库跨局车况', () => {
     vi.stubGlobal('localStorage',undefined);
     expect(loadFleet()).toEqual({});
     expect(saveCondition({},'heavy-truck',cleanCar())['heavy-truck']).toEqual(cleanCar());
+  });
+
+  it('战痕留念独立存档并封顶磨损，一键修车后外观仍保留勾选的战痕', () => {
+    let raw = '';
+    vi.stubGlobal('localStorage', { getItem: () => raw || null, setItem: (_: string, v: string) => { raw = v; } });
+    const bruised = { damage: { front: 82, rear: 0, left: 26, right: 0 }, dirt: 40 };
+    const keptFront = toggleSideScar(bruised, undefined, 'front');
+    expect(keptFront.front).toBe(45);
+    expect(toggleSideScar(bruised, keptFront, 'rear').rear).toBeUndefined();
+    saveScars({ su7: keptFront });
+    expect(loadScars().su7).toEqual({ front: 45 });
+
+    const repaired = serviceCar(bruised, 'repair');
+    expect(repaired.damage.front).toBe(0);
+    const visual = applyScars(repaired, loadScars().su7);
+    expect(visual.damage.front).toBe(45);
+    expect(visual.damage.left).toBe(0);
+
+    // 再次点击同一侧取消保留
+    expect(toggleSideScar(bruised, keptFront, 'front')).toEqual({});
+    raw = '{broken';
+    expect(loadScars()).toEqual({});
   });
 });

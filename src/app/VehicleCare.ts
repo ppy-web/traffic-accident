@@ -10,8 +10,70 @@ export interface VehicleCondition {
 export type Fleet = Partial<Record<GarageModel, VehicleCondition>>;
 export const cleanCar = (): VehicleCondition => ({ damage: emptyDamage(), dirt: 0 });
 export const damagePercent = (condition: VehicleCondition): number => Math.ceil(damageTotal(condition.damage));
-const regions = ['front', 'rear', 'left', 'right'] as const;
+export const damageSides = ['front', 'rear', 'left', 'right'] as const;
+export type DamageSide = typeof damageSides[number];
+const regions = damageSides;
 const key = 'hj_vehicle_care_v1';
+const scarKey = 'hj_scars_v1';
+
+/** 玩家主动留作纪念的战痕外观（上限 45，保留划痕和轻度磨损但不影响物理与计分）。 */
+export type VehicleScars = Partial<Record<DamageSide, number>>;
+export type FleetScars = Partial<Record<GarageModel, VehicleScars>>;
+const SCAR_CAP = 45;
+
+export function loadScars(): FleetScars {
+  const scars: FleetScars = {};
+  try {
+    const saved = JSON.parse(localStorage.getItem(scarKey) ?? '{}');
+    for (const id of Object.keys(saved)) {
+      if (!isPlayerVehicle(id) || id === 'police') continue;
+      const src = saved[id];
+      if (!src || typeof src !== 'object') continue;
+      const entry: VehicleScars = {};
+      let any = false;
+      for (const side of regions) {
+        const val = bounded(src[side], SCAR_CAP);
+        if (val > 0) {
+          entry[side] = val;
+          any = true;
+        }
+      }
+      if (any) scars[id] = entry;
+    }
+  } catch { /* 无有效战痕存档时保持无战痕。 */ }
+  return scars;
+}
+
+export function saveScars(scars: FleetScars): FleetScars {
+  try { localStorage.setItem(scarKey, JSON.stringify(scars)); } catch { /* 保留本次会话战痕。 */ }
+  return scars;
+}
+
+export function toggleSideScar(
+  current: VehicleCondition,
+  existing: VehicleScars | undefined,
+  side: DamageSide,
+): VehicleScars {
+  const next: VehicleScars = { ...existing };
+  if ((next[side] ?? 0) > 0) {
+    delete next[side];
+  } else if (current.damage[side] > 0) {
+    next[side] = Math.min(SCAR_CAP, Math.max(14, Math.round(current.damage[side])));
+  }
+  return next;
+}
+
+export function applyScars(
+  condition: VehicleCondition,
+  scars?: VehicleScars,
+  out = cleanCar(),
+): VehicleCondition {
+  for (const side of regions) {
+    out.damage[side] = Math.max(condition.damage[side], scars?.[side] ?? 0);
+  }
+  out.dirt = condition.dirt;
+  return out;
+}
 
 function bounded(v: unknown, limit = 100): number {
   return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(limit, v)) : 0;

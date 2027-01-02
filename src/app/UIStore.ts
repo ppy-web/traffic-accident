@@ -3,7 +3,7 @@ import { persona, personaValues, pickArcadePersona, type ArcadePersona } from '.
 import type { Biome } from '../core/world/BiomeTimeline';
 import type { Records } from '../platform/storage/RecordsStore';
 import type { PlayerVehicle, RoadHazardKind } from '../core/types';
-import { loadFleet, type Fleet, type GarageCue } from './VehicleCare';
+import { loadFleet, loadScars, type Fleet, type FleetScars, type GarageCue } from './VehicleCare';
 import { loadJournal, type VehicleJournal } from './VehicleJournal';
 export { PLAYER_VEHICLES, WRONG_WAY_LIMIT_METERS } from '../core/PlayerVehicles';
 export { ARCADE_DAMAGE_LIMIT, wreckReserve } from '../core/model';
@@ -20,6 +20,7 @@ export type { ItemKind } from '../core/combat/CombatSystem';
 
 export interface HudSnapshot {
   fleet: Fleet;
+  scars: FleetScars;
   journal: VehicleJournal;
   garage?: import('./Garage').GaragePreview;
   vehicleLoad?: import('../platform/assets/VehicleAssetManager').VehicleLoadNotice;
@@ -147,6 +148,7 @@ export interface AppCommands {
 export class UIStore {
   private state: HudSnapshot = {
     fleet: loadFleet(),
+    scars: loadScars(),
     journal: loadJournal(),
     loading: true,
     loadingProgress: 0,

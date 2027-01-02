@@ -149,6 +149,7 @@ export interface GaragePreview {
   plate?: PlateConfig;
   lighting?: GarageLightPreset;
   dof?: boolean;
+  frogPose?: number;
   vehicle: GarageModel;
   finish: Finish;
   lamps: 'off' | 'running' | 'full';

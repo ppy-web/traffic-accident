@@ -257,6 +257,81 @@ function driveway(side: THREE.Group, wall: THREE.Material, road: THREE.Material)
   };
 }
 
+export interface MemoryWallInfo {
+  carName: string;
+  trips: number;
+  km: string;
+  peakKmh: number;
+  bestJudge: number;
+  cleanKm: string;
+  hasClip: boolean;
+}
+
+function drawMemoryWall(canvas: HTMLCanvasElement, info: MemoryWallInfo): void {
+  const ctx = canvas.getContext('2d')!;
+  const w = canvas.width, h = canvas.height;
+  const bg = ctx.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, '#101d28');
+  bg.addColorStop(1, '#091119');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // 外框与顶栏标签
+  ctx.strokeStyle = '#5bd3f566';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(10, 10, w - 20, h - 20);
+  ctx.fillStyle = '#f6cf55';
+  ctx.fillRect(24, 24, 8, 30);
+  ctx.fillStyle = '#eef8ff';
+  ctx.font = '700 28px "Microsoft YaHei",sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(info.carName, 44, 39);
+  ctx.fillStyle = '#7bd9f7';
+  ctx.font = '600 15px "Microsoft YaHei",sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText('MEMORY WALL // 07', w - 26, 39);
+
+  // 拍立得风格战绩卡片
+  const cards = [
+    ['最高判官分', String(info.bestJudge)],
+    ['历史极速', `${info.peakKmh} km/h`],
+    ['累计里程', `${info.km} km`],
+    ['无碰撞里程', `${info.cleanKm} km`],
+  ] as const;
+  cards.forEach(([label, val], idx) => {
+    const col = idx % 2, row = Math.floor(idx / 2);
+    const x = 24 + col * 238, y = 78 + row * 102;
+    ctx.fillStyle = '#182b3a';
+    ctx.fillRect(x, y, 224, 88);
+    ctx.strokeStyle = '#87cbe833';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, y, 224, 88);
+    ctx.fillStyle = '#9ec0d4';
+    ctx.textAlign = 'left';
+    ctx.font = '500 16px "Microsoft YaHei",sans-serif';
+    ctx.fillText(label, x + 16, y + 28);
+    ctx.fillStyle = idx === 0 ? '#ffda54' : '#f2faff';
+    ctx.font = '700 30px "Bahnschrift","Microsoft YaHei",sans-serif';
+    ctx.fillText(val, x + 16, y + 62);
+  });
+
+  // 底部珍藏回放入口条
+  ctx.fillStyle = info.hasClip ? '#1a4a52' : '#13222e';
+  ctx.fillRect(24, 294, w - 48, 64);
+  ctx.strokeStyle = info.hasClip ? '#76e8d4' : '#6c8a9e55';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(24, 294, w - 48, 64);
+  ctx.fillStyle = info.hasClip ? '#98fff0' : '#a8c3d4';
+  ctx.textAlign = 'center';
+  ctx.font = '700 20px "Microsoft YaHei",sans-serif';
+  ctx.fillText(
+    info.hasClip ? '▶ 点击查看车辆档案与珍藏回放' : `累计 ${info.trips} 趟已计分行程 · 点击打开档案`,
+    w / 2,
+    326,
+  );
+}
+
 export function garageBay(road: THREE.Material) {
   const bay = new THREE.Group();
   bay.name = 'GarageBay';
@@ -293,6 +368,42 @@ export function garageBay(road: THREE.Material) {
   }
   const rig = fittings(bay);
 
+  // 展厅左侧墙面电子回忆墙：挂载在立柱间空位，点击可直接打开车辆档案与珍藏回放。
+  const wallCanvas = document.createElement('canvas');
+  wallCanvas.width = 512;
+  wallCanvas.height = 384;
+  const wallTex = new THREE.CanvasTexture(wallCanvas);
+  wallTex.colorSpace = THREE.SRGBColorSpace;
+  wallTex.anisotropy = 4;
+  const wallGroup = new THREE.Group();
+  wallGroup.name = 'GarageMemoryWall';
+  wallGroup.position.set(-8.76, 2.52, -5.85);
+  wallGroup.rotation.y = Math.PI / 2;
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x182530, metalness: 0.72, roughness: 0.34 });
+  const frameMesh = new THREE.Mesh(new THREE.BoxGeometry(2.58, 1.98, 0.08), frameMat);
+  const screenMat = new THREE.MeshStandardMaterial({
+    map: wallTex,
+    emissiveMap: wallTex,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.82,
+    roughness: 0.22,
+    metalness: 0.08,
+  });
+  const memoryWallMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.42, 1.82), screenMat);
+  memoryWallMesh.name = 'MemoryWallScreen';
+  memoryWallMesh.position.z = 0.045;
+  wallGroup.add(frameMesh, memoryWallMesh);
+  bay.add(wallGroup);
+
+  let lastWallKey = '';
+  const updateMemoryWall = (info: MemoryWallInfo) => {
+    const key = `${info.carName}|${info.trips}|${info.km}|${info.peakKmh}|${info.bestJudge}|${info.cleanKm}|${info.hasClip}`;
+    if (key === lastWallKey) return;
+    lastWallKey = key;
+    drawMemoryWall(wallCanvas, info);
+    wallTex.needsUpdate = true;
+  };
+
   const setLighting = (preset: GarageLightPreset) => {
     const p = GARAGE_LIGHT_PALETTES[preset];
     ceilingMat.emissive.setHex(p.canopyEmissive);
@@ -301,9 +412,10 @@ export function garageBay(road: THREE.Material) {
     concrete.emissiveIntensity = p.wallEmissiveIntensity;
     feature.emissive.setHex(p.wallEmissive);
     feature.emissiveIntensity = p.wallEmissiveIntensity;
+    screenMat.emissiveIntensity = preset === 'neon' ? 1.05 : preset === 'dusk' ? 0.92 : 0.76;
     rig.setLighting(preset);
     floor.setLighting(preset);
   };
 
-  return Object.assign(bay, { open, floor, setLighting });
+  return Object.assign(bay, { open, floor, setLighting, updateMemoryWall, memoryWallMesh });
 }

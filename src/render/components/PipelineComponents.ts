@@ -6,7 +6,9 @@ import * as THREE from 'three';
 import { Component } from '@xviewer.js/core';
 import type { UIStore } from '../../app/UIStore';
 import { drivingProfile, finishColors, garageModel, inResultGarage, type GaragePreview } from '../../app/Garage';
-import { cleanCar, jobProgress, serviceCar } from '../../app/VehicleCare';
+import { applyScars, cleanCar, damagePercent, jobProgress, serviceCar } from '../../app/VehicleCare';
+import { vehicleProgress } from '../../app/VehicleJournal';
+import { vehicles } from '../../platform/i18n/VehicleNames';
 import { suspensionLoad } from '../../app/DriverControls';
 import { wheelCenter } from '../../core/PlayerVehicles';
 import type { VehiclePose } from '../../core/types';
@@ -266,6 +268,12 @@ export class PresenterComponent extends Component {
     let condition = preview ? screen.fleet[preview.vehicle] ?? this.pristine
       : this.ctx.session.roadAppearance(state, this.appearance);
     if (job && job.kind !== 'paint') condition = serviceCar(condition, job.kind, progress, this.appearance);
+    if (!screen.daily && !screen.archived) {
+      const scarSet = screen.scars?.[activeModel];
+      if (scarSet && Object.keys(scarSet).length > 0) {
+        condition = applyScars(condition, scarSet, this.appearance);
+      }
+    }
     const showroom = !!preview || lobby || inResultGarage(screen);
     const driving = !showroom && !screen.home;
     const flutter = driving && !screen.reducedMotion && damageLoad(condition.damage)>52
@@ -640,9 +648,23 @@ export class MirrorComponent extends Component {
     if (s.garage || inResultGarage(s)) {
       this.wasMirrorsVisible = false;
       setNeutralGrading();
+      const activeId = s.garage ? s.garage.vehicle : garageModel(this.ctx.carView.spec.id);
+      const cond = s.fleet[activeId] ?? cleanCar();
+      const { stats } = vehicleProgress(s.journal, activeId);
+      const tr = (key: string) => this.ctx.i18n?.t(key) ?? key;
+      const wall = {
+        carName: tr(vehicles[s.garage ? drivingProfile(activeId, s.garage.finish) : this.ctx.carView.spec.id]),
+        trips: stats.trips,
+        km: (stats.meters / 1000).toFixed(1),
+        peakKmh: Math.round(stats.peakKmh),
+        bestJudge: Math.round(stats.bestJudge),
+        cleanKm: (stats.cleanMeters / 1000).toFixed(1),
+        hasClip: stats.trips > 0,
+      };
       this.ctx.showroomOpaque = this.showroom.render(this.viewer.renderer,this.ctx.carView,
         this.viewer.camera,this.viewer.scene.environment,s.garage ? null : s.result,s.garage,s.reducedMotion,
-        this.ctx.cameraRig.returnCover,this.ctx.quality.preset.tier);
+        this.ctx.cameraRig.returnCover,this.ctx.quality.preset.tier,
+        { wear: damagePercent(cond), dirt: cond.dirt }, wall);
       return;
     }
     this.ctx.showroomOpaque = false;

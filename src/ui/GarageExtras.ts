@@ -30,6 +30,13 @@ export class GarageExtras {
       store.patch({ garage: { ...g, lighting: next } });
       this.syncPhotoBar();
     };
+    element('photo-pose').onclick = () => {
+      const g = store.snapshot.garage;
+      if (!g) return;
+      const cur = typeof g.frogPose === 'number' ? g.frogPose : 0;
+      store.patch({ garage: { ...g, frogPose: (cur + 1) % 6 } });
+      this.syncPhotoBar();
+    };
     element('photo-dof').onclick = () => {
       const g = store.snapshot.garage;
       if (!g) return;
@@ -84,14 +91,22 @@ export class GarageExtras {
       this.syncPhotoBar();
       element('photo-status').textContent = this.i18n.t('photoTip');
       this.stage.focus({preventScroll:true});
-    } else element(wasPhoto ? 'garage-photo' : 'garage-journal').focus({preventScroll:true});
+    } else {
+      const g = this.store.snapshot.garage;
+      if (wasPhoto && g && typeof g.frogPose === 'number') {
+        this.store.patch({ garage: { ...g, frogPose: undefined } });
+      }
+      element(wasPhoto ? 'garage-photo' : 'garage-journal').focus({preventScroll:true});
+    }
   }
 
   private syncPhotoBar(): void {
     const g = this.store.snapshot.garage;
     if (!g) return;
     const lighting: GarageLightPreset = g.lighting ?? 'studio';
+    const pose = typeof g.frogPose === 'number' ? g.frogPose : 0;
     element('photo-light').textContent = this.i18n.t('garageLight_' + lighting);
+    element('photo-pose').textContent = this.i18n.t('photoPose_' + pose);
     element('photo-dof').setAttribute('aria-pressed', String(!!g.dof));
   }
 

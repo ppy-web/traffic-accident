@@ -145,6 +145,15 @@
               <span><strong data-i18n="garageWash"></strong><small id="garage-dirt"></small></span>
               <kbd>Y</kbd>
             </button>
+            <button id="garage-scars-btn" type="button" hidden>
+              <span><strong data-i18n="garageScars"></strong><small id="garage-scars-count"></small></span>
+            </button>
+            <div id="garage-scars-bar" hidden>
+              <button type="button" data-scar="front" data-i18n="scarFront"></button>
+              <button type="button" data-scar="rear" data-i18n="scarRear"></button>
+              <button type="button" data-scar="left" data-i18n="scarLeft"></button>
+              <button type="button" data-scar="right" data-i18n="scarRight"></button>
+            </div>
           </div>
           <div id="garage-job" role="status" hidden></div>
           <div id="garage-load" role="status" hidden>
@@ -251,6 +260,7 @@
         <div id="photo-tools" hidden>
           <button id="photo-close" type="button" data-i18n="garageBack"></button>
           <button id="photo-light" type="button"></button>
+          <button id="photo-pose" type="button"></button>
           <button id="photo-dof" type="button" aria-pressed="false" data-i18n="photoDof"></button>
           <span id="photo-status" role="status" data-i18n="photoTip"></span>
           <button id="photo-save" type="button" data-i18n="photoSave"></button>

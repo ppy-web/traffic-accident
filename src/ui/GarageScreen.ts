@@ -6,7 +6,10 @@ import {
   type PlateConfig, type PlateStyle,
 } from '../app/Garage';
 import { PLAYER_VEHICLES, type AppCommands, type PlayerVehicle, type UIStore } from '../app/UIStore';
-import { cleanCar, damagePercent, jobFrames, saveCondition, serviceCar, type GarageJob } from '../app/VehicleCare';
+import {
+  cleanCar, damagePercent, damageSides, jobFrames, saveCondition, saveScars, serviceCar, toggleSideScar,
+  type DamageSide, type GarageJob,
+} from '../app/VehicleCare';
 import type { I18n } from '../platform/i18n/I18n';
 import { vehicleAssetUrl } from '../platform/assets/AssetPipeline';
 import { vehicles } from '../platform/i18n/VehicleNames';
@@ -185,6 +188,30 @@ export class GarageScreen {
     element('garage-apply').onclick = () => this.confirm(false);
     element('garage-repair').onclick = () => this.begin('repair');
     element('garage-wash').onclick = () => this.begin('wash');
+    element('garage-scars-btn').onclick = () => {
+      const bar = element('garage-scars-bar');
+      bar.hidden = !bar.hidden;
+      element('garage-scars-btn').setAttribute('aria-expanded', String(!bar.hidden));
+    };
+    for (const btn of this.dialog.querySelectorAll<HTMLButtonElement>('#garage-scars-bar [data-scar]')) {
+      btn.onclick = () => {
+        const side = btn.dataset.scar as DamageSide;
+        const s = store.snapshot;
+        const g = s.garage;
+        if (!g) return;
+        const cond = s.fleet[g.vehicle] ?? cleanCar();
+        const updated = toggleSideScar(cond, s.scars[g.vehicle], side);
+        const nextScars = { ...s.scars };
+        if (Object.keys(updated).length > 0) nextScars[g.vehicle] = updated;
+        else delete nextScars[g.vehicle];
+        saveScars(nextScars);
+        store.patch({ scars: nextScars });
+        this.render();
+      };
+    }
+    this.dialog.addEventListener('garage-memory-wall', () => {
+      if (!this.extras.active) element('garage-journal').click();
+    });
     element('garage-lighting').onclick = () => {
       const current = store.snapshot.garage!;
       const cur: GarageLightPreset = current.lighting ?? 'studio';
@@ -504,6 +531,19 @@ export class GarageScreen {
     element('garage-wear').textContent = t('garageDamage') + ' ' + wear + '%';
     element('garage-repair').classList.toggle('needs-repair',wear>=80);
     element('garage-dirt').textContent = t('garageDirt') + ' ' + Math.ceil(condition.dirt) + '%';
+    const carScars = this.store.snapshot.scars[vehicle];
+    const keptCount = carScars ? Object.keys(carScars).length : 0;
+    const scarsBtn = element('garage-scars-btn');
+    scarsBtn.hidden = wear === 0 && keptCount === 0;
+    if (scarsBtn.hidden) element('garage-scars-bar').hidden = true;
+    element('garage-scars-count').textContent = keptCount > 0 ? this.i18n.t('garageScarsKept', { count: keptCount }) : t('garageScarsHint');
+    for (const side of damageSides) {
+      const btn = this.dialog.querySelector<HTMLButtonElement>(`#garage-scars-bar [data-scar="${side}"]`);
+      if (!btn) continue;
+      const kept = (carScars?.[side] ?? 0) > 0;
+      btn.setAttribute('aria-pressed', String(kept));
+      btn.disabled = !kept && condition.damage[side] <= 0;
+    }
     for (const kind of ['wash','repair']) {
       const button = element('garage-'+kind) as HTMLButtonElement;
       button.setAttribute('aria-busy',String(job?.kind === kind));

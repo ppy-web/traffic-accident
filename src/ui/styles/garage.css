@@ -85,6 +85,19 @@ html[data-input=gamepad] #garage-poke:focus::after { content:'A'; }
   transition:background var(--dur-fast),border-color var(--dur-fast);
 }
 #garage-wash { --tool:var(--accent-cyan); }
+#garage-scars-btn { --tool:#f5a65b; padding:7px 14px; min-height:38px; }
+#garage-scars-btn[hidden] { display:none; }
+#garage-scars-bar {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px;
+  padding:6px; background:#0b1b29d6; border:1px solid #f5a65b55; border-radius:var(--radius-sm);
+}
+#garage-scars-bar[hidden] { display:none; }
+#garage-scars-bar button {
+  padding:4px 6px; min-height:30px; justify-content:center; font:600 12px var(--font-sans);
+  background:#1c2d3a; color:#d7e8f5; border:1px solid #8eb8d030;
+}
+#garage-scars-bar button[aria-pressed=true] { background:#4b2f16; color:#ffcb7d; border-color:#f5a65b; }
+#garage-scars-bar button:disabled { opacity:.38; cursor:default; }
 #garage-repair.needs-repair { --tool:var(--accent-red); border-color:#ed927c8c; }
 #garage-repair.needs-repair small { color:var(--tool); }
 .bay-service svg {

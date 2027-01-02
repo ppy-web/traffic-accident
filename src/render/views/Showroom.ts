@@ -8,7 +8,7 @@ import {
 import type { QualityTier } from '../../app/UIStore';
 import type { GarageCue } from '../../app/VehicleCare';
 import { GarageBlend, arrivalTime, garageMotion } from './GarageMotion';
-import { garageBay } from './GarageBay';
+import { garageBay, type MemoryWallInfo } from './GarageBay';
 import { GARAGE_LIGHT_PALETTES, studioLights } from './GarageLights';
 import { GarageEnv } from './GarageEnv';
 import { GaragePost } from './GaragePost';
@@ -190,10 +190,18 @@ export class Showroom {
     this.zoom = THREE.MathUtils.clamp(this.zoom + delta,.75,this.isCabinView(this.preview?.inspect) ? 1.95 : 2.35);
   }
 
+  private hitWall(slot: HTMLElement, e: PointerEvent): boolean {
+    if (!this.bay || slot !== this.stage || !this.preview || this.isCabinView(this.preview.inspect)) return false;
+    const rect = slot.getBoundingClientRect();
+    this.cursor.set((e.clientX - rect.left) * 2 / rect.width - 1, 1 - (e.clientY - rect.top) * 2 / rect.height);
+    this.raycaster.setFromCamera(this.cursor, this.camera);
+    return this.raycaster.intersectObject(this.bay.memoryWallMesh, false).length > 0;
+  }
+
   private controls(slot: HTMLElement): void {
     slot.addEventListener('garage-poke',() => this.tickle(0));
     const pointers = new Map<number, THREE.Vector2>();
-    let tap: {id:number; time:number; side:number} | undefined;
+    let tap: {id:number; time:number; side?:number; wall?:boolean} | undefined;
     const distance = () => {
       const [a,b] = pointers.values();
       return a && b ? a.distanceTo(b) : 0;
@@ -203,12 +211,15 @@ export class Showroom {
       slot.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId,new THREE.Vector2(e.clientX,e.clientY));
       const side = e.button === 0 && pointers.size === 1 ? this.hit(slot,e) : undefined;
-      tap = side !== undefined ? {id:e.pointerId,time:e.timeStamp,side} : undefined;
+      const wall = side === undefined && e.button === 0 && pointers.size === 1 && this.hitWall(slot, e);
+      tap = side !== undefined ? {id:e.pointerId,time:e.timeStamp,side} : wall ? {id:e.pointerId,time:e.timeStamp,wall:true} : undefined;
     });
     slot.addEventListener('pointermove', e => {
       const p = pointers.get(e.pointerId);
       if (!p) {
-        if (e.pointerType === 'mouse') slot.style.cursor = this.hit(slot,e) === undefined ? '' : 'pointer';
+        if (e.pointerType === 'mouse') {
+          slot.style.cursor = (this.hit(slot,e) !== undefined || this.hitWall(slot,e)) ? 'pointer' : '';
+        }
         return;
       }
       if (tap && Math.hypot(e.clientX-p.x,e.clientY-p.y) < 7) return;
@@ -229,7 +240,10 @@ export class Showroom {
     slot.addEventListener('pointerup',e => {
       const p = pointers.get(e.pointerId);
       if (tap?.id === e.pointerId && e.timeStamp-tap.time < 600 && p &&
-        Math.hypot(e.clientX-p.x,e.clientY-p.y)<7) this.tickle(tap.side);
+        Math.hypot(e.clientX-p.x,e.clientY-p.y)<7) {
+        if (tap.wall) this.dialog.dispatchEvent(new Event('garage-memory-wall'));
+        else if (tap.side !== undefined) this.tickle(tap.side);
+      }
       release(e);
     });
     slot.addEventListener('pointercancel',release);
@@ -867,7 +881,8 @@ export class Showroom {
 
   /** 首帧绘制完才开始下车计时并通知音效，避免首次着色器编译耗掉半段动作。 */
   render(renderer: THREE.WebGLRenderer, car: CarView, roadCamera: THREE.Camera, environment: THREE.Texture | null,
-    result: Result | null, preview?: GaragePreview, reduced = false, cover?: number, tier: QualityTier = 'Q2'): boolean {
+    result: Result | null, preview?: GaragePreview, reduced = false, cover?: number, tier: QualityTier = 'Q2',
+    care?: { wear: number; dirt: number }, wall?: MemoryWallInfo): boolean {
     this.qualityTier = tier;
     const still = reduced || this.reduceMotion.matches;
     const fromRoad = !this.model;
@@ -976,8 +991,10 @@ export class Showroom {
       this.door?.update(age);
     }
     if (!requested && !person.job && car.currentMode === 'glb') this.syncPanels(person,now,still);
+    if (wall) this.bay?.updateMemoryWall(wall);
+    const frogMood = !care ? 'neutral' : care.wear >= 60 ? 'damaged' : care.dirt >= 45 ? 'dirty' : care.wear === 0 && care.dirt === 0 ? 'pristine' : 'neutral';
     if (!hideMechanic) this.mechanic!.update(person,car.spec,now,age,still,
-      leaving ? 'Board' : this.door ? 'Exit' : undefined);
+      leaving ? 'Board' : this.door ? 'Exit' : undefined, frogMood);
     const expand = motion?.expand ?? 0;
     if (motion) overlay.style.setProperty('--bay-opacity', String(1-smoothstep(expand,0,.76)));
     else if (overlay.style.getPropertyValue('--bay-opacity')) overlay.style.removeProperty('--bay-opacity');
