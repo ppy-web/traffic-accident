@@ -266,7 +266,7 @@ function hasMoldedHood(model: THREE.Group, id: GarageModel): boolean {
 function hoodMoldedPivotZ(id: GarageModel): number {
   if (id === 'su7') return -.943;
   if (id === 'sedan-v1') return -1.109;
-  return id === 'macaron' ? bonnets.macaron.pivot : bonnets.v800.pivot;
+  return id === 'lumin' ? bonnets.lumin.pivot : bonnets.v800.pivot;
 }
 
 export function openGaragePanel(model: THREE.Group, id: GarageModel, kind: GaragePanel, manual = true) {

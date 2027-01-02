@@ -16,7 +16,7 @@ export interface DoorJamb {
 export const jambs: Record<GarageModel, DoorJamb> = {
   'sedan-v1': { x: -.858, front: -1.005, rear: .096, sill: .275, roof: 1.388, belt: .976, slope: .51, inner: .644 },
   su7: { x: -.936, front: -.941, rear: .254, sill: .234, roof: 1.359, belt: .948, slope: .52, inner: .688 },
-  macaron: { x: -.722, front: -.58, rear: .572, sill: .25, roof: 1.49, belt: .965, slope: 1.34, inner: .55 },
+  lumin: { x: -.835, front: -.585, rear: .585, sill: .248, roof: 1.485, belt: .952, slope: 1.25, inner: .62 },
   v800: { x: -.956, front: -1.366, rear: -.246, sill: .245, roof: 1.781, belt: 1.27, slope: .94, inner: .732 },
   'heavy-truck': { x: -1.148, front: -3.493, rear: -2.219, sill: 1.578, roof: 3, belt: 1.925, slope: 6.8, inner: 1.013 },
 };
@@ -34,7 +34,7 @@ export const passengerDoor = {
 export const bonnets = {
   'sedan-v1': { nose: -2.145, pivot: -1.207, height: 1.004, rise: .225, width: .673, taper: .18 },
   su7: { nose: -2.348, pivot: -1.303, height: .971, rise: .256, width: .692, taper: .196 },
-  macaron: { nose: -1.377, pivot: -.861, height: .977, rise: .198, width: .61, taper: .12 },
+  lumin: { nose: -1.43, pivot: -.905, height: .945, rise: .19, width: .52, taper: .14 },
   v800: { nose: -2.627, pivot: -1.824, height: 1.301, rise: .188, width: .797, taper: .149 },
 };
 
@@ -53,7 +53,7 @@ export interface TrunkSpec {
 export const trunks: Record<Exclude<GarageModel, 'heavy-truck'>, TrunkSpec> = {
   'sedan-v1': { pivotZ: 1.44, pivotY: 1.04, tailZ: 2.26, sillY: .54, width: .66, taper: .12, angle: -1.16, tailgate: false },
   su7: { pivotZ: 1.66, pivotY: 1.02, tailZ: 2.52, sillY: .64, width: .71, taper: .15, angle: -1.12, tailgate: false },
-  macaron: { pivotZ: 1.245, pivotY: 1.53, tailZ: 1.46, sillY: .54, width: .614, taper: .02, angle: -1.41, tailgate: true },
+  lumin: { pivotZ: 1.38, pivotY: 1.49, tailZ: 1.635, sillY: .558, width: .60, taper: .04, angle: -1.38, tailgate: true },
   v800: { pivotZ: 2.52, pivotY: 1.87, tailZ: 2.78, sillY: .54, width: .83, taper: .05, angle: -1.24, tailgate: true },
 };
 
@@ -228,7 +228,7 @@ function underHood(b: DetailBatches, h: Hood, electric: boolean, rams: Ram[]): v
 function rearTrunk(b: DetailBatches, id: Exclude<GarageModel, 'heavy-truck'>, rams: Ram[]): void {
   const t = trunks[id];
   const floorY = t.sillY + .035;
-  const depth = id === 'macaron' ? .32 : t.tailgate ? .78 : t.tailZ - t.pivotZ + .12;
+  const depth = id === 'lumin' ? .36 : t.tailgate ? .78 : t.tailZ - t.pivotZ + .12;
   const backZ = t.tailZ - .09;
   const frontZ = backZ - depth;
   const midZ = (frontZ + backZ) * .5;

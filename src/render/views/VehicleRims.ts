@@ -7,7 +7,7 @@ import { StaticBatch } from './StaticBatch';
 const fit: Record<GarageModel, {radius:number; front:number; rear:number}> = {
   'sedan-v1': {radius:.203, front:.104, rear:.104},
   su7: {radius:.28, front:.125, rear:.135},
-  macaron: {radius:.16, front:.083, rear:.083},
+  lumin: {radius:.188, front:.094, rear:.094},
   v800: {radius:.311, front:.141, rear:.141},
   'heavy-truck': {radius:.303, front:.158, rear:.151},
 };

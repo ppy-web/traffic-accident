@@ -115,7 +115,7 @@ async function verifyGarageFlow() {
   recordingBoot = false;
   // G2.2 验收：轿车启动时不得请求其他车型的专用模型
   assert.ok(bootModelRequests.some(u => u.includes('player-sedan-mobile')), 'expected light model on touch device');
-  assert.ok(!bootModelRequests.some(u => /player-(su7|v800|howo|macaron)/.test(u)), 'unexpected non-sedan model requested on boot: ' + bootModelRequests.join(', '));
+  assert.ok(!bootModelRequests.some(u => /player-(su7|v800|howo|lumin)/.test(u)), 'unexpected non-sedan model requested on boot: ' + bootModelRequests.join(', '));
   await shot('home');
   await click('#btn-garage');
   const waitIdle = () => page.waitForFunction(() => window.garageView().ready);

@@ -193,7 +193,7 @@ export class BodyDamage {
       // 双拼车副色（Accent）使用独立颜色通道。GLB 原漆烘焙在顶点色中。
       const accentTintable = mat.name === 'Accent';
       const tintable = ((mat.name === 'Coachwork' || mat.name === 'Spoiler') && ![0xffedc2, 0xffb11c, 0xc8baa2].includes(mat.color.getHex())) || accentTintable;
-      const tintAll = (tintable && (root.name === 'V800' || root.name === 'MACARON')) || accentTintable;
+      const tintAll = (tintable && (root.name === 'V800' || root.name === 'LUMIN')) || accentTintable;
       // HOWO 的原色在材质上，顶点色只存接触阴影。换漆后依然保留压筋的明暗。
       const shadedPaint = tintable && root.name === 'HEAVY-TRUCK';
       const shiny = !!this.trees && (glass || paint);

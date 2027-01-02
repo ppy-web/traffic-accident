@@ -3,7 +3,7 @@ import { SU7_ORIGINAL_SWATCH } from '../../../app/Garage';
 import { PLAYER_VEHICLES } from '../../../core/PlayerVehicles';
 import type { VehiclePose, VehicleSpec } from '../../../core/types';
 import type { BodyDamage } from '../../effects/BodyDamage';
-import { dumpTruck, macaronBody } from './UtilityBodies';
+import { dumpTruck, luminBody } from './UtilityBodies';
 import { AlloyWheels } from './AlloyWheel';
 import { paintLayers } from './VehicleMaterials';
 import { Coachwork, badge, clearcoatFinish, finish, lerp, maextroEmblem, miBadge, profile, smoothstep, v } from './Coachwork';
@@ -755,7 +755,7 @@ export class PlayerBody {
     const shell = new THREE.Group();
     shell.position.y = .006 - rideHeight(spec);
     if (spec.id === 'heavy-truck') dumpTruck(reduced).build(shell);
-    else if (spec.id === 'macaron') macaronBody(reduced).build(shell);
+    else if (spec.id === 'lumin') luminBody(reduced).build(shell);
     else new Body(spec, reduced).parts.build(shell);
     this.root.add(shell);
     if (spec.id === 'su7') {

@@ -12,7 +12,7 @@ import { Su7Spoiler } from './Su7Spoiler';
 import { truckTwill } from './UtilityBodies';
 import { vehicleMaterial } from './VehicleMaterials';
 
-export type BlenderVehicle = 'su7' | 'v800' | 'heavy-truck' | 'macaron';
+export type BlenderVehicle = 'su7' | 'v800' | 'heavy-truck' | 'lumin';
 
 /** 车模以地面为原点，车轮挂到物理底盘，灯组、车损、玻璃和可动尾翼分别驱动。 */
 export class BlenderBody {
@@ -84,7 +84,7 @@ export class BlenderBody {
     if (!(glass instanceof THREE.Mesh)) {
       throw new Error('Missing ' + id + ' glass');
     }
-    glass.material.opacity = id === 'heavy-truck' ? .41 : id === 'v800' ? .64 : id === 'macaron' ? .53 : .68;
+    glass.material.opacity = id === 'heavy-truck' ? .41 : id === 'v800' ? .64 : id === 'lumin' ? .56 : .68;
     glass.castShadow = false;
     if (id === 'heavy-truck') {
       const cover = shell.getObjectByName('Canvas');

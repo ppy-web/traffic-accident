@@ -32,6 +32,7 @@ export function loadJournal(): VehicleJournal {
   try {
     const json = JSON.parse(localStorage.getItem(storageKey) ?? '{}');
     if (typeof json?.lastTrip === 'string') journal.lastTrip = json.lastTrip;
+    if (json?.cars?.macaron && !json.cars.lumin) json.cars.lumin = json.cars.macaron;
     for (const id of Object.keys(vehicleAssets) as GarageModel[]) {
       const source = json?.cars?.[id];
       if (!source) continue;
@@ -83,7 +84,7 @@ export function vehicleProgress(journal: VehicleJournal, id: GarageModel) {
     su7:[stats.peakKmh,250],
     v800:[stats.cleanMeters/1000,5],
     'heavy-truck':[stats.overtakes,20],
-    macaron:[stats.overtakes,30],
+    lumin:[stats.overtakes,30],
   } as const)[id];
   const rewards = [
     {finish:'reward_coast', label:'rewardDistance', value:stats.meters/1000, goal:10},

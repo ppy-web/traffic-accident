@@ -204,7 +204,7 @@ describe('冲击弹', () => {
 describe('车模导出与实际挂点', () => {
   it.each([
     { key:'su7', wheel:'SU7Wheel', hub:[-.398,.866,-.475], mirrors:3 },
-    { key:'macaron', wheel:'MiniWheel', hub:[-.32,1.022,-.35], mirrors:3 },
+    { key:'lumin', wheel:'LuminWheel', hub:[-.365,.965,-.36], mirrors:3 },
     { key:'v800', wheel:'V800Wheel', hub:[-.411,1.159,-1.314], mirrors:3 },
     { key:'howo', wheel:'HOWOWheel', hub:[-.53,2.268,-3.075], mirrors:4 },
   ])('$key 专属座舱保留方向盘转轴、外漆、镜面和独立屏幕', ({key,wheel,hub,mirrors}) => {
@@ -217,8 +217,8 @@ describe('车模导出与实际挂点', () => {
       expect(attributes(name).TEXCOORD_0).toBeDefined();
     }
     const mirror = model.accessors[attributes('CabinMirror').POSITION!]!;
-    expect(mirror.min![0]).toBeLessThan(key === 'macaron' ? -.93 : -1);
-    expect(mirror.max![0]).toBeGreaterThan(key === 'macaron' ? .93 : 1);
+    expect(mirror.min![0]).toBeLessThan(-1);
+    expect(mirror.max![0]).toBeGreaterThan(1);
     for (const name of ['Nappa', 'Hardware', wheel, 'LightGuide']) {
       expect(attributes(name).COLOR_0).toBeDefined();
     }
@@ -229,7 +229,7 @@ describe('车模导出与实际挂点', () => {
     hub.forEach((v,i) => expect(pivot[i]).toBeCloseTo(v, 4));
   });
 
-  it.each(['su7','v800','heavy-truck','macaron'] as const)('%s 外观方向盘与手腕共用倾斜转轴，拍完喇叭回位', id => {
+  it.each(['su7','v800','heavy-truck','lumin'] as const)('%s 外观方向盘与手腕共用倾斜转轴，拍完喇叭回位', id => {
     const { depth, height, tilt } = driverRims[id];
     const { position, scale } = driverSeatTransform(id,'glb');
     const wristCenter = new THREE.Vector3(...position).add(new THREE.Vector3(0,height,-depth).multiplyScalar(scale));
@@ -413,6 +413,39 @@ describe('车模导出与实际挂点', () => {
     expect(wing.position.y).toBeCloseTo(1.02, 5);
     body.update(pose, { ...pose, speedKmh: 0 }, 1, true);
     expect(wing.position.y).toBeCloseTo(1.113, 5);
+  });
+
+  it.each(['player-lumin', 'player-lumin-mobile'])('%s 对齐长安糯玉米尺寸、三瓣四轮实例与卡钳挂点', name => {
+    const model = readModel(name);
+    const spec = PLAYER_VEHICLES.lumin;
+    expect(model.extensionsRequired).toContain('KHR_draco_mesh_compression');
+    expect(triangles(model)).toBeLessThan(name.endsWith('mobile') ? 40_000 : 110_000);
+    expect(model.nodes.map(n => n.name)).toEqual(expect.arrayContaining([
+      'Coachwork', 'Accent', 'HoodPanel', 'Interior', 'Glass', 'Led', 'Tail', 'Backup', 'Plate', 'SteeringWheel',
+    ]));
+    expect(spec.chassisSize).toMatchObject({ width: 1.7, length: 3.27 });
+    expect(2 * spec.wheelBaseHalf).toBeCloseTo(1.98, 5);
+    const wheels = new Set<number>();
+    const calipers = new Set<number>();
+    for (const [i, label] of ['FL', 'FR', 'RL', 'RR'].entries()) {
+      const hub = model.nodes.find(n => n.name === 'Wheel_' + label)!;
+      const caliper = model.nodes.find(n => n.name === 'Caliper_' + label)!;
+      wheels.add(hub.mesh);
+      calipers.add(caliper.mesh);
+      expect(caliper.translation).toEqual(hub.translation);
+      const [x, y, z] = hub.translation!;
+      const mount = wheelCenter(spec, i, spec.suspensionRestLength - .073);
+      expect(x).toBeCloseTo((i % 2 ? 1 : -1) * spec.wheelTrackHalf, 5);
+      expect(y).toBeCloseTo(spec.wheelRadius, 5);
+      expect(z).toBeCloseTo((i < 2 ? -1 : 1) * spec.wheelBaseHalf + (spec.axleCenterZ ?? 0), 5);
+      expect(x).toBeCloseTo(mount.x, 5);
+      expect(y).toBeCloseTo(wheelRadiusAt(spec, i), 5);
+      expect(y).toBeCloseTo(mount.y + rideHeight(spec), 5);
+      expect(z).toBeCloseTo(mount.z, 5);
+    }
+    expect(wheels.size).toBe(1);
+    expect(calipers.size).toBe(1);
+    expect(model.meshes.every(m => m.primitives.length === 1 && m.primitives[0]!.attributes.COLOR_0 !== undefined)).toBe(true);
   });
 
   it.each(['player-v800', 'player-v800-mobile'])('%s 对齐尊界 V800 双色车身、四轮实例与卡钳挂点', name => {

@@ -205,7 +205,7 @@ export class AudioEngine {
       return;
     }
     if (kind === 'horn') {
-      if (vehicle === 'macaron') this.doubleBeep(this.ctx, this.itemBus ?? this.ctx.destination);
+      if (vehicle === 'lumin') this.doubleBeep(this.ctx, this.itemBus ?? this.ctx.destination);
       else this.playGarageHorn(this.ctx);
       return;
     }
@@ -781,7 +781,7 @@ export class AudioEngine {
     const highLoad = Math.max(0, Math.min(1, (speed - 120) / 129));
     const rate = Math.max(0.48, Math.sqrt(state.timeScale));
     const gear = speed > 208 ? 6 : speed > 162 ? 5 : speed > 118 ? 4 : speed > 76 ? 3 : speed > 38 ? 2 : 1;
-    const electric = state.vehicle === 'su7' || state.vehicle === 'macaron';
+    const electric = state.vehicle === 'su7' || state.vehicle === 'lumin';
     const pitch = (electric
       ? 46 + speed * 0.76 + throttle * 14
       : 35 + speed * 2.05 / (0.65 + gear * 0.58) + 10 * throttle + highLoad * 18) * rate;
@@ -894,19 +894,19 @@ export class AudioEngine {
 
     // 不同车型有各自的双音，短按也会完整鸣笛。手掌闷响跟随拍盘触点。
     if (playerHorn && !this.prevPlayerHorn) {
-      if (state.vehicle !== 'macaron') this.hornHoldUntil = Math.max(this.hornHoldUntil, t + 0.16);
+      if (state.vehicle !== 'lumin') this.hornHoldUntil = Math.max(this.hornHoldUntil, t + 0.16);
       if (t - this.lastSlapAt >= 0.09) {
         this.lastSlapAt = t;
         this.playHornSlap();
       }
     }
-    if (state.vehicle === 'macaron' && playerHorn && this.running && t >= this.hornHoldUntil) {
+    if (state.vehicle === 'lumin' && playerHorn && this.running && t >= this.hornHoldUntil) {
       this.doubleBeep(c, this.running);
       this.hornHoldUntil = t + .42;
     }
     this.prevPlayerHorn = playerHorn;
     if (this.playerHorn) {
-      const hornActive = state.vehicle !== 'macaron' && (playerHorn || t < this.hornHoldUntil);
+      const hornActive = state.vehicle !== 'lumin' && (playerHorn || t < this.hornHoldUntil);
       if (hornActive) {
         const [f1, f2] = state.vehicle === 'su7'
           ? [440, 554]

@@ -67,7 +67,7 @@ export class SedanDisplays {
       label(reversing ? 'R' : 'D' + gear, 275, 35, 25, reversing ? gold : white);
       label(vehicle === 'police' ? 'POLICE' : 'G2', 349, 35, 18, '#7accad');
     } else {
-      const badge = { macaron: 'MINI EV', v800: 'V800', su7: 'SU7', 'heavy-truck': 'HGV' }[vehicle];
+      const badge = { lumin: 'LUMIN', v800: 'V800', su7: 'SU7', 'heavy-truck': 'HGV' }[vehicle];
       const drawArc = (from: number, to: number, r: number, stroke: number, color: string) => {
         g.beginPath();
         g.arc(312,345,r,from,to);
@@ -88,7 +88,7 @@ export class SedanDisplays {
       }
       label('' + speed, 312, 130, 102, brakeFailed && blink ? '#ff9994' : speed >= 240 ? '#ffe169' : white, true);
       label('km/h', 166, 158, 23, dim);
-      label(reversing ? 'R' : vehicle === 'su7' || vehicle === 'macaron' ? 'D' : 'D' + gear, 86, 85, 34, reversing ? gold : speed >= 200 ? '#ff8b60' : white);
+      label(reversing ? 'R' : vehicle === 'su7' || vehicle === 'lumin' ? 'D' : 'D' + gear, 86, 85, 34, reversing ? gold : speed >= 200 ? '#ff8b60' : white);
       label(badge, 535, 97, badge.length > 4 ? 21 : 28, brakeFailed ? '#ff645a' : vehicle === 'su7' ? '#66e4ff' : '#7accad');
     }
 

@@ -36,7 +36,8 @@ export const finishes = {
   original: '', pearl: '#e4edf2', graphite: '#252c38', cobalt: '#1466df',
   jade: '#068c7d', amber: '#ffad19', ruby: '#d91b35', police: '',
   ...su7Paints,
-  macaron_pink: '#ffafbf', macaron_yellow: '#ffe292', macaron_blue: '#96d6f2', macaron_taro: '#bfaaea',
+  lumin_mist: '#f1f3ef', lumin_wheat: '#f2d88b', lumin_sakura: '#f4b9c8',
+  lumin_lake: '#63b5cf', lumin_dew: '#9cc7ca', lumin_magpie: '#9a9ba0',
   v800_dawn: '#c5a670', v800_silver_red: '#5e1524', v800_ink_white: '#353b45',
   v800_azure: '#79a8b0', v800_starry_black: '#161a21',
 };
@@ -95,6 +96,13 @@ interface VehicleAssets {
 // 车身与座舱引用离线清单 ID。缩略图在清单加载前就要用于选车，直接登记站内路径。
 const commonLamps = { Led:'front', Tail:'tail' } as const;
 export const vehicleAssets: Record<GarageModel, VehicleAssets> = {
+  lumin: {
+    thumbnail:'./assets/garage/lumin.webp',
+    models:{standard:'player-lumin', light:'player-lumin-mobile'}, cockpit:'player-lumin-cockpit',
+    original:{body:'#a7d7b8'},
+    finishes:['original','lumin_mist','lumin_wheat','lumin_sakura','lumin_lake','lumin_dew','lumin_magpie'],
+    paintParts:['Coachwork'], lamps:commonLamps, panels:['door','door_r','hood','trunk'],
+  },
   'sedan-v1': {
     thumbnail:'./assets/garage/sedan-v1.webp',
     models:{standard:'player-sedan', light:'player-sedan-mobile'},
@@ -114,12 +122,6 @@ export const vehicleAssets: Record<GarageModel, VehicleAssets> = {
     original:{body:V800_ORIGINAL_SWATCH.bottom, accent:V800_ORIGINAL_SWATCH.top},
     finishes:V800_FINISHES, paintParts:['Coachwork','Accent'],
     lamps:{...commonLamps, TailKoi:'koi'}, lampMap:'v800-koi', panels:['door','door_r','slider','slider_l','hood','trunk'],
-  },
-  macaron: {
-    thumbnail:'./assets/garage/macaron.webp',
-    models:{standard:'player-macaron', light:'player-macaron-mobile'}, cockpit:'player-macaron-cockpit',
-    original:{body:'#90d2b2'}, finishes:['original','macaron_pink','macaron_yellow','macaron_blue','macaron_taro'],
-    paintParts:['Coachwork'], lamps:commonLamps, panels:['door','door_r','hood','trunk'],
   },
   'heavy-truck': {
     thumbnail:'./assets/garage/heavy-truck.webp',
@@ -184,14 +186,22 @@ const legacySu7Paints: Partial<Record<Finish, keyof typeof su7Paints | 'original
   pearl: 'su7_pearl_white', graphite: 'su7_basalt_gray', cobalt: 'original',
   jade: 'su7_viridian_green', amber: 'su7_lava_orange', ruby: 'su7_blazing_red',
 };
+const legacyMacaronPaints: Record<string, Finish> = {
+  macaron_pink: 'lumin_sakura', macaron_yellow: 'lumin_wheat',
+  macaron_blue: 'lumin_lake', macaron_taro: 'lumin_magpie',
+};
 
 const key = 'hj_paints_v1';
 export function loadPaints(): Paints {
   const paints: Paints = {};
   try {
-    for (const [id, paint] of Object.entries(JSON.parse(localStorage.getItem(key) ?? '{}'))) {
-      if (isPlayerVehicle(id) && id !== 'police' && typeof paint === 'string' && Object.hasOwn(finishes, paint)) {
-        const stored = paint as Finish;
+    const raw = JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, unknown>;
+    if (raw.macaron && !raw.lumin) raw.lumin = raw.macaron;
+    for (const [id, paint] of Object.entries(raw)) {
+      if (isPlayerVehicle(id) && id !== 'police' && typeof paint === 'string') {
+        const mapped = id === 'lumin' ? legacyMacaronPaints[paint] ?? paint : paint;
+        if (!Object.hasOwn(finishes, mapped)) continue;
+        const stored = mapped as Finish;
         const finish = id === 'su7' ? legacySu7Paints[stored] ?? stored : stored;
         if (isFinishForVehicle(id, finish)) paints[id] = finish;
       }
@@ -209,6 +219,7 @@ export function loadWheelStyles(): WheelStyles {
   const styles: WheelStyles = {};
   try {
     const saved = JSON.parse(localStorage.getItem(rimKey) ?? '{}');
+    if (saved.macaron && !saved.lumin) saved.lumin = saved.macaron;
     for (const id of Object.keys(vehicleAssets) as GarageModel[]) {
       if (rimStyles.includes(saved[id])) styles[id] = saved[id];
     }
@@ -225,6 +236,7 @@ export function loadPlates(): Plates {
   const plates: Plates = {};
   try {
     const saved = JSON.parse(localStorage.getItem(plateKey) ?? '{}');
+    if (saved.macaron && !saved.lumin) saved.lumin = saved.macaron;
     for (const id of Object.keys(vehicleAssets) as GarageModel[]) {
       const item = saved?.[id];
       if (!item || typeof item !== 'object') continue;
@@ -249,6 +261,7 @@ export function loadPaintMaterials(): PaintMaterials {
   const out: PaintMaterials = {};
   try {
     const saved = JSON.parse(localStorage.getItem(paintMatKey) ?? '{}');
+    if (saved.macaron && !saved.lumin) saved.lumin = saved.macaron;
     for (const id of Object.keys(vehicleAssets) as GarageModel[]) {
       if (paintMaterials.includes(saved[id])) out[id] = saved[id];
     }
@@ -265,6 +278,7 @@ export function loadStickers(): VehicleStickers {
   const out: VehicleStickers = {};
   try {
     const saved = JSON.parse(localStorage.getItem(stickerKey) ?? '{}');
+    if (saved.macaron && !saved.lumin) saved.lumin = saved.macaron;
     for (const id of Object.keys(vehicleAssets) as GarageModel[]) {
       if (stickerStyles.includes(saved[id])) out[id] = saved[id];
     }

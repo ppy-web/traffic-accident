@@ -18,7 +18,7 @@ const server = await createServer({
           window.thumbnail = () => {
             const bay = mirrorComponent.showroom;
             const truck = carView.spec.id === 'heavy-truck';
-            const mini = carView.spec.id === 'macaron';
+            const mini = carView.spec.id === 'lumin';
             bay.elevation = truck ? .24 : mini ? .22 : .37;
             const image = bay.capture(viewer.renderer, carView, 'thumbnail');
             const canvas = document.createElement('canvas');
@@ -59,7 +59,7 @@ try {
     const id = await button.getAttribute('data-car');
     if (process.argv.includes('--sedan') && id !== 'sedan-v1') continue;
     if (process.argv.includes('--su7') && id !== 'su7') continue;
-    if (process.argv.includes('--macaron') && id !== 'macaron') continue;
+    if (process.argv.includes('--lumin') && id !== 'lumin') continue;
     if (process.argv.includes('--v800') && id !== 'v800') continue;
     if (process.argv.includes('--howo') && id !== 'heavy-truck') continue;
     await button.click();

@@ -5,12 +5,13 @@ import {
 import { SeededRandom } from '../../src/core/rng/SeededRandom';
 
 describe('车牌格式与敏感词过滤', () => {
-  it('四款车型默认车牌均合法并符合蓝牌 5 位 / 绿牌 6 位规则', () => {
-    for (const id of ['sedan-v1', 'su7', 'v800', 'heavy-truck'] as const) {
+  it('五款车型默认车牌均合法并符合蓝牌 5 位 / 绿牌 6 位规则', () => {
+    for (const id of ['lumin', 'sedan-v1', 'su7', 'v800', 'heavy-truck'] as const) {
       const p = defaultPlate(id);
       expect(validatePlate(p)).toEqual({ ok: true });
       expect(formatPlate(p)).toMatch(/^.[A-Z]·[0-9A-Z]{5,6}$/);
     }
+    expect(defaultPlate('lumin').style).toBe('green');
     expect(defaultPlate('su7').style).toBe('green');
     expect(defaultPlate('heavy-truck').style).toBe('blue');
   });

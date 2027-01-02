@@ -25,9 +25,9 @@ function utilityRim(spec: VehicleSpec, reduced: boolean) {
 }
 
 function rim(spec: VehicleSpec, reduced: boolean) {
-  if (spec.id === 'macaron') {
+  if (spec.id === 'lumin') {
     const wheel = utilityRim(spec, reduced);
-    wheel.scale.x = .61;
+    wheel.scale.x = .71;
     return wheel;
   }
   if (spec.id === 'heavy-truck') return utilityRim(spec, reduced);

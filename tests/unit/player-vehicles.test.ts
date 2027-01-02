@@ -212,15 +212,15 @@ describe('巡逻警车', () => {
 
 describe('车型差异', () => {
   it('提供五款车身和轩逸的警用驾驶配置', () => {
-    expect(Object.keys(PLAYER_VEHICLES).sort()).toEqual(['heavy-truck', 'macaron', 'police', 'sedan-v1', 'su7', 'v800']);
+    expect(Object.keys(PLAYER_VEHICLES).sort()).toEqual(['heavy-truck', 'lumin', 'police', 'sedan-v1', 'su7', 'v800']);
     expect(isPlayerVehicle('retired')).toBe(false);
   });
 
-  it('马卡龙比轩逸轻窄，起步和变道响应更快，极速保持在 180 km/h', async () => {
-    const mini = PLAYER_VEHICLES.macaron;
+  it('长安糯玉米比轩逸轻窄，起步和变道响应更快，极速保持在 180 km/h', async () => {
+    const mini = PLAYER_VEHICLES.lumin;
     const sedan = PLAYER_VEHICLES['sedan-v1'];
     expect(mini.chassisSize.width).toBeLessThan(sedan.chassisSize.width);
-    expect(mini.massKg).toBe(750);
+    expect(mini.massKg).toBe(840);
     expect(mini.startSpeedKmh).toBe(80);
     await start();
     const launch = drive(1.5, gas).pose.speedKmh;

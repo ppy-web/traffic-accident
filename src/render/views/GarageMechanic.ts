@@ -101,7 +101,7 @@ export class GarageMechanic extends THREE.Group {
     movement?: 'Board' | 'Exit', mood: 'neutral' | 'dirty' | 'damaged' | 'pristine' = 'neutral'): void {
     const { job, vehicle, finish, frogPose } = preview;
     const { width } = spec.chassisSize;
-    const scale = vehicle === 'heavy-truck' ? 1.35 : vehicle === 'v800' ? 1.12 : vehicle === 'macaron' ? .83 : 1;
+    const scale = vehicle === 'heavy-truck' ? 1.35 : vehicle === 'v800' ? 1.12 : vehicle === 'lumin' ? .86 : 1;
     const poseActive = typeof frogPose === 'number' && !job && !movement;
     if (poseActive && frogPose === 5) {
       this.visible = false;

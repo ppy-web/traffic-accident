@@ -44,7 +44,7 @@
       "group": "critical",
       "critical": true,
       "licenseId": "project-internal",
-      "bytes": 37328
+      "bytes": 37361
     },
     {
       "id": "locale-en",
@@ -53,7 +53,7 @@
       "group": "critical",
       "critical": true,
       "licenseId": "project-internal",
-      "bytes": 36247
+      "bytes": 36295
     },
     {
       "id": "player-sedan",
@@ -85,13 +85,13 @@
       "bytes": 259988
     },
     {
-      "id": "player-macaron",
-      "path": "./assets/models/player-macaron.glb",
+      "id": "player-lumin",
+      "path": "./assets/models/player-lumin.glb",
       "type": "gltf",
       "group": "firstDrive",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 180756
+      "bytes": 152828
     },
     {
       "id": "player-su7-cockpit",
@@ -103,13 +103,13 @@
       "bytes": 97192
     },
     {
-      "id": "player-macaron-cockpit",
-      "path": "./assets/models/player-macaron-cockpit.glb",
+      "id": "player-lumin-cockpit",
+      "path": "./assets/models/player-lumin-cockpit.glb",
       "type": "gltf",
       "group": "firstDrive",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 90892
+      "bytes": 80892
     },
     {
       "id": "player-su7-mobile",
@@ -121,13 +121,13 @@
       "bytes": 144804
     },
     {
-      "id": "player-macaron-mobile",
-      "path": "./assets/models/player-macaron-mobile.glb",
+      "id": "player-lumin-mobile",
+      "path": "./assets/models/player-lumin-mobile.glb",
       "type": "gltf",
       "group": "firstDrive",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 146720
+      "bytes": 119824
     },
     {
       "id": "player-v800",
@@ -860,13 +860,13 @@
       "bytes": 11506
     },
     {
-      "id": "garage-macaron",
-      "path": "./assets/garage/macaron.webp",
+      "id": "garage-lumin",
+      "path": "./assets/garage/lumin.webp",
       "type": "texture",
       "group": "deferred",
       "critical": false,
       "licenseId": "project-internal",
-      "bytes": 10216
+      "bytes": 9824
     },
     {
       "id": "garage-v800",

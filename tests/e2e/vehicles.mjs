@@ -86,8 +86,8 @@ try {
   await visible('#result-scored');
   await shot('sedan-v1-result');
   await home();
-  await start('macaron');
-  await shot('macaron');
+  await start('lumin');
+  await shot('lumin');
   const miniSpeed = await straight(14);
   assert.ok(miniSpeed > 179 && miniSpeed <= 180.01, String(miniSpeed));
   await end();

@@ -31,7 +31,7 @@ try {
     return {gpu:profile.gpu,timerAvailable:profile.timerAvailable};
   });
   const results = [];
-  for (const car of ['sedan-v1','su7','v800','heavy-truck','macaron']) {
+  for (const car of ['sedan-v1','su7','v800','heavy-truck','lumin']) {
     for (const view of ['chase','close']) for (const detail of ['standard','light']) {
       const row = await page.evaluate(args=>window.sampleCar(...args),[car,view,detail]);
       assert(row.triangles>0 && row.draws>0);

@@ -11,18 +11,18 @@ npm ci --prefix scripts/art
 
 ## 车辆
 
-### 五菱宏光 MINIEV 马卡龙（三门）
+### 长安 Lumin（糯玉米，三门）
 
-外观参考[早期马卡龙的双拼车身、灯组及 C 柱徽标](https://info.xcar.com.cn/202104/news_2057771_1.html)。游戏车身长 2.92 m、宽 1.493 m、轴距 1.94 m，前后轮心在 Blender 的 Y = 0.93、−1.01 m。驾驶位、方向盘和动态仪表按游戏视点调整。车头朝 +Y，导出后朝 −Z。车漆 `Coachwork` 使用顶点色，奶白色 `Accent` 固定。两档外观共用独立座舱。
+外观与座舱参考[公开参数](https://en.wikipedia.org/wiki/Changan_Lumin)及 [Wikimedia Commons 实拍图集](https://commons.wikimedia.org/wiki/Category:Chang%27an_Lumin)。车身长 3.27 m、宽 1.70 m、高 1.545 m、轴距 1.98 m，轮胎 165/70 R14（半径 0.293 m），前后轮心在 Blender 的 Y = 0.965、−1.015 m，半轮距 0.735 m。还原圆形带白色“眼皮”前后灯组、全黑悬浮 A/B/C 柱、车身同色悬浮车顶、隐藏式门把手、三瓣式低风阻轮毂盖及 7 英寸仪表 + 10.25 英寸悬浮中控双屏座舱。车头朝 +Y，导出后朝 −Z。车漆 `Coachwork` 覆盖下车身、蛤壳前盖、车顶与后视镜，白色灯眉与轮毂花瓣固定为 `Accent`。两档外观共用独立座舱。
 
-在仓库根目录使用 Blender 5.3 构建。外观构建省略参数时写入可编辑工程，座舱构建用 `draft driver` 替换 `--game` 可预览驾驶位。
+在仓库根目录使用 Blender 5.3 构建。外观构建省略参数时写入可编辑工程，加机位名（如 `draft front rear nose back side`）可输出棚拍图；座舱构建用 `draft driver` 替换 `--game` 可预览驾驶位。
 
 ```sh
-blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-macaron.py
-blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-macaron.py -- --game
-blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-macaron.py -- --mobile
-blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-cockpit.py -- macaron --game
-node scripts/art/render-garage.mjs --macaron
+blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-lumin.py
+blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-lumin.py -- --game
+blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-lumin.py -- --mobile
+blender -b --factory-startup --python-exit-code 1 -P scripts/art/build-cockpit.py -- lumin --game
+node scripts/art/render-garage.mjs --lumin
 npm run sync:manifest
 ```
 
@@ -182,7 +182,7 @@ npm run sync:manifest
 
 `Board` 用 36 帧完成转身、蹬地、跨门槛和入座。游戏在 `GarageMechanic.ts` 内根据车型调整落点和踏板高度。`GarageMotion.ts` 让车轮在关门后开始滚动，镜头跟随车辆并对齐公路视角。
 
-马卡龙、SU7、V800 和豪沃的两档外观 GLB 保留 `SteeringWheel` 节点，轩逸保留 `Steering_Wheel`。方向盘原点位于轮圈中心，转向柱固定。改变座位或方向盘位置后同步校准 `src/app/DriverControls.ts`，用 `npm test -- tests/unit/milk-frog.test.ts tests/unit/visual-assets.test.ts` 检查握距和回位。
+长安糯玉米、SU7、V800 和豪沃的两档外观 GLB 保留 `SteeringWheel` 节点，轩逸保留 `Steering_Wheel`。方向盘原点位于轮圈中心，转向柱固定。改变座位或方向盘位置后同步校准 `src/app/DriverControls.ts`，用 `npm test -- tests/unit/milk-frog.test.ts tests/unit/visual-assets.test.ts` 检查握距和回位。
 
 ### 车库缩略图
 

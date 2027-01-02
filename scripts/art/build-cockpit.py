@@ -1,4 +1,4 @@
-"""Build one cockpit per background process. Pass su7, v800, macaron or howo after --."""
+"""Build one cockpit per background process. Pass su7, v800, lumin or howo after --."""
 from pathlib import Path
 import sys
 import bpy
@@ -16,9 +16,9 @@ args = sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
 if "howo" in args:
     from cockpits import howo as cab
     key, folder, label = "howo", "HOWO", "HOWO-7"
-elif "macaron" in args:
-    from cockpits import macaron as cab
-    key, folder, label = "macaron", "Macaron", "Macaron"
+elif "lumin" in args:
+    from cockpits import lumin as cab
+    key, folder, label = "lumin", "Lumin", "Lumin"
 elif "v800" in args:
     from cockpits import v800 as cab
     key, folder, label = "v800", "V800", "V800"

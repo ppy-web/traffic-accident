@@ -92,7 +92,7 @@ export async function verifyGarageAssets(browser, url) {
   const samples = [];
   for (let round=0;round<=10;round++) {
     await click('#btn-garage');
-    for (const model of ['sedan-v1','su7','v800','heavy-truck','macaron']) {
+    for (const model of ['sedan-v1','su7','v800','heavy-truck','lumin']) {
       await choose(model);
       await ready(model);
       const v = await view();

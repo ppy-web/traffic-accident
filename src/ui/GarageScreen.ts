@@ -30,7 +30,7 @@ function twoToneSwatch(top: string, bottom: string): string {
 }
 
 function paintI18nKey(color: Finish, vehicle: GarageModel): string {
-  if (color === 'original' && (vehicle === 'su7' || vehicle === 'v800' || vehicle === 'macaron')) return 'paint_' + vehicle + '_original';
+  if (color === 'original' && (vehicle === 'su7' || vehicle === 'v800' || vehicle === 'lumin')) return 'paint_' + vehicle + '_original';
   return 'paint_' + color;
 }
 
@@ -627,7 +627,7 @@ export class GarageScreen {
       const supported = view === 'cabin' || (view === 'cabin_rear' ? vehicle === 'v800' : assets.panels.includes(view));
       button.hidden = !supported;
       if (view === 'hood') button.textContent = t(vehicle === 'su7' ? 'garageFrunk' : 'garageHood');
-      else if (view === 'trunk') button.textContent = t(vehicle === 'v800' ? 'garageTailgate' : vehicle === 'macaron' ? 'garageHatch' : 'garageTrunk');
+      else if (view === 'trunk') button.textContent = t(vehicle === 'v800' ? 'garageTailgate' : vehicle === 'lumin' ? 'garageHatch' : 'garageTrunk');
       const pressed = view === 'cabin' || view === 'cabin_rear' ? inspect === view : openSet.has(view);
       button.setAttribute('aria-pressed', String(pressed));
     }
@@ -657,7 +657,7 @@ export class GarageScreen {
       hoodBtn.setAttribute('aria-pressed', String(openSet.has('hood')));
       const trunkBtn = element('cabin-trunk');
       trunkBtn.hidden = !assets.panels.includes('trunk');
-      trunkBtn.textContent = t(vehicle === 'v800' ? 'garageTailgate' : vehicle === 'macaron' ? 'garageHatch' : 'garageTrunk');
+      trunkBtn.textContent = t(vehicle === 'v800' ? 'garageTailgate' : vehicle === 'lumin' ? 'garageHatch' : 'garageTrunk');
       trunkBtn.setAttribute('aria-pressed', String(openSet.has('trunk')));
     }
     for (const button of this.rims) button.setAttribute('aria-pressed',String(button.dataset.rim === rims));
@@ -726,7 +726,7 @@ export class GarageScreen {
       slider: 'garageSlider',
       slider_l: 'garageSliderLeft',
       hood: g.vehicle === 'su7' ? 'garageFrunk' : 'garageHood',
-      trunk: g.vehicle === 'v800' ? 'garageTailgate' : g.vehicle === 'macaron' ? 'garageHatch' : 'garageTrunk',
+      trunk: g.vehicle === 'v800' ? 'garageTailgate' : g.vehicle === 'lumin' ? 'garageHatch' : 'garageTrunk',
       bed: 'garageBed',
     };
     for (const pin of this.dialog.querySelectorAll<HTMLButtonElement>('#garage-hotspots [data-hotspot]')) {

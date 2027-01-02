@@ -32,30 +32,34 @@ function glazing() {
   return glass;
 }
 
-// 与物理挂点等比例的三门备用车身，在首帧和 GLB 加载失败时使用。
-export function macaronBody(reduced: boolean) {
+// 与长安 Lumin（糯玉米）物理挂点等比例的三门备用车身，在首帧和 GLB 加载失败时使用。
+export function luminBody(reduced: boolean) {
   const b = new Coachwork(reduced);
-  const paint = new THREE.MeshPhysicalMaterial({name:'Coachwork', color:0x90d2b2, ...paintLayers.macaron});
-  const roof = clearcoatFinish(0xfff6df,.16,.31,.9,.12,'Accent');
+  const paint = new THREE.MeshPhysicalMaterial({name:'Coachwork', color:0xa7d7b8, ...paintLayers.lumin});
+  const whiteLid = clearcoatFinish(0xf4f7fa,.06,.24,.88,.12,'Accent');
   const glass = glazing();
   const { tail, backup } = lamps();
-  b.box(paint,v(0,.753,0),v(1.48,.405,2.87),.09);
-  b.box(paint,v(0,.398,-.04),v(1.45,.42,1.28),.04);
-  b.box(roof,v(0,1.541,.426),v(1.34,.107,1.87),.046);
-  b.box(glass,v(0,1.225,-.639),v(1.29,.029,.702),.012,new THREE.Euler(.66,0,0));
-  b.box(glass,v(0,1.225,1.343),v(1.27,.03,.607),.01,new THREE.Euler(-.18,0,0));
+  // 圆润宽体下车身与同色悬浮车顶
+  b.box(paint,v(0,.59,0),v(1.68,.72,3.22),.16);
+  b.box(paint,v(0,1.515,.49),v(1.28,.075,1.76),.035);
+  b.box(glass,v(0,1.22,-.65),v(1.36,.03,.66),.012,new THREE.Euler(.68,0,0));
+  b.box(glass,v(0,1.22,1.46),v(1.26,.03,.58),.010,new THREE.Euler(-.22,0,0));
+  b.box(rubber,v(0,.31,-1.615),v(.90,.14,.04),.02);
   for (const s of sides) {
-    b.box(paint,v(0,.391,s*1.353),v(1.43,.402,.174),.05);
-    b.box(rubber,v(0,.748,s*1.431),v(1.363,.2,.032),.013);
-    b.box(glass,v(s*.686,1.225,.502),v(.025,.581,1.587),.01,new THREE.Euler(0,0,s*.116));
-    b.box(roof,v(s*.674,1.222,-.621),v(.08,.746,.084),.021,new THREE.Euler(.66,0,0));
-    b.box(roof,v(s*.66,1.221,1.31),v(.084,.636,.117),.022,new THREE.Euler(-.18,0,0));
-    b.box(rubber,v(s*.682,1.212,.56),v(.068,.556,.085),.023);
-    b.box(roof,v(s*.81,1.073,-.51),v(.219,.134,.106),.043);
-    b.box(headlight,v(s*.512,.748,-1.449),v(.244,.143,.014),.006);
-    b.box(tail,v(s*.512,.748,1.449),v(.256,.149,.014),.006);
-    b.box(backup,v(s*.512,.748,1.461),v(.131,.036,.013),.005);
+    // 黑色环绕 A/B/C 柱与侧窗
+    b.box(glass,v(s*.72,1.22,.46),v(.025,.54,1.62),.01,new THREE.Euler(0,0,s*.15));
+    b.box(rubber,v(s*.72,1.22,-.62),v(.08,.68,.12),.02,new THREE.Euler(.68,0,0));
+    b.box(rubber,v(s*.72,1.22,.58),v(.06,.54,.12),.02);
+    b.box(rubber,v(s*.70,1.22,1.32),v(.10,.56,.32),.02,new THREE.Euler(-.22,0,0));
+    b.box(paint,v(s*.94,1.03,-.48),v(.19,.13,.09),.045);
+    // 标志性圆形前大灯、尾灯与白色上眼皮
+    b.box(rubber,v(s*.555,.762,-1.61),v(.24,.24,.03),.11);
+    b.box(headlight,v(s*.555,.752,-1.62),v(.18,.18,.02),.085);
+    b.box(whiteLid,v(s*.555,.83,-1.625),v(.19,.075,.02),.03);
+    b.box(tail,v(s*.555,.785,1.61),v(.22,.22,.03),.10);
+    b.box(whiteLid,v(s*.555,.845,1.62),v(.17,.065,.02),.025);
   }
+  b.box(backup,v(.495,.268,1.615),v(.082,.028,.014),.008);
   return b;
 }
 

@@ -17,6 +17,7 @@ output/qa/
 output/audio/
 # Blender 生成的工程、渲染与对照页。
 output/SU7/
+output/Lumin/
 output/Macaron/
 output/Sylphy/
 output/V800/

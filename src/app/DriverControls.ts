@@ -30,7 +30,7 @@ const sedan = { depth:.87, height:1.38, radius:.468, tilt:0, spread:.84 };
 export const driverRims = {
   'sedan-v1':sedan, police:sedan,
   su7:{ depth:.883, height:1.198, radius:.468, tilt:.245, spread:1.2 },
-  macaron:{ depth:.90, height:1.205, radius:.425, tilt:.24, spread:1.19 },
+  lumin:{ depth:.925, height:1.2125, radius:.43, tilt:.24, spread:1.19 },
   v800:{ depth:.824, height:1.419, radius:.32, tilt:.139, spread:1.34 },
   'heavy-truck':{ depth:.786, height:1.12, radius:.409, tilt:1.044, spread:1.07 },
 };

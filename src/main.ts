@@ -156,7 +156,7 @@ async function bootstrap(): Promise<void> {
       reducedMotion: motionOptIn || motionPreference.matches,
       bgm,
       itemSfx,
-      vehicle: isPlayerVehicle(saved.vehicle) ? saved.vehicle : 'sedan-v1',
+      vehicle: isPlayerVehicle(saved.vehicle) ? saved.vehicle : saved.vehicle === 'macaron' ? 'lumin' : 'sedan-v1',
       gameMode: urlMode ?? 'arcade',
       slowMode,
       mirrorMode,
